@@ -1,6 +1,6 @@
 <div align="center">
 
-# FaberSuite (FaberCE + OpenForge Studio + Stubbs + FaberLive) — v2.28.0
+# FaberSuite (FaberCE + OpenForge Studio + Stubbs + FaberLive) — v2.29.0
 
 **A unified, zero-duplication multi-edition Launchpad, Map Studio, Forge, Firefight, and Community Network built over [OpenCE](https://github.com/OpenCommunityEdition/OpenCE) (Halo: Combat Evolved Decompilation Port).**
 
@@ -22,10 +22,10 @@
 
 ## Expanding on OpenCE & Continued Compatibility
 
-**FaberSuite (`v2.28.0`)** brings **`FaberSuite.exe`** (thin SDL3 + WebView2 launchpad & process supervisor), **`FaberCE.exe`**, **`OpenForge.exe`** (Campaign & `.ofpack` Map Studio), **`Stubbs.exe`** (Confluence engine mode), and **FaberLive (`halostats.cc`)** together under one monorepo while keeping every runtime edition isolated:
+**FaberSuite (`v2.29.0`)** brings **`FaberSuite.exe`** (thin Halo CE-themed SDL3 + WebView2 launchpad & process supervisor), **`FaberCE.exe`**, **`OpenForge.exe`** (Campaign & `.ofpack` Map Studio), **`Stubbs.exe`** (Confluence engine mode), and **FaberLive (`halostats.cc`)** together under one monorepo while keeping every runtime edition isolated:
 
 - **Single Shared `GAME MAPS/` Folder & Zero-Copy Migration:** All editions — including optional external installs (`External/OpenCE/`, `External/ContentEvolved/`, `External/ChupathingyCE/`) — read map files from the single shared `GAME MAPS/` root (`maps`, `custom_maps`, `mcc_maps`, `stubbs_maps`, `yelo_maps`, `spv3_maps`) without duplicating `.map` / `.yelo` files on disk.
-- **3 Live-Switchable Front Layouts & Toggleable Visibility:** Switch between **Grid** (default 2-card Showcase: `Original Xbox` & `FaberCE`), **Vertical Scroll**, and **Horizontal Carousel** (`fabersuite.toml`). Optional suite editions and external clients stay hidden until enabled or installed in **Content Setup**.
+- **3 Live-Switchable Front Layouts, 5 Halo CE Themes & Toggleable Visibility:** Switch between **Grid**, **Vertical Scroll**, and **Horizontal Carousel**, plus 5 visual themes (**Halo CE Classic**, **Forerunner Abyss**, **UNSC Autumn**, **Covenant Plasma**, **Silent Cartographer**) persisted in `Suite/fabersuite.toml`. Optional suite editions and external clients stay hidden until enabled or installed in **Content Setup**.
 - **SharedForge Ecosystem (`SharedForge/`):** `FaberCE.exe` Multiplayer Forge and `OpenForge.exe --studio` share `.ofpack` asset packs (`SharedForge/packs/`), extracted Xbox donor tags (`SharedForge/xbox_cache/`), stock index, and compiled shared caches — protected in MP lobbies via the `!FP:` Asset Guard.
 - **Isolated Saves & Netcode:** Each edition runs in its own isolated directory (`HALO_SAVE_ROOT`, `HALO_LOG_ROOT`, `HALO_CACHE_ROOT`) with isolated network protocols (OpenCE `44`, SPV3 `14`, Forge `0x4631`, Stubbs `12`). External clients never score FaberLive stats or achievements (display-only presence + multi-room `#Global` / edition chat).
 - **Full Attribution & Packaging:** Every direct and upstream dependency is tracked in [`CREDITS.MD`](CREDITS.MD) and the built-in 5-tab **CREDITS** viewer. Run `python tools/ci_build.py fabersuite release --zip` to build **`dist/FaberSuite-windows-release.zip`**.

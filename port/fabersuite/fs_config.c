@@ -18,6 +18,7 @@ void fs_config_set_defaults(struct fs_config *cfg)
 		return;
 	memset(cfg, 0, sizeof(*cfg));
 	cfg->layout = FS_LAYOUT_GRID;
+	cfg->theme = FS_THEME_HALO_CE;
 	cfg->show_openforge = 0;
 	cfg->show_spv3 = 1;
 	cfg->show_stubbs = 1;
@@ -46,6 +47,55 @@ int fs_layout_from_string(const char *s)
 	return FS_LAYOUT_GRID;
 }
 
+const char *fs_theme_to_string(int theme)
+{
+	switch (theme)
+	{
+	case FS_THEME_FORERUNNER:   return "forerunner";
+	case FS_THEME_UNSC:         return "unsc";
+	case FS_THEME_COVENANT:     return "covenant";
+	case FS_THEME_CARTOGRAPHER: return "cartographer";
+	case FS_THEME_HALO_CE:
+	default:                    return "halo_ce";
+	}
+}
+
+const char *fs_theme_display_name(int theme)
+{
+	switch (theme)
+	{
+	case FS_THEME_FORERUNNER:   return "FORERUNNER ABYSS";
+	case FS_THEME_UNSC:         return "UNSC AUTUMN";
+	case FS_THEME_COVENANT:     return "COVENANT PLASMA";
+	case FS_THEME_CARTOGRAPHER: return "CARTOGRAPHER";
+	case FS_THEME_HALO_CE:
+	default:                    return "HALO CE CLASSIC";
+	}
+}
+
+const char *fs_theme_short_name(int theme)
+{
+	switch (theme)
+	{
+	case FS_THEME_FORERUNNER:   return "ABYSS";
+	case FS_THEME_UNSC:         return "UNSC";
+	case FS_THEME_COVENANT:     return "COVENANT";
+	case FS_THEME_CARTOGRAPHER: return "RING";
+	case FS_THEME_HALO_CE:
+	default:                    return "HALO CE";
+	}
+}
+
+int fs_theme_from_string(const char *s)
+{
+	if (!s || !s[0]) return FS_THEME_HALO_CE;
+	if (_stricmp(s, "forerunner") == 0 || _stricmp(s, "abyss") == 0) return FS_THEME_FORERUNNER;
+	if (_stricmp(s, "unsc") == 0 || _stricmp(s, "autumn") == 0) return FS_THEME_UNSC;
+	if (_stricmp(s, "covenant") == 0 || _stricmp(s, "plasma") == 0) return FS_THEME_COVENANT;
+	if (_stricmp(s, "cartographer") == 0 || _stricmp(s, "ring") == 0) return FS_THEME_CARTOGRAPHER;
+	return FS_THEME_HALO_CE;
+}
+
 static void read_bool_key(toml_datum_t top, const char *key, int *out_val)
 {
 	toml_datum_t d = toml_seek(top, key);
@@ -67,6 +117,7 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 	char *buf;
 	toml_result_t res;
 	char layout_buf[32] = "";
+	char theme_buf[32] = "";
 
 	if (!cfg)
 		return 0;
@@ -111,6 +162,9 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 	read_str_key(res.toptab, "ui.layout", layout_buf, sizeof(layout_buf));
 	if (layout_buf[0])
 		cfg->layout = fs_layout_from_string(layout_buf);
+	read_str_key(res.toptab, "ui.theme", theme_buf, sizeof(theme_buf));
+	if (theme_buf[0])
+		cfg->theme = fs_theme_from_string(theme_buf);
 
 	read_bool_key(res.toptab, "visibility.openforge", &cfg->show_openforge);
 	read_bool_key(res.toptab, "visibility.spv3", &cfg->show_spv3);
@@ -181,7 +235,8 @@ int fs_config_save(const struct fs_config *cfg, const char *toml_path)
 	if (!f)
 		return 0;
 	fprintf(f, "# FaberSuite Hub Configuration\n\n");
-	fprintf(f, "[ui]\nlayout = \"%s\"\n\n", fs_layout_to_string(cfg->layout));
+	fprintf(f, "[ui]\nlayout = \"%s\"\ntheme = \"%s\"\n\n",
+		fs_layout_to_string(cfg->layout), fs_theme_to_string(cfg->theme));
 	fprintf(f, "[visibility]\n");
 	fprintf(f, "# Original Xbox and FaberCE are always visible.\n");
 	fprintf(f, "openforge = %s\n", cfg->show_openforge ? "true" : "false");

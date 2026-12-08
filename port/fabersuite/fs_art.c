@@ -19,6 +19,101 @@
 #include <wincodec.h>
 #endif
 
+static const struct fs_theme_palette k_theme_palettes[FS_THEME_COUNT] = {
+	/* FS_THEME_HALO_CE: Iconic 2001 Combat Evolved cobalt hologram blue & bright cyan HUD */
+	{
+		"HALO CE CLASSIC", "HALO CE",
+		 4, 14, 34,     /* bg */
+		 6, 20, 46,     /* chrome */
+		 8, 26, 56,     /* panel */
+		12, 35, 72,     /* surf */
+		46, 112, 182,   /* border */
+		64, 178, 255,   /* pri */
+		148, 224, 255,  /* sec */
+		240, 249, 255,  /* txt */
+		152, 196, 236,  /* mut */
+		20, 188, 212
+	},
+	/* FS_THEME_FORERUNNER: Obsidian deep-space slate + cyan/amber */
+	{
+		"FORERUNNER ABYSS", "ABYSS",
+		 6, 10, 18,
+		 8, 13, 24,
+		12, 18, 32,
+		16, 24, 40,
+		52, 72, 104,
+		56, 189, 248,
+		245, 166, 35,
+		246, 250, 255,
+		165, 184, 210,
+		10, 170, 200
+	},
+	/* FS_THEME_UNSC: Pillar of Autumn armored olive-slate + HUD emerald & Mk.V gold */
+	{
+		"UNSC AUTUMN", "UNSC",
+		 8, 14, 10,
+		11, 20, 14,
+		15, 27, 19,
+		20, 36, 26,
+		62, 104, 76,
+		74, 222, 128,
+		251, 191, 36,
+		240, 252, 244,
+		154, 194, 168,
+		16, 182, 208
+	},
+	/* FS_THEME_COVENANT: High Charity royal indigo + plasma violet & energy-sword cyan */
+	{
+		"COVENANT PLASMA", "COVENANT",
+		12,  7, 24,
+		17, 10, 34,
+		24, 14, 48,
+		34, 20, 66,
+		102, 68, 158,
+		192, 132, 252,
+		56, 189, 248,
+		248, 244, 255,
+		184, 166, 218,
+		16, 186, 210
+	},
+	/* FS_THEME_CARTOGRAPHER: Silent Cartographer lagoon teal + turquoise & Forerunner gold */
+	{
+		"CARTOGRAPHER", "RING",
+		 5, 18, 22,
+		 7, 25, 31,
+		10, 34, 42,
+		15, 46, 56,
+		52, 118, 132,
+		45, 212, 191,
+		245, 158, 11,
+		240, 253, 252,
+		156, 204, 206,
+		13, 178, 204
+	}
+};
+
+const struct fs_theme_palette *fs_art_theme_palette_by_id(int theme_id)
+{
+	if (theme_id < 0 || theme_id >= FS_THEME_COUNT)
+		theme_id = FS_THEME_HALO_CE;
+	return &k_theme_palettes[theme_id];
+}
+
+void fs_art_set_theme(struct fs_art_ctx *art, int theme_id)
+{
+	if (!art) return;
+	if (theme_id < 0 || theme_id >= FS_THEME_COUNT)
+		theme_id = FS_THEME_HALO_CE;
+	art->theme_id = theme_id;
+	art->theme = k_theme_palettes[theme_id];
+}
+
+const struct fs_theme_palette *fs_art_get_theme(const struct fs_art_ctx *art)
+{
+	if (!art) return &k_theme_palettes[FS_THEME_HALO_CE];
+	return &art->theme;
+}
+
 static unsigned char *read_entire_file(const char *path, size_t *out_sz)
 {
 	FILE *f = fopen(path, "rb");
@@ -513,14 +608,16 @@ int fs_art_init(struct fs_art_ctx *art, SDL_Renderer *renderer, const char *suit
 		"card_content_evolved.jpg",
 		"card_chupathingy.jpg"
 	};
-	char p_reg[6][600], p_bold[6][600];
+	char p_reg[6][600], p_bold[6][600], p_halo[5][600];
 	const char *reg_cands[6];
 	const char *bold_cands[6];
+	const char *halo_cands[5];
 	int i;
 
 	if (!art || !renderer) return 0;
 	memset(art, 0, sizeof(*art));
 	art->renderer = renderer;
+	fs_art_set_theme(art, FS_THEME_HALO_CE);
 
 #ifdef _WIN32
 	{
@@ -545,8 +642,16 @@ int fs_art_init(struct fs_art_ctx *art, SDL_Renderer *renderer, const char *suit
 	snprintf(p_bold[5], sizeof(p_bold[5]), "C:\\Windows\\Fonts\\segoeuib.ttf");
 	for (i = 0; i < 6; i++) bold_cands[i] = p_bold[i];
 
+	snprintf(p_halo[0], sizeof(p_halo[0]), "%s\\Suite\\FaberCE\\Faber_data\\fonts\\OpenCE-Regular.ttf", suite_root);
+	snprintf(p_halo[1], sizeof(p_halo[1]), "%s\\Faber_data\\fonts\\OpenCE-Regular.ttf", suite_root);
+	snprintf(p_halo[2], sizeof(p_halo[2]), "%s\\port\\assets\\fonts\\OpenCE-Regular.ttf", suite_root);
+	snprintf(p_halo[3], sizeof(p_halo[3]), "%s\\Suite\\FaberCE\\Faber_data\\fonts\\Overpass-900.ttf", suite_root);
+	snprintf(p_halo[4], sizeof(p_halo[4]), "C:\\Windows\\Fonts\\segoeuib.ttf");
+	for (i = 0; i < 5; i++) halo_cands[i] = p_halo[i];
+
 	load_font_slot(art, FS_FONT_REGULAR, reg_cands, 6);
 	load_font_slot(art, FS_FONT_BOLD, bold_cands, 6);
+	load_font_slot(art, FS_FONT_HALO, halo_cands, 5);
 
 	art->round_fill_tex = build_sdf_round_fill(renderer);
 	art->round_stroke_tex = build_sdf_round_stroke(renderer);
@@ -579,7 +684,7 @@ void fs_art_shutdown(struct fs_art_ctx *art)
 	{
 		if (art->card_art[i]) SDL_DestroyTexture(art->card_art[i]);
 	}
-	for (i = 0; i < 2; i++)
+	for (i = 0; i < 3; i++)
 	{
 		free(art->font_info[i]);
 		free(art->font_buf[i]);
@@ -625,8 +730,8 @@ static struct fs_text_cache_entry *get_or_rasterize_text(struct fs_art_ctx *art,
 	int pen_x = 0, baseline;
 
 	if (!art || !text || !text[0]) return NULL;
-	if (font_id < 0 || font_id > 1) font_id = FS_FONT_REGULAR;
-	if (!art->font_ready[font_id]) font_id = art->font_ready[0] ? 0 : 1;
+	if (font_id < 0 || font_id > 2) font_id = FS_FONT_REGULAR;
+	if (!art->font_ready[font_id]) font_id = art->font_ready[1] ? 1 : (art->font_ready[0] ? 0 : 2);
 	if (!art->font_ready[font_id]) return NULL;
 	fi = (stbtt_fontinfo *)art->font_info[font_id];
 
@@ -915,6 +1020,114 @@ void fs_art_draw_vgrad(
 	SDL_RenderGeometry(art->renderer, NULL, v, 4, idx, 6);
 }
 
+void fs_art_draw_scanlines(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	float step, unsigned char alpha_scale)
+{
+	float ly;
+	unsigned char al;
+	if (!art || !art->renderer || w <= 2.0f || h <= 2.0f) return;
+	if (step < 2.0f) step = 3.0f;
+	al = (unsigned char)(((unsigned int)art->theme.scan_alpha * (unsigned int)alpha_scale) / 255U);
+	if (al == 0) return;
+	SDL_SetRenderDrawBlendMode(art->renderer, SDL_BLENDMODE_BLEND);
+	SDL_SetRenderDrawColor(art->renderer, art->theme.pri_r, art->theme.pri_g, art->theme.pri_b, al);
+	for (ly = y; ly < y + h; ly += step)
+		SDL_RenderLine(art->renderer, x, ly, x + w, ly);
+}
+
+void fs_art_draw_ce_brackets(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	float arm, float thick,
+	unsigned char r, unsigned char g, unsigned char b, unsigned char a)
+{
+	if (!art || !art->renderer || w <= 8.0f || h <= 8.0f || a == 0) return;
+	if (arm > w * 0.35f) arm = w * 0.35f;
+	if (arm > h * 0.35f) arm = h * 0.35f;
+	if (thick < 1.5f) thick = 1.5f;
+
+	/* Top-Left */
+	fs_art_fill_rect(art->renderer, x, y, arm, thick, r, g, b, a);
+	fs_art_fill_rect(art->renderer, x, y, thick, arm, r, g, b, a);
+	/* Top-Right */
+	fs_art_fill_rect(art->renderer, x + w - arm, y, arm, thick, r, g, b, a);
+	fs_art_fill_rect(art->renderer, x + w - thick, y, thick, arm, r, g, b, a);
+	/* Bottom-Left */
+	fs_art_fill_rect(art->renderer, x, y + h - thick, arm, thick, r, g, b, a);
+	fs_art_fill_rect(art->renderer, x, y + h - arm, thick, arm, r, g, b, a);
+	/* Bottom-Right */
+	fs_art_fill_rect(art->renderer, x + w - arm, y + h - thick, arm, thick, r, g, b, a);
+	fs_art_fill_rect(art->renderer, x + w - thick, y + h - arm, thick, arm, r, g, b, a);
+}
+
+void fs_art_draw_visor_bar(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	unsigned char r, unsigned char g, unsigned char b, unsigned char a)
+{
+	int segs = 6, i;
+	float sw;
+	if (!art || !art->renderer || w <= 24.0f || h <= 1.0f || a == 0) return;
+	sw = (w - (float)(segs - 1) * 3.0f) / (float)segs;
+	for (i = 0; i < segs; i++)
+	{
+		float sx = x + (float)i * (sw + 3.0f);
+		unsigned char seg_a = (unsigned char)((i == 0 || i == segs - 1) ? a : (a * 3 / 4));
+		fs_art_fill_rect(art->renderer, sx, y, sw, h, r, g, b, seg_a);
+	}
+}
+
+void fs_art_draw_ring_emblem(
+	struct fs_art_ctx *art,
+	float cx, float cy, float radius,
+	unsigned char r, unsigned char g, unsigned char b,
+	unsigned char sec_r, unsigned char sec_g, unsigned char sec_b)
+{
+	enum { RING_SEGS = 28 };
+	SDL_Vertex verts[RING_SEGS * 2];
+	int indices[RING_SEGS * 6];
+	float r_out = radius;
+	float r_in = radius * 0.62f;
+	float fr = r / 255.0f, fg = g / 255.0f, fb = b / 255.0f;
+	int i;
+	if (!art || !art->renderer || radius < 4.0f) return;
+
+	/* Subtle outer halo glow + crisp geometric ring */
+	for (i = 0; i < RING_SEGS; i++)
+	{
+		float ang = (6.2831853f * (float)i) / (float)RING_SEGS;
+		float ca = cosf(ang), sa = sinf(ang);
+		int v0 = i * 2, v1 = i * 2 + 1;
+		int nxt = ((i + 1) % RING_SEGS) * 2;
+		verts[v0].position.x = cx + ca * r_in;
+		verts[v0].position.y = cy + sa * r_in;
+		verts[v0].color.r = fr; verts[v0].color.g = fg; verts[v0].color.b = fb; verts[v0].color.a = 0.96f;
+		verts[v0].tex_coord.x = 0.0f; verts[v0].tex_coord.y = 0.0f;
+
+		verts[v1].position.x = cx + ca * r_out;
+		verts[v1].position.y = cy + sa * r_out;
+		verts[v1].color.r = sec_r / 255.0f; verts[v1].color.g = sec_g / 255.0f; verts[v1].color.b = sec_b / 255.0f; verts[v1].color.a = 0.96f;
+		verts[v1].tex_coord.x = 0.0f; verts[v1].tex_coord.y = 0.0f;
+
+		indices[i * 6 + 0] = v0;
+		indices[i * 6 + 1] = v1;
+		indices[i * 6 + 2] = nxt + 1;
+		indices[i * 6 + 3] = v0;
+		indices[i * 6 + 4] = nxt + 1;
+		indices[i * 6 + 5] = nxt;
+	}
+	SDL_SetRenderDrawBlendMode(art->renderer, SDL_BLENDMODE_BLEND);
+	SDL_RenderGeometry(art->renderer, NULL, verts, RING_SEGS * 2, indices, RING_SEGS * 6);
+
+	/* Inner UNSC tactical crosshair ticks */
+	fs_art_fill_rect(art->renderer, cx - radius * 0.44f, cy - 1.0f, radius * 0.24f, 2.0f, sec_r, sec_g, sec_b, 220);
+	fs_art_fill_rect(art->renderer, cx + radius * 0.20f, cy - 1.0f, radius * 0.24f, 2.0f, sec_r, sec_g, sec_b, 220);
+	fs_art_fill_rect(art->renderer, cx - 1.0f, cy - radius * 0.44f, 2.0f, radius * 0.24f, sec_r, sec_g, sec_b, 220);
+	fs_art_fill_rect(art->renderer, cx - 1.0f, cy + radius * 0.20f, 2.0f, radius * 0.24f, sec_r, sec_g, sec_b, 220);
+}
+
 void fs_art_draw_cover_texture(
 	struct fs_art_ctx *art,
 	SDL_Texture *tex,
@@ -1087,21 +1300,21 @@ static int draw_styled_button(
 {
 	int tw;
 	float tx, ty;
-	unsigned char bg_r = active ? acc_r : (hovered ? 28 : 14);
-	unsigned char bg_g = active ? acc_g : (hovered ? 42 : 22);
-	unsigned char bg_b = active ? acc_b : (hovered ? 62 : 36);
-	unsigned char bg_a = active ? 242 : (hovered ? 236 : 214);
-	unsigned char txt_r = active ? 8 : 238;
-	unsigned char txt_g = active ? 12 : 244;
-	unsigned char txt_b = active ? 18 : 252;
+	unsigned char bg_r = active ? acc_r : (hovered ? art->theme.surf_r : art->theme.panel_r);
+	unsigned char bg_g = active ? acc_g : (hovered ? art->theme.surf_g : art->theme.panel_g);
+	unsigned char bg_b = active ? acc_b : (hovered ? art->theme.surf_b : art->theme.panel_b);
+	unsigned char bg_a = active ? 242 : (hovered ? 236 : 216);
+	unsigned char txt_r = active ? 6 : art->theme.txt_r;
+	unsigned char txt_g = active ? 12 : art->theme.txt_g;
+	unsigned char txt_b = active ? 20 : art->theme.txt_b;
 
 	fs_art_draw_glass_panel(
 		art, x, y, w, h, rad,
 		bg_r, bg_g, bg_b, bg_a,
-		(hovered || active) ? acc_r : 64,
-		(hovered || active) ? acc_g : 88,
-		(hovered || active) ? acc_b : 122,
-		(hovered || active) ? 235 : 165,
+		(hovered || active) ? acc_r : art->theme.border_r,
+		(hovered || active) ? acc_g : art->theme.border_g,
+		(hovered || active) ? acc_b : art->theme.border_b,
+		(hovered || active) ? 238 : 178,
 		hovered || active);
 
 	tw = fs_art_measure_text(art, active ? FS_FONT_BOLD : FS_FONT_REGULAR, px_size, label);

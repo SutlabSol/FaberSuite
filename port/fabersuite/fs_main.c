@@ -386,18 +386,46 @@ static void compute_carousel_layout(float ax, float ay, float aw, float eff_h, f
 	C->chev_rx = ax + aw - C->chev_sz - 16.0f * s;
 }
 
+static const char *edition_mode_badge(int ed_idx)
+{
+	switch (ed_idx)
+	{
+	case FS_ED_XBOX:            return "XBOX 2001";
+	case FS_ED_FABERCE:         return "FORGE 0x4631";
+	case FS_ED_OPENFORGE:       return "MAP STUDIO";
+	case FS_ED_SPV3:            return "SPV3 NET v14";
+	case FS_ED_STUBBS:          return "STUBBS NET v12";
+	case FS_ED_OPENCE:          return "EXTERNAL";
+	case FS_ED_CONTENT_EVOLVED: return "EXTERNAL";
+	case FS_ED_CHUPATHINGY:     return "EXTERNAL";
+	default:                    return "SUITE";
+	}
+}
+
+static void cycle_launcher_theme(struct fs_app *app)
+{
+	char msg[96];
+	app->cfg.theme = (app->cfg.theme + 1) % FS_THEME_COUNT;
+	fs_art_set_theme(&app->art, app->cfg.theme);
+	fs_config_save(&app->cfg, app->toml_path);
+	snprintf(msg, sizeof(msg), "Theme switched to %s", fs_theme_display_name(app->cfg.theme));
+	show_toast(app, msg);
+}
+
 static void render_card_status_pill(struct fs_app *app, int ed_idx, float x, float y, float cs, unsigned char ar, unsigned char ag, unsigned char ab)
 {
+	const struct fs_theme_palette *T = fs_art_get_theme(&app->art);
 	const struct fs_edition_desc *ed = fs_editions_get(ed_idx);
 	const struct fs_edition_runtime *r = &app->rt[ed_idx];
 	int ready = (r->exe_present && r->data_ready);
 	const char *pill = ready ? "READY" : (!r->exe_present ? (ed->is_external ? "UNINSTALLED" : "MISSING EXE") : "SETUP MAPS");
-	unsigned char pr = ready ? 16 : 245;
-	unsigned char pg = ready ? 185 : 158;
-	unsigned char pb = ready ? 129 : 11;
-	if (ed->is_external && !r->exe_present) { pr = 148; pg = 163; pb = 184; }
+	unsigned char pr = ready ? 34 : 245;
+	unsigned char pg = ready ? 197 : 166;
+	unsigned char pb = ready ? 94 : 35;
+	if (ed->is_external && !r->exe_present) { pr = T->mut_r; pg = T->mut_g; pb = T->mut_b; }
 	if (r->update_available) { pill = "UPDATE READY"; pr = ar; pg = ag; pb = ab; }
-	fs_art_draw_pill(&app->art, x, y, 108.0f * cs, 22.0f * cs, pill, 10, 15, 25, 228, pr, pg, pb, 215, pr, pg, pb, 1, sc_px(10.0f, cs));
+	fs_art_draw_pill(&app->art, x, y, 108.0f * cs, 22.0f * cs, pill,
+		T->chrome_r, T->chrome_g, T->chrome_b, 230, pr, pg, pb, 215, pr, pg, pb, 1, sc_px(10.0f, cs));
 }
 
 static void card_cta_rect(float x, float y, float w, float h, SDL_FRect *out)
@@ -411,6 +439,7 @@ static void card_cta_rect(float x, float y, float w, float h, SDL_FRect *out)
 
 static void render_edition_card(struct fs_app *app, int vis_pos, float x, float y, float w, float h, int selected, int compact)
 {
+	const struct fs_theme_palette *T = fs_art_get_theme(&app->art);
 	int ed_idx = app->vis_indices[vis_pos];
 	const struct fs_edition_desc *ed = fs_editions_get(ed_idx);
 	const struct fs_edition_runtime *r = &app->rt[ed_idx];
@@ -419,46 +448,54 @@ static void render_edition_card(struct fs_app *app, int vis_pos, float x, float 
 	float cs = clampf_val(h / 260.0f, 0.88f, 1.65f);
 	int has_cta = (h >= 190.0f);
 	float title_y = has_cta ? (y + h - (compact ? 94.0f : 102.0f) * cs) : (y + h - 56.0f * cs);
-	float sub_y = title_y + (compact ? 22.0f : 27.0f) * cs;
-	float rad = 12.0f * cs;
+	float sub_y = title_y + (compact ? 23.0f : 27.0f) * cs;
+	float rad = 11.0f * cs;
 	int ready = (r->exe_present && r->data_ready);
+	const char *badge = edition_mode_badge(ed_idx);
+	float badge_w = 108.0f * cs;
+	float pulse = 0.82f + 0.18f * sinf((float)app->art.frame_tick * 0.05f);
 
 	fs_art_edition_accent(ed_idx, &ar, &ag, &ab);
-	fs_art_draw_shadow(&app->art, x, y, w, h, ((selected || hov) ? 14.0f : 9.0f) * cs, rad, (selected || hov) ? 155 : 95);
-	fs_art_draw_rounded_box(&app->art, x, y, w, h, rad, 9, 13, 22, 245);
+	fs_art_draw_shadow(&app->art, x, y, w, h, ((selected || hov) ? 14.0f : 9.0f) * cs, rad, (selected || hov) ? 160 : 95);
+	fs_art_draw_rounded_box(&app->art, x, y, w, h, rad, T->chrome_r, T->chrome_g, T->chrome_b, 245);
 
 	if (app->art.card_art[ed_idx])
 	{
 		fs_art_draw_cover_texture(&app->art, app->art.card_art[ed_idx],
 			x + 1.0f, y + 1.0f, w - 2.0f, h - 2.0f, rad - 1.0f,
-			255, 255, 255, (selected || hov) ? 255 : 230);
+			255, 255, 255, (selected || hov) ? 255 : 232);
 	}
 
-	/* Top vignette & deep bottom glass scrim for crystal-clear typography */
-	fs_art_draw_vgrad(&app->art, x + 2.0f, y + 2.0f, w - 4.0f, 52.0f * cs, 6, 10, 18, 150, 0);
-	fs_art_draw_vgrad(&app->art, x + 2.0f, y + h * 0.34f, w - 4.0f, h * 0.65f, 6, 10, 18, 12, 244);
+	/* Top vignette, subtle hologram scanlines, & deep bottom themed scrim */
+	fs_art_draw_vgrad(&app->art, x + 2.0f, y + 2.0f, w - 4.0f, 52.0f * cs, T->bg_r, T->bg_g, T->bg_b, 165, 0);
+	fs_art_draw_vgrad(&app->art, x + 2.0f, y + h * 0.34f, w - 4.0f, h * 0.65f, T->bg_r, T->bg_g, T->bg_b, 14, 246);
+	fs_art_draw_scanlines(&app->art, x + 2.0f, y + 4.0f, w - 4.0f, h - 8.0f, 4.0f, (selected || hov) ? 185 : 115);
 
 	if (selected || hov)
 	{
-		fs_art_draw_rounded_outline(&app->art, x - 2.0f, y - 2.0f, w + 4.0f, h + 4.0f, rad + 2.0f, ar, ag, ab, 72);
-		fs_art_draw_rounded_outline(&app->art, x - 1.0f, y - 1.0f, w + 2.0f, h + 2.0f, rad + 1.0f, ar, ag, ab, 130);
+		unsigned char br_r = selected ? T->pri_r : ar;
+		unsigned char br_g = selected ? T->pri_g : ag;
+		unsigned char br_b = selected ? T->pri_b : ab;
+		unsigned char ba = (unsigned char)(235.0f * pulse);
+		fs_art_draw_rounded_outline(&app->art, x - 2.0f, y - 2.0f, w + 4.0f, h + 4.0f, rad + 2.0f, ar, ag, ab, 78);
+		fs_art_draw_rounded_outline(&app->art, x - 1.0f, y - 1.0f, w + 2.0f, h + 2.0f, rad + 1.0f, br_r, br_g, br_b, 145);
+		fs_art_draw_visor_bar(&app->art, x + 16.0f * cs, y + 4.0f * cs, w - 32.0f * cs, 3.0f * cs, T->pri_r, T->pri_g, T->pri_b, ba);
+		fs_art_draw_ce_brackets(&app->art, x + 4.0f * cs, y + 4.0f * cs, w - 8.0f * cs, h - 8.0f * cs, 16.0f * cs, 2.5f * cs, T->sec_r, T->sec_g, T->sec_b, ba);
 	}
 	fs_art_draw_rounded_outline(&app->art, x, y, w, h, rad,
-		(selected || hov) ? ar : 64, (selected || hov) ? ag : 86, (selected || hov) ? ab : 118,
-		(selected || hov) ? 240 : 175);
+		(selected || hov) ? ar : T->border_r, (selected || hov) ? ag : T->border_g, (selected || hov) ? ab : T->border_b,
+		(selected || hov) ? 240 : 185);
 
 	render_card_status_pill(app, ed_idx, x + 12.0f * cs, y + 12.0f * cs, cs, ar, ag, ab);
-	if (ed->is_external)
-	{
-		float ew = 110.0f * cs;
-		fs_art_draw_pill(&app->art, x + w - ew - 12.0f * cs, y + 12.0f * cs, ew, 22.0f * cs, "EXTERNAL CLIENT",
-			12, 18, 28, 224, 148, 163, 184, 185, 210, 220, 232, 0, sc_px(10.0f, cs));
-	}
+	fs_art_draw_pill(&app->art, x + w - badge_w - 12.0f * cs, y + 12.0f * cs, badge_w, 22.0f * cs, badge,
+		T->chrome_r, T->chrome_g, T->chrome_b, 224,
+		ed->is_external ? T->mut_r : T->pri_r, ed->is_external ? T->mut_g : T->pri_g, ed->is_external ? T->mut_b : T->pri_b, 190,
+		T->sec_r, T->sec_g, T->sec_b, 1, sc_px(9.5f, cs));
 
-	fs_art_draw_text(&app->art, FS_FONT_BOLD, ed->title,
-		x + 16.0f * cs, title_y, sc_px(compact ? 15.0f : 19.0f, cs), 248, 251, 255, 255, w - 32.0f * cs);
+	fs_art_draw_text(&app->art, FS_FONT_HALO, ed->title,
+		x + 16.0f * cs, title_y, sc_px(compact ? 12.5f : 15.5f, cs), T->txt_r, T->txt_g, T->txt_b, 255, w - 32.0f * cs);
 	fs_art_draw_text(&app->art, FS_FONT_REGULAR, ed->subtitle,
-		x + 16.0f * cs, sub_y, sc_px(compact ? 11.0f : 13.0f, cs), 198, 212, 232, 255, w - 32.0f * cs);
+		x + 16.0f * cs, sub_y, sc_px(compact ? 11.0f : 13.0f, cs), T->mut_r, T->mut_g, T->mut_b, 255, w - 32.0f * cs);
 
 	if (has_cta)
 	{
@@ -471,6 +508,7 @@ static void render_edition_card(struct fs_app *app, int vis_pos, float x, float 
 
 static void render_hidden_editions_pill(struct fs_app *app, float ax, float ay, float aw, float ah, float s)
 {
+	const struct fs_theme_palette *T = fs_art_get_theme(&app->art);
 	int hidden = FS_EDITION_COUNT - app->vis_count;
 	SDL_FRect rc;
 	char msg[128];
@@ -479,7 +517,7 @@ static void render_hidden_editions_pill(struct fs_app *app, float ax, float ay, 
 	hidden_pill_rect(ax, ay, aw, ah, s, &rc);
 	hov = pt_in(app->mx, app->my, rc.x, rc.y, rc.w, rc.h);
 	snprintf(msg, sizeof(msg), "+ %d MORE EDITIONS (OPENFORGE & EXTERNAL)  -  OPEN CONTENT SETUP", hidden);
-	fs_art_pill_button(&app->art, rc.x, rc.y, rc.w, rc.h, msg, hov, 0, 56, 189, 248, sc_px(11.0f, s));
+	fs_art_pill_button(&app->art, rc.x, rc.y, rc.w, rc.h, msg, hov, 0, T->pri_r, T->pri_g, T->pri_b, sc_px(11.0f, s));
 }
 
 static void render_main_grid(struct fs_app *app, float ax, float ay, float aw, float ah, float s)
@@ -497,6 +535,7 @@ static void render_main_grid(struct fs_app *app, float ax, float ay, float aw, f
 
 static void render_main_vertical(struct fs_app *app, float ax, float ay, float aw, float ah, float s)
 {
+	const struct fs_theme_palette *T = fs_art_get_theme(&app->art);
 	float list_w = aw * 0.36f;
 	float det_x = ax + list_w + 22.0f * s;
 	float det_w = aw - list_w - 46.0f * s;
@@ -513,7 +552,9 @@ static void render_main_vertical(struct fs_app *app, float ax, float ay, float a
 		if (app->selected_vis >= app->vert_scroll + max_rows) app->vert_scroll = app->selected_vis - max_rows + 1;
 		if (app->vert_scroll < 0) app->vert_scroll = 0;
 	}
-	fs_art_draw_glass_panel(&app->art, list_x, ay + 18.0f * s, list_w - 16.0f * s, ah - 36.0f * s, 12.0f * s, 10, 15, 26, 228, 48, 66, 94, 180, 0);
+	fs_art_draw_glass_panel(&app->art, list_x, ay + 18.0f * s, list_w - 16.0f * s, ah - 36.0f * s, 12.0f * s,
+		T->chrome_r, T->chrome_g, T->chrome_b, 232, T->border_r, T->border_g, T->border_b, 195, 0);
+	fs_art_draw_ce_brackets(&app->art, list_x + 4.0f * s, ay + 22.0f * s, list_w - 24.0f * s, ah - 44.0f * s, 14.0f * s, 2.0f * s, T->pri_r, T->pri_g, T->pri_b, 140);
 	for (i = 0; i < app->vis_count; i++)
 	{
 		int ed_idx = app->vis_indices[i];
@@ -528,18 +569,18 @@ static void render_main_vertical(struct fs_app *app, float ax, float ay, float a
 		fs_art_edition_accent(ed_idx, &ar, &ag, &ab);
 		hov = pt_in(app->mx, app->my, list_x + 10.0f * s, ry, list_w - 36.0f * s, row_h);
 		fs_art_draw_glass_panel(&app->art, list_x + 10.0f * s, ry, list_w - 36.0f * s, row_h, 10.0f * s,
-			sel ? 24 : (hov ? 20 : 15), sel ? 35 : (hov ? 29 : 22), sel ? 54 : (hov ? 44 : 35), 240,
-			(sel || hov) ? ar : 48, (sel || hov) ? ag : 64, (sel || hov) ? ab : 88,
-			(sel || hov) ? 240 : 160, sel);
+			sel ? T->surf_r : T->panel_r, sel ? T->surf_g : T->panel_g, sel ? T->surf_b : T->panel_b, 240,
+			(sel || hov) ? ar : T->border_r, (sel || hov) ? ag : T->border_g, (sel || hov) ? ab : T->border_b,
+			(sel || hov) ? 240 : 170, sel);
 		if (app->art.card_art[ed_idx])
 		{
 			fs_art_draw_cover_texture(&app->art, app->art.card_art[ed_idx],
 				list_x + 17.0f * s, ry + 8.0f * s, 92.0f * s, 52.0f * s, 6.0f * s, 255, 255, 255, 255);
 		}
-		fs_art_draw_text(&app->art, FS_FONT_BOLD, ed->title,
-			list_x + 120.0f * s, ry + 11.0f * s, sc_px(14.0f, s), 244, 248, 255, 255, list_w - 168.0f * s);
+		fs_art_draw_text(&app->art, FS_FONT_HALO, ed->title,
+			list_x + 120.0f * s, ry + 11.0f * s, sc_px(12.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, list_w - 168.0f * s);
 		fs_art_draw_text(&app->art, FS_FONT_REGULAR, r->status_label,
-			list_x + 120.0f * s, ry + 34.0f * s, sc_px(12.0f, s), ar, ag, ab, 255, list_w - 168.0f * s);
+			list_x + 120.0f * s, ry + 35.0f * s, sc_px(12.0f, s), ar, ag, ab, 255, list_w - 168.0f * s);
 	}
 
 	/* Right detail panel */
@@ -555,25 +596,28 @@ static void render_main_vertical(struct fs_app *app, float ax, float ay, float a
 		int ready = (r->exe_present && r->data_ready);
 
 		fs_art_edition_accent(ed_idx, &ar, &ag, &ab);
-		fs_art_draw_glass_panel(&app->art, det_x, det_y, det_w, det_h, 14.0f * s, 11, 17, 29, 240, ar, ag, ab, 210, 1);
+		fs_art_draw_glass_panel(&app->art, det_x, det_y, det_w, det_h, 14.0f * s,
+			T->chrome_r, T->chrome_g, T->chrome_b, 240, T->pri_r, T->pri_g, T->pri_b, 215, 1);
+		fs_art_draw_ce_brackets(&app->art, det_x + 6.0f * s, det_y + 6.0f * s, det_w - 12.0f * s, det_h - 12.0f * s, 18.0f * s, 2.5f * s, T->sec_r, T->sec_g, T->sec_b, 190);
 		if (app->art.card_art[ed_idx])
 		{
 			fs_art_draw_cover_texture(&app->art, app->art.card_art[ed_idx], hero_rc.x, hero_rc.y, hero_rc.w, hero_rc.h, 10.0f * s, 255, 255, 255, 255);
-			fs_art_draw_vgrad(&app->art, hero_rc.x, hero_rc.y + hero_rc.h * 0.55f, hero_rc.w, hero_rc.h * 0.45f, 10, 15, 26, 0, 225);
-			fs_art_draw_rounded_outline(&app->art, hero_rc.x, hero_rc.y, hero_rc.w, hero_rc.h, 10.0f * s, ar, ag, ab, 140);
+			fs_art_draw_vgrad(&app->art, hero_rc.x, hero_rc.y + hero_rc.h * 0.55f, hero_rc.w, hero_rc.h * 0.45f, T->bg_r, T->bg_g, T->bg_b, 0, 225);
+			fs_art_draw_scanlines(&app->art, hero_rc.x, hero_rc.y, hero_rc.w, hero_rc.h, 4.0f, 150);
+			fs_art_draw_rounded_outline(&app->art, hero_rc.x, hero_rc.y, hero_rc.w, hero_rc.h, 10.0f * s, ar, ag, ab, 150);
 		}
 		render_card_status_pill(app, ed_idx, det_x + 30.0f * s, det_y + 30.0f * s, s, ar, ag, ab);
-		fs_art_draw_text(&app->art, FS_FONT_BOLD, ed->title,
-			det_x + 20.0f * s, hero_rc.y + hero_rc.h + 14.0f * s, sc_px(24.0f, s), 246, 250, 255, 255, det_w - 40.0f * s);
+		fs_art_draw_text(&app->art, FS_FONT_HALO, ed->title,
+			det_x + 20.0f * s, hero_rc.y + hero_rc.h + 14.0f * s, sc_px(20.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, det_w - 40.0f * s);
 		fs_art_draw_text(&app->art, FS_FONT_REGULAR, ed->subtitle,
-			det_x + 20.0f * s, hero_rc.y + hero_rc.h + 46.0f * s, sc_px(15.0f, s), 190, 204, 224, 255, det_w - 40.0f * s);
+			det_x + 20.0f * s, hero_rc.y + hero_rc.h + 46.0f * s, sc_px(15.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, det_w - 40.0f * s);
 		snprintf(meta, sizeof(meta), "Directory: %s\\%s   |   Version: %s   |   %s",
 			app->suite_root, ed->install_subdir,
 			r->installed_version[0] ? r->installed_version : FABERSUITE_VERSION_STRING,
 			ed->is_external ? "External Client (Zero Stat Scoring)"
 				: (ed_idx == FS_ED_XBOX ? "Display-Only Presence (Zero Stats)" : "FaberLive Telemetry Enabled"));
 		fs_art_draw_text(&app->art, FS_FONT_REGULAR, meta,
-			det_x + 20.0f * s, hero_rc.y + hero_rc.h + 74.0f * s, sc_px(13.0f, s), ar, ag, ab, 255, det_w - 40.0f * s);
+			det_x + 20.0f * s, hero_rc.y + hero_rc.h + 74.0f * s, sc_px(13.0f, s), T->sec_r, T->sec_g, T->sec_b, 255, det_w - 40.0f * s);
 		fs_art_button(&app->art, det_x + 20.0f * s, det_y + det_h - 58.0f * s, 240.0f * s, 40.0f * s,
 			ready ? "LAUNCH EDITION" : "OPEN CONTENT SETUP",
 			pt_in(app->mx, app->my, det_x + 20.0f * s, det_y + det_h - 58.0f * s, 240.0f * s, 40.0f * s), 1, ar, ag, ab, sc_px(14.0f, s));
@@ -582,6 +626,7 @@ static void render_main_vertical(struct fs_app *app, float ax, float ay, float a
 
 static void render_main_horizontal(struct fs_app *app, float ax, float ay, float aw, float ah, float s)
 {
+	const struct fs_theme_palette *T = fs_art_get_theme(&app->art);
 	float eff_h = (app->vis_count < FS_EDITION_COUNT) ? (ah - 48.0f * s) : ah;
 	struct fs_carousel_layout C;
 	SDL_Rect clip = { (int)ax, (int)ay, (int)aw, (int)ah };
@@ -597,9 +642,9 @@ static void render_main_horizontal(struct fs_app *app, float ax, float ay, float
 
 	/* Left / Right glass chevron pills */
 	fs_art_pill_button(&app->art, C.chev_lx, C.chev_ly, C.chev_sz, C.chev_sz, "<",
-		pt_in(app->mx, app->my, C.chev_lx, C.chev_ly, C.chev_sz, C.chev_sz), 0, 56, 189, 248, sc_px(18.0f, s));
+		pt_in(app->mx, app->my, C.chev_lx, C.chev_ly, C.chev_sz, C.chev_sz), 0, T->pri_r, T->pri_g, T->pri_b, sc_px(18.0f, s));
 	fs_art_pill_button(&app->art, C.chev_rx, C.chev_ly, C.chev_sz, C.chev_sz, ">",
-		pt_in(app->mx, app->my, C.chev_rx, C.chev_ly, C.chev_sz, C.chev_sz), 0, 56, 189, 248, sc_px(18.0f, s));
+		pt_in(app->mx, app->my, C.chev_rx, C.chev_ly, C.chev_sz, C.chev_sz), 0, T->pri_r, T->pri_g, T->pri_b, sc_px(18.0f, s));
 	SDL_SetRenderClipRect(app->renderer, NULL);
 
 	/* Capsule pagination indicators */
@@ -631,17 +676,19 @@ static void render_main_horizontal(struct fs_app *app, float ax, float ay, float
 
 static void render_credits_modal(struct fs_app *app, float x, float y, float w, float h, float s)
 {
+	const struct fs_theme_palette *T = fs_art_get_theme(&app->art);
 	int tcount = fs_credits_tab_count();
 	int ecount;
 	int i;
 	float pad = 20.0f * s;
 	float tw;
 
-	fs_art_draw_glass_panel(&app->art, x, y, w, h, 14.0f * s, 9, 13, 24, 246, 245, 166, 35, 190, 1);
-	fs_art_draw_text(&app->art, FS_FONT_BOLD, "FABERSUITE CREDITS & UPSTREAM ATTRIBUTION",
-		x + pad, y + 14.0f * s, sc_px(20.0f, s), 245, 166, 35, 255, w - 220.0f * s);
+	fs_art_draw_glass_panel(&app->art, x, y, w, h, 14.0f * s, T->chrome_r, T->chrome_g, T->chrome_b, 246, T->pri_r, T->pri_g, T->pri_b, 205, 1);
+	fs_art_draw_ce_brackets(&app->art, x + 6.0f * s, y + 6.0f * s, w - 12.0f * s, h - 12.0f * s, 18.0f * s, 2.0f * s, T->sec_r, T->sec_g, T->sec_b, 180);
+	fs_art_draw_text(&app->art, FS_FONT_HALO, "FABERSUITE CREDITS & ATTRIBUTION",
+		x + pad, y + 14.0f * s, sc_px(17.5f, s), T->pri_r, T->pri_g, T->pri_b, 255, w - 220.0f * s);
 	fs_art_pill_button(&app->art, x + w - pad - 116.0f * s, y + 13.0f * s, 116.0f * s, 28.0f * s, "CLOSE [ESC]",
-		pt_in(app->mx, app->my, x + w - pad - 116.0f * s, y + 13.0f * s, 116.0f * s, 28.0f * s), 0, 245, 166, 35, sc_px(11.0f, s));
+		pt_in(app->mx, app->my, x + w - pad - 116.0f * s, y + 13.0f * s, 116.0f * s, 28.0f * s), 0, T->pri_r, T->pri_g, T->pri_b, sc_px(11.0f, s));
 
 	tw = (w - pad * 2.0f - (float)(tcount - 1) * (8.0f * s)) / (float)(tcount > 0 ? tcount : 1);
 	for (i = 0; i < tcount; i++)
@@ -649,7 +696,7 @@ static void render_credits_modal(struct fs_app *app, float x, float y, float w, 
 		float tx = x + pad + (float)i * (tw + 8.0f * s);
 		fs_art_pill_button(&app->art, tx, y + 52.0f * s, tw, 32.0f * s, fs_credits_tab_title(i),
 			pt_in(app->mx, app->my, tx, y + 52.0f * s, tw, 32.0f * s),
-			i == app->credits.tab, 245, 166, 35, sc_px(12.0f, s));
+			i == app->credits.tab, T->pri_r, T->pri_g, T->pri_b, sc_px(12.0f, s));
 	}
 
 	ecount = fs_credits_entry_count(app->credits.tab);
@@ -669,72 +716,90 @@ static void render_credits_modal(struct fs_app *app, float x, float y, float w, 
 			float cw = w - pad * 2.0f;
 			char line2[256];
 			if (!ce) continue;
-			fs_art_draw_glass_panel(&app->art, x + pad, cy, cw, card_h, 10.0f * s, 14, 20, 34, 236, 52, 72, 104, 190, 0);
+			fs_art_draw_glass_panel(&app->art, x + pad, cy, cw, card_h, 10.0f * s,
+				T->panel_r, T->panel_g, T->panel_b, 236, T->border_r, T->border_g, T->border_b, 190, 0);
 			fs_art_draw_text(&app->art, FS_FONT_BOLD, ce->component,
-				x + pad + 12.0f * s, cy + 8.0f * s, sc_px(15.0f, s), 244, 248, 255, 255, cw - 240.0f * s);
+				x + pad + 12.0f * s, cy + 8.0f * s, sc_px(15.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, cw - 240.0f * s);
 			fs_art_draw_pill(&app->art, x + pad + cw - 196.0f * s, cy + 8.0f * s, 184.0f * s, 22.0f * s, ce->license,
-				12, 18, 28, 228, 56, 189, 248, 175, 125, 211, 252, 1, sc_px(11.0f, s));
+				T->chrome_r, T->chrome_g, T->chrome_b, 228, T->pri_r, T->pri_g, T->pri_b, 185, T->sec_r, T->sec_g, T->sec_b, 1, sc_px(11.0f, s));
 			snprintf(line2, sizeof(line2), "Chain: %s  |  Author: %s", ce->chain, ce->author);
 			fs_art_draw_text(&app->art, FS_FONT_REGULAR, line2,
-				x + pad + 12.0f * s, cy + 32.0f * s, sc_px(12.0f, s), 245, 166, 35, 255, cw - 24.0f * s);
+				x + pad + 12.0f * s, cy + 32.0f * s, sc_px(12.0f, s), T->sec_r, T->sec_g, T->sec_b, 255, cw - 24.0f * s);
 			fs_art_draw_text(&app->art, FS_FONT_REGULAR, ce->notes,
-				x + pad + 12.0f * s, cy + 53.0f * s, sc_px(12.0f, s), 182, 196, 216, 255, cw - 134.0f * s);
+				x + pad + 12.0f * s, cy + 53.0f * s, sc_px(12.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, cw - 134.0f * s);
 			if (ce->url && ce->url[0])
 				fs_art_pill_button(&app->art, x + pad + cw - 110.0f * s, cy + 44.0f * s, 98.0f * s, 28.0f * s, "COPY URL",
-					pt_in(app->mx, app->my, x + pad + cw - 110.0f * s, cy + 44.0f * s, 98.0f * s, 28.0f * s), 0, 56, 189, 248, sc_px(11.0f, s));
+					pt_in(app->mx, app->my, x + pad + cw - 110.0f * s, cy + 44.0f * s, 98.0f * s, 28.0f * s), 0, T->pri_r, T->pri_g, T->pri_b, sc_px(11.0f, s));
 		}
 	}
 }
 
 static void render_frame(struct fs_app *app)
 {
+	const struct fs_theme_palette *T = fs_art_get_theme(&app->art);
 	float w = (float)app->win_w;
 	float h = (float)app->win_h;
 	struct fs_chrome_metrics M;
-	char maps_hint[640];
+	char maps_hint[640], theme_lbl[48];
+	float th_w;
+	int ready_maps;
 
 	compute_chrome_metrics(w, h, &M);
 	fs_art_begin_frame(&app->art);
-	SDL_SetRenderDrawColor(app->renderer, 6, 10, 18, 255);
+	SDL_SetRenderDrawColor(app->renderer, T->bg_r, T->bg_g, T->bg_b, 255);
 	SDL_RenderClear(app->renderer);
 
 	if (app->art.bg_tex)
-		fs_art_draw_cover_texture(&app->art, app->art.bg_tex, 0.0f, 0.0f, w, h, 0.0f, 255, 255, 255, 255);
+		fs_art_draw_cover_texture(&app->art, app->art.bg_tex, 0.0f, 0.0f, w, h, 0.0f, 255, 255, 255, 240);
 
-	/* Ambient subtle selected-edition backdrop wash + dark vignette */
+	/* Ambient subtle selected-edition backdrop wash + themed Halo CE atmospheric grading & scanlines */
 	if (app->selected_vis >= 0 && app->selected_vis < app->vis_count)
 	{
 		int sel_ed = app->vis_indices[app->selected_vis];
 		if (app->art.card_art[sel_ed])
-			fs_art_draw_cover_texture(&app->art, app->art.card_art[sel_ed], 0.0f, 0.0f, w, h, 0.0f, 255, 255, 255, 34);
+			fs_art_draw_cover_texture(&app->art, app->art.card_art[sel_ed], 0.0f, 0.0f, w, h, 0.0f, 255, 255, 255, 30);
 	}
-	fs_art_draw_vgrad(&app->art, 0.0f, 0.0f, w, h * 0.45f, 5, 9, 17, 170, 35);
-	fs_art_draw_vgrad(&app->art, 0.0f, h * 0.45f, w, h * 0.55f, 5, 9, 17, 35, 200);
+	fs_art_fill_rect(app->renderer, 0.0f, 0.0f, w, h, T->bg_r, T->bg_g, T->bg_b, 108);
+	fs_art_draw_vgrad(&app->art, 0.0f, 0.0f, w, h * 0.48f, T->bg_r, T->bg_g, T->bg_b, T->wash_top_a, 35);
+	fs_art_draw_vgrad(&app->art, 0.0f, h * 0.48f, w, h * 0.52f, T->bg_r, T->bg_g, T->bg_b, 35, T->wash_bot_a);
+	fs_art_draw_scanlines(&app->art, 0.0f, 0.0f, w, h, 4.0f, 130);
 
-	/* Frosted Glass Top Bar */
-	fs_art_fill_rect(app->renderer, 0.0f, 0.0f, w, M.top_h, 8, 13, 24, 234);
-	fs_art_fill_rect(app->renderer, 0.0f, M.top_h - 1.0f, w, 1.0f, 56, 189, 248, 125);
-	fs_art_draw_vgrad(&app->art, 0.0f, M.top_h, w, 12.0f * M.s, 0, 0, 0, 110, 0);
-	fs_art_draw_text(&app->art, FS_FONT_BOLD, "FABERSUITE",
-		20.0f * M.s, 11.0f * M.s, sc_px(22.0f, M.s), 248, 251, 255, 255, 165.0f * M.s);
-	fs_art_draw_pill(&app->art, 164.0f * M.s, 14.0f * M.s, 64.0f * M.s, 20.0f * M.s, "v" FABERSUITE_VERSION_STRING,
-		18, 32, 52, 235, 245, 166, 35, 210, 250, 190, 75, 1, sc_px(10.0f, M.s));
-	fs_art_draw_text(&app->art, FS_FONT_REGULAR, "MULTI-EDITION HUB  //  UNIFIED LAUNCHER",
-		20.0f * M.s, 40.0f * M.s, sc_px(11.0f, M.s), 165, 184, 210, 255, 280.0f * M.s);
+	/* Halo CE Frosted Glass Top Bar */
+	fs_art_fill_rect(app->renderer, 0.0f, 0.0f, w, M.top_h, T->chrome_r, T->chrome_g, T->chrome_b, 236);
+	fs_art_draw_scanlines(&app->art, 0.0f, 0.0f, w, M.top_h, 3.0f, 180);
+	fs_art_fill_rect(app->renderer, 0.0f, M.top_h - 2.0f, w, 2.0f, T->pri_r, T->pri_g, T->pri_b, 165);
+	fs_art_fill_rect(app->renderer, 0.0f, M.top_h - 5.0f, w * 0.42f, 1.0f, T->sec_r, T->sec_g, T->sec_b, 110);
+	fs_art_draw_vgrad(&app->art, 0.0f, M.top_h, w, 14.0f * M.s, 0, 0, 0, 120, 0);
+
+	/* Geometric Halo Ring Emblem + OpenCE Display Title */
+	fs_art_draw_ring_emblem(&app->art, 30.0f * M.s, M.top_h * 0.5f, 15.0f * M.s,
+		T->pri_r, T->pri_g, T->pri_b, T->sec_r, T->sec_g, T->sec_b);
+	{
+		int brand_px = sc_px(16.5f, M.s);
+		float brand_w = (float)fs_art_measure_text(&app->art, FS_FONT_HALO, brand_px, "FABERSUITE");
+		float ver_x = 54.0f * M.s + brand_w + 12.0f * M.s;
+		fs_art_draw_text(&app->art, FS_FONT_HALO, "FABERSUITE",
+			54.0f * M.s, 12.0f * M.s, brand_px, T->txt_r, T->txt_g, T->txt_b, 255, brand_w + 16.0f * M.s);
+		fs_art_draw_pill(&app->art, ver_x, 14.0f * M.s, 64.0f * M.s, 20.0f * M.s, "v" FABERSUITE_VERSION_STRING,
+			T->panel_r, T->panel_g, T->panel_b, 235, T->pri_r, T->pri_g, T->pri_b, 220, T->sec_r, T->sec_g, T->sec_b, 1, sc_px(10.0f, M.s));
+	}
+	fs_art_draw_text(&app->art, FS_FONT_REGULAR, "HALO CE SUITE  //  UNSC LAUNCHPAD",
+		54.0f * M.s, 40.0f * M.s, sc_px(11.0f, M.s), T->mut_r, T->mut_g, T->mut_b, 255, 320.0f * M.s);
 
 	/* Center Segmented Glass Layout Switcher */
 	{
 		const char *lbl[3] = { "GRID", "VERTICAL", "CAROUSEL" };
 		float pgap = floorf(4.0f * M.s);
 		int i;
-		fs_art_draw_glass_panel(&app->art, M.sw_x, M.sw_y, M.sw_w, M.sw_h, 11.0f * M.s, 11, 17, 30, 235, 48, 68, 98, 190, 0);
+		fs_art_draw_glass_panel(&app->art, M.sw_x, M.sw_y, M.sw_w, M.sw_h, 11.0f * M.s,
+			T->panel_r, T->panel_g, T->panel_b, 235, T->border_r, T->border_g, T->border_b, 195, 0);
 		for (i = 0; i < 3; i++)
 		{
 			float bx = M.sw_x + floorf(6.0f * M.s) + (float)i * (M.sw_btn_w + pgap);
 			float by = M.sw_y + floorf(5.0f * M.s);
 			fs_art_button(&app->art, bx, by, M.sw_btn_w, M.sw_btn_h, lbl[i],
 				pt_in(app->mx, app->my, bx, by, M.sw_btn_w, M.sw_btn_h),
-				app->cfg.layout == i, 56, 189, 248, sc_px(12.0f, M.s));
+				app->cfg.layout == i, T->pri_r, T->pri_g, T->pri_b, sc_px(12.0f, M.s));
 		}
 	}
 
@@ -744,13 +809,13 @@ static void render_frame(struct fs_app *app)
 		int apx = sc_px(11.0f, M.s);
 		snprintf(live_lbl, sizeof(live_lbl), "[F10] LIVE (%d)", app->live.online_count);
 		fs_art_pill_button(&app->art, M.btn_live.x, M.btn_live.y, M.btn_live.w, M.btn_live.h, live_lbl,
-			pt_in(app->mx, app->my, M.btn_live.x, M.btn_live.y, M.btn_live.w, M.btn_live.h), app->screen == FS_SCREEN_LIVE, 56, 189, 248, apx);
+			pt_in(app->mx, app->my, M.btn_live.x, M.btn_live.y, M.btn_live.w, M.btn_live.h), app->screen == FS_SCREEN_LIVE, T->pri_r, T->pri_g, T->pri_b, apx);
 		fs_art_pill_button(&app->art, M.btn_guide.x, M.btn_guide.y, M.btn_guide.w, M.btn_guide.h, "[F1] GUIDE",
-			pt_in(app->mx, app->my, M.btn_guide.x, M.btn_guide.y, M.btn_guide.w, M.btn_guide.h), fs_faberlive_guide_is_open(), 245, 166, 35, apx);
+			pt_in(app->mx, app->my, M.btn_guide.x, M.btn_guide.y, M.btn_guide.w, M.btn_guide.h), fs_faberlive_guide_is_open(), T->sec_r, T->sec_g, T->sec_b, apx);
 		fs_art_pill_button(&app->art, M.btn_setup.x, M.btn_setup.y, M.btn_setup.w, M.btn_setup.h, "CONTENT SETUP",
 			pt_in(app->mx, app->my, M.btn_setup.x, M.btn_setup.y, M.btn_setup.w, M.btn_setup.h), app->screen == FS_SCREEN_SETUP, 34, 197, 94, apx);
 		fs_art_pill_button(&app->art, M.btn_credits.x, M.btn_credits.y, M.btn_credits.w, M.btn_credits.h, "CREDITS",
-			pt_in(app->mx, app->my, M.btn_credits.x, M.btn_credits.y, M.btn_credits.w, M.btn_credits.h), app->screen == FS_SCREEN_CREDITS, 245, 166, 35, apx);
+			pt_in(app->mx, app->my, M.btn_credits.x, M.btn_credits.y, M.btn_credits.w, M.btn_credits.h), app->screen == FS_SCREEN_CREDITS, T->sec_r, T->sec_g, T->sec_b, apx);
 	}
 
 	/* Main body */
@@ -764,37 +829,47 @@ static void render_frame(struct fs_app *app)
 	/* Drawers & Modals */
 	if (app->screen == FS_SCREEN_LIVE)
 	{
-		fs_art_fill_rect(app->renderer, 0.0f, M.top_h, w, M.body_h, 4, 7, 14, 178);
+		fs_art_fill_rect(app->renderer, 0.0f, M.top_h, w, M.body_h, T->bg_r, T->bg_g, T->bg_b, 178);
 		fs_live_ui_render(&app->art, &app->live_ui, &app->live, &app->cfg, app->rt, &app->setup,
 			M.live_modal.x, M.live_modal.y, M.live_modal.w, M.live_modal.h, app->mx, app->my);
 	}
 	if (app->screen == FS_SCREEN_SETUP)
 	{
-		fs_art_fill_rect(app->renderer, 0.0f, M.top_h, w, M.body_h, 4, 7, 14, 165);
+		fs_art_fill_rect(app->renderer, 0.0f, M.top_h, w, M.body_h, T->bg_r, T->bg_g, T->bg_b, 168);
 		fs_setup_render(&app->art, &app->setup, M.setup_modal.x, M.setup_modal.y, M.setup_modal.w, M.setup_modal.h,
 			app->mx, app->my, app->suite_root, &app->cfg, app->rt);
 	}
 	if (app->screen == FS_SCREEN_CREDITS)
 	{
-		fs_art_fill_rect(app->renderer, 0.0f, M.top_h, w, M.body_h, 4, 7, 14, 165);
+		fs_art_fill_rect(app->renderer, 0.0f, M.top_h, w, M.body_h, T->bg_r, T->bg_g, T->bg_b, 168);
 		render_credits_modal(app, M.credits_modal.x, M.credits_modal.y, M.credits_modal.w, M.credits_modal.h, M.s);
 	}
 
-	/* Bottom Bar */
-	fs_art_fill_rect(app->renderer, 0.0f, h - M.bot_h, w, M.bot_h, 8, 13, 24, 240);
-	fs_art_fill_rect(app->renderer, 0.0f, h - M.bot_h, w, 1.0f, 56, 189, 248, 85);
-	snprintf(maps_hint, sizeof(maps_hint), "Shared GAME MAPS: %s\\%s   |   Visible Editions: %d/%d   |   [TAB] Layout   [ENTER] Launch",
+	/* Halo CE Bottom Tactical Strip */
+	fs_art_fill_rect(app->renderer, 0.0f, h - M.bot_h, w, M.bot_h, T->chrome_r, T->chrome_g, T->chrome_b, 242);
+	fs_art_draw_scanlines(&app->art, 0.0f, h - M.bot_h, w, M.bot_h, 3.0f, 160);
+	fs_art_fill_rect(app->renderer, 0.0f, h - M.bot_h, w, 2.0f, T->pri_r, T->pri_g, T->pri_b, 130);
+	ready_maps = app->rt[FS_ED_FABERCE].data_ready;
+	fs_art_draw_rounded_box(&app->art, 16.0f * M.s, h - M.bot_h + 13.0f * M.s, 10.0f * M.s, 10.0f * M.s, 5.0f * M.s,
+		ready_maps ? 34 : 245, ready_maps ? 197 : 166, ready_maps ? 94 : 35, 255);
+	snprintf(maps_hint, sizeof(maps_hint), "GAME MAPS: %s\\%s   |   Visible: %d/%d   |   [TAB] Layout   [T] Theme   [ENTER] Launch",
 		app->suite_root, app->cfg.maps_dir, app->vis_count, FS_EDITION_COUNT);
+	th_w = floorf(178.0f * M.s);
 	fs_art_draw_text(&app->art, FS_FONT_REGULAR, maps_hint,
-		18.0f * M.s, h - M.bot_h + 9.0f * M.s, sc_px(12.0f, M.s), 162, 178, 200, 255, w - 380.0f * M.s);
+		34.0f * M.s, h - M.bot_h + 9.0f * M.s, sc_px(12.0f, M.s), T->mut_r, T->mut_g, T->mut_b, 255, w - th_w - 60.0f * M.s);
+
+	snprintf(theme_lbl, sizeof(theme_lbl), "[T] THEME: %s", T->short_name);
+	fs_art_pill_button(&app->art, w - th_w - 14.0f * M.s, h - M.bot_h + 5.0f * M.s, th_w, 26.0f * M.s, theme_lbl,
+		pt_in(app->mx, app->my, w - th_w - 14.0f * M.s, h - M.bot_h + 5.0f * M.s, th_w, 26.0f * M.s),
+		0, T->pri_r, T->pri_g, T->pri_b, sc_px(10.5f, M.s));
 
 	if (app->toast[0])
 	{
 #ifdef _WIN32
 		if (GetTickCount() <= app->toast_until_ms)
 #endif
-		fs_art_draw_pill(&app->art, w - 420.0f * M.s, h - M.bot_h + 5.0f * M.s, 404.0f * M.s, 26.0f * M.s, app->toast,
-			16, 24, 40, 238, 245, 166, 35, 200, 250, 190, 75, 1, sc_px(11.0f, M.s));
+		fs_art_draw_pill(&app->art, w - th_w - 430.0f * M.s, h - M.bot_h + 5.0f * M.s, 404.0f * M.s, 26.0f * M.s, app->toast,
+			T->panel_r, T->panel_g, T->panel_b, 242, T->sec_r, T->sec_g, T->sec_b, 210, T->sec_r, T->sec_g, T->sec_b, 1, sc_px(11.0f, M.s));
 	}
 
 	SDL_RenderPresent(app->renderer);
@@ -863,6 +938,12 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 		}
 	}
 
+	if (pt_in(mx, my, w - floorf(178.0f * M.s) - 14.0f * M.s, h - M.bot_h + 5.0f * M.s, floorf(178.0f * M.s), 26.0f * M.s))
+	{
+		cycle_launcher_theme(app);
+		return;
+	}
+
 	if (app->screen == FS_SCREEN_SETUP)
 	{
 		float sx = M.setup_modal.x, sy = M.setup_modal.y, sw = M.setup_modal.w, sh = M.setup_modal.h;
@@ -876,6 +957,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 		if (fs_setup_handle_click(&app->setup, mx, my, sx, sy, sw, sh,
 			app->suite_root, app->toml_path, &app->cfg, app->rt))
 		{
+			fs_art_set_theme(&app->art, app->cfg.theme);
 			rebuild_visible_list(app);
 		}
 		return;
@@ -1045,7 +1127,7 @@ int main(int argc, char **argv)
 {
 	struct fs_app *app;
 	const char *dump_path = NULL;
-	int cli_layout = -1, cli_screen = -1, cli_show_all = 0, cli_open_social = 0, cli_live_blade = 0;
+	int cli_layout = -1, cli_theme = -1, cli_screen = -1, cli_show_all = 0, cli_open_social = 0, cli_live_blade = 0;
 	int init_w = 1280, init_h = 720;
 	int i, running = 1;
 	SDL_Event ev;
@@ -1083,6 +1165,7 @@ int main(int argc, char **argv)
 			}
 		}
 		else if (strcmp(argv[i], "--layout") == 0 && i + 1 < argc) cli_layout = fs_layout_from_string(argv[++i]);
+		else if (strcmp(argv[i], "--theme") == 0 && i + 1 < argc) cli_theme = fs_theme_from_string(argv[++i]);
 		else if (strcmp(argv[i], "--screen") == 0 && i + 1 < argc)
 		{
 			const char *sc = argv[++i];
@@ -1121,6 +1204,7 @@ int main(int argc, char **argv)
 	fs_live_ui_init(&app->live_ui);
 
 	if (cli_layout >= 0) app->cfg.layout = cli_layout;
+	if (cli_theme >= 0) app->cfg.theme = cli_theme;
 	if (cli_screen >= 0) app->screen = cli_screen;
 	if (cli_open_social)
 	{
@@ -1157,6 +1241,7 @@ int main(int argc, char **argv)
 	}
 
 	fs_art_init(&app->art, app->renderer, app->suite_root);
+	fs_art_set_theme(&app->art, app->cfg.theme);
 	fs_editions_refresh_status(app->suite_root, &app->cfg, app->rt);
 	fs_setup_refresh_counts(&app->setup, app->suite_root, &app->cfg);
 	rebuild_visible_list(app);
@@ -1285,6 +1370,10 @@ int main(int argc, char **argv)
 				{
 					app->cfg.layout = (app->cfg.layout + 1) % 3;
 					fs_config_save(&app->cfg, app->toml_path);
+				}
+				else if (k == SDLK_T && !(app->screen == FS_SCREEN_LIVE && fs_live_ui_text_active(&app->live_ui)))
+				{
+					cycle_launcher_theme(app);
 				}
 				else if (k == SDLK_BACKSPACE && app->screen == FS_SCREEN_LIVE)
 				{

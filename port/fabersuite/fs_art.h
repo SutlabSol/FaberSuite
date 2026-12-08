@@ -3,6 +3,7 @@
 
 #include <SDL3/SDL.h>
 #include "fs_editions.h"
+#include "fs_config.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -11,10 +12,28 @@ extern "C" {
 enum fs_font_id
 {
 	FS_FONT_REGULAR = 0,
-	FS_FONT_BOLD = 1
+	FS_FONT_BOLD = 1,
+	FS_FONT_HALO = 2
 };
 
-#define FS_TEXT_CACHE_CAP 384
+struct fs_theme_palette
+{
+	const char *name;
+	const char *short_name;
+	unsigned char bg_r, bg_g, bg_b;             /* window clear & atmospheric wash */
+	unsigned char chrome_r, chrome_g, chrome_b; /* top/bottom bar & main modal dark glass */
+	unsigned char panel_r, panel_g, panel_b;    /* sub-panel / card scrim dark glass */
+	unsigned char surf_r, surf_g, surf_b;       /* nested row / input surface */
+	unsigned char border_r, border_g, border_b; /* idle border */
+	unsigned char pri_r, pri_g, pri_b;          /* primary accent (Halo CE ice blue, etc.) */
+	unsigned char sec_r, sec_g, sec_b;          /* secondary accent (pale cyan / visor gold) */
+	unsigned char txt_r, txt_g, txt_b;          /* primary text */
+	unsigned char mut_r, mut_g, mut_b;          /* muted/subtitle text */
+	unsigned char scan_alpha;                   /* subtle hologram scanline intensity (10..22) */
+	unsigned char wash_top_a, wash_bot_a;       /* backdrop atmospheric vignette/tint */
+};
+
+#define FS_TEXT_CACHE_CAP 512
 
 struct fs_text_cache_entry
 {
@@ -31,10 +50,13 @@ struct fs_text_cache_entry
 struct fs_art_ctx
 {
 	SDL_Renderer *renderer;
-	unsigned char *font_buf[2];
-	size_t font_sz[2];
-	void *font_info[2]; /* stbtt_fontinfo* */
-	int font_ready[2];
+	unsigned char *font_buf[3];
+	size_t font_sz[3];
+	void *font_info[3]; /* stbtt_fontinfo* */
+	int font_ready[3];
+
+	int theme_id;
+	struct fs_theme_palette theme;
 
 	SDL_Texture *bg_tex;
 	SDL_Texture *card_art[FS_EDITION_COUNT];
@@ -48,6 +70,9 @@ struct fs_art_ctx
 };
 
 int fs_art_init(struct fs_art_ctx *art, SDL_Renderer *renderer, const char *suite_root);
+void fs_art_set_theme(struct fs_art_ctx *art, int theme_id);
+const struct fs_theme_palette *fs_art_get_theme(const struct fs_art_ctx *art);
+const struct fs_theme_palette *fs_art_theme_palette_by_id(int theme_id);
 void fs_art_shutdown(struct fs_art_ctx *art);
 void fs_art_begin_frame(struct fs_art_ctx *art);
 
@@ -89,6 +114,24 @@ void fs_art_draw_vgrad(
 	float x, float y, float w, float h,
 	unsigned char r, unsigned char g, unsigned char b,
 	unsigned char a_top, unsigned char a_bot);
+void fs_art_draw_scanlines(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	float step, unsigned char alpha_scale);
+void fs_art_draw_ce_brackets(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	float arm, float thick,
+	unsigned char r, unsigned char g, unsigned char b, unsigned char a);
+void fs_art_draw_visor_bar(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	unsigned char r, unsigned char g, unsigned char b, unsigned char a);
+void fs_art_draw_ring_emblem(
+	struct fs_art_ctx *art,
+	float cx, float cy, float radius,
+	unsigned char r, unsigned char g, unsigned char b,
+	unsigned char sec_r, unsigned char sec_g, unsigned char sec_b);
 void fs_art_draw_cover_texture(
 	struct fs_art_ctx *art,
 	SDL_Texture *tex,

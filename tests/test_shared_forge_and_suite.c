@@ -288,15 +288,19 @@ int main(void)
 	printf("[PASS] Network version isolation constants distinct (OpenCE=44, SPV3=14, Forge=0x4631, Stubbs=12)\n");
 
 	/* Version comparisons */
-	assert(fs_version_compare("2.28.0", "2.27.4", FS_VER_SEMVER) > 0);
+	assert(fs_version_compare("2.29.0", "2.28.0", FS_VER_SEMVER) > 0);
 	assert(fs_version_compare("build-500", "build-499", FS_VER_BUILD_NUM) > 0);
 	assert(fs_version_compare("v0.9.2c", "v0.9.2b", FS_VER_SEMVER_LETTER) > 0);
 	assert(fs_version_compare("v0.9.2b", "v0.9.2b", FS_VER_SEMVER_LETTER) == 0);
 	printf("[PASS] Multi-scheme version comparator (SemVer, build-N, vX.Y.Z[a-z])\n");
 
-	/* Config defaults: 4 suite editions visible by default (Original Xbox, FaberCE, SPV3, Stubbs), GAME MAPS default */
+	/* Config defaults: Halo CE theme, 4 suite editions visible by default, GAME MAPS default */
 	struct fs_config cfg;
 	fs_config_set_defaults(&cfg);
+	assert(cfg.theme == FS_THEME_HALO_CE);
+	assert(fs_theme_from_string(fs_theme_to_string(FS_THEME_UNSC)) == FS_THEME_UNSC);
+	assert(fs_theme_from_string(fs_theme_to_string(FS_THEME_COVENANT)) == FS_THEME_COVENANT);
+	assert(fs_theme_from_string(fs_theme_to_string(FS_THEME_CARTOGRAPHER)) == FS_THEME_CARTOGRAPHER);
 	assert(strcmp(cfg.maps_dir, "GAME MAPS") == 0);
 	int vis_count = 0;
 	for (int i = 0; i < FS_EDITION_COUNT; i++)

@@ -649,6 +649,7 @@ void fs_live_ui_render(
 	float mx, float my)
 {
 	struct blade_layout L;
+	const struct fs_theme_palette *T = fs_art_get_theme(art);
 	int i;
 	const struct blade_desc *act;
 	(void)cfg;
@@ -667,35 +668,47 @@ void fs_live_ui_render(
 		if (i == ui->active_blade) continue;
 		hov = pt_in(mx, my, rc->x, rc->y, rc->w, rc->h);
 		fs_art_draw_glass_panel(art, rc->x, rc->y, rc->w, rc->h, 12.0f * L.s,
-			10, 15, 28, hov ? 244 : 226,
-			bd->r, bd->g, bd->b, hov ? 235 : 155, hov);
+			T->chrome_r, T->chrome_g, T->chrome_b, hov ? 244 : 228,
+			bd->r, bd->g, bd->b, hov ? 235 : 160, hov);
 		fs_art_draw_rounded_box(art, rc->x + floorf(4.0f * L.s), rc->y + floorf(14.0f * L.s),
 			floorf(4.0f * L.s), rc->h - floorf(28.0f * L.s), 2.0f * L.s, bd->r, bd->g, bd->b, 230);
 		snprintf(num_str, sizeof(num_str), "%d", i + 1);
-		fs_art_draw_text(art, FS_FONT_BOLD, num_str,
-			rc->x + floorf(20.0f * L.s), rc->y + floorf(18.0f * L.s), lu_px(16.0f, L.s), bd->r, bd->g, bd->b, 255, rc->w - 16.0f * L.s);
+		fs_art_draw_text(art, FS_FONT_HALO, num_str,
+			rc->x + floorf(19.0f * L.s), rc->y + floorf(18.0f * L.s), lu_px(15.0f, L.s), bd->r, bd->g, bd->b, 255, rc->w - 16.0f * L.s);
 		fs_art_draw_text(art, FS_FONT_BOLD, bd->tag3,
 			rc->x + floorf(12.0f * L.s), rc->y + rc->h * 0.5f - floorf(8.0f * L.s), lu_px(13.0f, L.s),
-			hov ? 255 : 210, hov ? 255 : 222, hov ? 255 : 238, 255, rc->w - 12.0f * L.s);
+			hov ? 255 : T->txt_r, hov ? 255 : T->txt_g, hov ? 255 : T->txt_b, 255, rc->w - 12.0f * L.s);
 	}
 
 	/* 2. Active Central Blade Frame */
 	fs_art_draw_glass_panel(art, L.active_x, L.active_y, L.active_w, L.active_h, 14.0f * L.s,
-		9, 13, 24, 246, act->r, act->g, act->b, 225, 1);
+		T->chrome_r, T->chrome_g, T->chrome_b, 246, act->r, act->g, act->b, 225, 1);
+	fs_art_draw_scanlines(art, L.active_x + 4.0f, L.active_y + 4.0f, L.active_w - 8.0f, L.top_h, 3.0f, 150);
+	fs_art_draw_ce_brackets(art, L.active_x + 6.0f * L.s, L.active_y + 6.0f * L.s, L.active_w - 12.0f * L.s, L.active_h - 12.0f * L.s,
+		18.0f * L.s, 2.0f * L.s, T->sec_r, T->sec_g, T->sec_b, 175);
 
 	/* Active Blade Header */
 	{
 		char title[96];
+		int title_px = lu_px(16.0f, L.s);
+		float title_w, sub_x, sub_max;
 		snprintf(title, sizeof(title), "FABERLIVE // %s", act->name);
-		fs_art_draw_text(art, FS_FONT_BOLD, title,
-			L.cx, L.active_y + floorf(13.0f * L.s), lu_px(21.0f, L.s), act->r, act->g, act->b, 255, L.active_w * 0.52f);
-		fs_art_draw_text(art, FS_FONT_REGULAR, act->sub,
-			L.cx + floorf(235.0f * L.s), L.active_y + floorf(18.0f * L.s), lu_px(12.0f, L.s), 165, 182, 208, 255, L.active_w * 0.34f);
+		title_w = (float)fs_art_measure_text(art, FS_FONT_HALO, title_px, title);
+		if (title_w > L.active_w * 0.48f) title_w = L.active_w * 0.48f;
+		fs_art_draw_text(art, FS_FONT_HALO, title,
+			L.cx, L.active_y + floorf(14.0f * L.s), title_px, act->r, act->g, act->b, 255, title_w + floorf(8.0f * L.s));
+		sub_x = L.cx + floorf(title_w) + floorf(16.0f * L.s);
+		sub_max = L.btn_sync.x - floorf(14.0f * L.s) - sub_x;
+		if (sub_max > 40.0f * L.s)
+		{
+			fs_art_draw_text(art, FS_FONT_REGULAR, act->sub,
+				sub_x, L.active_y + floorf(18.0f * L.s), lu_px(11.5f, L.s), T->mut_r, T->mut_g, T->mut_b, 255, sub_max);
+		}
 
 		fs_art_pill_button(art, L.btn_sync.x, L.btn_sync.y, L.btn_sync.w, L.btn_sync.h, "SYNC",
 			pt_in(mx, my, L.btn_sync.x, L.btn_sync.y, L.btn_sync.w, L.btn_sync.h), 0, act->r, act->g, act->b, lu_px(11.0f, L.s));
 		fs_art_pill_button(art, L.btn_guide.x, L.btn_guide.y, L.btn_guide.w, L.btn_guide.h, "WEB GUIDE [F1]",
-			pt_in(mx, my, L.btn_guide.x, L.btn_guide.y, L.btn_guide.w, L.btn_guide.h), 0, 245, 166, 35, lu_px(11.0f, L.s));
+			pt_in(mx, my, L.btn_guide.x, L.btn_guide.y, L.btn_guide.w, L.btn_guide.h), 0, T->sec_r, T->sec_g, T->sec_b, lu_px(11.0f, L.s));
 		fs_art_pill_button(art, L.btn_close.x, L.btn_close.y, L.btn_close.w, L.btn_close.h, "CLOSE [ESC]",
 			pt_in(mx, my, L.btn_close.x, L.btn_close.y, L.btn_close.w, L.btn_close.h), 0, 239, 68, 68, lu_px(11.0f, L.s));
 	}

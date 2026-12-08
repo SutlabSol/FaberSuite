@@ -10,7 +10,7 @@ configuration helpers for OpenCE Confluence (OpenCE v44, SPV3, Stubbs).
 
 #include "cseries.h"
 
-#define OPENCONFLUENCE_VERSION "2.28.0"
+#define OPENCONFLUENCE_VERSION "2.29.0"
 
 /* Network version namespaces below HALO_PORT_NETWORK_VERSION_OLDEST (43):
    vanilla OpenCE v43-v44 clients ignore them and never trigger false update prompts. */
