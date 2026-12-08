@@ -10,6 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BUILD_WIN = ROOT / "build" / "windows"
+BUILD_WORK = ROOT / "build" / "windows_work"
 
 
 def ensure_llvm_in_path() -> dict:
@@ -21,7 +22,9 @@ def ensure_llvm_in_path() -> dict:
 
 
 def sync_third_party_cache(sub_root: Path) -> None:
-    src_sdl = BUILD_WIN / "third_party" / "SDL3-3.4.16"
+    src_sdl = BUILD_WORK / "third_party" / "SDL3-3.4.16"
+    if not src_sdl.is_dir():
+        src_sdl = BUILD_WIN / "third_party" / "SDL3-3.4.16"
     dst_tp = sub_root / "build" / "windows" / "third_party"
     dst_sdl = dst_tp / "SDL3-3.4.16"
     if src_sdl.is_dir() and not (dst_sdl / "lib" / "x86" / "SDL3.lib").is_file():

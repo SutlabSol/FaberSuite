@@ -247,7 +247,7 @@ jobs:
       # SDL's development package, which configure.py fetches
       - uses: actions/cache@v4
         with:
-          path: build/windows/third_party
+          path: build/windows_work/third_party
           key: windows-third-party-${{ hashFiles('tools/windows_build.py') }}
 
       - name: Debug

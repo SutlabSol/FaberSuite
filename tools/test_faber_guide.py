@@ -162,12 +162,12 @@ def test_webview2_x86_loader_and_com_runtime():
     )
     assert clang is not None, "clang compiler not found for 32-bit WebView2 test"
 
-    wv_include = ROOT / "build/windows/third_party/WebView2-1.0.4370.26/build/native/include"
+    wv_include = ROOT / "build/windows_work/third_party/WebView2-1.0.4370.26/build/native/include"
     assert (wv_include / "WebView2.h").exists(), "WebView2.h not staged"
 
     loader_candidates = [
         ROOT / "build/windows/WebView2Loader.dll",
-        ROOT / "build/windows/third_party/WebView2-1.0.4370.26/build/native/x86/WebView2Loader.dll",
+        ROOT / "build/windows_work/third_party/WebView2-1.0.4370.26/build/native/x86/WebView2Loader.dll",
     ]
     loader_dll = next((p for p in loader_candidates if p.exists()), None)
     assert loader_dll is not None, "32-bit WebView2Loader.dll not staged"

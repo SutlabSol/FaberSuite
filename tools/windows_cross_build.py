@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
 LINUX_DIR = Path("port/linux")
-BUILD = Path("build/windows")
+BUILD = Path("build/windows_work")
 
 # Very crude regex to match includes
 INCLUDE_SCAN = re.compile(r"^\s*#\s*include\s*[<\"]([^>\"]+)[>\"]", re.M)

@@ -633,7 +633,7 @@ def build_and_run_driver(work_dir: Path, source_files: list, extra_defines: list
             cmd = [
                 *halo_cflags,
                 "-include", str(ROOT / "port/windows/include/halo_windows_prefix.h"),
-                "-include", str(ROOT / "build/windows/halo_msvc_tags.h"),
+                "-include", str(ROOT / "build/windows_work/halo_msvc_tags.h"),
                 "-c", str(src), "-o", str(obj),
             ]
         else:
@@ -796,14 +796,17 @@ def test_firefight_7page_menu_and_profiles():
 
 def test_windows_release_packaging_and_legacy_cleanup():
     pkg_dir = ROOT / "build/windows"
-    assert (pkg_dir / "FaberCE.exe").is_file()
-    assert (pkg_dir / "SDL3.dll").is_file()
-    assert (pkg_dir / "Faber_data").is_dir()
+    fce_dir = pkg_dir / "Suite/FaberCE"
+    assert (pkg_dir / "FaberSuite.exe").is_file()
+    assert not (pkg_dir / "FaberCE.exe").exists()
+    assert (fce_dir / "FaberCE.exe").is_file()
+    assert (fce_dir / "SDL3.dll").is_file()
+    assert (fce_dir / "Faber_data").is_dir()
     assert not (pkg_dir / "OpenCE Forge").exists()
     for rel in [
-        "Faber_data/ui/radial/radial_ring_9.png",
-        "Faber_data/ui/radial/radial_ring_11.png",
-        "Faber_data/ui/radial/icon_firefight.png",
+        "Suite/FaberCE/Faber_data/ui/radial/radial_ring_9.png",
+        "Suite/FaberCE/Faber_data/ui/radial/radial_ring_11.png",
+        "Suite/FaberCE/Faber_data/ui/radial/icon_firefight.png",
         "brokers.txt",
         "masters.txt",
         "README.md",

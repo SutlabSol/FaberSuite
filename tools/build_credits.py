@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generates CREDITS.MD and build/windows/generated/fs_credits_generated.h from port/fabersuite/credits_manifest.json."""
+"""Generates CREDITS.MD and build/windows_work/generated/fs_credits_generated.h from port/fabersuite/credits_manifest.json."""
 
 import json
 import sys
@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "port" / "fabersuite" / "credits_manifest.json"
 OUT_MD = ROOT / "CREDITS.MD"
-OUT_HDR = ROOT / "build" / "windows" / "generated" / "fs_credits_generated.h"
+OUT_HDR = ROOT / "build" / "windows_work" / "generated" / "fs_credits_generated.h"
 
 
 def c_escape(s: str) -> str:

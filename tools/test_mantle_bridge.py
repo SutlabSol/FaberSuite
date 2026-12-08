@@ -28,9 +28,9 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-EXE = ROOT / "build" / "windows" / "FaberCE.exe"
-CUSTOM_MAPS_DIR = ROOT / "build" / "windows" / "custom_maps"
-MAPS_DIR = ROOT / "build" / "windows" / "maps"
+EXE = ROOT / "build" / "windows" / "Suite" / "FaberCE" / "FaberCE.exe"
+CUSTOM_MAPS_DIR = ROOT / "build" / "windows" / "GAME MAPS" / "custom_maps"
+MAPS_DIR = ROOT / "build" / "windows" / "GAME MAPS" / "maps"
 
 
 def _free_port() -> int:

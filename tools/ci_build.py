@@ -40,7 +40,12 @@ OUTPUTS = {
     # (and the SDL3 the portable build brings, tools/linux_build.py, with its
     # zlib license, as the release carries the other libraries')
     "linux": ["build/linux/halo", "build/linux/libSDL3.so.0", "build/linux/SDL3-LICENSE.txt"],
-    "windows": ["build/windows/FaberCE.exe", "build/windows/SDL3.dll", "build/windows/WebView2Loader.dll", "build/windows/talking-timer.bin"],
+    "windows": [
+        "build/windows/Suite/FaberCE/FaberCE.exe",
+        "build/windows/Suite/FaberCE/SDL3.dll",
+        "build/windows/Suite/FaberCE/WebView2Loader.dll",
+        "build/windows/Suite/FaberCE/talking-timer.bin",
+    ],
     "fabersuite": ["build/windows/FaberSuite.exe", "build/windows/SDL3.dll", "build/windows/WebView2Loader.dll"],
     "android": [],  # the APK, below
     "web": [],  # the site, below
@@ -146,7 +151,7 @@ def main() -> int:
         suite_fce.mkdir(parents=True, exist_ok=True)
         for fname in ("FaberCE.exe", "SDL3.dll", "WebView2Loader.dll", "WebView2-LICENSE.txt",
                       "brokers.txt", "masters.txt", "talking-timer.bin"):
-            src = ROOT / "build/windows" / fname
+            src = ROOT / "build/windows/Suite/FaberCE" / fname
             if src.is_file():
                 shutil.copy2(src, suite_fce / fname)
         stage_windows_release_faber_data(suite_fce, ROOT)
@@ -197,11 +202,13 @@ def main() -> int:
             shutil.rmtree(symbols)
         symbols.mkdir(parents=True)
         for pdb in [
-            ROOT / "build/windows/FaberSuite.pdb",
-            ROOT / "build/windows/FaberCE.pdb",
+            ROOT / "build/windows_work/FaberSuite.pdb",
+            ROOT / "build/windows_work/FaberCE.pdb",
+            ROOT / "suite_src/openforge/build/windows/OpenForge.pdb",
             ROOT / "suite_src/openforge/build/windows/halo.pdb",
+            ROOT / "suite_src/stubbs/build/windows/Stubbs.pdb",
             ROOT / "suite_src/stubbs/build/windows/halo.pdb",
-            *sorted((ROOT / "build/windows/third_party").glob("SDL3-*/lib/x86/SDL3.pdb")),
+            *sorted((ROOT / "build/windows_work/third_party").glob("SDL3-*/lib/x86/SDL3.pdb")),
         ]:
             if pdb.is_file():
                 shutil.copy2(pdb, symbols / pdb.name)
@@ -217,7 +224,7 @@ def main() -> int:
         if symbols.exists():
             shutil.rmtree(symbols)
         symbols.mkdir(parents=True)
-        for pdb in [ROOT / "build/windows/FaberCE.pdb", *sorted((ROOT / "build/windows/third_party").glob("SDL3-*/lib/x86/SDL3.pdb"))]:
+        for pdb in [ROOT / "build/windows_work/FaberCE.pdb", *sorted((ROOT / "build/windows_work/third_party").glob("SDL3-*/lib/x86/SDL3.pdb"))]:
             if pdb.is_file():
                 shutil.copy2(pdb, symbols)
                 print(f"{pdb.relative_to(ROOT)} -> {symbols.relative_to(ROOT)}", flush=True)
