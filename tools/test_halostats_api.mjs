@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-const WEB_ROOT = "C:/Users/LeviB/Projects/FaberCE/halostats-web";
+const WEB_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "../web/faberlive");
 const secUrl = pathToFileURL(path.join(WEB_ROOT, "functions/_lib/security.js")).href;
 const statsUrl = pathToFileURL(path.join(WEB_ROOT, "functions/api/stats.js")).href;
 const socialUrl = pathToFileURL(path.join(WEB_ROOT, "functions/api/social.js")).href;

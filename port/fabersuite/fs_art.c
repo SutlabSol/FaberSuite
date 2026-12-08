@@ -8,6 +8,17 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef COBJMACROS
+#define COBJMACROS
+#endif
+#include <windows.h>
+#include <wincodec.h>
+#endif
+
 static unsigned char *read_entire_file(const char *path, size_t *out_sz)
 {
 	FILE *f = fopen(path, "rb");
@@ -294,8 +305,211 @@ static SDL_Texture *build_edition_art(SDL_Renderer *ren, int ed_idx)
 	return tex;
 }
 
+static float sdf_rounded_box(float px, float py, float cx, float cy, float hx, float hy, float r)
+{
+	float dx = fabsf(px - cx) - (hx - r);
+	float dy = fabsf(py - cy) - (hy - r);
+	float mx = dx > 0.0f ? dx : 0.0f;
+	float my = dy > 0.0f ? dy : 0.0f;
+	float outside = sqrtf(mx * mx + my * my);
+	float inside = dx > dy ? dx : dy;
+	if (inside > 0.0f) inside = 0.0f;
+	return outside + inside - r;
+}
+
+static SDL_Texture *build_sdf_round_fill(SDL_Renderer *ren)
+{
+	const int S = 64;
+	const float R = 20.0f;
+	unsigned int *pix = (unsigned int *)malloc((size_t)S * (size_t)S * 4u);
+	SDL_Texture *tex;
+	int x, y;
+	if (!pix) return NULL;
+	for (y = 0; y < S; y++)
+	{
+		for (x = 0; x < S; x++)
+		{
+			float d = sdf_rounded_box((float)x + 0.5f, (float)y + 0.5f, S * 0.5f, S * 0.5f, S * 0.5f - 1.0f, S * 0.5f - 1.0f, R);
+			float a = 0.75f - d;
+			unsigned char ua;
+			if (a < 0.0f) a = 0.0f;
+			if (a > 1.0f) a = 1.0f;
+			ua = (unsigned char)(a * 255.0f + 0.5f);
+			pix[y * S + x] = rgba_pack(255, 255, 255, ua);
+		}
+	}
+	tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, S, S);
+	if (tex)
+	{
+		SDL_UpdateTexture(tex, NULL, pix, S * 4);
+		SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+		SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
+	}
+	free(pix);
+	return tex;
+}
+
+static SDL_Texture *build_sdf_round_stroke(SDL_Renderer *ren)
+{
+	const int S = 64;
+	const float R = 20.0f;
+	unsigned int *pix = (unsigned int *)malloc((size_t)S * (size_t)S * 4u);
+	SDL_Texture *tex;
+	int x, y;
+	if (!pix) return NULL;
+	for (y = 0; y < S; y++)
+	{
+		for (x = 0; x < S; x++)
+		{
+			float d = sdf_rounded_box((float)x + 0.5f, (float)y + 0.5f, S * 0.5f, S * 0.5f, S * 0.5f - 1.5f, S * 0.5f - 1.5f, R);
+			float a = 1.15f - fabsf(d);
+			unsigned char ua;
+			if (a < 0.0f) a = 0.0f;
+			if (a > 1.0f) a = 1.0f;
+			ua = (unsigned char)(a * 255.0f + 0.5f);
+			pix[y * S + x] = rgba_pack(255, 255, 255, ua);
+		}
+	}
+	tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, S, S);
+	if (tex)
+	{
+		SDL_UpdateTexture(tex, NULL, pix, S * 4);
+		SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+		SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
+	}
+	free(pix);
+	return tex;
+}
+
+static SDL_Texture *build_sdf_round_shadow(SDL_Renderer *ren)
+{
+	const int S = 80;
+	const float MARGIN = 14.0f;
+	const float R = 16.0f;
+	unsigned int *pix = (unsigned int *)malloc((size_t)S * (size_t)S * 4u);
+	SDL_Texture *tex;
+	int x, y;
+	if (!pix) return NULL;
+	for (y = 0; y < S; y++)
+	{
+		for (x = 0; x < S; x++)
+		{
+			float d = sdf_rounded_box((float)x + 0.5f, (float)y + 0.5f, S * 0.5f, S * 0.5f, S * 0.5f - MARGIN, S * 0.5f - MARGIN, R);
+			float a = 0.0f;
+			if (d <= 0.0f)
+			{
+				a = 0.92f;
+			}
+			else if (d < MARGIN)
+			{
+				float t = 1.0f - d / MARGIN;
+				a = t * t * 0.92f;
+			}
+			pix[y * S + x] = rgba_pack(255, 255, 255, clamp_u8((int)(a * 255.0f + 0.5f)));
+		}
+	}
+	tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, S, S);
+	if (tex)
+	{
+		SDL_UpdateTexture(tex, NULL, pix, S * 4);
+		SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+		SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
+	}
+	free(pix);
+	return tex;
+}
+
+static SDL_Texture *load_wic_texture_file(SDL_Renderer *ren, const char *path)
+{
+#ifdef _WIN32
+	IWICImagingFactory *factory = NULL;
+	IWICBitmapDecoder *decoder = NULL;
+	IWICBitmapFrameDecode *frame = NULL;
+	IWICFormatConverter *conv = NULL;
+	WCHAR wpath[600];
+	UINT w = 0, h = 0;
+	unsigned char *rgba = NULL;
+	SDL_Texture *tex = NULL;
+	HRESULT hr;
+
+	if (!ren || !path || !path[0]) return NULL;
+	if (GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES) return NULL;
+	if (MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, 600) <= 0) return NULL;
+
+	hr = CoCreateInstance(&CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER, &IID_IWICImagingFactory, (LPVOID *)&factory);
+	if (FAILED(hr) || !factory) goto cleanup;
+
+	hr = IWICImagingFactory_CreateDecoderFromFilename(factory, wpath, NULL, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder);
+	if (FAILED(hr) || !decoder) goto cleanup;
+
+	hr = IWICBitmapDecoder_GetFrame(decoder, 0, &frame);
+	if (FAILED(hr) || !frame) goto cleanup;
+
+	hr = IWICImagingFactory_CreateFormatConverter(factory, &conv);
+	if (FAILED(hr) || !conv) goto cleanup;
+
+	hr = IWICFormatConverter_Initialize(conv, (IWICBitmapSource *)frame, &GUID_WICPixelFormat32bppRGBA,
+		WICBitmapDitherTypeNone, NULL, 0.0, WICBitmapPaletteTypeCustom);
+	if (FAILED(hr)) goto cleanup;
+
+	hr = IWICBitmapSource_GetSize((IWICBitmapSource *)conv, &w, &h);
+	if (FAILED(hr) || w == 0 || h == 0 || w > 4096 || h > 4096) goto cleanup;
+
+	rgba = (unsigned char *)malloc((size_t)w * (size_t)h * 4u);
+	if (!rgba) goto cleanup;
+
+	hr = IWICBitmapSource_CopyPixels((IWICBitmapSource *)conv, NULL, w * 4u, w * h * 4u, rgba);
+	if (FAILED(hr)) goto cleanup;
+
+	tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, (int)w, (int)h);
+	if (tex)
+	{
+		SDL_UpdateTexture(tex, NULL, rgba, (int)(w * 4u));
+		SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+		SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
+	}
+
+cleanup:
+	free(rgba);
+	if (conv) IWICFormatConverter_Release(conv);
+	if (frame) IWICBitmapFrameDecode_Release(frame);
+	if (decoder) IWICBitmapDecoder_Release(decoder);
+	if (factory) IWICImagingFactory_Release(factory);
+	return tex;
+#else
+	(void)ren; (void)path;
+	return NULL;
+#endif
+}
+
+static SDL_Texture *load_suite_art_asset(SDL_Renderer *ren, const char *suite_root, const char *filename)
+{
+	char p[600];
+	SDL_Texture *t = NULL;
+	if (suite_root && suite_root[0])
+	{
+		snprintf(p, sizeof(p), "%s\\Faber_data\\suite_art\\%s", suite_root, filename);
+		t = load_wic_texture_file(ren, p);
+		if (t) return t;
+		snprintf(p, sizeof(p), "%s\\port\\fabersuite\\art\\%s", suite_root, filename);
+		t = load_wic_texture_file(ren, p);
+		if (t) return t;
+	}
+	return NULL;
+}
+
 int fs_art_init(struct fs_art_ctx *art, SDL_Renderer *renderer, const char *suite_root)
 {
+	static const char *const k_card_art_files[FS_EDITION_COUNT] = {
+		"card_xbox.jpg",
+		"card_faberce.jpg",
+		"card_openforge.jpg",
+		"card_spv3.jpg",
+		"card_stubbs.jpg",
+		"card_opence.jpg",
+		"card_content_evolved.jpg",
+		"card_chupathingy.jpg"
+	};
 	char p_reg[4][600], p_bold[4][600];
 	const char *reg_cands[4];
 	const char *bold_cands[4];
@@ -304,6 +518,13 @@ int fs_art_init(struct fs_art_ctx *art, SDL_Renderer *renderer, const char *suit
 	if (!art || !renderer) return 0;
 	memset(art, 0, sizeof(*art));
 	art->renderer = renderer;
+
+#ifdef _WIN32
+	{
+		HRESULT hr = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+		if (SUCCEEDED(hr)) art->com_initialized = 1;
+	}
+#endif
 
 	snprintf(p_reg[0], sizeof(p_reg[0]), "%s\\Faber_data\\fonts\\Overpass-750.ttf", suite_root);
 	snprintf(p_reg[1], sizeof(p_reg[1]), "%s\\port\\assets\\fonts\\Overpass-750.ttf", suite_root);
@@ -320,9 +541,17 @@ int fs_art_init(struct fs_art_ctx *art, SDL_Renderer *renderer, const char *suit
 	load_font_slot(art, FS_FONT_REGULAR, reg_cands, 4);
 	load_font_slot(art, FS_FONT_BOLD, bold_cands, 4);
 
-	art->bg_tex = build_bg_texture(renderer);
+	art->round_fill_tex = build_sdf_round_fill(renderer);
+	art->round_stroke_tex = build_sdf_round_stroke(renderer);
+	art->round_shadow_tex = build_sdf_round_shadow(renderer);
+
+	art->bg_tex = load_suite_art_asset(renderer, suite_root, "bg_forerunner.jpg");
+	if (!art->bg_tex) art->bg_tex = build_bg_texture(renderer);
 	for (i = 0; i < FS_EDITION_COUNT; i++)
-		art->card_art[i] = build_edition_art(renderer, i);
+	{
+		art->card_art[i] = load_suite_art_asset(renderer, suite_root, k_card_art_files[i]);
+		if (!art->card_art[i]) art->card_art[i] = build_edition_art(renderer, i);
+	}
 
 	return 1;
 }
@@ -335,6 +564,9 @@ void fs_art_shutdown(struct fs_art_ctx *art)
 	{
 		if (art->text_cache[i].tex) SDL_DestroyTexture(art->text_cache[i].tex);
 	}
+	if (art->round_fill_tex) SDL_DestroyTexture(art->round_fill_tex);
+	if (art->round_stroke_tex) SDL_DestroyTexture(art->round_stroke_tex);
+	if (art->round_shadow_tex) SDL_DestroyTexture(art->round_shadow_tex);
 	if (art->bg_tex) SDL_DestroyTexture(art->bg_tex);
 	for (i = 0; i < FS_EDITION_COUNT; i++)
 	{
@@ -345,6 +577,9 @@ void fs_art_shutdown(struct fs_art_ctx *art)
 		free(art->font_info[i]);
 		free(art->font_buf[i]);
 	}
+#ifdef _WIN32
+	if (art->com_initialized) CoUninitialize();
+#endif
 	memset(art, 0, sizeof(*art));
 }
 
@@ -585,6 +820,239 @@ void fs_art_draw_panel(
 	fs_art_draw_rect(ren, x, y, w, h, br_r, br_g, br_b, br_a);
 }
 
+static float clamp_radius(float w, float h, float r)
+{
+	float m = w < h ? w : h;
+	if (r < 2.0f) r = 2.0f;
+	if (r * 2.0f > m) r = m * 0.5f;
+	return r;
+}
+
+void fs_art_draw_rounded_box(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float radius,
+	unsigned char r, unsigned char g, unsigned char b, unsigned char a)
+{
+	SDL_FRect dst = { x, y, w, h };
+	float cr, sc;
+	if (!art || !art->renderer || w <= 1.0f || h <= 1.0f || a == 0) return;
+	if (!art->round_fill_tex)
+	{
+		fs_art_fill_rect(art->renderer, x, y, w, h, r, g, b, a);
+		return;
+	}
+	cr = clamp_radius(w, h, radius);
+	sc = cr / 20.0f;
+	SDL_SetTextureColorMod(art->round_fill_tex, r, g, b);
+	SDL_SetTextureAlphaMod(art->round_fill_tex, a);
+	SDL_RenderTexture9Grid(art->renderer, art->round_fill_tex, NULL, 24.0f, 24.0f, 24.0f, 24.0f, sc, &dst);
+}
+
+void fs_art_draw_rounded_outline(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float radius,
+	unsigned char r, unsigned char g, unsigned char b, unsigned char a)
+{
+	SDL_FRect dst = { x, y, w, h };
+	float cr, sc;
+	if (!art || !art->renderer || w <= 1.0f || h <= 1.0f || a == 0) return;
+	if (!art->round_stroke_tex)
+	{
+		fs_art_draw_rect(art->renderer, x, y, w, h, r, g, b, a);
+		return;
+	}
+	cr = clamp_radius(w, h, radius);
+	sc = cr / 20.0f;
+	SDL_SetTextureColorMod(art->round_stroke_tex, r, g, b);
+	SDL_SetTextureAlphaMod(art->round_stroke_tex, a);
+	SDL_RenderTexture9Grid(art->renderer, art->round_stroke_tex, NULL, 24.0f, 24.0f, 24.0f, 24.0f, sc, &dst);
+}
+
+void fs_art_draw_shadow(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float spread, float radius, unsigned char alpha)
+{
+	SDL_FRect dst;
+	float cr, sc;
+	if (!art || !art->renderer || !art->round_shadow_tex || alpha == 0) return;
+	if (spread < 4.0f) spread = 4.0f;
+	dst.x = x - spread;
+	dst.y = y - spread + 3.0f;
+	dst.w = w + spread * 2.0f;
+	dst.h = h + spread * 2.0f;
+	cr = clamp_radius(w, h, radius);
+	sc = (cr + spread * 0.5f) / 30.0f;
+	if (sc < 0.35f) sc = 0.35f;
+	SDL_SetTextureColorMod(art->round_shadow_tex, 2, 4, 10);
+	SDL_SetTextureAlphaMod(art->round_shadow_tex, alpha);
+	SDL_RenderTexture9Grid(art->renderer, art->round_shadow_tex, NULL, 30.0f, 30.0f, 30.0f, 30.0f, sc, &dst);
+}
+
+void fs_art_draw_vgrad(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	unsigned char r, unsigned char g, unsigned char b,
+	unsigned char a_top, unsigned char a_bot)
+{
+	SDL_Vertex v[4];
+	static const int idx[6] = { 0, 1, 2, 0, 2, 3 };
+	float fr = r / 255.0f, fg = g / 255.0f, fb = b / 255.0f;
+	float fat = a_top / 255.0f, fab = a_bot / 255.0f;
+	if (!art || !art->renderer || w <= 0.0f || h <= 0.0f) return;
+	memset(v, 0, sizeof(v));
+	v[0].position.x = x;     v[0].position.y = y;     v[0].color.r = fr; v[0].color.g = fg; v[0].color.b = fb; v[0].color.a = fat;
+	v[1].position.x = x + w; v[1].position.y = y;     v[1].color.r = fr; v[1].color.g = fg; v[1].color.b = fb; v[1].color.a = fat;
+	v[2].position.x = x + w; v[2].position.y = y + h; v[2].color.r = fr; v[2].color.g = fg; v[2].color.b = fb; v[2].color.a = fab;
+	v[3].position.x = x;     v[3].position.y = y + h; v[3].color.r = fr; v[3].color.g = fg; v[3].color.b = fb; v[3].color.a = fab;
+	SDL_SetRenderDrawBlendMode(art->renderer, SDL_BLENDMODE_BLEND);
+	SDL_RenderGeometry(art->renderer, NULL, v, 4, idx, 6);
+}
+
+void fs_art_draw_cover_texture(
+	struct fs_art_ctx *art,
+	SDL_Texture *tex,
+	float x, float y, float w, float h, float radius,
+	unsigned char mod_r, unsigned char mod_g, unsigned char mod_b, unsigned char alpha)
+{
+	float tw = 0.0f, th = 0.0f;
+	float u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
+	float cr;
+	if (!art || !art->renderer || !tex || w <= 2.0f || h <= 2.0f) return;
+
+	if (SDL_GetTextureSize(tex, &tw, &th) && tw > 0.0f && th > 0.0f)
+	{
+		float dst_ar = w / h;
+		float src_ar = tw / th;
+		if (src_ar > dst_ar)
+		{
+			float keep = dst_ar / src_ar;
+			u0 = (1.0f - keep) * 0.5f;
+			u1 = 1.0f - u0;
+		}
+		else if (src_ar < dst_ar)
+		{
+			float keep = src_ar / dst_ar;
+			v0 = (1.0f - keep) * 0.5f;
+			v1 = 1.0f - v0;
+		}
+	}
+
+	cr = radius > 0.5f ? clamp_radius(w, h, radius) : 0.0f;
+	SDL_SetTextureColorMod(tex, mod_r, mod_g, mod_b);
+	SDL_SetTextureAlphaMod(tex, alpha);
+	if (cr <= 0.5f)
+	{
+		SDL_FRect src = { u0 * tw, v0 * th, (u1 - u0) * tw, (v1 - v0) * th };
+		SDL_FRect dst = { x, y, w, h };
+		SDL_RenderTexture(art->renderer, tex, (tw > 0.0f) ? &src : NULL, &dst);
+		return;
+	}
+
+	/* Rounded polygon fan with cover-fit UVs */
+	{
+		enum { SEGS = 6, PERIM = SEGS * 4 + 4 };
+		SDL_Vertex verts[1 + PERIM];
+		int indices[PERIM * 3];
+		float cxs[4] = { x + w - cr, x + w - cr, x + cr, x + cr };
+		float cys[4] = { y + cr, y + h - cr, y + h - cr, y + cr };
+		float a0s[4] = { -1.5707963f, 0.0f, 1.5707963f, 3.1415926f };
+		float mr = mod_r / 255.0f, mg = mod_g / 255.0f, mb = mod_b / 255.0f, ma = alpha / 255.0f;
+		int p = 1, c, s, i;
+
+		verts[0].position.x = x + w * 0.5f;
+		verts[0].position.y = y + h * 0.5f;
+		verts[0].color.r = mr; verts[0].color.g = mg; verts[0].color.b = mb; verts[0].color.a = ma;
+		verts[0].tex_coord.x = (u0 + u1) * 0.5f;
+		verts[0].tex_coord.y = (v0 + v1) * 0.5f;
+
+		for (c = 0; c < 4; c++)
+		{
+			for (s = 0; s <= SEGS; s++)
+			{
+				float ang = a0s[c] + (1.5707963f * (float)s) / (float)SEGS;
+				float px = cxs[c] + cosf(ang) * cr;
+				float py = cys[c] + sinf(ang) * cr;
+				verts[p].position.x = px;
+				verts[p].position.y = py;
+				verts[p].color.r = mr; verts[p].color.g = mg; verts[p].color.b = mb; verts[p].color.a = ma;
+				verts[p].tex_coord.x = u0 + ((px - x) / w) * (u1 - u0);
+				verts[p].tex_coord.y = v0 + ((py - y) / h) * (v1 - v0);
+				p++;
+			}
+		}
+		for (i = 0; i < PERIM; i++)
+		{
+			indices[i * 3 + 0] = 0;
+			indices[i * 3 + 1] = 1 + i;
+			indices[i * 3 + 2] = 1 + ((i + 1) % PERIM);
+		}
+		SDL_SetRenderDrawBlendMode(art->renderer, SDL_BLENDMODE_BLEND);
+		SDL_RenderGeometry(art->renderer, tex, verts, 1 + PERIM, indices, PERIM * 3);
+	}
+}
+
+void fs_art_draw_glass_panel(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float radius,
+	unsigned char bg_r, unsigned char bg_g, unsigned char bg_b, unsigned char bg_a,
+	unsigned char br_r, unsigned char br_g, unsigned char br_b, unsigned char br_a,
+	int glow)
+{
+	if (!art || !art->renderer) return;
+	fs_art_draw_shadow(art, x, y, w, h, glow ? 14.0f : 9.0f, radius, glow ? 135 : 85);
+	if (glow)
+	{
+		fs_art_draw_rounded_outline(art, x - 2.0f, y - 2.0f, w + 4.0f, h + 4.0f, radius + 2.0f, br_r, br_g, br_b, (unsigned char)(br_a / 4));
+		fs_art_draw_rounded_outline(art, x - 1.0f, y - 1.0f, w + 2.0f, h + 2.0f, radius + 1.0f, br_r, br_g, br_b, (unsigned char)(br_a / 2));
+	}
+	fs_art_draw_rounded_box(art, x, y, w, h, radius, bg_r, bg_g, bg_b, bg_a);
+	if (w > 24.0f)
+		fs_art_fill_rect(art->renderer, x + radius, y + 1.0f, w - radius * 2.0f, 1.0f, 255, 255, 255, glow ? 45 : 24);
+	fs_art_draw_rounded_outline(art, x, y, w, h, radius, br_r, br_g, br_b, br_a);
+}
+
+void fs_art_draw_pill(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	const char *label,
+	unsigned char bg_r, unsigned char bg_g, unsigned char bg_b, unsigned char bg_a,
+	unsigned char br_r, unsigned char br_g, unsigned char br_b, unsigned char br_a,
+	unsigned char txt_r, unsigned char txt_g, unsigned char txt_b,
+	int bold, int px_size)
+{
+	int tw;
+	float tx, ty;
+	float rad = h * 0.5f;
+	fs_art_draw_rounded_box(art, x, y, w, h, rad, bg_r, bg_g, bg_b, bg_a);
+	fs_art_draw_rounded_outline(art, x, y, w, h, rad, br_r, br_g, br_b, br_a);
+	if (label && label[0])
+	{
+		tw = fs_art_measure_text(art, bold ? FS_FONT_BOLD : FS_FONT_REGULAR, px_size, label);
+		tx = x + (w - (float)tw) * 0.5f;
+		if (tx < x + 6.0f) tx = x + 6.0f;
+		ty = y + (h - (float)px_size) * 0.5f - 2.0f;
+		fs_art_draw_text(art, bold ? FS_FONT_BOLD : FS_FONT_REGULAR, label, tx, ty, px_size, txt_r, txt_g, txt_b, 255, w - 10.0f);
+	}
+}
+
+void fs_art_draw_toggle(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	int checked, int hovered,
+	unsigned char ar, unsigned char ag, unsigned char ab)
+{
+	float rad = h * 0.5f;
+	float knob_sz = h - 4.0f;
+	float knob_x = checked ? (x + w - knob_sz - 2.0f) : (x + 2.0f);
+	float knob_y = y + 2.0f;
+	unsigned char tr_r = checked ? ar : (hovered ? 42 : 28);
+	unsigned char tr_g = checked ? ag : (hovered ? 56 : 38);
+	unsigned char tr_b = checked ? ab : (hovered ? 76 : 56);
+	fs_art_draw_rounded_box(art, x, y, w, h, rad, tr_r, tr_g, tr_b, checked ? 235 : 220);
+	fs_art_draw_rounded_outline(art, x, y, w, h, rad, checked ? ar : 80, checked ? ag : 102, checked ? ab : 134, 210);
+	fs_art_draw_rounded_box(art, knob_x, knob_y, knob_sz, knob_sz, knob_sz * 0.5f, 245, 250, 255, 255);
+}
+
 void fs_art_edition_accent(int edition_idx, unsigned char *r, unsigned char *g, unsigned char *b)
 {
 	switch (edition_idx)
@@ -601,6 +1069,42 @@ void fs_art_edition_accent(int edition_idx, unsigned char *r, unsigned char *g, 
 	}
 }
 
+static int draw_styled_button(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float rad,
+	const char *label,
+	int hovered,
+	int active,
+	unsigned char acc_r, unsigned char acc_g, unsigned char acc_b,
+	int px_size)
+{
+	int tw;
+	float tx, ty;
+	unsigned char bg_r = active ? acc_r : (hovered ? 28 : 14);
+	unsigned char bg_g = active ? acc_g : (hovered ? 42 : 22);
+	unsigned char bg_b = active ? acc_b : (hovered ? 62 : 36);
+	unsigned char bg_a = active ? 242 : (hovered ? 236 : 214);
+	unsigned char txt_r = active ? 8 : 238;
+	unsigned char txt_g = active ? 12 : 244;
+	unsigned char txt_b = active ? 18 : 252;
+
+	fs_art_draw_glass_panel(
+		art, x, y, w, h, rad,
+		bg_r, bg_g, bg_b, bg_a,
+		(hovered || active) ? acc_r : 64,
+		(hovered || active) ? acc_g : 88,
+		(hovered || active) ? acc_b : 122,
+		(hovered || active) ? 235 : 165,
+		hovered || active);
+
+	tw = fs_art_measure_text(art, active ? FS_FONT_BOLD : FS_FONT_REGULAR, px_size, label);
+	tx = x + (w - (float)tw) * 0.5f;
+	if (tx < x + 8.0f) tx = x + 8.0f;
+	ty = y + (h - (float)px_size) * 0.5f - 2.0f;
+	fs_art_draw_text(art, active ? FS_FONT_BOLD : FS_FONT_REGULAR, label, tx, ty, px_size, txt_r, txt_g, txt_b, 255, w - 14.0f);
+	return 1;
+}
+
 int fs_art_button(
 	struct fs_art_ctx *art,
 	float x, float y, float w, float h,
@@ -610,29 +1114,17 @@ int fs_art_button(
 	unsigned char acc_r, unsigned char acc_g, unsigned char acc_b,
 	int px_size)
 {
-	int tw;
-	float tx, ty;
-	unsigned char bg_r = active ? acc_r : (hovered ? 32 : 16);
-	unsigned char bg_g = active ? acc_g : (hovered ? 44 : 23);
-	unsigned char bg_b = active ? acc_b : (hovered ? 62 : 36);
-	unsigned char bg_a = active ? 235 : 225;
-	unsigned char txt_r = active ? 10 : 236;
-	unsigned char txt_g = active ? 14 : 242;
-	unsigned char txt_b = active ? 22 : 250;
+	return draw_styled_button(art, x, y, w, h, 8.0f, label, hovered, active, acc_r, acc_g, acc_b, px_size);
+}
 
-	fs_art_draw_panel(
-		art->renderer, x, y, w, h,
-		bg_r, bg_g, bg_b, bg_a,
-		(hovered || active) ? acc_r : 60,
-		(hovered || active) ? acc_g : 82,
-		(hovered || active) ? acc_b : 112,
-		(hovered || active) ? 230 : 180,
-		hovered || active);
-
-	tw = fs_art_measure_text(art, active ? FS_FONT_BOLD : FS_FONT_REGULAR, px_size, label);
-	tx = x + (w - (float)tw) * 0.5f;
-	if (tx < x + 6.0f) tx = x + 6.0f;
-	ty = y + (h - (float)px_size) * 0.5f - 2.0f;
-	fs_art_draw_text(art, active ? FS_FONT_BOLD : FS_FONT_REGULAR, label, tx, ty, px_size, txt_r, txt_g, txt_b, 255, w - 10.0f);
-	return 1;
+int fs_art_pill_button(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	const char *label,
+	int hovered,
+	int active,
+	unsigned char acc_r, unsigned char acc_g, unsigned char acc_b,
+	int px_size)
+{
+	return draw_styled_button(art, x, y, w, h, h * 0.5f, label, hovered, active, acc_r, acc_g, acc_b, px_size);
 }

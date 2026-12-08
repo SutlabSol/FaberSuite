@@ -4292,6 +4292,17 @@ static FILE *open_sibling_resource_map(char const *map_path, char const *leaf_ma
 			if (fp) return fp;
 		}
 	}
+	{
+		char xbox_p[512];
+		snprintf(xbox_p, sizeof(xbox_p), "d:\\custom_maps\\%s", leaf_map);
+		platform_translate_path(xbox_p, cand, sizeof(cand));
+		fp = fopen(cand, "rb");
+		if (fp) return fp;
+		snprintf(xbox_p, sizeof(xbox_p), "d:\\maps\\%s", leaf_map);
+		platform_translate_path(xbox_p, cand, sizeof(cand));
+		fp = fopen(cand, "rb");
+		if (fp) return fp;
+	}
 	snprintf(cand, sizeof(cand), "custom_maps/%s", leaf_map);
 	fp = fopen(cand, "rb");
 	if (fp) return fp;
@@ -7686,6 +7697,23 @@ static int try_resolve_clean_ce_map_by_stem(char const *stem, char *out_path, si
 		return 1;
 	}
 
+	{
+		char d_cand[256];
+		snprintf(d_cand, sizeof(d_cand), "d:\\custom_maps\\%s.map", stem);
+		platform_translate_path(d_cand, candidate, sizeof(candidate));
+		if (is_ce_v609_map_file(candidate) && !extract_embedded_forge_base_map_stem(candidate, dummy_stem, sizeof(dummy_stem)))
+		{
+			snprintf(out_path, out_sz, "%s", candidate);
+			return 1;
+		}
+		snprintf(d_cand, sizeof(d_cand), "d:\\maps\\%s.map", stem);
+		platform_translate_path(d_cand, candidate, sizeof(candidate));
+		if (is_ce_v609_map_file(candidate) && !extract_embedded_forge_base_map_stem(candidate, dummy_stem, sizeof(dummy_stem)))
+		{
+			snprintf(out_path, out_sz, "%s", candidate);
+			return 1;
+		}
+	}
 	snprintf(candidate, sizeof(candidate), "custom_maps/%s.map", stem);
 	if (is_ce_v609_map_file(candidate) && !extract_embedded_forge_base_map_stem(candidate, dummy_stem, sizeof(dummy_stem)))
 	{
@@ -7742,7 +7770,22 @@ static void resolve_current_base_map_path(char *out_path, size_t out_sz)
 
 	if (ce_loaded && ce_loaded[0])
 	{
+		char host_ce[512];
 		char const *rel_ce = ce_loaded;
+		platform_translate_path(ce_loaded, host_ce, sizeof(host_ce));
+		if (is_ce_v609_map_file(host_ce))
+		{
+			if (extract_embedded_forge_base_map_stem(host_ce, base_stem, sizeof(base_stem)) &&
+				_stricmp(base_stem, host_ce) != 0 &&
+				try_resolve_clean_ce_map_by_stem(base_stem, clean_candidate, sizeof(clean_candidate)) &&
+				map_file_has_equal_tag_count(host_ce, clean_candidate))
+			{
+				snprintf(out_path, out_sz, "%s", clean_candidate);
+				return;
+			}
+			snprintf(out_path, out_sz, "%s", host_ce);
+			return;
+		}
 		if ((rel_ce[0] == 'd' || rel_ce[0] == 'D') && rel_ce[1] == ':' && (rel_ce[2] == '\\' || rel_ce[2] == '/'))
 			rel_ce += 3;
 		if (is_ce_v609_map_file(rel_ce))
@@ -7771,6 +7814,17 @@ static void resolve_current_base_map_path(char *out_path, size_t out_sz)
 		if (slash)
 			map_leaf = slash + 1;
 
+		{
+			char d_cand[256];
+			snprintf(d_cand, sizeof(d_cand), "d:\\maps\\%s.map", map_leaf);
+			platform_translate_path(d_cand, candidate, sizeof(candidate));
+			if ((f = fopen(candidate, "rb")) != NULL)
+			{
+				fclose(f);
+				snprintf(out_path, out_sz, "%s", candidate);
+				return;
+			}
+		}
 		snprintf(candidate, sizeof(candidate), "maps/%s.map", map_leaf);
 		if ((f = fopen(candidate, "rb")) != NULL)
 		{
@@ -7805,6 +7859,16 @@ static void resolve_current_base_map_path(char *out_path, size_t out_sz)
 
 	if (try_resolve_clean_ce_map_by_stem("bloodgulch", out_path, out_sz))
 		return;
+	{
+		char bg_host[512];
+		platform_translate_path("d:\\maps\\bloodgulch.map", bg_host, sizeof(bg_host));
+		if ((f = fopen(bg_host, "rb")) != NULL)
+		{
+			fclose(f);
+			snprintf(out_path, out_sz, "%s", bg_host);
+			return;
+		}
+	}
 	if ((f = fopen("maps/bloodgulch.map", "rb")) != NULL)
 	{
 		fclose(f);

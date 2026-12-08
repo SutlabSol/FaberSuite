@@ -135,6 +135,11 @@ def main() -> int:
             src_f = ROOT / "port/assets/fonts" / fname
             if src_f.is_file():
                 shutil.copy2(src_f, root_fonts / fname)
+        root_art = dist / "Faber_data" / "suite_art"
+        root_art.mkdir(parents=True, exist_ok=True)
+        for jpg in sorted((ROOT / "port/fabersuite/art").glob("*.jpg")):
+            if jpg.is_file():
+                shutil.copy2(jpg, root_art / jpg.name)
 
         # Stage isolated Suite/FaberCE, Suite/OpenForge, Suite/Stubbs runtime folders
         suite_fce = dist / "Suite" / "FaberCE"
@@ -171,9 +176,13 @@ def main() -> int:
                 shutil.copy2(src, suite_st / fname)
 
         # Clean placeholder folders (zero game maps/saves/identity leaked)
-        (dist / "MAPS").mkdir(parents=True, exist_ok=True)
-        (dist / "MAPS" / "README.txt").write_text(
-            "Place or import shared Xbox/CE/SPV3/Stubbs maps here via FaberSuite Content Setup.\n", encoding="utf-8")
+        gm = dist / "GAME MAPS"
+        gm.mkdir(parents=True, exist_ok=True)
+        for sub in ("maps", "custom_maps", "mcc_maps", "stubbs_maps", "yelo_maps", "spv3_maps"):
+            (gm / sub).mkdir(parents=True, exist_ok=True)
+            (gm / sub / ".gitkeep").write_text("", encoding="utf-8")
+        (gm / "README.txt").write_text(
+            "Place or import shared Xbox/CE/MCC/Yelo/SPV3/Stubbs maps here via FaberSuite Content Setup.\n", encoding="utf-8")
         (dist / "SharedForge" / "packs").mkdir(parents=True, exist_ok=True)
         (dist / "SharedForge" / "packs" / "README.txt").write_text(
             "Place shared .ofpack asset packs here for FaberCE Multiplayer Forge & OpenForge Studio.\n", encoding="utf-8")

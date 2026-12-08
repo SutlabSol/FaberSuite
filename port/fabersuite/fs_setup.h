@@ -15,8 +15,11 @@ struct fs_setup_state
 	int status_ok;
 	int map_counts_valid;
 	int xbox_maps_count;
-	int spv3_maps_count;
+	int custom_maps_count;
+	int mcc_maps_count;
 	int stubbs_maps_count;
+	int yelo_maps_count;
+	int spv3_maps_count;
 };
 
 void fs_setup_refresh_counts(struct fs_setup_state *st, const char *suite_root, const struct fs_config *cfg);

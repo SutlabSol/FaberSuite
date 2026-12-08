@@ -19,14 +19,14 @@ void fs_config_set_defaults(struct fs_config *cfg)
 	memset(cfg, 0, sizeof(*cfg));
 	cfg->layout = FS_LAYOUT_GRID;
 	cfg->show_openforge = 0;
-	cfg->show_spv3 = 0;
-	cfg->show_stubbs = 0;
+	cfg->show_spv3 = 1;
+	cfg->show_stubbs = 1;
 	cfg->show_opence = 0;
 	cfg->show_content_evolved = 0;
 	cfg->show_chupathingy = 0;
 	cfg->auto_check_updates = 1;
 	cfg->show_presence = 1;
-	snprintf(cfg->maps_dir, sizeof(cfg->maps_dir), "MAPS");
+	snprintf(cfg->maps_dir, sizeof(cfg->maps_dir), "GAME MAPS");
 	snprintf(cfg->shared_forge_dir, sizeof(cfg->shared_forge_dir), "SharedForge");
 	snprintf(cfg->api_base_url, sizeof(cfg->api_base_url), "https://halostats.cc");
 }

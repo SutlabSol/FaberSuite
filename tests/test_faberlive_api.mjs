@@ -79,14 +79,14 @@ async function runTests() {
 
   // 2. Accept First-Party Suite telemetry across all 4 editions and aggregate combined_gamerscore
   let rFce = await signedPost("https://halostats.cc/api/stats", "/api/stats", {
-    player_id: pid, game_id: "faberce", gamertag: "LeviB",
+    player_id: pid, game_id: "faberce", gamertag: "Mota-Lev",
     career: { total_matches: 5, total_score: 4200 },
     achievements: { camp_a10: 1, lvl_normal: 1 } // 20G
   });
   assert.equal(rFce.status, 200);
 
   let rOf = await signedPost("https://halostats.cc/api/stats", "/api/stats", {
-    player_id: pid, game_id: "openforge", gamertag: "LeviB",
+    player_id: pid, game_id: "openforge", gamertag: "Mota-Lev",
     stats: { maps_built: 3, ofpacks_published: 2 },
     achievements: { of_first_canvas: 1, of_first_ofpack: 1 } // 75G
   });
@@ -95,14 +95,14 @@ async function runTests() {
   assert.equal(ofJson.gamerscore, 75);
 
   let rSpv = await signedPost("https://halostats.cc/api/stats", "/api/stats", {
-    player_id: pid, game_id: "spv3", gamertag: "LeviB",
+    player_id: pid, game_id: "spv3", gamertag: "Mota-Lev",
     stats: { missions_completed: 2, score: 18500 },
     achievements: { spv3_poa: 1 } // 50G
   });
   assert.equal(rSpv.status, 200);
 
   let rSt = await signedPost("https://halostats.cc/api/stats", "/api/stats", {
-    player_id: pid, game_id: "stubbs", gamertag: "LeviB",
+    player_id: pid, game_id: "stubbs", gamertag: "Mota-Lev",
     stats: { brains_eaten: 140, missions_completed: 4 },
     achievements: { st_punchbowl: 1 } // 40G
   });
@@ -120,13 +120,13 @@ async function runTests() {
 
   // 3. External client presence allowed as display-only & channel=5 multi-room isolation
   const hb = await signedSocialPost({
-    action: "heartbeat", player_id: pid, gamertag: "LeviB",
+    action: "heartbeat", player_id: pid, gamertag: "Mota-Lev",
     active_game: "content_evolved", game_detail: "Playing Content Evolved", activity: "Content Evolved"
   });
   assert.equal(hb.status, 200);
 
-  await signedSocialPost({ action: "chat_send", player_id: pid, gamertag: "LeviB", channel: 5, room: "stubbs", body: "Stubbs room msg" });
-  await signedSocialPost({ action: "chat_send", player_id: pid, gamertag: "LeviB", channel: 5, room: "openforge", body: "OpenForge room msg" });
+  await signedSocialPost({ action: "chat_send", player_id: pid, gamertag: "Mota-Lev", channel: 5, room: "stubbs", body: "Stubbs room msg" });
+  await signedSocialPost({ action: "chat_send", player_id: pid, gamertag: "Mota-Lev", channel: 5, room: "openforge", body: "OpenForge room msg" });
 
   const pollSt = await socialGet({ request: makeReq(`https://halostats.cc/api/social?action=poll&player_id=${pid}&room=stubbs`), env });
   const stJson = await pollSt.json();

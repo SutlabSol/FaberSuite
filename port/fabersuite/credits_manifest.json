@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "product": "FaberSuite",
-  "version": "2.27.0",
+  "version": "2.27.1",
   "tabs": [
     {
       "id": "suite",
@@ -9,16 +9,16 @@
       "entries": [
         {
           "component": "FaberSuite Hub Launcher (port/fabersuite/)",
-          "chain": "FaberSuite Monorepo (v2.27.0) built over SDL3 + WebView2",
-          "author": "LeviB / FaberSuite Contributors",
+          "chain": "FaberSuite Monorepo (v2.27.1) built over SDL3 + WebView2",
+          "author": "Mota-Lev / FaberSuite Contributors",
           "license": "AGPL-3.0-or-later",
-          "url": "https://github.com/LeviB/FaberSuite",
-          "notes": "Unified thin hub, shared MAPS/ router, SharedForge .ofpack ecosystem, Process Supervisor, and FaberLive overlay."
+          "url": "https://github.com/SutlabSol/FaberSuite",
+          "notes": "Unified thin hub, shared GAME MAPS/ router, SharedForge .ofpack ecosystem, Process Supervisor, and FaberLive overlay."
         },
         {
           "component": "FaberCE (Suite/FaberCE/FaberCE.exe)",
           "chain": "FaberSuite <- OpenCE (OpenCommunityEdition/OpenCE)",
-          "author": "LeviB / FaberCE Contributors",
+          "author": "Mota-Lev / FaberCE Contributors",
           "license": "AGPL-3.0-or-later",
           "url": "https://github.com/OpenCommunityEdition/OpenCE",
           "notes": "Multiplayer Forge, Firefight, Bots, Custom Armor/Nameplates, SPV3 (net v14) & Original Xbox (gated) modes."
@@ -26,7 +26,7 @@
         {
           "component": "OpenForge Map Studio (Suite/OpenForge/OpenForge.exe)",
           "chain": "FaberSuite <- OpenForge <- OpenCE",
-          "author": "LeviB / OpenForge Contributors",
+          "author": "Mota-Lev / OpenForge Contributors",
           "license": "AGPL-3.0-or-later",
           "url": "https://github.com/OpenCommunityEdition/OpenCE",
           "notes": "Standalone Campaign & Map Studio sharing SharedForge/packs (.ofpack), shared.ofti/.oftp, stock_index_v1.bin, and xbox_cache/."
@@ -34,15 +34,15 @@
         {
           "component": "Stubbs the Zombie Mode (Suite/Stubbs/Stubbs.exe)",
           "chain": "FaberSuite <- OpenCE Confluence <- Aspyr / Wideload Halo Engine",
-          "author": "LeviB (Confluence), Wideload Games / Aspyr",
+          "author": "Mota-Lev (Confluence), Wideload Games / Aspyr",
           "license": "AGPL-3.0-or-later",
           "url": "https://github.com/OpenCommunityEdition/OpenCE",
-          "notes": "Modified Halo engine gameplay & netcode isolation (CONFLUENCE_NET_VERSION_STUBBS = 12) reading MAPS/stubbs_maps/."
+          "notes": "Modified Halo engine gameplay & netcode isolation (CONFLUENCE_NET_VERSION_STUBBS = 12) reading GAME MAPS/stubbs_maps/."
         },
         {
           "component": "FaberLive Ecosystem (halostats.cc)",
           "chain": "FaberSuite <- HaloStats Web + D1 Security Architecture",
-          "author": "LeviB / FaberLive",
+          "author": "Mota-Lev / FaberLive",
           "license": "AGPL-3.0-or-later",
           "url": "https://halostats.cc",
           "notes": "Cross-game Service Records, Ed25519 + HMAC-SHA256 telemetry, game-specific Comms rooms, and live Rich Presence."
@@ -105,7 +105,7 @@
           "author": "OpenCE Contributors",
           "license": "AGPL-3.0-or-later",
           "url": "https://github.com/OpenCommunityEdition/OpenCE",
-          "notes": "Optional external launchable client (build-<N> releases). Reads shared MAPS/ via HALO_DATA_ROOT with isolated config/saves."
+          "notes": "Optional external launchable client (build-<N> releases). Reads shared GAME MAPS/ via HALO_DATA_ROOT with isolated config/saves."
         },
         {
           "component": "Halo: Content Evolved",
@@ -121,7 +121,7 @@
           "author": "ChupathingyCE Contributors",
           "license": "AGPL-3.0-or-later",
           "url": "https://github.com/ChupathingyCE/chupathingyce",
-          "notes": "Optional external launchable client (v0.9.x releases). Isolated HALO_SAVE_ROOT protects config.toml while sharing MAPS/."
+          "notes": "Optional external launchable client (v0.9.x releases). Isolated HALO_SAVE_ROOT protects config.toml while sharing GAME MAPS/."
         }
       ]
     },

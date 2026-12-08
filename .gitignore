@@ -19,6 +19,7 @@ build.ninja
 
 # Runtime FaberSuite / Shared / External trees (never commit)
 MAPS/
+GAME MAPS/
 SharedForge/
 Suite/
 External/

@@ -40,7 +40,7 @@ void platform_log(const char *format, ...)
 void platform_translate_path(const char *xbox_path, char *host_path, size_t size)
 {
 	const char *maps_env = getenv("HALO_DATA_ROOT");
-	const char *base = (maps_env && maps_env[0]) ? maps_env : "MAPS";
+	const char *base = (maps_env && maps_env[0]) ? maps_env : "GAME MAPS";
 	if (!host_path || size == 0) return;
 	if (!xbox_path) { host_path[0] = '\0'; return; }
 	if ((xbox_path[0] == 'd' || xbox_path[0] == 'D') && xbox_path[1] == ':')

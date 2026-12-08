@@ -153,12 +153,12 @@
 		<on event="start" open="main_menu/forge_select/forge_mp_type_select_screen"/>
 		<on event="left_mouse" run="mouse emit accept event"/>
 	</widget>
-	<widget name="main_menu/forge_select/forge_item_map_studio" type="text" left="51" width="232" height="32" bitmap="bitmaps/list_item_bkd" text="MAP STUDIO (OPENFORGE)" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="5">
+	<widget name="main_menu/forge_select/forge_item_map_studio" type="text" left="51" width="232" height="32" bitmap="bitmaps/list_item_bkd" text="OPENFORGE" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="5">
 		<on event="a" run="port mods accept"/>
 		<on event="start" run="port mods accept"/>
 		<on event="left_mouse" run="mouse emit accept event"/>
 	</widget>
-	<widget name="main_menu/forge_select/forge_item_tag_options" type="text" left="51" width="232" height="32" bitmap="bitmaps/list_item_bkd" text="ASSET PACKS &amp; TAG CACHE" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="5">
+	<widget name="main_menu/forge_select/forge_item_tag_options" type="text" left="51" width="232" height="32" bitmap="bitmaps/list_item_bkd" text="ASSET PACKS" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="5">
 		<on event="a" open="main_menu/forge_select/forge_tag_options_menu"/>
 		<on event="start" open="main_menu/forge_select/forge_tag_options_menu"/>
 		<on event="left_mouse" run="mouse emit accept event"/>
@@ -219,7 +219,7 @@
 		<on event="start" open="main_menu/forge_select/forge_snap_points_screen"/>
 		<on event="left_mouse" run="mouse emit accept event"/>
 	</widget>
-	<widget name="main_menu/forge_select/forge_item_rescan_ofpacks" type="text" left="51" width="232" height="32" bitmap="bitmaps/list_item_bkd" text="RESCAN .OFPACK PACKS" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="5">
+	<widget name="main_menu/forge_select/forge_item_rescan_ofpacks" type="text" left="51" width="232" height="32" bitmap="bitmaps/list_item_bkd" text="RESCAN PACKS" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="5">
 		<on event="a" run="port mods accept"/>
 		<on event="start" run="port mods accept"/>
 		<on event="left_mouse" run="mouse emit accept event"/>

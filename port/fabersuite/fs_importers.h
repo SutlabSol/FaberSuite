@@ -11,7 +11,7 @@ extern "C" {
 int fs_pick_file_dialog(const char *filter, const char *title, char *out_path, size_t cap);
 int fs_pick_folder_dialog(const char *title, char *out_path, size_t cap);
 
-/* Zero-copy NTFS migration of legacy maps/, custom_maps/, spv3_maps/, stubbs_maps/, mcc_maps/ -> MAPS/ */
+/* Zero-copy NTFS migration of legacy maps/, custom_maps/, mcc_maps/, stubbs_maps/, yelo_maps/, spv3_maps/ (and legacy MAPS/) -> GAME MAPS/ */
 int fs_migrate_legacy_maps_to_root(
 	const char *suite_root,
 	const struct fs_config *cfg,
@@ -20,7 +20,7 @@ int fs_migrate_legacy_maps_to_root(
 	char *msg_buf,
 	size_t msg_sz);
 
-/* Extract Halo: CE Xbox .iso into <MAPS> using port/linux/src/xiso.c */
+/* Extract Halo: CE Xbox .iso into <GAME MAPS> using port/linux/src/xiso.c */
 int fs_import_xbox_iso(
 	const char *iso_path,
 	const char *suite_root,
@@ -28,7 +28,7 @@ int fs_import_xbox_iso(
 	char *msg_buf,
 	size_t msg_sz);
 
-/* Import SPV3 (.zip or extracted SPV3 folder) into <MAPS>/spv3_maps using spv3_extractor.c */
+/* Import SPV3 (.zip or extracted SPV3 folder) into <GAME MAPS>/spv3_maps using spv3_extractor.c */
 int fs_import_spv3(
 	const char *source_path,
 	const char *suite_root,
@@ -36,7 +36,7 @@ int fs_import_spv3(
 	char *msg_buf,
 	size_t msg_sz);
 
-/* Import Stubbs PC maps/ folder into <MAPS>/stubbs_maps */
+/* Import Stubbs PC maps/ folder into <GAME MAPS>/stubbs_maps */
 int fs_import_stubbs_folder(
 	const char *source_dir,
 	const char *suite_root,

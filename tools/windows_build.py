@@ -923,7 +923,7 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
     ])
     fs_libs = " ".join([
         quote_path(SDL_DIR / "lib" / "x86" / "SDL3.lib"),
-        "-lwinhttp", "-lcomdlg32", "-lshell32", "-lole32", "-luser32", "-lgdi32", "-ladvapi32", "-lws2_32", "-lbcrypt",
+        "-lwinhttp", "-lcomdlg32", "-lshell32", "-lole32", "-luser32", "-lgdi32", "-ladvapi32", "-lws2_32", "-lbcrypt", "-lwindowscodecs", "-luuid",
     ])
     n.build(outputs=fs_exe, rule="windows_link", inputs=fs_objs + [fs_res],
             variables={"ldflags": fs_ldflags, "libs": fs_libs})
@@ -933,10 +933,11 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
     n.rule(
         name="suite_stage_rule",
         command="$python -m tools.windows_build --stage-suite",
-        description="SUITE STAGE build/windows/Suite/FaberCE + fonts",
+        description="SUITE STAGE Suite/ + FaberSuite root + fonts/art + GAME MAPS/",
     )
     n.build(outputs=suite_stage_marker, rule="suite_stage_rule",
-            inputs=[output, faber_marker, fs_exe, sdl_dll, webview2_dll, webview2_lic, brokers, masters, timer])
+            inputs=[output, faber_marker, fs_exe, sdl_dll, webview2_dll, webview2_lic, brokers, masters, timer,
+                    BUILD / "Suite" / "OpenForge" / "OpenForge.exe", BUILD / "Suite" / "Stubbs" / "Stubbs.exe"])
     n.build(outputs="suite_stage", rule="phony", inputs=[suite_stage_marker])
     n.build(outputs="fabersuite_all", rule="phony",
             inputs=["windows", "openforge_windows", "stubbs_windows", "fabersuite", "suite_stage"])
@@ -1055,6 +1056,7 @@ def stage_windows_package(root: Path = Path(".")) -> None:
         build / "halo.exe",
         build / "halo.pdb",
         root / "OpenCE - Faber.exe",
+        root / "FaberCE.exe",
         root / "halo.exe",
     ):
         if stale.is_file():
@@ -1087,11 +1089,8 @@ def stage_windows_package(root: Path = Path(".")) -> None:
         )
     (faber_data / "themes").mkdir(parents=True, exist_ok=True)
     stage_windows_companion_files(build, root)
-    exe_src = build / "FaberCE.exe"
     sdl_src = build / "SDL3.dll"
     wv_src = build / "WebView2Loader.dll"
-    if exe_src.is_file():
-        shutil.copyfile(exe_src, root / "FaberCE.exe")
     if sdl_src.is_file():
         shutil.copyfile(sdl_src, root / "SDL3.dll")
     if wv_src.is_file():
@@ -1099,16 +1098,33 @@ def stage_windows_package(root: Path = Path(".")) -> None:
 
 
 def stage_suite_fonts_and_faberce(root: Path = Path(".")) -> None:
-    """Copy UI fonts to build/windows/Faber_data/fonts/ and stage Suite/FaberCE/ cleanly."""
+    """Copy UI fonts & key art, stage Suite/{FaberCE,OpenForge,Stubbs}, and publish FaberSuite.exe to root."""
     import shutil
     build = root / BUILD
-    fonts_dst = build / "Faber_data" / "fonts"
-    fonts_dst.mkdir(parents=True, exist_ok=True)
-    for fname in ("Overpass-750.ttf", "Overpass-900.ttf", "OpenCE-Regular.ttf"):
-        src_f = root / "port/assets/fonts" / fname
-        if src_f.is_file():
-            shutil.copy2(src_f, fonts_dst / fname)
+    map_subs = ("maps", "custom_maps", "mcc_maps", "stubbs_maps", "yelo_maps", "spv3_maps")
 
+    # 1. Stage UI fonts & 16:9 key art to both build/windows/Faber_data and root/Faber_data
+    for base in (build, root):
+        fonts_dst = base / "Faber_data" / "fonts"
+        fonts_dst.mkdir(parents=True, exist_ok=True)
+        for fname in ("Overpass-750.ttf", "Overpass-900.ttf", "OpenCE-Regular.ttf"):
+            src_f = root / "port/assets/fonts" / fname
+            if src_f.is_file():
+                shutil.copy2(src_f, fonts_dst / fname)
+
+        art_dst = base / "Faber_data" / "suite_art"
+        art_dst.mkdir(parents=True, exist_ok=True)
+        for jpg in sorted((root / "port/fabersuite/art").glob("*.jpg")):
+            if jpg.is_file():
+                shutil.copy2(jpg, art_dst / jpg.name)
+
+        gm_root = base / "GAME MAPS"
+        gm_root.mkdir(parents=True, exist_ok=True)
+        for sub in map_subs:
+            (gm_root / sub).mkdir(parents=True, exist_ok=True)
+        (base / "SharedForge" / "packs").mkdir(parents=True, exist_ok=True)
+
+    # 2. Stage isolated Suite/FaberCE/ inside build/windows/
     suite_fce = build / "Suite" / "FaberCE"
     suite_fce.mkdir(parents=True, exist_ok=True)
     for fname in ("FaberCE.exe", "SDL3.dll", "WebView2Loader.dll", "WebView2-LICENSE.txt",
@@ -1123,6 +1139,23 @@ def stage_suite_fonts_and_faberce(root: Path = Path(".")) -> None:
         src_f = root / "port/assets/fonts" / fname
         if src_f.is_file():
             shutil.copy2(src_f, fce_fonts / fname)
+
+    # 3. Publish ready-to-launch FaberSuite.exe & Suite/ at repo root (removing stale root FaberCE.exe)
+    stale_root_fce = root / "FaberCE.exe"
+    if stale_root_fce.is_file():
+        try:
+            stale_root_fce.unlink()
+        except OSError:
+            pass
+    for fname in ("FaberSuite.exe", "SDL3.dll", "WebView2Loader.dll", "WebView2-LICENSE.txt",
+                  "brokers.txt", "masters.txt", "CREDITS.MD", "AUTHORS.md", "LICENSE.txt"):
+        src = build / fname
+        if src.is_file():
+            shutil.copy2(src, root / fname)
+    for sub in ("FaberCE", "OpenForge", "Stubbs"):
+        src_sub = build / "Suite" / sub
+        if src_sub.is_dir():
+            shutil.copytree(src_sub, root / "Suite" / sub, dirs_exist_ok=True)
 
 
 if __name__ == "__main__" and "--stage-package" in sys.argv[1:]:

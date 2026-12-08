@@ -36,6 +36,7 @@
 #include "forge_engine.h"
 #include "forge_loose_tags.h"
 #include "shared_forge_packs.h"
+#include "shared_forge_paths.h"
 
 #undef fopen
 #undef fclose
@@ -381,7 +382,14 @@ static int is_custom_map_leaf_forge_made(char const *leaf_no_ext)
 		}
 	}
 
-	/* Also check if custom_maps/<name>.map has the 'FLG1' Forge header marker or levels\forge\ scenario */
+	/* Also check custom_maps/<name>.map inside data root (GAME MAPS/custom_maps/) */
+	{
+		char xbox_custom[300];
+		snprintf(xbox_custom, sizeof(xbox_custom), "d:\\custom_maps\\%s.map", leaf_no_ext);
+		platform_translate_path(xbox_custom, check_path, (unsigned long)sizeof(check_path));
+		if (is_forge_created_map_file(check_path, leaf_no_ext, NULL, NULL, 0))
+			return 1;
+	}
 	snprintf(check_path, sizeof(check_path), "custom_maps/%s.map", leaf_no_ext);
 	return is_forge_created_map_file(check_path, leaf_no_ext, NULL, NULL, 0);
 }
@@ -2790,6 +2798,7 @@ boolean pc_menu_event_function_invoke(
 		}
 		else
 		{
+			extern char const *platform_data_root(void);
 			static char const *const cands[] = {
 				"../OpenForge/OpenForge.exe",
 				"Suite/OpenForge/OpenForge.exe",
@@ -2808,17 +2817,34 @@ boolean pc_menu_event_function_invoke(
 					typedef struct { void *hp, *ht; uint32_t pid, tid; } fs_pi_t;
 					__declspec(dllimport) int __stdcall CreateProcessA(
 						char const *, char *, void *, void *, int, uint32_t, void *, char const *, fs_si_t *, fs_pi_t *);
+					__declspec(dllimport) int __stdcall SetEnvironmentVariableA(char const *, char const *);
 					fs_si_t si;
 					fs_pi_t pi;
 					char cmd[600];
+					char cwd[512];
+					char const *sf_root;
+					char *sl;
 					memset(&si, 0, sizeof(si));
 					memset(&pi, 0, sizeof(pi));
 					si.cb = sizeof(si);
+					snprintf(cwd, sizeof(cwd), "%s", cands[ci]);
+					sl = strrchr(cwd, '/');
+					if (!sl) sl = strrchr(cwd, '\\');
+					if (sl) *sl = '\0';
+					else snprintf(cwd, sizeof(cwd), ".");
+
+					SetEnvironmentVariableA("HALO_DATA_ROOT", platform_data_root());
+					sf_root = shared_forge_root();
+					if (sf_root && sf_root[0])
+						SetEnvironmentVariableA("HALO_FORGE_SHARED_ROOT", sf_root);
+					SetEnvironmentVariableA("HALO_OPENFORGE_STUDIO", "1");
+
 					snprintf(cmd, sizeof(cmd), "\"%s\" --studio", cands[ci]);
-					if (CreateProcessA(cands[ci], cmd, NULL, NULL, 0, 0, NULL, NULL, &si, &pi))
+					if (CreateProcessA(cands[ci], cmd, NULL, NULL, 0, 0, NULL, cwd, &si, &pi))
 					{
-						CloseHandle(pi.hp);
-						CloseHandle(pi.ht);
+						/* Do NOT call CloseHandle(pi.hp): inside this TU CloseHandle is macro-mapped
+						 * to halo_xbox_CloseHandle (which dereferences an Xbox kernel handle table!).
+						 * exit(0) releases OS handles cleanly. */
 						exit(0);
 					}
 				}

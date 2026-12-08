@@ -17,7 +17,7 @@
 
 static void imp_maps_root(const char *suite_root, const struct fs_config *cfg, char *out, size_t cap)
 {
-	const char *m = (cfg && cfg->maps_dir[0]) ? cfg->maps_dir : "MAPS";
+	const char *m = (cfg && cfg->maps_dir[0]) ? cfg->maps_dir : "GAME MAPS";
 	if ((m[0] && m[1] == ':') || m[0] == '\\' || m[0] == '/')
 		snprintf(out, cap, "%s", m);
 	else
@@ -124,7 +124,7 @@ int fs_migrate_legacy_maps_to_root(
 	size_t msg_sz)
 {
 	static const char *const k_legacy_dirs[] = {
-		"maps", "custom_maps", "spv3_maps", "stubbs_maps", "mcc_maps"
+		"maps", "custom_maps", "mcc_maps", "stubbs_maps", "yelo_maps", "spv3_maps"
 	};
 	char maps_root[600];
 	int moved = 0, skipped = 0, i;
@@ -133,18 +133,22 @@ int fs_migrate_legacy_maps_to_root(
 #ifdef _WIN32
 	CreateDirectoryA(maps_root, NULL);
 #endif
-	for (i = 0; i < 5; i++)
+	for (i = 0; i < 6; i++)
 	{
-		const char *bases[3];
-		char b_root[600], b_fce[600], b_stb[600];
+		const char *bases[5];
+		char b_root[600], b_maps[600], b_fce[600], b_ofg[600], b_stb[600];
 		int bi;
 		snprintf(b_root, sizeof(b_root), "%s\\%s", suite_root, k_legacy_dirs[i]);
+		snprintf(b_maps, sizeof(b_maps), "%s\\MAPS\\%s", suite_root, k_legacy_dirs[i]);
 		snprintf(b_fce, sizeof(b_fce), "%s\\Suite\\FaberCE\\%s", suite_root, k_legacy_dirs[i]);
+		snprintf(b_ofg, sizeof(b_ofg), "%s\\Suite\\OpenForge\\%s", suite_root, k_legacy_dirs[i]);
 		snprintf(b_stb, sizeof(b_stb), "%s\\Suite\\Stubbs\\%s", suite_root, k_legacy_dirs[i]);
 		bases[0] = b_root;
-		bases[1] = b_fce;
-		bases[2] = b_stb;
-		for (bi = 0; bi < 3; bi++)
+		bases[1] = b_maps;
+		bases[2] = b_fce;
+		bases[3] = b_ofg;
+		bases[4] = b_stb;
+		for (bi = 0; bi < 5; bi++)
 		{
 #ifdef _WIN32
 			DWORD attr = GetFileAttributesA(bases[bi]);
@@ -152,6 +156,7 @@ int fs_migrate_legacy_maps_to_root(
 			{
 				char dst[600];
 				snprintf(dst, sizeof(dst), "%s\\%s", maps_root, k_legacy_dirs[i]);
+				CreateDirectoryA(dst, NULL);
 				if (_stricmp(bases[bi], dst) != 0)
 				{
 					move_dir_contents_nocopy(bases[bi], dst, &moved, &skipped);
@@ -161,11 +166,19 @@ int fs_migrate_legacy_maps_to_root(
 #endif
 		}
 	}
+#ifdef _WIN32
+	{
+		char leg_maps_dir[600];
+		snprintf(leg_maps_dir, sizeof(leg_maps_dir), "%s\\MAPS", suite_root);
+		if (_stricmp(leg_maps_dir, maps_root) != 0)
+			RemoveDirectoryA(leg_maps_dir);
+	}
+#endif
 	if (out_moved) *out_moved = moved;
 	if (out_skipped) *out_skipped = skipped;
 	if (msg_buf)
 	{
-		snprintf(msg_buf, msg_sz, "Legacy migration to MAPS\\ complete: %d moved, %d kept/skipped",
+		snprintf(msg_buf, msg_sz, "Legacy migration to GAME MAPS\\ complete: %d moved, %d kept/skipped",
 			moved, skipped);
 	}
 	return 1;

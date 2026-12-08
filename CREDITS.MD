@@ -1,4 +1,4 @@
-# Source Code, Transitive Lineage & Asset Credits (`CREDITS.MD` — FaberSuite v2.27.0)
+# Source Code, Transitive Lineage & Asset Credits (`CREDITS.MD` — FaberSuite v2.27.1)
 
 This document is generated automatically from `port/fabersuite/credits_manifest.json`.
 It tracks both direct dependencies and full transitive upstream ancestry across every first-party engine and optional external client supported by **FaberSuite**.
@@ -7,11 +7,11 @@ It tracks both direct dependencies and full transitive upstream ancestry across 
 
 | Component | Origin & Transitive Chain | Author(s) | License | Upstream Link |
 | --- | --- | --- | --- | --- |
-| FaberSuite Hub Launcher (port/fabersuite/) | FaberSuite Monorepo (v2.27.0) built over SDL3 + WebView2 | LeviB / FaberSuite Contributors | AGPL-3.0-or-later | <https://github.com/LeviB/FaberSuite> |
-| FaberCE (Suite/FaberCE/FaberCE.exe) | FaberSuite <- OpenCE (OpenCommunityEdition/OpenCE) | LeviB / FaberCE Contributors | AGPL-3.0-or-later | <https://github.com/OpenCommunityEdition/OpenCE> |
-| OpenForge Map Studio (Suite/OpenForge/OpenForge.exe) | FaberSuite <- OpenForge <- OpenCE | LeviB / OpenForge Contributors | AGPL-3.0-or-later | <https://github.com/OpenCommunityEdition/OpenCE> |
-| Stubbs the Zombie Mode (Suite/Stubbs/Stubbs.exe) | FaberSuite <- OpenCE Confluence <- Aspyr / Wideload Halo Engine | LeviB (Confluence), Wideload Games / Aspyr | AGPL-3.0-or-later | <https://github.com/OpenCommunityEdition/OpenCE> |
-| FaberLive Ecosystem (halostats.cc) | FaberSuite <- HaloStats Web + D1 Security Architecture | LeviB / FaberLive | AGPL-3.0-or-later | <https://halostats.cc> |
+| FaberSuite Hub Launcher (port/fabersuite/) | FaberSuite Monorepo (v2.27.1) built over SDL3 + WebView2 | Mota-Lev / FaberSuite Contributors | AGPL-3.0-or-later | <https://github.com/SutlabSol/FaberSuite> |
+| FaberCE (Suite/FaberCE/FaberCE.exe) | FaberSuite <- OpenCE (OpenCommunityEdition/OpenCE) | Mota-Lev / FaberCE Contributors | AGPL-3.0-or-later | <https://github.com/OpenCommunityEdition/OpenCE> |
+| OpenForge Map Studio (Suite/OpenForge/OpenForge.exe) | FaberSuite <- OpenForge <- OpenCE | Mota-Lev / OpenForge Contributors | AGPL-3.0-or-later | <https://github.com/OpenCommunityEdition/OpenCE> |
+| Stubbs the Zombie Mode (Suite/Stubbs/Stubbs.exe) | FaberSuite <- OpenCE Confluence <- Aspyr / Wideload Halo Engine | Mota-Lev (Confluence), Wideload Games / Aspyr | AGPL-3.0-or-later | <https://github.com/OpenCommunityEdition/OpenCE> |
+| FaberLive Ecosystem (halostats.cc) | FaberSuite <- HaloStats Web + D1 Security Architecture | Mota-Lev / FaberLive | AGPL-3.0-or-later | <https://halostats.cc> |
 
 ## 2. Upstream Lineage
 

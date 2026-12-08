@@ -14,7 +14,7 @@ enum fs_font_id
 	FS_FONT_BOLD = 1
 };
 
-#define FS_TEXT_CACHE_CAP 192
+#define FS_TEXT_CACHE_CAP 320
 
 struct fs_text_cache_entry
 {
@@ -38,6 +38,10 @@ struct fs_art_ctx
 
 	SDL_Texture *bg_tex;
 	SDL_Texture *card_art[FS_EDITION_COUNT];
+	SDL_Texture *round_fill_tex;
+	SDL_Texture *round_stroke_tex;
+	SDL_Texture *round_shadow_tex;
+	int com_initialized;
 
 	struct fs_text_cache_entry text_cache[FS_TEXT_CACHE_CAP];
 	unsigned long frame_tick;
@@ -69,8 +73,56 @@ void fs_art_draw_panel(
 	unsigned char bg_r, unsigned char bg_g, unsigned char bg_b, unsigned char bg_a,
 	unsigned char br_r, unsigned char br_g, unsigned char br_b, unsigned char br_a,
 	int glow);
+void fs_art_draw_rounded_box(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float radius,
+	unsigned char r, unsigned char g, unsigned char b, unsigned char a);
+void fs_art_draw_rounded_outline(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float radius,
+	unsigned char r, unsigned char g, unsigned char b, unsigned char a);
+void fs_art_draw_shadow(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float spread, float radius, unsigned char alpha);
+void fs_art_draw_vgrad(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	unsigned char r, unsigned char g, unsigned char b,
+	unsigned char a_top, unsigned char a_bot);
+void fs_art_draw_cover_texture(
+	struct fs_art_ctx *art,
+	SDL_Texture *tex,
+	float x, float y, float w, float h, float radius,
+	unsigned char mod_r, unsigned char mod_g, unsigned char mod_b, unsigned char alpha);
+void fs_art_draw_glass_panel(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float radius,
+	unsigned char bg_r, unsigned char bg_g, unsigned char bg_b, unsigned char bg_a,
+	unsigned char br_r, unsigned char br_g, unsigned char br_b, unsigned char br_a,
+	int glow);
+void fs_art_draw_pill(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	const char *label,
+	unsigned char bg_r, unsigned char bg_g, unsigned char bg_b, unsigned char bg_a,
+	unsigned char br_r, unsigned char br_g, unsigned char br_b, unsigned char br_a,
+	unsigned char txt_r, unsigned char txt_g, unsigned char txt_b,
+	int bold, int px_size);
+void fs_art_draw_toggle(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	int checked, int hovered,
+	unsigned char ar, unsigned char ag, unsigned char ab);
 void fs_art_edition_accent(int edition_idx, unsigned char *r, unsigned char *g, unsigned char *b);
 int fs_art_button(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	const char *label,
+	int hovered,
+	int active,
+	unsigned char acc_r, unsigned char acc_g, unsigned char acc_b,
+	int px_size);
+int fs_art_pill_button(
 	struct fs_art_ctx *art,
 	float x, float y, float w, float h,
 	const char *label,

@@ -288,26 +288,31 @@ int main(void)
 	printf("[PASS] Network version isolation constants distinct (OpenCE=44, SPV3=14, Forge=0x4631, Stubbs=12)\n");
 
 	/* Version comparisons */
-	assert(fs_version_compare("2.27.0", "2.26.9", FS_VER_SEMVER) > 0);
+	assert(fs_version_compare("2.27.1", "2.27.0", FS_VER_SEMVER) > 0);
 	assert(fs_version_compare("build-500", "build-499", FS_VER_BUILD_NUM) > 0);
 	assert(fs_version_compare("v0.9.2c", "v0.9.2b", FS_VER_SEMVER_LETTER) > 0);
 	assert(fs_version_compare("v0.9.2b", "v0.9.2b", FS_VER_SEMVER_LETTER) == 0);
 	printf("[PASS] Multi-scheme version comparator (SemVer, build-N, vX.Y.Z[a-z])\n");
 
-	/* Config defaults: 2 cards visible by default (Original Xbox + FaberCE) */
+	/* Config defaults: 4 suite editions visible by default (Original Xbox, FaberCE, SPV3, Stubbs), GAME MAPS default */
 	struct fs_config cfg;
 	fs_config_set_defaults(&cfg);
+	assert(strcmp(cfg.maps_dir, "GAME MAPS") == 0);
 	int vis_count = 0;
 	for (int i = 0; i < FS_EDITION_COUNT; i++)
 	{
 		if (fs_edition_is_visible(i, &cfg)) vis_count++;
 	}
-	assert(vis_count == 2);
+	assert(vis_count == 4);
 	assert(fs_edition_is_visible(FS_ED_XBOX, &cfg) == 1);
 	assert(fs_edition_is_visible(FS_ED_FABERCE, &cfg) == 1);
+	assert(fs_edition_is_visible(FS_ED_SPV3, &cfg) == 1);
+	assert(fs_edition_is_visible(FS_ED_STUBBS, &cfg) == 1);
 	assert(fs_edition_is_visible(FS_ED_OPENFORGE, &cfg) == 0);
 	assert(fs_edition_is_visible(FS_ED_OPENCE, &cfg) == 0);
-	printf("[PASS] Launchpad config defaults (2 default visible cards: Original Xbox + FaberCE)\n");
+	assert(fs_edition_is_visible(FS_ED_CONTENT_EVOLVED, &cfg) == 0);
+	assert(fs_edition_is_visible(FS_ED_CHUPATHINGY, &cfg) == 0);
+	printf("[PASS] Launchpad config defaults (4 default cards: Xbox + FaberCE + SPV3 + Stubbs, GAME MAPS/)\n");
 
 	/* ZIP installer security + config/save preservation */
 	char ext_dir[512], ext_opence[512], ext_saves[512], save_file[512], cfg_file[512];

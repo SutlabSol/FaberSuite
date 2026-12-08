@@ -42,17 +42,17 @@ static const struct fs_edition_desc k_editions[FS_EDITION_COUNT] = {
 		NULL, NULL, NULL, FS_VER_SEMVER, 0, 0
 	},
 	{
-		FS_ED_OPENCE, "opence", "OPENCE", "External Upstream Client (Shared MAPS/)",
+		FS_ED_OPENCE, "opence", "OPENCE", "External Upstream Client (Shared GAME MAPS/)",
 		"opence", "External\\OpenCE", "halo.exe", "",
 		"OpenCommunityEdition/OpenCE", "halo-windows-release.zip", NULL, FS_VER_BUILD_NUM, 1, 0
 	},
 	{
-		FS_ED_CONTENT_EVOLVED, "content_evolved", "CONTENT EVOLVED", "Watanoge Build (Shared MAPS/)",
+		FS_ED_CONTENT_EVOLVED, "content_evolved", "CONTENT EVOLVED", "Watanoge Build (Shared GAME MAPS/)",
 		"content_evolved", "External\\ContentEvolved", "halo.exe", "",
 		"Watanoge/halo-content-evolved", "halo-windows-release.zip", NULL, FS_VER_BUILD_NUM, 1, 0
 	},
 	{
-		FS_ED_CHUPATHINGY, "chupathingy", "CHUPATHINGY CE", "External Custom Client (Shared MAPS/)",
+		FS_ED_CHUPATHINGY, "chupathingy", "CHUPATHINGY CE", "External Custom Client (Shared GAME MAPS/)",
 		"chupathingy", "External\\ChupathingyCE", "chupathingy.exe", "",
 		"ChupathingyCE/chupathingyce", "chupathingyce-windows64-release.zip", "chupathingyce-windows-release.zip",
 		FS_VER_SEMVER_LETTER, 1, 0
@@ -233,21 +233,33 @@ void fs_editions_refresh_status(
 	const struct fs_config *cfg,
 	struct fs_edition_runtime out_rt[FS_EDITION_COUNT])
 {
-	char maps_root[600], maps_sub[600], spv3_sub[600], stubbs_sub[600];
+	char maps_root[600], maps_sub[600], custom_sub[600], mcc_sub[600], yelo_sub[600], spv3_sub[600], stubbs_sub[600];
 	int has_xbox_maps, has_spv3_maps, has_stubbs_maps;
 	int i;
 
-	join_suite_path(suite_root, cfg ? cfg->maps_dir : "MAPS", maps_root, sizeof(maps_root));
+	join_suite_path(suite_root, (cfg && cfg->maps_dir[0]) ? cfg->maps_dir : "GAME MAPS", maps_root, sizeof(maps_root));
 	snprintf(maps_sub, sizeof(maps_sub), "%s\\maps", maps_root);
+	snprintf(custom_sub, sizeof(custom_sub), "%s\\custom_maps", maps_root);
+	snprintf(mcc_sub, sizeof(mcc_sub), "%s\\mcc_maps", maps_root);
+	snprintf(yelo_sub, sizeof(yelo_sub), "%s\\yelo_maps", maps_root);
 	snprintf(spv3_sub, sizeof(spv3_sub), "%s\\spv3_maps", maps_root);
 	snprintf(stubbs_sub, sizeof(stubbs_sub), "%s\\stubbs_maps", maps_root);
 
-	has_xbox_maps = file_exists_a(maps_sub) || has_any_file_pattern(maps_sub, "*.map");
+	has_xbox_maps = has_any_file_pattern(maps_sub, "*.map")
+		|| has_any_file_pattern(custom_sub, "*.map")
+		|| has_any_file_pattern(mcc_sub, "*.map")
+		|| has_any_file_pattern(yelo_sub, "*.yelo")
+		|| has_any_file_pattern(yelo_sub, "*.map");
 	if (!has_xbox_maps)
 	{
 		char leg[600];
 		snprintf(leg, sizeof(leg), "%s\\maps", suite_root);
 		has_xbox_maps = has_any_file_pattern(leg, "*.map");
+		if (!has_xbox_maps)
+		{
+			snprintf(leg, sizeof(leg), "%s\\MAPS\\maps", suite_root);
+			has_xbox_maps = has_any_file_pattern(leg, "*.map");
+		}
 	}
 	has_spv3_maps = has_any_file_pattern(spv3_sub, "*.yelo") || has_any_file_pattern(spv3_sub, "*.map");
 	has_stubbs_maps = has_any_file_pattern(stubbs_sub, "*.map");
@@ -751,12 +763,24 @@ int fs_launch_and_supervise(
 			return 0;
 		}
 
-		join_suite_path(suite_root, (cfg && cfg->maps_dir[0]) ? cfg->maps_dir : "MAPS", maps_abs, sizeof(maps_abs));
+		join_suite_path(suite_root, (cfg && cfg->maps_dir[0]) ? cfg->maps_dir : "GAME MAPS", maps_abs, sizeof(maps_abs));
 		join_suite_path(suite_root, (cfg && cfg->shared_forge_dir[0]) ? cfg->shared_forge_dir : "SharedForge", shared_abs, sizeof(shared_abs));
 		snprintf(id_abs, sizeof(id_abs), "%s\\FaberLive_data\\device_identity.txt", suite_root);
 		snprintf(logs_dir, sizeof(logs_dir), "%s\\logs", dir);
 		snprintf(cache_dir, sizeof(cache_dir), "%s\\cache", dir);
 		ensure_dirs_recursive(maps_abs, 0);
+		{
+			static const char *const k_map_subs[] = {
+				"maps", "custom_maps", "mcc_maps", "stubbs_maps", "yelo_maps", "spv3_maps"
+			};
+			int si_sub;
+			for (si_sub = 0; si_sub < 6; si_sub++)
+			{
+				char msub[600];
+				snprintf(msub, sizeof(msub), "%s\\%s", maps_abs, k_map_subs[si_sub]);
+				ensure_dirs_recursive(msub, 0);
+			}
+		}
 		ensure_dirs_recursive(shared_abs, 0);
 		ensure_dirs_recursive(id_abs, 1);
 		ensure_dirs_recursive(logs_dir, 0);

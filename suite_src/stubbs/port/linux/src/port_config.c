@@ -627,9 +627,8 @@ static const struct config_setting config_settings[] =
 		"looks in spv3_maps next to the data root." },
 	{ "paths.lua_scripts", _config_string, "\"\"", "HALO_LUA_SCRIPTS_PATH", _environment_value, _platform_desktop,
 		"Optional folder holding Lua scripts (scripts/global, scripts/map)." },
-	{ "ui.startup_screen", _config_string, "\"launchpad\"", "HALO_STARTUP_SCREEN", _environment_value, _platform_all,
-		"Which screen OpenCE Confluence opens on at startup: \"launchpad\",\n"
-		"\"halo_ce\" (or \"opence\"), \"spv3\", or \"stubbs\"." },
+	{ "ui.startup_screen", _config_string, "\"stubbs\"", "HALO_STARTUP_SCREEN", _environment_value, _platform_all,
+		"Stubbs engine startup mode (defaults directly to \"stubbs\" under FaberSuite)." },
 	{ "setup.optional_prompted", _config_boolean, "false", "HALO_OPTIONAL_PROMPTED", _environment_value, _platform_all,
 		"Whether first-launch optional content setup (SPV3 / Stubbs) has already\n"
 		"been completed or dismissed." },

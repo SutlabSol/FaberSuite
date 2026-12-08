@@ -240,26 +240,17 @@ int launchpad_pre_run(const char *destination, int *chosen_title_out)
 
 	{
 		char const *suite_mode = getenv("HALO_SUITE_MODE");
-		char const *ext_lp = getenv("HALO_EXTERNAL_LAUNCHPAD");
-		if (suite_mode && suite_mode[0])
-		{
-			if (strcmp(suite_mode, "xbox") == 0)
-				lp_pre_initial_title = _launchpad_title_xbox;
-			else if (strcmp(suite_mode, "spv3") == 0)
-				lp_pre_initial_title = _launchpad_title_spv3;
-			else
-				lp_pre_initial_title = _launchpad_title_opence;
-			if (chosen_title_out)
-				*chosen_title_out = lp_pre_initial_title;
-			return 1;
-		}
-		if (ext_lp && strcmp(ext_lp, "1") == 0)
-		{
+		(void)destination;
+		if (suite_mode && strcmp(suite_mode, "xbox") == 0)
+			lp_pre_initial_title = _launchpad_title_xbox;
+		else if (suite_mode && strcmp(suite_mode, "spv3") == 0)
+			lp_pre_initial_title = _launchpad_title_spv3;
+		else
 			lp_pre_initial_title = _launchpad_title_opence;
-			if (chosen_title_out)
-				*chosen_title_out = lp_pre_initial_title;
-			return 1;
-		}
+		if (chosen_title_out)
+			*chosen_title_out = lp_pre_initial_title;
+		/* FaberSuite owns the multi-edition hub & importers now; never open the legacy 3-card screen. */
+		return 1;
 	}
 
 	memset(&tex, 0, sizeof(tex));

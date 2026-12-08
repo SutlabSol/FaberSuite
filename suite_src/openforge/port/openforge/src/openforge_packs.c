@@ -338,6 +338,13 @@ char const *openforge_shared_root(void)
 				CreateDirectoryA(s_root, NULL);
 				return s_root;
 			}
+			snprintf(probe, sizeof(probe), "%s\\..\\..\\GAME MAPS", exe);
+			if (GetFileAttributesA(probe) != 0xFFFFFFFFUL)
+			{
+				snprintf(s_root, sizeof(s_root), "%s\\..\\..\\SharedForge", exe);
+				CreateDirectoryA(s_root, NULL);
+				return s_root;
+			}
 			snprintf(probe, sizeof(probe), "%s\\..\\..\\SharedForge", exe);
 			if (GetFileAttributesA(probe) != 0xFFFFFFFFUL)
 			{

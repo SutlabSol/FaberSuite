@@ -4,7 +4,7 @@
 
 - **Project Name**: **OpenConfluence** (`OpenCE Confluence`)
 - **Current Version**: **`0.5.0`**
-- **Current Windows Binary**: [`build/windows/OpenConfluence.exe`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/build/windows/OpenConfluence.exe) (built cleanly via `ninja windows` with `0` warnings)
+- **Current Windows Binary**: [`build/windows/OpenConfluence.exe`](build/windows/OpenConfluence.exe) (built cleanly via `ninja windows` with `0` warnings)
 - **Clean Workspace Verification**:
   - `0` running `OpenConfluence` background processes
   - `0` temporary verification/scratch images remaining
@@ -19,7 +19,7 @@
 
 ### Git Status Today
 - This directory currently has **no `.git` folder**.
-- After moving/copying `OpenCE - Confluence` to its new standalone folder, initialize Git (`git init`) and confirm [`.gitignore`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/.gitignore) is intact **before** running `git add` so `build/`, `build.ninja`, `.ninja_*`, `*.exe`, `*.pdb`, `assets/`, and `dist/` remain untracked.
+- After moving/copying `OpenCE - Confluence` to its new standalone folder, initialize Git (`git init`) and confirm [`.gitignore`](.gitignore) is intact **before** running `git add` so `build/`, `build.ninja`, `.ninja_*`, `*.exe`, `*.pdb`, `assets/`, and `dist/` remain untracked.
 
 ### What to Commit to Git
 - `source/`
@@ -35,7 +35,7 @@
 ### What NOT to Commit (`19.16 GB` Local `build/windows/` Warning)
 - **Never commit** `build/`, `build.ninja`, `.ninja_deps`, `.ninja_log`, `*.exe`, `*.pdb`, or `Game Maps/`.
 - **Preserve locally** beside `build/windows/` in the new location for local runs and verification:
-  - [`build/windows/Game Maps/`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/build/windows/Game%20Maps) (copyrighted retail/mod caches & user screenshots):
+  - [`build/windows/Game Maps/`](build/windows/Game%20Maps) (copyrighted retail/mod caches & user screenshots):
     - `maps/` (`1,788.2 MB`, `26` files — Halo CE retail maps)
     - `custom_maps/` (`2,744.9 MB`, `58` files)
     - `mcc_maps/` (`426 MB`, `10` files)
@@ -54,11 +54,11 @@
 Run `python configure.py` in the new standalone root directory to regenerate `build.ninja` cleanly for the new path, then run `ninja windows` (with LLVM on `PATH`).
 
 ### Known Standalone Repo Fix-Ups
-1. **CI binary name**: [`tools/ci_build.py`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/tools/ci_build.py#L49) line `49` has been updated to package `"build/windows/OpenConfluence.exe"` and `"build/windows/SDL3.dll"`.
-2. **GitHub Actions templates**: [`.github/workflows/build.yml`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/.github/workflows/build.yml) and [`.github/workflows/server-image.yml`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/.github/workflows/server-image.yml) are still upstream OpenCE templates (referencing `OpenCommunityEdition/OpenCE` and `halo`).
-3. **Upstream root docs**: [`README.md`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/README.md) and [`AGENTS.md`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/AGENTS.md) are still upstream OpenCE files. Note that `AGENTS.md` is `25,279` bytes (over the `24,000`-byte per-file rule limit), so keep OpenConfluence-specific notes concise or link out to `HANDOFF.md`.
-4. **Cross-platform build audit**: `tools/linux_build.py`, `tools/android_build.py`, and `tools/web_build.py` auto-glob `port/linux/game/*.c` and `port/linux/src/*.c` (and `tools/linux_build.py` line `701` explicitly links `stubbs_cache.o` into `cache_file_report`), **but only Windows (`ninja windows`) has been actively built and verified through `v0.2.8`**. In particular, [`port/linux/src/launchpad_art.c`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/port/linux/src/launchpad_art.c#L188) uses `#ifdef _WIN32` font lookup (`Segoe UI Semilight`), so smoke-test Linux, Android, and Web before shipping non-Windows targets.
-5. **Historical QA checklists**: `OpenConfluence_v0.2.4_Test_Checklist.html` through `OpenConfluence_v0.2.8_Test_Checklist.html` currently sit in `C:\Users\LeviB\Desktop\` and can optionally be archived in the new repo or kept on Desktop.
+1. **CI binary name**: [`tools/ci_build.py`](tools/ci_build.py#L49) line `49` has been updated to package `"build/windows/OpenConfluence.exe"` and `"build/windows/SDL3.dll"`.
+2. **GitHub Actions templates**: [`.github/workflows/build.yml`](.github/workflows/build.yml) and [`.github/workflows/server-image.yml`](.github/workflows/server-image.yml) are still upstream OpenCE templates (referencing `OpenCommunityEdition/OpenCE` and `halo`).
+3. **Upstream root docs**: [`README.md`](README.md) and [`AGENTS.md`](AGENTS.md) are still upstream OpenCE files. Note that `AGENTS.md` is `25,279` bytes (over the `24,000`-byte per-file rule limit), so keep OpenConfluence-specific notes concise or link out to `HANDOFF.md`.
+4. **Cross-platform build audit**: `tools/linux_build.py`, `tools/android_build.py`, and `tools/web_build.py` auto-glob `port/linux/game/*.c` and `port/linux/src/*.c` (and `tools/linux_build.py` line `701` explicitly links `stubbs_cache.o` into `cache_file_report`), **but only Windows (`ninja windows`) has been actively built and verified through `v0.2.8`**. In particular, [`port/linux/src/launchpad_art.c`](port/linux/src/launchpad_art.c#L188) uses `#ifdef _WIN32` font lookup (`Segoe UI Semilight`), so smoke-test Linux, Android, and Web before shipping non-Windows targets.
+5. **Historical QA checklists**: `OpenConfluence_v0.2.4_Test_Checklist.html` through `OpenConfluence_v0.2.8_Test_Checklist.html` currently sit in `` and can optionally be archived in the new repo or kept on Desktop.
 
 ---
 
@@ -69,38 +69,38 @@ Compared against upstream OpenCE `STOCK`, `OpenCE - Confluence` has **32 added s
 ### Added Subsystems
 
 #### Core Confluence, Modes, Map Catalog & Launchpad
-- [`port/linux/game/confluence_modes.h`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/port/linux/game/confluence_modes.h) / `confluence_modes.c`, [`port/linux/include/confluence_bridge.h`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/port/linux/include/confluence_bridge.h)
+- [`port/linux/game/confluence_modes.h`](port/linux/game/confluence_modes.h) / `confluence_modes.c`, [`port/linux/include/confluence_bridge.h`](port/linux/include/confluence_bridge.h)
   - Title mode enum: `_confluence_mode_opence = 0`, `_confluence_mode_spv3 = 1`, `_confluence_mode_stubbs = 2`.
   - Isolated network protocol namespaces (`CONFLUENCE_NET_VERSION_SPV3 = 14U`, `CONFLUENCE_NET_VERSION_STUBBS = 12U`), intentionally below `HALO_PORT_NETWORK_VERSION_OLDEST` (`43`) so vanilla OpenCE `v43`–`v44` clients ignore them without triggering false update prompts.
-- [`port/linux/game/confluence_maps.h`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/port/linux/game/confluence_maps.h) / `confluence_maps.c`
+- [`port/linux/game/confluence_maps.h`](port/linux/game/confluence_maps.h) / `confluence_maps.c`
   - Catalogs SPV3 Campaign (`0x6800`), SPV3 Firefight (`0x6A00`), Stubbs Co-op (`0x6C00`), and Stubbs Versus (`0x6E00`) into isolated 256-slot display index ranges clear of vanilla OpenCE / Custom Edition (`0x4000`–`0x6400`) and menu string tables (`0x7000+`).
-- [`port/linux/src/launchpad_art.h`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/port/linux/src/launchpad_art.h) / `launchpad_art.c`
+- [`port/linux/src/launchpad_art.h`](port/linux/src/launchpad_art.h) / `launchpad_art.c`
   - Clean-room runtime RGBA mipmapped OpenGL texture generator (`stb_truetype.h`) for Launchpad banners/header/pill buttons/footer, SPV3 mission preview cropping, and SPV3 main/pause font rendering. Dynamically extracts logos/backdrops from installed user caches at runtime.
-- [`port/linux/game/content_importer.h`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/port/linux/game/content_importer.h) / `content_importer.c`
+- [`port/linux/game/content_importer.h`](port/linux/game/content_importer.h) / `content_importer.c`
   - Clean-room C89 background folder-to-library importer (`Stubbs the Zombie PC -> stubbs_maps\`) using atomic `.part` staging.
 
 #### SPV3 / OpenSauce (`.yelo`) Layer
-- [`port/linux/game/spv3_extractor.h`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/port/linux/game/spv3_extractor.h) / `spv3_extractor.c`, [`port/linux/src/spv3_inflate.h`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/port/linux/src/spv3_inflate.h) / `spv3_inflate.c`, [`port/assets/menus/ce/main_menu.spv3_extract.xml`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/port/assets/menus/ce/main_menu.spv3_extract.xml)
+- [`port/linux/game/spv3_extractor.h`](port/linux/game/spv3_extractor.h) / `spv3_extractor.c`, [`port/linux/src/spv3_inflate.h`](port/linux/src/spv3_inflate.h) / `spv3_inflate.c`, [`port/assets/menus/ce/main_menu.spv3_extract.xml`](port/assets/menus/ce/main_menu.spv3_extract.xml)
   - Streaming C89 SPV3 distribution extractor reading `data\manifest.bin` (raw deflate XML) into `spv3_maps\` (`.yelo` maps, `bitmaps.map`, `sounds.map`, `loc.map`, Bink videos, Lua scripts) with CRC-32 verification and `.part` staging.
-- [`port/linux/game/opensauce_hs.h`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/port/linux/game/opensauce_hs.h) / `opensauce_hs.c`
+- [`port/linux/game/opensauce_hs.h`](port/linux/game/opensauce_hs.h) / `opensauce_hs.c`
   - Native OpenSauce / SPV3 HaloScript evaluator functions, external globals, and `.yelo` scenario initialization.
-- [`port/linux/game/opensauce_bsp_sets.h`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/port/linux/game/opensauce_bsp_sets.h) / `opensauce_bsp_sets.c`
+- [`port/linux/game/opensauce_bsp_sets.h`](port/linux/game/opensauce_bsp_sets.h) / `opensauce_bsp_sets.c`
   - Dynamic BSP sky sets and lightmap sets runtime support.
-- [`port/linux/game/opensauce_transforms.h`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/port/linux/game/opensauce_transforms.h) / `opensauce_transforms.c`
+- [`port/linux/game/opensauce_transforms.h`](port/linux/game/opensauce_transforms.h) / `opensauce_transforms.c`
   - AI actor runtime transform evaluators.
-- [`port/linux/game/spv3_coop.h`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/port/linux/game/spv3_coop.h) / `spv3_coop.c`
+- [`port/linux/game/spv3_coop.h`](port/linux/game/spv3_coop.h) / `spv3_coop.c`
   - SPV3 Campaign Co-op & Firefight Co-op runtime controller and distributed host/client sync (`_distributed_message_confluence_spv3 = 108`).
 
 #### Stubbs the Zombie (`v5`) Layer
-- [`port/linux/game/stubbs_cache.h`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/port/linux/game/stubbs_cache.h) / `stubbs_cache.c`
+- [`port/linux/game/stubbs_cache.h`](port/linux/game/stubbs_cache.h) / `stubbs_cache.c`
   - In-place Stubbs PC (`v5`) tag structure and SBSP normalizer plus runtime side-table registry (possess seats, human-to-zombie conversions, `actv` variants, MP weapons/vehicles, title bitmaps).
-- [`port/linux/game/stubbs_gameplay.h`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/port/linux/game/stubbs_gameplay.h) / `stubbs_gameplay.c`
+- [`port/linux/game/stubbs_gameplay.h`](port/linux/game/stubbs_gameplay.h) / `stubbs_gameplay.c`
   - 3rd-person camera override, Brain-Eat conversion, 4 zombie powers, Horde Whistle, Power HUD, `a45_dance` auto-pass, and Co-op/MP distributed sync (`_distributed_message_confluence_stubbs = 109`, `_distributed_message_confluence_stubbs_request = 110`).
-- [`port/linux/game/stubbs_mp.h`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/port/linux/game/stubbs_mp.h) / `stubbs_mp.c`
+- [`port/linux/game/stubbs_mp.h`](port/linux/game/stubbs_mp.h) / `stubbs_mp.c`
   - Competitive Humans vs. Zombies arena generator (zero `.map` edits), Alpha vs. Lesser Infected tiers, Hand PvP modes (`hijack`, `stun`, `off`), and hill/ball fallbacks.
-- [`port/linux/game/stubbs_hs.h`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/port/linux/game/stubbs_hs.h) / `stubbs_hs.c`
+- [`port/linux/game/stubbs_hs.h`](port/linux/game/stubbs_hs.h) / `stubbs_hs.c`
   - Stubbs-specific HaloScript evaluators and globals.
-- [`port/linux/game/stubbs_hud_art.h`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/port/linux/game/stubbs_hud_art.h) / `stubbs_hud_art.c`
+- [`port/linux/game/stubbs_hud_art.h`](port/linux/game/stubbs_hud_art.h) / `stubbs_hud_art.c`
   - Embedded 1950s retro HUD art assets (`353,686` bytes).
 
 ### Modified Subsystems Summary (`122` Files Total vs. `STOCK`)
@@ -114,7 +114,7 @@ Compared against upstream OpenCE `STOCK`, `OpenCE - Confluence` has **32 added s
 
 ## 4. Vanilla OpenCE `v44` Parity & Protected Files Contract
 
-- **`HALO_PORT_NETWORK_VERSION`** in [`port/linux/include/halo_port_limits.h`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/port/linux/include/halo_port_limits.h#L80-L104) is **`44`** (`OLDEST = 43`, `OLDEST_MCC = 44`). Never break vanilla `v44` netcode, `halo_port_limits.h`, or `d3d8_gl.c`.
+- **`HALO_PORT_NETWORK_VERSION`** in [`port/linux/include/halo_port_limits.h`](port/linux/include/halo_port_limits.h#L80-L104) is **`44`** (`OLDEST = 43`, `OLDEST_MCC = 44`). Never break vanilla `v44` netcode, `halo_port_limits.h`, or `d3d8_gl.c`.
 - **8 Protected Vanilla Parity Files** (verified SHA-256 byte-for-byte identical to upstream OpenCE `STOCK` in `v0.2.8`):
   1. `mcc_memory.c`
   2. `server_mode.c`
@@ -131,15 +131,15 @@ Compared against upstream OpenCE `STOCK`, `OpenCE - Confluence` has **32 added s
 ## 5. Semantic Versioning Locations
 
 Per the global SemVer rule, keep all three version definitions synchronized on every build/release increment (current version: **`0.5.0`**):
-- [`port/linux/game/confluence_modes.h`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/port/linux/game/confluence_modes.h#L13) (`#define OPENCONFLUENCE_VERSION "0.5.0"`)
-- [`port/linux/include/confluence_bridge.h`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/port/linux/include/confluence_bridge.h#L11) (`#define OPENCONFLUENCE_VERSION "0.5.0"`)
-- [`port/windows/halo.rc`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/port/windows/halo.rc#L6-L23) (`FILEVERSION`, `PRODUCTVERSION`, `FileVersion`, `ProductVersion`)
+- [`port/linux/game/confluence_modes.h`](port/linux/game/confluence_modes.h#L13) (`#define OPENCONFLUENCE_VERSION "0.5.0"`)
+- [`port/linux/include/confluence_bridge.h`](port/linux/include/confluence_bridge.h#L11) (`#define OPENCONFLUENCE_VERSION "0.5.0"`)
+- [`port/windows/halo.rc`](port/windows/halo.rc#L6-L23) (`FILEVERSION`, `PRODUCTVERSION`, `FileVersion`, `ProductVersion`)
 
 ---
 
 ## 6. Configuration Keys (`config.toml` & Env Vars)
 
-Defined in [`port/linux/src/port_config.c`](file:///C:/Users/LeviB/Projects/OpenCE%20-%20Confluence/port/linux/src/port_config.c#L616-L639):
+Defined in [`port/linux/src/port_config.c`](port/linux/src/port_config.c#L616-L639):
 
 | `config.toml` Key | Type & Default | Environment Override | Purpose |
 | --- | --- | --- | --- |
@@ -220,5 +220,5 @@ Output binary: `build\windows\OpenConfluence.exe`.
 2. Run `git init`, verify `git status` respects `.gitignore` (especially `build/`, `build.ninja`, `*.exe`, `*.pdb`), and make the baseline initial commit.
 3. Run `python configure.py` and `ninja windows` (with `C:\Program Files\LLVM\bin` on `PATH`) to confirm a clean standalone build at the new path.
 4. Update `.github/workflows/*.yml` and `README.md` for OpenConfluence standalone releases (`tools/ci_build.py` already packages `build/windows/OpenConfluence.exe`).
-5. Complete interactive playtest sign-off using `C:\Users\LeviB\Desktop\OpenConfluence_v0.2.8_Test_Checklist.html` (and decide whether to archive the `v0.2.4`–`v0.2.8` checklists into `docs/`).
+5. Complete interactive playtest sign-off using `OpenConfluence_v0.2.8_Test_Checklist.html` (and decide whether to archive the `v0.2.4`–`v0.2.8` checklists into `docs/`).
 6. If targeting Linux, Android, or Web, audit `#ifdef _WIN32` font handling in `port/linux/src/launchpad_art.c` and run `ninja linux` / `ninja android` / `ninja web`.

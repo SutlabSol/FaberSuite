@@ -234,6 +234,29 @@ static void recover_partial_maps(const char *root)
 }
 #endif
 
+static BOOL has_stubbs_or_halo_maps(const char *directory)
+{
+	char on_disk[256], sub[MAX_PATH];
+	size_t len;
+	if (!directory || !directory[0] || !directory_exists(directory))
+		return FALSE;
+	if (has_maps(directory))
+		return TRUE;
+	if (posix_find_entry_case_insensitive(directory, "stubbs_maps", on_disk, sizeof(on_disk)))
+	{
+		if (strcmp(directory, ".") == 0)
+			snprintf(sub, sizeof(sub), "%s", on_disk);
+		else
+		{
+			len = strlen(directory);
+			snprintf(sub, sizeof(sub), (directory[len - 1] == '/' || directory[len - 1] == '\\') ? "%s%s" : "%s/%s", directory, on_disk);
+		}
+		if (directory_exists(sub) && directory_has_entries(sub))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 const char *platform_data_root(void)
 {
 	static char root[MAX_PATH];
@@ -243,128 +266,88 @@ const char *platform_data_root(void)
 		const char *environment = config_string("paths.data");
 		char gm_root[MAX_PATH];
 		char executable_directory[MAX_PATH] = "";
+		char grand[MAX_PATH] = "";
+		char executable[MAX_PATH];
+		char parent_maps[MAX_PATH];
+		ssize_t length = readlink("/proc/self/exe", executable, sizeof(executable) - 1);
 
-		if (*environment)
+		if (length > 0)
 		{
-			if (!has_maps(environment) && has_game_maps(environment, gm_root, sizeof(gm_root)))
+			char *slash, *s1, *s2;
+			executable[length] = '\0';
+			snprintf(executable_directory, sizeof(executable_directory), "%s", executable);
+			slash = strrchr(executable_directory, '/');
+			if (!slash) slash = strrchr(executable_directory, '\\');
+			if (slash) *slash = '\0';
+			snprintf(grand, sizeof(grand), "%s", executable_directory);
+			s1 = strrchr(grand, '/');
+			if (!s1) s1 = strrchr(grand, '\\');
+			if (s1)
 			{
-				snprintf(root, sizeof(root), "%s", gm_root);
-				ensure_game_maps_subfolders(root);
+				*s1 = '\0';
+				s2 = strrchr(grand, '/');
+				if (!s2) s2 = strrchr(grand, '\\');
+				if (s2) *s2 = '\0';
+				else grand[0] = '\0';
 			}
 			else
 			{
-				snprintf(root, sizeof(root), "%s", environment);
-				if (is_game_maps_root(root))
-					ensure_game_maps_subfolders(root);
+				grand[0] = '\0';
 			}
 		}
-		else if (has_game_maps("MAPS", gm_root, sizeof(gm_root)))
+
+		root[0] = '\0';
+		if (*environment && has_stubbs_or_halo_maps(environment))
+		{
+			snprintf(root, sizeof(root), "%s", environment);
+			if (is_game_maps_root(root)) ensure_game_maps_subfolders(root);
+		}
+		else if (*environment && has_game_maps(environment, gm_root, sizeof(gm_root)) && has_stubbs_or_halo_maps(gm_root))
 		{
 			snprintf(root, sizeof(root), "%s", gm_root);
 			ensure_game_maps_subfolders(root);
 		}
-		else if (has_maps("MAPS"))
+		else if (has_game_maps(".", gm_root, sizeof(gm_root)) && has_stubbs_or_halo_maps(gm_root))
 		{
+			snprintf(root, sizeof(root), "%s", gm_root);
+			ensure_game_maps_subfolders(root);
+		}
+		else if (has_stubbs_or_halo_maps("MAPS"))
 			snprintf(root, sizeof(root), "MAPS");
-		}
-		else if (has_game_maps(".", gm_root, sizeof(gm_root)))
+		else if (grand[0] && has_game_maps(grand, gm_root, sizeof(gm_root)) && has_stubbs_or_halo_maps(gm_root))
 		{
 			snprintf(root, sizeof(root), "%s", gm_root);
 			ensure_game_maps_subfolders(root);
 		}
-		else if (has_maps("."))
+		else if (grand[0] && snprintf(parent_maps, sizeof(parent_maps), "%s/MAPS", grand) > 0 && has_stubbs_or_halo_maps(parent_maps))
+			snprintf(root, sizeof(root), "%s", parent_maps);
+		else if (executable_directory[0] && snprintf(parent_maps, sizeof(parent_maps), "%s/MAPS", executable_directory) > 0 && has_stubbs_or_halo_maps(parent_maps))
+			snprintf(root, sizeof(root), "%s", parent_maps);
+		else if (executable_directory[0] && has_game_maps(executable_directory, gm_root, sizeof(gm_root)))
 		{
+			snprintf(root, sizeof(root), "%s", gm_root);
+			ensure_game_maps_subfolders(root);
+		}
+		else if (has_stubbs_or_halo_maps("."))
 			snprintf(root, sizeof(root), ".");
+		else if (executable_directory[0] && has_stubbs_or_halo_maps(executable_directory))
+			snprintf(root, sizeof(root), "%s", executable_directory);
+		else if (grand[0] && has_stubbs_or_halo_maps(grand))
+			snprintf(root, sizeof(root), "%s", grand);
+		else if (has_maps("assets"))
+			snprintf(root, sizeof(root), "assets");
+		else if (*environment)
+			snprintf(root, sizeof(root), "%s", environment);
+		else if (grand[0] && has_game_maps(grand, gm_root, sizeof(gm_root)))
+		{
+			snprintf(root, sizeof(root), "%s", gm_root);
+			ensure_game_maps_subfolders(root);
 		}
 		else
-		{
-			char executable[MAX_PATH];
-			char parent_maps[MAX_PATH];
-			ssize_t length = readlink("/proc/self/exe", executable, sizeof(executable) - 1);
-
-			if (length > 0)
-			{
-				char *slash;
-
-				executable[length] = '\0';
-				snprintf(executable_directory, sizeof(executable_directory), "%s", executable);
-				slash = strrchr(executable_directory, '/');
-				if (!slash)
-					slash = strrchr(executable_directory, '\\');
-				if (slash)
-					*slash = '\0';
-			}
 			snprintf(root, sizeof(root), ".");
-			if (executable_directory[0] &&
-				snprintf(parent_maps, sizeof(parent_maps), "%s/MAPS", executable_directory) > 0 &&
-				has_maps(parent_maps))
-			{
-				snprintf(root, sizeof(root), "%s", parent_maps);
-			}
-			else if (executable_directory[0] &&
-				snprintf(parent_maps, sizeof(parent_maps), "%s/../../MAPS", executable_directory) > 0 &&
-				has_maps(parent_maps))
-			{
-				snprintf(root, sizeof(root), "%s", parent_maps);
-			}
-			else if (executable_directory[0] && has_game_maps(executable_directory, gm_root, sizeof(gm_root)))
-			{
-				snprintf(root, sizeof(root), "%s", gm_root);
-				ensure_game_maps_subfolders(root);
-			}
-			else if (has_maps("."))
-			{
-				snprintf(root, sizeof(root), ".");
-			}
-			else if (executable_directory[0] && has_maps(executable_directory))
-			{
-				/* next to the executable, where the desktop ports' first start
-				extracts it (platform_offer_game_data) */
-				snprintf(root, sizeof(root), "%s", executable_directory);
-			}
-			else if (has_maps("assets"))
-			{
-				snprintf(root, sizeof(root), "assets");
-			}
-			else if (length > 0)
-			{
-				/* <repository>/build/linux/halo -> <repository>/assets */
-				char *slash;
-				int level;
 
-				executable[length] = '\0';
-				for (level = 0; level < 3 && (slash = strrchr(executable, '/')); level++)
-					*slash = '\0';
-				if (level == 3 && strlen(executable) + sizeof("/assets") <= sizeof(executable))
-				{
-					strcat(executable, "/assets");
-					if (has_maps(executable))
-						snprintf(root, sizeof(root), "%s", executable);
-				}
-			}
-		}
-#if !defined(HALO_ANDROID) && !defined(HALO_WEB)
-		recover_partial_maps(root);
-		if (!has_maps(root) && !halo_server_mode())
-		{
-			if (!*environment && !is_game_maps_root(root))
-			{
-				if (executable_directory[0])
-					snprintf(root, sizeof(root), "%s/Game Maps", executable_directory);
-				else
-					snprintf(root, sizeof(root), "Game Maps");
-			}
-			if (is_game_maps_root(root))
-				ensure_game_maps_subfolders(root);
-			recover_partial_maps(root);
-			if (!has_maps(root))
-				platform_offer_game_data(root);
-			if (is_game_maps_root(root))
-				ensure_game_maps_subfolders(root);
-		}
-#endif
-		if (!has_maps(root))
-			platform_log("no maps/ folder found; set paths.data in config.toml to the folder that holds maps/");
+		if (!has_stubbs_or_halo_maps(root))
+			platform_log("no maps/ or stubbs_maps/ folder found; import maps into GAME MAPS/ via FaberSuite Content Setup");
 		trim_separators(root);
 		platform_log("data root: %s (the game's log: debug.txt there)", root);
 	}

@@ -1709,22 +1709,15 @@ void spv3_extract_reset(void)
 
 long opence_ui_mode_get(void)
 {
-	static int s_checked_env = 0;
-	if (!s_checked_env)
-	{
-		char const *sm = getenv("HALO_SUITE_MODE");
-		char const *ext = getenv("HALO_EXTERNAL_LAUNCHPAD");
-		s_checked_env = 1;
-		if ((sm && strcmp(sm, "stubbs") == 0) || (ext && strcmp(ext, "1") == 0))
-			spv3_job.ui_mode = 3;
-	}
+	/* Always run directly in Stubbs UI mode (never OpenCE Confluence launchpad). */
+	spv3_job.ui_mode = 3;
 	return spv3_job.ui_mode;
 }
 
 void opence_ui_mode_set(long mode)
 {
-	if (mode < 0 || mode > 3)
-		mode = 0;
+	if (mode <= 0 || mode > 3)
+		mode = 3;
 	spv3_job.ui_mode = mode;
 }
 

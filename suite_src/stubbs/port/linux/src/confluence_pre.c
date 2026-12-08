@@ -306,6 +306,17 @@ int confluence_pre_run(const char *destination)
 	int done = 0;
 	char status_banner[256] = "";
 
+	/* Stubbs runs directly via FaberSuite without the legacy OpenCE Confluence 3-card launcher. */
+	if (destination && destination[0])
+	{
+		char probe[512];
+		snprintf(probe, sizeof(probe), "%s/stubbs_maps", destination);
+		if (cp_has_maps_dir(destination) || access(probe, 0) == 0)
+			return 1;
+	}
+	platform_log("Place Stubbs maps in GAME MAPS\\stubbs_maps via FaberSuite Content Setup");
+	return 0;
+
 	if (config_boolean("debug.hidden_window") || config_real("debug.exit_after") > 0.0 ||
 		!SDL_Init(SDL_INIT_VIDEO))
 	{

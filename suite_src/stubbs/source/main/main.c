@@ -3827,18 +3827,8 @@ void main_loop(
 	main_globals.halt_time_scale = TRUE;
 	if (!game_in_editor())
 	{
-		char const *startup = config_string("ui.startup_screen");
-
-		if (config_boolean("game.spv3_ui") && custom_edition_spv3_ui_present())
-			opence_ui_mode_set(_opence_ui_mode_spv3);
-		else if (startup && (!_stricmp(startup, "halo_ce") || !_stricmp(startup, "opence")))
-			opence_ui_mode_set(_opence_ui_mode_halo_ce);
-		else if (startup && !_stricmp(startup, "spv3") && custom_edition_spv3_ui_present())
-			opence_ui_mode_set(_opence_ui_mode_spv3);
-		else if (startup && !_stricmp(startup, "stubbs") && custom_edition_stubbs_ui_present())
-			opence_ui_mode_set(_opence_ui_mode_stubbs);
-		else
-			opence_ui_mode_set(_opence_ui_mode_launchpad);
+		/* FaberSuite launches Stubbs directly without OpenCE Confluence 3-card launchpad. */
+		opence_ui_mode_set(_opence_ui_mode_stubbs);
 	}
 
 	console_initialize();
@@ -3925,7 +3915,7 @@ static boolean main_loop_iteration(
 				!main_pending_ui_mode_change &&
 				(input_key_is_down(_key_f9) || platform_stubbs_key_down(14)))
 			{
-				main_request_ui_mode(_opence_ui_mode_launchpad);
+				exit(0);
 			}
 
 			/* port: execute deferred UI mode switches before reloading the main menu */

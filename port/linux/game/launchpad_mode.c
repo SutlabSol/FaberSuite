@@ -78,15 +78,10 @@ void launchpad_mode_initialize(void)
 		return;
 	}
 
-	startup = config_string("display.startup_screen");
-	if (startup && !strcmp(startup, "xbox"))
-		lp_active = _launchpad_title_xbox;
-	else if (startup && (!strcmp(startup, "faberce") || !strcmp(startup, "opence")))
-		lp_active = _launchpad_title_opence;
-	else if (startup && !strcmp(startup, "spv3"))
-		lp_active = _launchpad_title_spv3;
-	else
-		lp_at_screen = TRUE;
+	/* FaberCE launches directly into its selected mode (never displays the legacy 3-card launchpad). */
+	lp_active = _launchpad_title_opence;
+	lp_at_screen = FALSE;
+	return;
 }
 
 boolean launchpad_is_at_screen(void)
@@ -132,24 +127,11 @@ void launchpad_select_title(enum launchpad_title title)
 void launchpad_return_to_screen(void)
 {
 	extern void faber_guide_close(void);
-	char const *ext_lp;
 	launchpad_mode_initialize();
 	if (halo_server_mode())
 		return;
-	ext_lp = getenv("HALO_EXTERNAL_LAUNCHPAD");
-	if (ext_lp && !strcmp(ext_lp, "1"))
-	{
-		faber_guide_close();
-		if (main_menu_is_active())
-			main_menu_unload();
-		exit(0);
-	}
-	if (lp_at_screen && main_menu_is_active())
-		return;
 	faber_guide_close();
-	lp_at_screen = TRUE;
-	spv3_menu_reset_for_mode_switch();
 	if (main_menu_is_active())
 		main_menu_unload();
-	main_goto_main_menu();
+	exit(0);
 }
