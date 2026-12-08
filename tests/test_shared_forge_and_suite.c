@@ -18,6 +18,7 @@
 #include "fs_updater.h"
 #include "fs_faberlive.h"
 #include "fs_cosmetics.h"
+#include "fs_importers.h"
 
 static void w16(uint8_t *p, uint16_t v)
 {
@@ -227,6 +228,121 @@ static void write_stored_zip(const char *zip_path, const char *entry_name, const
 	fclose(f);
 }
 
+struct test_prog_rec
+{
+	int count;
+	unsigned long long last_done;
+	unsigned long long last_total;
+};
+
+static void test_import_prog_cb(const struct fs_import_progress *pr, void *user)
+{
+	struct test_prog_rec *rec = (struct test_prog_rec *)user;
+	if (!rec || !pr) return;
+	rec->count++;
+	rec->last_done = pr->bytes_done;
+	rec->last_total = pr->bytes_total;
+}
+
+static void write_multi_stored_zip(const char *zip_path, const char **names, const char **payloads, int n)
+{
+	uint8_t *out = (uint8_t *)calloc(1, 32768);
+	uint8_t cd_buf[8192];
+	size_t out_pos = 0, cd_pos = 0;
+	assert(out != NULL);
+	for (int i = 0; i < n; i++)
+	{
+		size_t nlen = strlen(names[i]);
+		size_t plen = strlen(payloads[i]);
+		uLong crc = crc32(0L, Z_NULL, 0);
+		crc = crc32(crc, (const Bytef *)payloads[i], (uInt)plen);
+		size_t lfh_off = out_pos;
+		w32(out + out_pos + 0, 0x04034B50UL);
+		w16(out + out_pos + 4, 20);
+		w32(out + out_pos + 14, (uint32_t)crc);
+		w32(out + out_pos + 18, (uint32_t)plen);
+		w32(out + out_pos + 22, (uint32_t)plen);
+		w16(out + out_pos + 26, (uint16_t)nlen);
+		memcpy(out + out_pos + 30, names[i], nlen);
+		memcpy(out + out_pos + 30 + nlen, payloads[i], plen);
+		out_pos += 30 + nlen + plen;
+
+		memset(cd_buf + cd_pos, 0, 46);
+		w32(cd_buf + cd_pos + 0, 0x02014B50UL);
+		w16(cd_buf + cd_pos + 4, 20);
+		w16(cd_buf + cd_pos + 6, 20);
+		w32(cd_buf + cd_pos + 16, (uint32_t)crc);
+		w32(cd_buf + cd_pos + 20, (uint32_t)plen);
+		w32(cd_buf + cd_pos + 24, (uint32_t)plen);
+		w16(cd_buf + cd_pos + 28, (uint16_t)nlen);
+		w32(cd_buf + cd_pos + 42, (uint32_t)lfh_off);
+		memcpy(cd_buf + cd_pos + 46, names[i], nlen);
+		cd_pos += 46 + nlen;
+	}
+	size_t cd_off = out_pos;
+	memcpy(out + cd_off, cd_buf, cd_pos);
+	out_pos += cd_pos;
+	memset(out + out_pos, 0, 22);
+	w32(out + out_pos + 0, 0x06054B50UL);
+	w16(out + out_pos + 8, (uint16_t)n);
+	w16(out + out_pos + 10, (uint16_t)n);
+	w32(out + out_pos + 12, (uint32_t)cd_pos);
+	w32(out + out_pos + 16, (uint32_t)cd_off);
+	out_pos += 22;
+
+	FILE *f = fopen(zip_path, "wb");
+	assert(f != NULL);
+	assert(fwrite(out, 1, out_pos, f) == out_pos);
+	fclose(f);
+	free(out);
+}
+
+static void write_synthetic_xiso(const char *iso_path, const uint8_t *ui_payload, size_t ui_len)
+{
+	const size_t total = 36u * 2048u;
+	uint8_t *iso = (uint8_t *)calloc(1, total);
+	assert(iso != NULL);
+
+	/* Sector 32: XDVDFS volume descriptor with 0x1A / 0x0D / 0x0A binary sentinel bytes */
+	uint8_t *vol = iso + 32u * 2048u;
+	memcpy(vol, "MICROSOFT*XBOX*MEDIA", 20);
+	w32(vol + 0x14, 33u);
+	w32(vol + 0x18, 2048u);
+	vol[0x1C] = 0x1Au; vol[0x1D] = 0x0Du; vol[0x1E] = 0x0Au; vol[0x1F] = 0x1Au;
+	memcpy(vol + 0x7EC, "MICROSOFT*XBOX*MEDIA", 20);
+
+	/* Sector 33: Root dir table -> "maps" dir at sector 34 */
+	uint8_t *rdir = iso + 33u * 2048u;
+	memset(rdir, 0xFF, 2048u);
+	w16(rdir + 0, 0u);
+	w16(rdir + 2, 0u);
+	w32(rdir + 4, 34u);
+	w32(rdir + 8, 2048u);
+	rdir[12] = 0x10u;
+	rdir[13] = 4u;
+	memcpy(rdir + 14, "maps", 4);
+
+	/* Sector 34: maps dir table -> "ui.map" at sector 35 */
+	uint8_t *mdir = iso + 34u * 2048u;
+	memset(mdir, 0xFF, 2048u);
+	w16(mdir + 0, 0u);
+	w16(mdir + 2, 0u);
+	w32(mdir + 4, 35u);
+	w32(mdir + 8, (uint32_t)ui_len);
+	mdir[12] = 0x00u;
+	mdir[13] = 6u;
+	memcpy(mdir + 14, "ui.map", 6);
+
+	/* Sector 35: ui.map payload */
+	memcpy(iso + 35u * 2048u, ui_payload, ui_len);
+
+	FILE *f = fopen(iso_path, "wb");
+	assert(f != NULL);
+	assert(fwrite(iso, 1, total, f) == total);
+	fclose(f);
+	free(iso);
+}
+
 int main(void)
 {
 	char tmp_root[512], sf_root[512], packs_dir[512], good_pack[512], bad_pack[512];
@@ -290,6 +406,7 @@ int main(void)
 	printf("[PASS] Network version isolation constants distinct (OpenCE=44, SPV3=14, Forge=0x4631, Stubbs=12)\n");
 
 	/* Version comparisons */
+	assert(fs_version_compare("2.31.1", "2.31.0", FS_VER_SEMVER) > 0);
 	assert(fs_version_compare("2.31.0", "2.30.0", FS_VER_SEMVER) > 0);
 	assert(fs_version_compare("build-500", "build-499", FS_VER_BUILD_NUM) > 0);
 	assert(fs_version_compare("v0.9.2c", "v0.9.2b", FS_VER_SEMVER_LETTER) > 0);
@@ -403,6 +520,98 @@ int main(void)
 		assert(strcmp(ver, "build-500") == 0);
 	}
 	printf("[PASS] External ZIP traversal guard, EXE fingerprint & config/save preservation\n");
+
+	/* Xbox .ISO binary O_BINARY + .gitkeep overwrite + progress callback test */
+	{
+		char iso_suite[512], iso_gm[512], iso_maps[512], gk[512], iso_file[512], out_ui[512], msg[256];
+		uint8_t payload[128], extracted[128];
+		struct test_prog_rec prec = { 0, 0ULL, 0ULL };
+		for (int bi = 0; bi < 128; bi++)
+			payload[bi] = (uint8_t)((bi % 4 == 0) ? 0x1A : (bi % 4 == 1) ? 0x0D : (bi % 4 == 2) ? 0x0A : (bi & 0xFF));
+		snprintf(iso_suite, sizeof(iso_suite), "%s\\iso_suite", sf_root);
+		snprintf(iso_gm, sizeof(iso_gm), "%s\\GAME MAPS", iso_suite);
+		snprintf(iso_maps, sizeof(iso_maps), "%s\\maps", iso_gm);
+		CreateDirectoryA(iso_suite, NULL);
+		CreateDirectoryA(iso_gm, NULL);
+		CreateDirectoryA(iso_maps, NULL);
+		snprintf(gk, sizeof(gk), "%s\\.gitkeep", iso_maps);
+		{ FILE *f = fopen(gk, "wb"); fclose(f); }
+		snprintf(iso_file, sizeof(iso_file), "%s\\test_xbox.iso", sf_root);
+		write_synthetic_xiso(iso_file, payload, sizeof(payload));
+		assert(fs_import_xbox_iso_ex(iso_file, iso_suite, &cfg, test_import_prog_cb, &prec, NULL, msg, sizeof(msg)) == 1);
+		assert(prec.count > 0 && prec.last_done == 128ULL && prec.last_total == 128ULL);
+		snprintf(out_ui, sizeof(out_ui), "%s\\ui.map", iso_maps);
+		{
+			FILE *f = fopen(out_ui, "rb");
+			assert(f != NULL);
+			assert(fread(extracted, 1, sizeof(extracted), f) == sizeof(extracted));
+			fclose(f);
+		}
+		assert(memcmp(extracted, payload, sizeof(payload)) == 0);
+		printf("[PASS] Xbox .ISO XDVDFS extraction (O_BINARY 0x1A/0x0D0A, .gitkeep replace, progress)\n");
+	}
+
+	/* SPV3 existing folder import + standalone readiness without Xbox maps/ui.map */
+	{
+		char spv3_suite[512], fce_dir[512], fce_suite[512], fce_exe[512];
+		char src_spv3[512], msg[256];
+		struct test_prog_rec prec = { 0, 0ULL, 0ULL };
+		struct fs_edition_runtime rt[FS_EDITION_COUNT];
+		snprintf(spv3_suite, sizeof(spv3_suite), "%s\\spv3_suite", sf_root);
+		snprintf(fce_suite, sizeof(fce_suite), "%s\\Suite", spv3_suite);
+		snprintf(fce_dir, sizeof(fce_dir), "%s\\FaberCE", fce_suite);
+		CreateDirectoryA(spv3_suite, NULL);
+		CreateDirectoryA(fce_suite, NULL);
+		CreateDirectoryA(fce_dir, NULL);
+		snprintf(fce_exe, sizeof(fce_exe), "%s\\FaberCE.exe", fce_dir);
+		{ FILE *f = fopen(fce_exe, "wb"); fprintf(f, "MZ"); fclose(f); }
+
+		snprintf(src_spv3, sizeof(src_spv3), "%s\\src_spv3", sf_root);
+		CreateDirectoryA(src_spv3, NULL);
+		static const char *const k_spv_files[5] = { "ui.yelo", "spv3a10.yelo", "bitmaps.map", "sounds.map", "loc.map" };
+		for (int si = 0; si < 5; si++)
+		{
+			char fp[512];
+			snprintf(fp, sizeof(fp), "%s\\%s", src_spv3, k_spv_files[si]);
+			FILE *f = fopen(fp, "wb"); fprintf(f, "SPV3_DATA_%s", k_spv_files[si]); fclose(f);
+		}
+		assert(fs_import_spv3_ex(src_spv3, spv3_suite, &cfg, test_import_prog_cb, &prec, NULL, msg, sizeof(msg)) == 1);
+		assert(prec.count > 0);
+		fs_editions_refresh_status(spv3_suite, &cfg, rt);
+		assert(rt[FS_ED_XBOX].data_ready == 0);
+		assert(rt[FS_ED_SPV3].data_ready == 1);
+		printf("[PASS] SPV3 folder import into GAME MAPS\\spv3_maps & standalone SPV3 readiness\n");
+	}
+
+	/* SPV3 pre-extracted .ZIP fallback (without data/manifest.bin) */
+	{
+		char zip_suite[512], spv3_zip[512], chk[512], msg[256];
+		struct test_prog_rec prec = { 0, 0ULL, 0ULL };
+		struct fs_edition_runtime rt[FS_EDITION_COUNT];
+		const char *names[5] = {
+			"SPV3/maps/ui.yelo", "SPV3/maps/spv3a30.yelo",
+			"SPV3/maps/bitmaps.map", "SPV3/maps/sounds.map", "SPV3/maps/loc.map"
+		};
+		const char *payloads[5] = { "UI_YELO", "A30_YELO", "BMP", "SND", "LOC" };
+		snprintf(zip_suite, sizeof(zip_suite), "%s\\spv3_zip_suite", sf_root);
+		CreateDirectoryA(zip_suite, NULL);
+		snprintf(spv3_zip, sizeof(spv3_zip), "%s\\spv3_direct.zip", sf_root);
+		write_multi_stored_zip(spv3_zip, names, payloads, 5);
+		assert(fs_import_spv3_ex(spv3_zip, zip_suite, &cfg, test_import_prog_cb, &prec, NULL, msg, sizeof(msg)) == 1);
+		assert(prec.count > 0);
+		snprintf(chk, sizeof(chk), "%s\\GAME MAPS\\spv3_maps\\spv3a30.yelo", zip_suite);
+		{
+			char buf[32] = "";
+			FILE *f = fopen(chk, "rb");
+			assert(f != NULL);
+			assert(fread(buf, 1, 8, f) == 8);
+			fclose(f);
+			assert(strcmp(buf, "A30_YELO") == 0);
+		}
+		fs_editions_refresh_status(zip_suite, &cfg, rt);
+		assert(rt[FS_ED_SPV3].data_ready == 1);
+		printf("[PASS] SPV3 direct .ZIP fallback extraction & map discovery\n");
+	}
 
 	/* Cleanup temp folder */
 	char cmd[600];

@@ -189,6 +189,8 @@ When it holds Halo PC's instead, or no ui.map, the player is told where each
 kind goes and the game quits, rather than failing to load Halo PC's ui.map
 as the Xbox's (game_load). Halo PC maps in maps/ itself, which play only from
 custom_maps, are warned of */
+int platform_has_spv3_maps(const char *data_root, char *resolved_dir, int cap);
+
 static void data_check_maps(void)
 {
 	struct platform_maps_folder maps;
@@ -198,6 +200,16 @@ static void data_check_maps(void)
 		config_string("debug.network_test")[0];
 
 	platform_maps_folder_check(&maps);
+	{
+		const char *suite_mode = getenv("HALO_SUITE_MODE");
+		if (maps.state != _maps_folder_xbox &&
+			suite_mode && strcmp(suite_mode, "spv3") == 0 &&
+			platform_has_spv3_maps(maps.root, NULL, 0))
+		{
+			platform_log("maps folder: launching Halo SPV3 mode from spv3_maps (no Xbox ui.map required)");
+			return;
+		}
+	}
 	snprintf(where, sizeof(where),
 		"Put the Xbox maps from your Halo: Combat Evolved disc image in %s/maps. Halo Custom Edition "
 		"maps go in a custom_maps folder beside it.",

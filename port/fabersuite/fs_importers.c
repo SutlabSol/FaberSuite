@@ -1,7 +1,10 @@
 #include "fs_importers.h"
 #include "xiso.h"
 #include "spv3_extractor.h"
+#include "zlib_prefixed.h"
 
+#include <ctype.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,6 +26,382 @@ static void imp_maps_root(const char *suite_root, const struct fs_config *cfg, c
 	else
 		snprintf(out, cap, "%s\\%s", suite_root, m);
 }
+
+static void imp_emit_progress(
+	fs_import_progress_fn cb,
+	void *user,
+	const char *stage,
+	const char *current_file,
+	int files_done,
+	int files_total,
+	unsigned long long bytes_done,
+	unsigned long long bytes_total,
+	float fraction)
+{
+	struct fs_import_progress pr;
+	if (!cb)
+		return;
+	memset(&pr, 0, sizeof(pr));
+	if (stage) snprintf(pr.stage, sizeof(pr.stage), "%s", stage);
+	if (current_file) snprintf(pr.current_file, sizeof(pr.current_file), "%s", current_file);
+	pr.files_done = files_done;
+	pr.files_total = files_total;
+	pr.bytes_done = bytes_done;
+	pr.bytes_total = bytes_total;
+	if (fraction >= 0.0f)
+	{
+		if (fraction > 1.0f) fraction = 1.0f;
+		pr.fraction = fraction;
+	}
+	else if (bytes_total > 0ULL)
+	{
+		double f = (double)bytes_done / (double)bytes_total;
+		pr.fraction = (f > 1.0) ? 1.0f : (float)f;
+	}
+	else if (files_total > 0)
+	{
+		double f = (double)files_done / (double)files_total;
+		pr.fraction = (f > 1.0) ? 1.0f : (float)f;
+	}
+	else
+	{
+		pr.fraction = -1.0f;
+	}
+	cb(&pr, user);
+}
+
+static int imp_ends_with_ci(const char *s, const char *suffix)
+{
+	size_t sl, xl;
+	if (!s || !suffix) return 0;
+	sl = strlen(s);
+	xl = strlen(suffix);
+	if (sl < xl) return 0;
+	return _stricmp(s + (sl - xl), suffix) == 0;
+}
+
+static void imp_normalize_slash(char *s, char sep)
+{
+	size_t i;
+	if (!s) return;
+	for (i = 0; s[i]; i++)
+	{
+		if (s[i] == '/' || s[i] == '\\')
+			s[i] = sep;
+	}
+}
+
+static void imp_trim_trailing_seps(char *s)
+{
+	size_t n;
+	if (!s) return;
+	n = strlen(s);
+	while (n > 3 && (s[n - 1] == '\\' || s[n - 1] == '/'))
+		s[--n] = '\0';
+}
+
+static int imp_paths_equal_ci(const char *a, const char *b)
+{
+	char na[600], nb[600];
+	if (!a || !b) return 0;
+	snprintf(na, sizeof(na), "%s", a);
+	snprintf(nb, sizeof(nb), "%s", b);
+	imp_normalize_slash(na, '\\');
+	imp_normalize_slash(nb, '\\');
+	imp_trim_trailing_seps(na);
+	imp_trim_trailing_seps(nb);
+	return _stricmp(na, nb) == 0;
+}
+
+#ifdef _WIN32
+static void imp_ensure_dir_tree(const char *path, int is_file_path)
+{
+	char tmp[600];
+	size_t i;
+	snprintf(tmp, sizeof(tmp), "%s", path);
+	imp_normalize_slash(tmp, '\\');
+	for (i = 0; tmp[i]; i++)
+	{
+		if (tmp[i] == '\\' && i > 2)
+		{
+			tmp[i] = '\0';
+			CreateDirectoryA(tmp, NULL);
+			tmp[i] = '\\';
+		}
+	}
+	if (!is_file_path)
+		CreateDirectoryA(tmp, NULL);
+}
+
+struct imp_copy_cb_ctx
+{
+	fs_import_progress_fn cb;
+	void *user;
+	volatile long *cancel_flag;
+	const char *stage;
+	const char *file_label;
+	int files_done;
+	int files_total;
+	unsigned long long base_done;
+	unsigned long long total_bytes;
+	BOOL cancel_win32;
+};
+
+static DWORD CALLBACK imp_win32_copy_progress(
+	LARGE_INTEGER TotalFileSize,
+	LARGE_INTEGER TotalBytesTransferred,
+	LARGE_INTEGER StreamSize,
+	LARGE_INTEGER StreamBytesTransferred,
+	DWORD dwStreamNumber,
+	DWORD dwCallbackReason,
+	HANDLE hSourceFile,
+	HANDLE hDestinationFile,
+	LPVOID lpData)
+{
+	struct imp_copy_cb_ctx *ctx = (struct imp_copy_cb_ctx *)lpData;
+	(void)TotalFileSize; (void)StreamSize; (void)StreamBytesTransferred;
+	(void)dwStreamNumber; (void)dwCallbackReason; (void)hSourceFile; (void)hDestinationFile;
+	if (!ctx) return PROGRESS_CONTINUE;
+	if (ctx->cancel_flag && *ctx->cancel_flag)
+	{
+		ctx->cancel_win32 = TRUE;
+		return PROGRESS_CANCEL;
+	}
+	if (ctx->cb)
+	{
+		unsigned long long cur_done = ctx->base_done + (unsigned long long)TotalBytesTransferred.QuadPart;
+		imp_emit_progress(ctx->cb, ctx->user, ctx->stage, ctx->file_label,
+			ctx->files_done, ctx->files_total, cur_done, ctx->total_bytes, -1.0f);
+	}
+	return PROGRESS_CONTINUE;
+}
+
+static int imp_copy_file_with_progress(
+	const char *src,
+	const char *dst,
+	unsigned long long base_done,
+	unsigned long long total_bytes,
+	int files_done,
+	int files_total,
+	const char *stage,
+	const char *file_label,
+	fs_import_progress_fn cb,
+	void *user,
+	volatile long *cancel_flag,
+	int *out_cancelled)
+{
+	struct imp_copy_cb_ctx ctx;
+	DWORD attr;
+
+	if (out_cancelled) *out_cancelled = 0;
+	if (cancel_flag && *cancel_flag)
+	{
+		if (out_cancelled) *out_cancelled = 1;
+		return 0;
+	}
+	imp_ensure_dir_tree(dst, 1);
+	attr = GetFileAttributesA(dst);
+	if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_READONLY))
+		SetFileAttributesA(dst, attr & ~FILE_ATTRIBUTE_READONLY);
+
+	memset(&ctx, 0, sizeof(ctx));
+	ctx.cb = cb;
+	ctx.user = user;
+	ctx.cancel_flag = cancel_flag;
+	ctx.stage = stage;
+	ctx.file_label = file_label;
+	ctx.files_done = files_done;
+	ctx.files_total = files_total;
+	ctx.base_done = base_done;
+	ctx.total_bytes = total_bytes;
+	ctx.cancel_win32 = FALSE;
+
+	if (!CopyFileExA(src, dst, imp_win32_copy_progress, &ctx, &ctx.cancel_win32, 0))
+	{
+		if (ctx.cancel_win32 || (cancel_flag && *cancel_flag) || GetLastError() == ERROR_REQUEST_ABORTED)
+		{
+			DeleteFileA(dst);
+			if (out_cancelled) *out_cancelled = 1;
+		}
+		return 0;
+	}
+	return 1;
+}
+
+struct imp_copy_item
+{
+	char src[600];
+	char dst[600];
+	char label[160];
+	unsigned long long size;
+};
+
+struct imp_copy_list
+{
+	struct imp_copy_item *items;
+	int count;
+	int cap;
+	unsigned long long total_bytes;
+};
+
+static int imp_copy_list_add(struct imp_copy_list *list, const char *src, const char *dst, const char *label, unsigned long long size)
+{
+	struct imp_copy_item *it;
+	if (list->count >= list->cap)
+	{
+		int next_cap = list->cap ? list->cap * 2 : 32;
+		struct imp_copy_item *grown = (struct imp_copy_item *)realloc(list->items, (size_t)next_cap * sizeof(*list->items));
+		if (!grown) return 0;
+		list->items = grown;
+		list->cap = next_cap;
+	}
+	it = &list->items[list->count++];
+	snprintf(it->src, sizeof(it->src), "%s", src);
+	snprintf(it->dst, sizeof(it->dst), "%s", dst);
+	snprintf(it->label, sizeof(it->label), "%s", label);
+	it->size = size;
+	list->total_bytes += size;
+	return 1;
+}
+
+static void imp_copy_list_free(struct imp_copy_list *list)
+{
+	free(list->items);
+	list->items = NULL;
+	list->count = 0;
+	list->cap = 0;
+	list->total_bytes = 0ULL;
+}
+
+static void imp_collect_glob(
+	struct imp_copy_list *list,
+	const char *src_dir,
+	const char *dst_dir,
+	const char *pattern,
+	const char *label_prefix)
+{
+	char pat[600];
+	WIN32_FIND_DATAA fd;
+	HANDLE h;
+	snprintf(pat, sizeof(pat), "%s\\%s", src_dir, pattern);
+	h = FindFirstFileA(pat, &fd);
+	if (h == INVALID_HANDLE_VALUE)
+		return;
+	do
+	{
+		if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+		{
+			char s[600], d[600], lbl[160];
+			unsigned long long fsz = ((unsigned long long)fd.nFileSizeHigh << 32) | (unsigned long long)fd.nFileSizeLow;
+			snprintf(s, sizeof(s), "%s\\%s", src_dir, fd.cFileName);
+			snprintf(d, sizeof(d), "%s\\%s", dst_dir, fd.cFileName);
+			if (label_prefix && label_prefix[0])
+				snprintf(lbl, sizeof(lbl), "%s/%s", label_prefix, fd.cFileName);
+			else
+				snprintf(lbl, sizeof(lbl), "%s", fd.cFileName);
+			imp_copy_list_add(list, s, d, lbl, fsz);
+		}
+	} while (FindNextFileA(h, &fd));
+	FindClose(h);
+}
+
+static void imp_collect_lua_tree(
+	struct imp_copy_list *list,
+	const char *src_dir,
+	const char *dst_dir,
+	const char *rel_prefix)
+{
+	char pat[600];
+	WIN32_FIND_DATAA fd;
+	HANDLE h;
+	snprintf(pat, sizeof(pat), "%s\\*", src_dir);
+	h = FindFirstFileA(pat, &fd);
+	if (h == INVALID_HANDLE_VALUE)
+		return;
+	do
+	{
+		char s[600], d[600], rel[160];
+		if (strcmp(fd.cFileName, ".") == 0 || strcmp(fd.cFileName, "..") == 0)
+			continue;
+		if (_stricmp(fd.cFileName, ".git") == 0 || _stricmp(fd.cFileName, "DEPRECATED") == 0)
+			continue;
+		snprintf(s, sizeof(s), "%s\\%s", src_dir, fd.cFileName);
+		snprintf(d, sizeof(d), "%s\\%s", dst_dir, fd.cFileName);
+		if (rel_prefix && rel_prefix[0])
+			snprintf(rel, sizeof(rel), "%s/%s", rel_prefix, fd.cFileName);
+		else
+			snprintf(rel, sizeof(rel), "%s", fd.cFileName);
+		if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+		{
+			imp_collect_lua_tree(list, s, d, rel);
+		}
+		else if (imp_ends_with_ci(fd.cFileName, ".lua"))
+		{
+			unsigned long long fsz = ((unsigned long long)fd.nFileSizeHigh << 32) | (unsigned long long)fd.nFileSizeLow;
+			imp_copy_list_add(list, s, d, rel, fsz);
+		}
+	} while (FindNextFileA(h, &fd));
+	FindClose(h);
+}
+
+static int imp_execute_copy_list(
+	const struct imp_copy_list *list,
+	const char *stage,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	volatile long *cancel_flag,
+	int *out_copied,
+	int *out_cancelled)
+{
+	unsigned long long done_bytes = 0ULL;
+	int i, copied = 0;
+
+	if (out_copied) *out_copied = 0;
+	if (out_cancelled) *out_cancelled = 0;
+	for (i = 0; i < list->count; i++)
+	{
+		const struct imp_copy_item *it = &list->items[i];
+		int cancelled = 0;
+		imp_emit_progress(progress_cb, progress_user, stage, it->label,
+			i, list->count, done_bytes, list->total_bytes, -1.0f);
+		if (!imp_copy_file_with_progress(it->src, it->dst, done_bytes, list->total_bytes,
+			i, list->count, stage, it->label, progress_cb, progress_user, cancel_flag, &cancelled))
+		{
+			if (cancelled)
+			{
+				if (out_cancelled) *out_cancelled = 1;
+				return 0;
+			}
+			continue;
+		}
+		done_bytes += it->size;
+		copied++;
+		imp_emit_progress(progress_cb, progress_user, stage, it->label,
+			i + 1, list->count, done_bytes, list->total_bytes, -1.0f);
+	}
+	if (out_copied) *out_copied = copied;
+	return copied > 0 ? 1 : 0;
+}
+
+static int imp_count_dir_pattern(const char *dir, const char *pattern)
+{
+	char pat[600];
+	WIN32_FIND_DATAA fd;
+	HANDLE h;
+	int n = 0;
+	snprintf(pat, sizeof(pat), "%s\\%s", dir, pattern);
+	h = FindFirstFileA(pat, &fd);
+	if (h == INVALID_HANDLE_VALUE)
+		return 0;
+	do
+	{
+		if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+			n++;
+	} while (FindNextFileA(h, &fd));
+	FindClose(h);
+	return n;
+}
+#endif
 
 int fs_pick_file_dialog(const char *filter, const char *title, char *out_path, size_t cap)
 {
@@ -184,9 +563,72 @@ int fs_migrate_legacy_maps_to_root(
 	return 1;
 }
 
-static void xiso_cb_noop(void *ctx, const char *file, unsigned long long done, unsigned long long total)
+struct imp_xiso_ctx
 {
-	(void)ctx; (void)file; (void)done; (void)total;
+	fs_import_progress_fn cb;
+	void *user;
+	char last_file[160];
+	int files_seen;
+	unsigned long long last_done;
+	unsigned long long last_total;
+};
+
+static void imp_xiso_progress_adapter(void *ctx_v, const char *file, unsigned long long done, unsigned long long total)
+{
+	struct imp_xiso_ctx *ctx = (struct imp_xiso_ctx *)ctx_v;
+	if (!ctx || !ctx->cb)
+		return;
+	if (file && file[0] && _stricmp(ctx->last_file, file) != 0)
+	{
+		snprintf(ctx->last_file, sizeof(ctx->last_file), "%s", file);
+		ctx->files_seen++;
+	}
+	ctx->last_done = done;
+	ctx->last_total = total;
+	imp_emit_progress(ctx->cb, ctx->user, "Extracting Halo Xbox .ISO...",
+		file ? file : "maps", ctx->files_seen, 0, done, total,
+		(total > 0ULL) ? (float)((double)done / (double)total) : 0.0f);
+}
+
+int fs_import_xbox_iso_ex(
+	const char *iso_path,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	volatile long *cancel_flag,
+	char *msg_buf,
+	size_t msg_sz)
+{
+	char maps_root[600], err[256] = "";
+	struct imp_xiso_ctx ctx;
+
+	if (!iso_path || !iso_path[0])
+	{
+		if (msg_buf) snprintf(msg_buf, msg_sz, "No .iso file specified");
+		return 0;
+	}
+	imp_maps_root(suite_root, cfg, maps_root, sizeof(maps_root));
+#ifdef _WIN32
+	imp_ensure_dir_tree(maps_root, 0);
+#endif
+	memset(&ctx, 0, sizeof(ctx));
+	ctx.cb = progress_cb;
+	ctx.user = progress_user;
+	imp_emit_progress(progress_cb, progress_user, "Reading Xbox .ISO disc image...", iso_path, 0, 0, 0ULL, 0ULL, -1.0f);
+
+	if (xiso_extract_maps_ex(iso_path, maps_root, imp_xiso_progress_adapter, &ctx, cancel_flag, err, (int)sizeof(err)))
+	{
+		xiso_write_missing_loading_picture(iso_path, maps_root);
+		imp_emit_progress(progress_cb, progress_user, "Extracted Halo Xbox maps", "maps\\ui.map",
+			ctx.files_seen, ctx.files_seen,
+			ctx.last_total ? ctx.last_total : ctx.last_done,
+			ctx.last_total ? ctx.last_total : ctx.last_done, 1.0f);
+		if (msg_buf) snprintf(msg_buf, msg_sz, "Extracted Halo Xbox maps into %s\\maps", maps_root);
+		return 1;
+	}
+	if (msg_buf) snprintf(msg_buf, msg_sz, "%s", err[0] ? err : "Failed reading Halo Xbox .iso image");
+	return 0;
 }
 
 int fs_import_xbox_iso(
@@ -196,20 +638,606 @@ int fs_import_xbox_iso(
 	char *msg_buf,
 	size_t msg_sz)
 {
-	char maps_root[600], err[256] = "";
-	if (!iso_path || !iso_path[0])
-		return 0;
-	imp_maps_root(suite_root, cfg, maps_root, sizeof(maps_root));
+	return fs_import_xbox_iso_ex(iso_path, suite_root, cfg, NULL, NULL, NULL, msg_buf, msg_sz);
+}
+
+/* ---------- Direct ZIP fallback for pre-extracted SPV3 archives (ZIP64-aware) */
+
+static uint16_t spz_r16(const uint8_t *p) { return (uint16_t)(p[0] | ((uint16_t)p[1] << 8)); }
+static uint32_t spz_r32(const uint8_t *p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
+static uint64_t spz_r64(const uint8_t *p) { return (uint64_t)spz_r32(p) | ((uint64_t)spz_r32(p + 4) << 32); }
+
+static int spz_fseek64(FILE *f, uint64_t off, int whence)
+{
 #ifdef _WIN32
-	CreateDirectoryA(maps_root, NULL);
+	return _fseeki64(f, (__int64)off, whence) == 0;
+#else
+	return fseeko(f, (off_t)off, whence) == 0;
 #endif
-	if (xiso_extract_maps(iso_path, maps_root, xiso_cb_noop, NULL, err, (int)sizeof(err)))
+}
+
+static int spz_ftell64(FILE *f, uint64_t *out)
+{
+#ifdef _WIN32
+	__int64 p = _ftelli64(f);
+	if (p < 0) return 0;
+	*out = (uint64_t)p;
+	return 1;
+#else
+	off_t p = ftello(f);
+	if (p < 0) return 0;
+	*out = (uint64_t)p;
+	return 1;
+#endif
+}
+
+static int spz_name_safe(const char *p)
+{
+	const char *c;
+	if (!p || !p[0] || p[0] == '/' || p[0] == '\\' || strchr(p, ':') != NULL)
+		return 0;
+	for (c = p; *c; )
 	{
-		xiso_write_missing_loading_picture(iso_path, maps_root);
-		if (msg_buf) snprintf(msg_buf, msg_sz, "Extracted Halo Xbox maps into %s\\maps", maps_root);
+		if (c[0] == '.' && c[1] == '.' && (c[2] == '\0' || c[2] == '/' || c[2] == '\\'))
+			return 0;
+		while (*c && *c != '/' && *c != '\\') c++;
+		while (*c == '/' || *c == '\\') c++;
+	}
+	return 1;
+}
+
+static int spz_classify_zip_entry(const char *raw_name, char *out_rel_dest, size_t cap, int *out_is_yelo)
+{
+	char norm[512];
+	const char *leaf, *p;
+	size_t i;
+
+	if (out_is_yelo) *out_is_yelo = 0;
+	if (!spz_name_safe(raw_name))
+		return 0;
+	snprintf(norm, sizeof(norm), "%s", raw_name);
+	imp_normalize_slash(norm, '/');
+	i = strlen(norm);
+	if (i == 0 || norm[i - 1] == '/')
+		return 0;
+	if (strstr(norm, "/.git/") != NULL || strstr(norm, "/DEPRECATED/") != NULL)
+		return 0;
+	leaf = strrchr(norm, '/');
+	leaf = leaf ? (leaf + 1) : norm;
+	if (!leaf[0] || _stricmp(leaf, "CheApe.map") == 0)
+		return 0;
+
+	if (imp_ends_with_ci(leaf, ".yelo"))
+	{
+		if (out_is_yelo) *out_is_yelo = 1;
+		snprintf(out_rel_dest, cap, "%s", leaf);
 		return 1;
 	}
-	if (msg_buf) snprintf(msg_buf, msg_sz, "%s", err[0] ? err : "Failed reading Halo Xbox .iso image");
+	if (_stricmp(leaf, "bitmaps.map") == 0 || _stricmp(leaf, "sounds.map") == 0 || _stricmp(leaf, "loc.map") == 0)
+	{
+		snprintf(out_rel_dest, cap, "%s", leaf);
+		return 1;
+	}
+	if (imp_ends_with_ci(leaf, ".bik"))
+	{
+		snprintf(out_rel_dest, cap, "bink/%s", leaf);
+		return 1;
+	}
+	if (imp_ends_with_ci(leaf, ".lua"))
+	{
+		p = strstr(norm, "chimera/lua/");
+		if (!p) p = strstr(norm, "CHIMERA/LUA/");
+		if (p)
+		{
+			snprintf(out_rel_dest, cap, "lua/scripts/%s", p + strlen("chimera/lua/"));
+			return 1;
+		}
+		for (p = norm; *p; p++)
+		{
+			if ((p == norm || p[-1] == '/') && _strnicmp(p, "lua/", 4) == 0)
+			{
+				snprintf(out_rel_dest, cap, "%s", p);
+				return 1;
+			}
+		}
+	}
+	return 0;
+}
+
+struct spz_entry_item
+{
+	char rel_dest[220];
+	uint16_t method;
+	uint64_t comp_size;
+	uint64_t uncomp_size;
+	uint64_t lfh_offset;
+	int is_yelo;
+};
+
+static int extract_direct_spv3_zip(
+	const char *zip_path,
+	const char *spv3_dest,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	volatile long *cancel_flag,
+	char *msg_buf,
+	size_t msg_sz)
+{
+	FILE *zf = NULL;
+	uint64_t fsize = 0ULL, cd_size = 0ULL, cd_off = 0ULL, eocd_off = 0ULL, pos = 0ULL;
+	size_t tail_len;
+	long rel_off;
+	uint8_t *tail = NULL, *cd_buf = NULL;
+	int found_eocd = 0;
+	struct spz_entry_item *items = NULL;
+	int count = 0, cap = 0, yelo_count = 0, files_done = 0, i;
+	uint64_t total_bytes = 0ULL, bytes_done = 0ULL;
+
+	zf = fopen(zip_path, "rb");
+	if (!zf)
+	{
+		if (msg_buf) snprintf(msg_buf, msg_sz, "Cannot open SPV3 .zip archive");
+		return 0;
+	}
+	if (!spz_fseek64(zf, 0ULL, SEEK_END) || !spz_ftell64(zf, &fsize) || fsize < 22ULL)
+	{
+		fclose(zf);
+		if (msg_buf) snprintf(msg_buf, msg_sz, "Invalid SPV3 .zip archive");
+		return 0;
+	}
+
+	tail_len = (fsize < 65560ULL) ? (size_t)fsize : 65560U;
+	tail = (uint8_t *)malloc(tail_len);
+	if (!tail || !spz_fseek64(zf, fsize - (uint64_t)tail_len, SEEK_SET) || fread(tail, 1, tail_len, zf) != tail_len)
+	{
+		free(tail); fclose(zf);
+		if (msg_buf) snprintf(msg_buf, msg_sz, "Failed reading SPV3 .zip footer");
+		return 0;
+	}
+	for (rel_off = (long)tail_len - 22; rel_off >= 0; rel_off--)
+	{
+		if (spz_r32(tail + rel_off) == 0x06054B50UL)
+		{
+			uint16_t cmt = spz_r16(tail + rel_off + 20);
+			if ((uint64_t)rel_off + 22ULL + (uint64_t)cmt == (uint64_t)tail_len)
+			{
+				eocd_off = fsize - (uint64_t)tail_len + (uint64_t)rel_off;
+				cd_size = (uint64_t)spz_r32(tail + rel_off + 12);
+				cd_off = (uint64_t)spz_r32(tail + rel_off + 16);
+				found_eocd = 1;
+				break;
+			}
+		}
+	}
+	free(tail);
+	if (!found_eocd)
+	{
+		fclose(zf);
+		if (msg_buf) snprintf(msg_buf, msg_sz, "Invalid .zip directory header");
+		return 0;
+	}
+	if (eocd_off >= 20ULL)
+	{
+		uint8_t loc[20], z64[56];
+		if (spz_fseek64(zf, eocd_off - 20ULL, SEEK_SET) && fread(loc, 1, sizeof(loc), zf) == sizeof(loc) &&
+			spz_r32(loc) == 0x07064B50UL)
+		{
+			uint64_t z64_off = spz_r64(loc + 8);
+			if (z64_off + 56ULL <= eocd_off && spz_fseek64(zf, z64_off, SEEK_SET) &&
+				fread(z64, 1, sizeof(z64), zf) == sizeof(z64) && spz_r32(z64) == 0x06064B50UL)
+			{
+				cd_size = spz_r64(z64 + 40);
+				cd_off = spz_r64(z64 + 48);
+			}
+		}
+	}
+	if (cd_size == 0ULL || cd_size > 16ULL * 1024ULL * 1024ULL || cd_off + cd_size > fsize)
+	{
+		fclose(zf);
+		if (msg_buf) snprintf(msg_buf, msg_sz, "SPV3 .zip central directory corrupted");
+		return 0;
+	}
+
+	cd_buf = (uint8_t *)malloc((size_t)cd_size);
+	if (!cd_buf || !spz_fseek64(zf, cd_off, SEEK_SET) || fread(cd_buf, 1, (size_t)cd_size, zf) != (size_t)cd_size)
+	{
+		free(cd_buf); fclose(zf);
+		if (msg_buf) snprintf(msg_buf, msg_sz, "Failed reading SPV3 .zip central directory");
+		return 0;
+	}
+
+	while (pos + 46ULL <= cd_size)
+	{
+		const uint8_t *rec = cd_buf + (size_t)pos;
+		uint16_t method, nlen, xlen, clen;
+		uint32_t c32, u32, l32;
+		uint64_t c64, u64, l64;
+		char raw_name[512], rel_dest[220];
+		int is_yelo = 0;
+
+		if (spz_r32(rec) != 0x02014B50UL) break;
+		method = spz_r16(rec + 10);
+		c32 = spz_r32(rec + 20);
+		u32 = spz_r32(rec + 24);
+		nlen = spz_r16(rec + 28);
+		xlen = spz_r16(rec + 30);
+		clen = spz_r16(rec + 32);
+		l32 = spz_r32(rec + 42);
+		if (pos + 46ULL + nlen + xlen + clen > cd_size) break;
+
+		c64 = (uint64_t)c32;
+		u64 = (uint64_t)u32;
+		l64 = (uint64_t)l32;
+		if (xlen >= 4)
+		{
+			const uint8_t *ex = rec + 46 + nlen;
+			uint16_t ep = 0;
+			while (ep + 4 <= xlen)
+			{
+				uint16_t tag = spz_r16(ex + ep);
+				uint16_t esz = spz_r16(ex + ep + 2);
+				if (ep + 4 + esz > xlen) break;
+				if (tag == 0x0001u)
+				{
+					uint16_t zp = (uint16_t)(ep + 4);
+					if (u32 == 0xFFFFFFFFUL && zp + 8 <= ep + 4 + esz) { u64 = spz_r64(ex + zp); zp += 8; }
+					if (c32 == 0xFFFFFFFFUL && zp + 8 <= ep + 4 + esz) { c64 = spz_r64(ex + zp); zp += 8; }
+					if (l32 == 0xFFFFFFFFUL && zp + 8 <= ep + 4 + esz) { l64 = spz_r64(ex + zp); }
+				}
+				ep = (uint16_t)(ep + 4 + esz);
+			}
+		}
+
+		if (nlen < sizeof(raw_name))
+		{
+			memcpy(raw_name, rec + 46, nlen);
+			raw_name[nlen] = '\0';
+			if ((method == 0 || method == 8) && spz_classify_zip_entry(raw_name, rel_dest, sizeof(rel_dest), &is_yelo))
+			{
+				if (count >= cap)
+				{
+					int ncap = cap ? cap * 2 : 32;
+					struct spz_entry_item *grown = (struct spz_entry_item *)realloc(items, (size_t)ncap * sizeof(*items));
+					if (!grown) { free(items); free(cd_buf); fclose(zf); return 0; }
+					items = grown;
+					cap = ncap;
+				}
+				snprintf(items[count].rel_dest, sizeof(items[count].rel_dest), "%s", rel_dest);
+				items[count].method = method;
+				items[count].comp_size = c64;
+				items[count].uncomp_size = u64;
+				items[count].lfh_offset = l64;
+				items[count].is_yelo = is_yelo;
+				count++;
+				total_bytes += u64;
+				if (is_yelo) yelo_count++;
+			}
+		}
+		pos += 46ULL + nlen + xlen + clen;
+	}
+	free(cd_buf);
+
+	if (yelo_count == 0 || count == 0)
+	{
+		free(items);
+		fclose(zf);
+		if (msg_buf) snprintf(msg_buf, msg_sz, "No SPV3 data/manifest.bin or .yelo maps found inside .zip");
+		return 0;
+	}
+
+	for (i = 0; i < count; i++)
+	{
+		const struct spz_entry_item *it = &items[i];
+		uint8_t lfh[30], in_buf[65536], out_buf[65536];
+		uint16_t ln, lx;
+		char dst_path[600], part_path[620];
+		FILE *of;
+		int ok = 1;
+
+		if (cancel_flag && *cancel_flag)
+		{
+			free(items); fclose(zf);
+			if (msg_buf) snprintf(msg_buf, msg_sz, "SPV3 import cancelled (completed files preserved).");
+			return 0;
+		}
+		if (!spz_fseek64(zf, it->lfh_offset, SEEK_SET) || fread(lfh, 1, 30, zf) != 30 || spz_r32(lfh) != 0x04034B50UL)
+		{
+			free(items); fclose(zf);
+			if (msg_buf) snprintf(msg_buf, msg_sz, "Corrupt SPV3 ZIP entry: %s", it->rel_dest);
+			return 0;
+		}
+		ln = spz_r16(lfh + 26);
+		lx = spz_r16(lfh + 28);
+		if (!spz_fseek64(zf, it->lfh_offset + 30ULL + ln + lx, SEEK_SET))
+		{
+			free(items); fclose(zf);
+			return 0;
+		}
+		snprintf(dst_path, sizeof(dst_path), "%s\\%s", spv3_dest, it->rel_dest);
+		imp_normalize_slash(dst_path, '\\');
+		snprintf(part_path, sizeof(part_path), "%s.part", dst_path);
+#ifdef _WIN32
+		imp_ensure_dir_tree(dst_path, 1);
+#endif
+		of = fopen(part_path, "wb");
+		if (!of)
+		{
+			free(items); fclose(zf);
+			if (msg_buf) snprintf(msg_buf, msg_sz, "Cannot write %s", dst_path);
+			return 0;
+		}
+
+		imp_emit_progress(progress_cb, progress_user, "Extracting SPV3 .ZIP archive...", it->rel_dest,
+			files_done, count, (unsigned long long)bytes_done, (unsigned long long)total_bytes, -1.0f);
+
+		if (it->method == 0)
+		{
+			uint64_t left = it->uncomp_size;
+			while (left > 0ULL)
+			{
+				size_t want = (left < sizeof(in_buf)) ? (size_t)left : sizeof(in_buf);
+				if (cancel_flag && *cancel_flag) { ok = 0; break; }
+				if (fread(in_buf, 1, want, zf) != want || fwrite(in_buf, 1, want, of) != want) { ok = 0; break; }
+				left -= (uint64_t)want;
+				bytes_done += (uint64_t)want;
+				imp_emit_progress(progress_cb, progress_user, "Extracting SPV3 .ZIP archive...", it->rel_dest,
+					files_done, count, (unsigned long long)bytes_done, (unsigned long long)total_bytes, -1.0f);
+			}
+		}
+		else
+		{
+			z_stream zs;
+			uint64_t comp_left = it->comp_size;
+			int zrc = Z_OK;
+			memset(&zs, 0, sizeof(zs));
+			if (inflateInit2(&zs, -MAX_WBITS) != Z_OK) ok = 0;
+			else
+			{
+				while (ok && zrc != Z_STREAM_END)
+				{
+					if (cancel_flag && *cancel_flag) { ok = 0; break; }
+					if (zs.avail_in == 0 && comp_left > 0ULL)
+					{
+						size_t want = (comp_left < sizeof(in_buf)) ? (size_t)comp_left : sizeof(in_buf);
+						size_t got = fread(in_buf, 1, want, zf);
+						if (got == 0) { ok = 0; break; }
+						comp_left -= (uint64_t)got;
+						zs.next_in = (Bytef *)in_buf;
+						zs.avail_in = (uInt)got;
+					}
+					zs.next_out = (Bytef *)out_buf;
+					zs.avail_out = (uInt)sizeof(out_buf);
+					zrc = inflate(&zs, Z_NO_FLUSH);
+					if (zrc != Z_OK && zrc != Z_STREAM_END && zrc != Z_BUF_ERROR) { ok = 0; break; }
+					{
+						size_t produced = sizeof(out_buf) - (size_t)zs.avail_out;
+						if (produced > 0)
+						{
+							if (fwrite(out_buf, 1, produced, of) != produced) { ok = 0; break; }
+							bytes_done += (uint64_t)produced;
+							imp_emit_progress(progress_cb, progress_user, "Extracting SPV3 .ZIP archive...", it->rel_dest,
+								files_done, count, (unsigned long long)bytes_done, (unsigned long long)total_bytes, -1.0f);
+						}
+						else if (zs.avail_in == 0 && comp_left == 0ULL && zrc != Z_STREAM_END)
+						{
+							ok = 0;
+							break;
+						}
+					}
+				}
+				inflateEnd(&zs);
+			}
+		}
+		fclose(of);
+		if (!ok)
+		{
+			remove(part_path);
+			free(items); fclose(zf);
+			if (msg_buf)
+				snprintf(msg_buf, msg_sz, (cancel_flag && *cancel_flag)
+					? "SPV3 import cancelled (completed files preserved)."
+					: "Failed extracting %s from SPV3 .zip", it->rel_dest);
+			return 0;
+		}
+#ifdef _WIN32
+		if (!MoveFileExA(part_path, dst_path, MOVEFILE_REPLACE_EXISTING))
+		{
+			DeleteFileA(dst_path);
+			rename(part_path, dst_path);
+		}
+#else
+		remove(dst_path);
+		rename(part_path, dst_path);
+#endif
+		files_done++;
+	}
+
+	free(items);
+	fclose(zf);
+	if (msg_buf) snprintf(msg_buf, msg_sz, "Imported SPV3 (%d files, %d .yelo maps) into %s", files_done, yelo_count, spv3_dest);
+	return 1;
+}
+
+int fs_import_spv3_ex(
+	const char *source_path,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	volatile long *cancel_flag,
+	char *msg_buf,
+	size_t msg_sz)
+{
+	char resolved_src[600], maps_root[600], spv3_dest[600];
+	struct spv3_extract_plan plan;
+	struct spv3_extract_progress prog;
+
+	if (!source_path || !source_path[0])
+	{
+		if (msg_buf) snprintf(msg_buf, msg_sz, "No SPV3 source path specified");
+		return 0;
+	}
+	if (imp_ends_with_ci(source_path, ".7z"))
+	{
+		if (msg_buf) snprintf(msg_buf, msg_sz, "7-Zip (.7z) archives must be extracted first; then click IMPORT SPV3 FOLDER.");
+		return 0;
+	}
+
+	snprintf(resolved_src, sizeof(resolved_src), "%s", source_path);
+#ifdef _WIN32
+	{
+		DWORD attr = GetFileAttributesA(resolved_src);
+		if (attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_DIRECTORY) &&
+			!imp_ends_with_ci(resolved_src, ".zip"))
+		{
+			char *sl = strrchr(resolved_src, '\\');
+			char *fsl = strrchr(resolved_src, '/');
+			if (fsl > sl) sl = fsl;
+			if (sl && sl > resolved_src) *sl = '\0';
+		}
+	}
+#endif
+
+	imp_maps_root(suite_root, cfg, maps_root, sizeof(maps_root));
+	snprintf(spv3_dest, sizeof(spv3_dest), "%s\\spv3_maps", maps_root);
+#ifdef _WIN32
+	imp_ensure_dir_tree(maps_root, 0);
+	imp_ensure_dir_tree(spv3_dest, 0);
+#endif
+	imp_emit_progress(progress_cb, progress_user, "Scanning SPV3 source...", resolved_src, 0, 0, 0ULL, 0ULL, -1.0f);
+
+	memset(&plan, 0, sizeof(plan));
+	spv3_extract_reset();
+	if (!spv3_extract_probe(resolved_src, spv3_dest, &plan) || !plan.valid)
+	{
+		if (imp_ends_with_ci(resolved_src, ".zip"))
+			return extract_direct_spv3_zip(resolved_src, spv3_dest, progress_cb, progress_user, cancel_flag, msg_buf, msg_sz);
+		if (msg_buf) snprintf(msg_buf, msg_sz, "%s", plan.error_message[0] ? plan.error_message : "Invalid SPV3 source");
+		return 0;
+	}
+
+	if (plan.source_is_existing)
+	{
+#ifdef _WIN32
+		if (imp_paths_equal_ci(plan.source_data_dir, spv3_dest))
+		{
+			int yelo_n = imp_count_dir_pattern(spv3_dest, "*.yelo");
+			if (msg_buf) snprintf(msg_buf, msg_sz, "SPV3 maps already present in %s (%d .yelo files)", spv3_dest, yelo_n);
+			return yelo_n > 0 ? 1 : 0;
+		}
+		else
+		{
+			struct imp_copy_list list;
+			char src_win[600], bink_src[600], lua_src[600], parent[600];
+			char bink_dst[600], lua_dst[600];
+			int copied = 0, cancelled = 0, yelo_after = 0;
+
+			memset(&list, 0, sizeof(list));
+			snprintf(src_win, sizeof(src_win), "%s", plan.source_data_dir);
+			imp_normalize_slash(src_win, '\\');
+			imp_trim_trailing_seps(src_win);
+
+			imp_collect_glob(&list, src_win, spv3_dest, "*.yelo", "");
+			imp_collect_glob(&list, src_win, spv3_dest, "bitmaps.map", "");
+			imp_collect_glob(&list, src_win, spv3_dest, "sounds.map", "");
+			imp_collect_glob(&list, src_win, spv3_dest, "loc.map", "");
+
+			snprintf(parent, sizeof(parent), "%s", src_win);
+			if (imp_ends_with_ci(parent, "\\maps"))
+				parent[strlen(parent) - 5] = '\0';
+
+			snprintf(bink_dst, sizeof(bink_dst), "%s\\bink", spv3_dest);
+			snprintf(bink_src, sizeof(bink_src), "%s\\bink", src_win);
+			if (GetFileAttributesA(bink_src) != INVALID_FILE_ATTRIBUTES)
+				imp_collect_glob(&list, bink_src, bink_dst, "*.bik", "bink");
+			else if (strcmp(parent, src_win) != 0)
+			{
+				snprintf(bink_src, sizeof(bink_src), "%s\\bink", parent);
+				if (GetFileAttributesA(bink_src) != INVALID_FILE_ATTRIBUTES)
+					imp_collect_glob(&list, bink_src, bink_dst, "*.bik", "bink");
+			}
+
+			snprintf(lua_dst, sizeof(lua_dst), "%s\\lua", spv3_dest);
+			snprintf(lua_src, sizeof(lua_src), "%s\\lua", src_win);
+			if (GetFileAttributesA(lua_src) != INVALID_FILE_ATTRIBUTES)
+				imp_collect_lua_tree(&list, lua_src, lua_dst, "lua");
+			else if (strcmp(parent, src_win) != 0)
+			{
+				snprintf(lua_src, sizeof(lua_src), "%s\\lua", parent);
+				if (GetFileAttributesA(lua_src) != INVALID_FILE_ATTRIBUTES)
+					imp_collect_lua_tree(&list, lua_src, lua_dst, "lua");
+			}
+
+			if (list.count == 0)
+			{
+				imp_copy_list_free(&list);
+				if (msg_buf) snprintf(msg_buf, msg_sz, "No SPV3 .yelo maps found inside %s", src_win);
+				return 0;
+			}
+			imp_execute_copy_list(&list, "Copying SPV3 maps & assets...", progress_cb, progress_user, cancel_flag, &copied, &cancelled);
+			imp_copy_list_free(&list);
+			if (cancelled)
+			{
+				if (msg_buf) snprintf(msg_buf, msg_sz, "SPV3 import cancelled (completed files preserved).");
+				return 0;
+			}
+			yelo_after = imp_count_dir_pattern(spv3_dest, "*.yelo");
+			if (yelo_after <= 0)
+			{
+				if (msg_buf) snprintf(msg_buf, msg_sz, "Failed copying SPV3 .yelo files into %s", spv3_dest);
+				return 0;
+			}
+			if (msg_buf) snprintf(msg_buf, msg_sz, "Imported %d SPV3 file(s) (%d .yelo maps) into %s", copied, yelo_after, spv3_dest);
+			return 1;
+		}
+#else
+		if (msg_buf) snprintf(msg_buf, msg_sz, "Windows required");
+		return 0;
+#endif
+	}
+
+	if (!spv3_extract_start(&plan))
+	{
+		if (msg_buf) snprintf(msg_buf, msg_sz, "Failed starting SPV3 extraction");
+		return 0;
+	}
+	do
+	{
+		if (cancel_flag && *cancel_flag)
+			spv3_extract_cancel();
+		spv3_extract_poll(&prog);
+		imp_emit_progress(progress_cb, progress_user,
+			prog.current_status[0] ? prog.current_status : "Extracting SPV3 packages...",
+			prog.current_file,
+			prog.files_done, prog.files_total,
+			prog.bytes_done, prog.bytes_total,
+			(prog.bytes_total > 0ULL) ? (float)((double)prog.bytes_done / (double)prog.bytes_total)
+				: (prog.files_total > 0 ? (float)prog.files_done / (float)prog.files_total : -1.0f));
+#ifdef _WIN32
+		if (prog.state == SPV3_EXTRACT_PROBING || prog.state == SPV3_EXTRACT_RUNNING)
+			Sleep(40);
+#endif
+	} while (prog.state == SPV3_EXTRACT_PROBING || prog.state == SPV3_EXTRACT_RUNNING);
+
+	if (prog.state == SPV3_EXTRACT_CANCELLED)
+	{
+		if (msg_buf) snprintf(msg_buf, msg_sz, "SPV3 import cancelled (completed files preserved).");
+		return 0;
+	}
+	if (prog.state == SPV3_EXTRACT_DONE)
+	{
+#ifdef _WIN32
+		int yelo_after = imp_count_dir_pattern(spv3_dest, "*.yelo");
+		if (yelo_after <= 0)
+		{
+			if (msg_buf) snprintf(msg_buf, msg_sz, "SPV3 extraction completed but no .yelo maps found in %s", spv3_dest);
+			return 0;
+		}
+#endif
+		if (msg_buf) snprintf(msg_buf, msg_sz, "Imported SPV3 maps (%d files) into %s", prog.files_done, spv3_dest);
+		return 1;
+	}
+	if (msg_buf) snprintf(msg_buf, msg_sz, "%s", prog.error_message[0] ? prog.error_message : "SPV3 import failed");
 	return 0;
 }
 
@@ -220,45 +1248,60 @@ int fs_import_spv3(
 	char *msg_buf,
 	size_t msg_sz)
 {
-	char maps_root[600], spv3_dest[600];
-	struct spv3_extract_plan plan;
-	struct spv3_extract_progress prog;
+	return fs_import_spv3_ex(source_path, suite_root, cfg, NULL, NULL, NULL, msg_buf, msg_sz);
+}
 
-	if (!source_path || !source_path[0])
-		return 0;
+int fs_import_stubbs_folder_ex(
+	const char *source_dir,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	volatile long *cancel_flag,
+	char *msg_buf,
+	size_t msg_sz)
+{
+#ifdef _WIN32
+	char maps_root[600], dst_dir[600], cand[600];
+	struct imp_copy_list list;
+	int copied = 0, cancelled = 0;
+
+	if (!source_dir || !source_dir[0]) return 0;
 	imp_maps_root(suite_root, cfg, maps_root, sizeof(maps_root));
-	snprintf(spv3_dest, sizeof(spv3_dest), "%s\\spv3_maps", maps_root);
-#ifdef _WIN32
-	CreateDirectoryA(maps_root, NULL);
-	CreateDirectoryA(spv3_dest, NULL);
-#endif
-	memset(&plan, 0, sizeof(plan));
-	spv3_extract_reset();
-	if (!spv3_extract_probe(source_path, spv3_dest, &plan) || !plan.valid)
-	{
-		if (msg_buf) snprintf(msg_buf, msg_sz, "%s", plan.error_message[0] ? plan.error_message : "Invalid SPV3 source");
-		return 0;
-	}
-	if (!spv3_extract_start(&plan))
-	{
-		if (msg_buf) snprintf(msg_buf, msg_sz, "Failed starting SPV3 extraction");
-		return 0;
-	}
-	do
-	{
-		spv3_extract_poll(&prog);
-#ifdef _WIN32
-		Sleep(25);
-#endif
-	} while (prog.state == SPV3_EXTRACT_PROBING || prog.state == SPV3_EXTRACT_RUNNING);
+	snprintf(dst_dir, sizeof(dst_dir), "%s\\stubbs_maps", maps_root);
+	imp_ensure_dir_tree(maps_root, 0);
+	imp_ensure_dir_tree(dst_dir, 0);
 
-	if (prog.state == SPV3_EXTRACT_DONE)
+	snprintf(cand, sizeof(cand), "%s\\maps", source_dir);
+	if (GetFileAttributesA(cand) == INVALID_FILE_ATTRIBUTES)
 	{
-		if (msg_buf) snprintf(msg_buf, msg_sz, "Imported SPV3 maps (%d files) into %s", prog.files_done, spv3_dest);
-		return 1;
+		snprintf(cand, sizeof(cand), "%s\\Data\\maps", source_dir);
+		if (GetFileAttributesA(cand) == INVALID_FILE_ATTRIBUTES)
+			snprintf(cand, sizeof(cand), "%s", source_dir);
 	}
-	if (msg_buf) snprintf(msg_buf, msg_sz, "%s", prog.error_message[0] ? prog.error_message : "SPV3 import failed");
+
+	memset(&list, 0, sizeof(list));
+	imp_collect_glob(&list, cand, dst_dir, "*.map", "");
+	if (list.count == 0)
+	{
+		imp_copy_list_free(&list);
+		if (msg_buf) snprintf(msg_buf, msg_sz, "No .map files found in selected Stubbs folder");
+		return 0;
+	}
+	imp_execute_copy_list(&list, "Copying Stubbs PC maps...", progress_cb, progress_user, cancel_flag, &copied, &cancelled);
+	imp_copy_list_free(&list);
+	if (cancelled)
+	{
+		if (msg_buf) snprintf(msg_buf, msg_sz, "Stubbs import cancelled.");
+		return 0;
+	}
+	if (msg_buf) snprintf(msg_buf, msg_sz, "Imported %d Stubbs map(s) into %s", copied, dst_dir);
+	return copied > 0 ? 1 : 0;
+#else
+	(void)source_dir; (void)suite_root; (void)cfg; (void)progress_cb; (void)progress_user; (void)cancel_flag;
+	if (msg_buf) snprintf(msg_buf, msg_sz, "Windows required");
 	return 0;
+#endif
 }
 
 int fs_import_stubbs_folder(
@@ -268,72 +1311,28 @@ int fs_import_stubbs_folder(
 	char *msg_buf,
 	size_t msg_sz)
 {
-#ifdef _WIN32
-	char maps_root[600], dst_dir[600], cand[600], pat[600];
-	WIN32_FIND_DATAA fd;
-	HANDLE h;
-	int copied = 0;
-
-	if (!source_dir || !source_dir[0]) return 0;
-	imp_maps_root(suite_root, cfg, maps_root, sizeof(maps_root));
-	snprintf(dst_dir, sizeof(dst_dir), "%s\\stubbs_maps", maps_root);
-	CreateDirectoryA(maps_root, NULL);
-	CreateDirectoryA(dst_dir, NULL);
-
-	/* Check <source_dir>/maps or <source_dir>/Data/maps or <source_dir> directly */
-	snprintf(cand, sizeof(cand), "%s\\maps", source_dir);
-	if (GetFileAttributesA(cand) == INVALID_FILE_ATTRIBUTES)
-	{
-		snprintf(cand, sizeof(cand), "%s\\Data\\maps", source_dir);
-		if (GetFileAttributesA(cand) == INVALID_FILE_ATTRIBUTES)
-			snprintf(cand, sizeof(cand), "%s", source_dir);
-	}
-	snprintf(pat, sizeof(pat), "%s\\*.map", cand);
-	h = FindFirstFileA(pat, &fd);
-	if (h == INVALID_HANDLE_VALUE)
-	{
-		if (msg_buf) snprintf(msg_buf, msg_sz, "No .map files found in selected Stubbs folder");
-		return 0;
-	}
-	do
-	{
-		if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
-		{
-			char s[600], d[600];
-			snprintf(s, sizeof(s), "%s\\%s", cand, fd.cFileName);
-			snprintf(d, sizeof(d), "%s\\%s", dst_dir, fd.cFileName);
-			if (CopyFileA(s, d, FALSE))
-				copied++;
-		}
-	} while (FindNextFileA(h, &fd));
-	FindClose(h);
-	if (msg_buf) snprintf(msg_buf, msg_sz, "Imported %d Stubbs map(s) into %s", copied, dst_dir);
-	return copied > 0 ? 1 : 0;
-#else
-	(void)source_dir; (void)suite_root; (void)cfg;
-	if (msg_buf) snprintf(msg_buf, msg_sz, "Windows required");
-	return 0;
-#endif
+	return fs_import_stubbs_folder_ex(source_dir, suite_root, cfg, NULL, NULL, NULL, msg_buf, msg_sz);
 }
 
-int fs_import_xbox_maps_folder(
+int fs_import_xbox_maps_folder_ex(
 	const char *source_dir,
 	const char *suite_root,
 	const struct fs_config *cfg,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	volatile long *cancel_flag,
 	char *msg_buf,
 	size_t msg_sz)
 {
 #ifdef _WIN32
-	char maps_root[600], dst_dir[600], cand[600], ui_probe[600], pat[600], gk[600];
-	WIN32_FIND_DATAA fd;
-	HANDLE h;
-	int copied = 0, has_ui = 0;
+	char maps_root[600], dst_dir[600], cand[600], ui_probe[600], gk[600];
+	struct imp_copy_list list;
+	int copied = 0, cancelled = 0;
 
 	if (!source_dir || !source_dir[0]) return 0;
 	imp_maps_root(suite_root, cfg, maps_root, sizeof(maps_root));
 	snprintf(dst_dir, sizeof(dst_dir), "%s\\maps", maps_root);
 
-	/* Accept either a folder containing ui.map directly OR a root containing maps\ui.map */
 	snprintf(cand, sizeof(cand), "%s", source_dir);
 	snprintf(ui_probe, sizeof(ui_probe), "%s\\ui.map", cand);
 	if (GetFileAttributesA(ui_probe) == INVALID_FILE_ATTRIBUTES)
@@ -347,41 +1346,29 @@ int fs_import_xbox_maps_folder(
 		}
 	}
 
-	CreateDirectoryA(maps_root, NULL);
-	CreateDirectoryA(dst_dir, NULL);
+	imp_ensure_dir_tree(maps_root, 0);
+	imp_ensure_dir_tree(dst_dir, 0);
 	snprintf(gk, sizeof(gk), "%s\\.gitkeep", dst_dir);
 	DeleteFileA(gk);
 
-	snprintf(pat, sizeof(pat), "%s\\*.map", cand);
-	h = FindFirstFileA(pat, &fd);
-	if (h != INVALID_HANDLE_VALUE)
+	memset(&list, 0, sizeof(list));
+	imp_collect_glob(&list, cand, dst_dir, "*.map", "");
+	imp_collect_glob(&list, cand, dst_dir, "loading.tga", "");
+	if (list.count == 0)
 	{
-		do
-		{
-			if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
-			{
-				char s[600], d[600];
-				snprintf(s, sizeof(s), "%s\\%s", cand, fd.cFileName);
-				snprintf(d, sizeof(d), "%s\\%s", dst_dir, fd.cFileName);
-				if (CopyFileA(s, d, FALSE))
-				{
-					copied++;
-					if (_stricmp(fd.cFileName, "ui.map") == 0) has_ui = 1;
-				}
-			}
-		} while (FindNextFileA(h, &fd));
-		FindClose(h);
+		imp_copy_list_free(&list);
+		if (msg_buf) snprintf(msg_buf, msg_sz, "No .map files found in %s", cand);
+		return 0;
 	}
-
+	imp_execute_copy_list(&list, "Copying Halo Xbox maps...", progress_cb, progress_user, cancel_flag, &copied, &cancelled);
+	imp_copy_list_free(&list);
+	if (cancelled)
 	{
-		char s_tga[600], d_tga[600];
-		snprintf(s_tga, sizeof(s_tga), "%s\\loading.tga", cand);
-		snprintf(d_tga, sizeof(d_tga), "%s\\loading.tga", dst_dir);
-		if (GetFileAttributesA(s_tga) != INVALID_FILE_ATTRIBUTES)
-			CopyFileA(s_tga, d_tga, FALSE);
+		if (msg_buf) snprintf(msg_buf, msg_sz, "Xbox maps import cancelled.");
+		return 0;
 	}
-
-	if (!has_ui)
+	snprintf(ui_probe, sizeof(ui_probe), "%s\\ui.map", dst_dir);
+	if (GetFileAttributesA(ui_probe) == INVALID_FILE_ATTRIBUTES)
 	{
 		if (msg_buf) snprintf(msg_buf, msg_sz, "Failed copying ui.map from %s", cand);
 		return 0;
@@ -389,8 +1376,18 @@ int fs_import_xbox_maps_folder(
 	if (msg_buf) snprintf(msg_buf, msg_sz, "Imported %d Xbox map(s) (including ui.map) into %s", copied, dst_dir);
 	return copied > 0 ? 1 : 0;
 #else
-	(void)source_dir; (void)suite_root; (void)cfg;
+	(void)source_dir; (void)suite_root; (void)cfg; (void)progress_cb; (void)progress_user; (void)cancel_flag;
 	if (msg_buf) snprintf(msg_buf, msg_sz, "Windows required");
 	return 0;
 #endif
+}
+
+int fs_import_xbox_maps_folder(
+	const char *source_dir,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	char *msg_buf,
+	size_t msg_sz)
+{
+	return fs_import_xbox_maps_folder_ex(source_dir, suite_root, cfg, NULL, NULL, NULL, msg_buf, msg_sz);
 }

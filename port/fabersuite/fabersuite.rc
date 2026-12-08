@@ -2,8 +2,8 @@
 1 24 "fabersuite.manifest"
 
 1 VERSIONINFO
-FILEVERSION 2,31,0,0
-PRODUCTVERSION 2,31,0,0
+FILEVERSION 2,31,1,0
+PRODUCTVERSION 2,31,1,0
 FILEFLAGSMASK 0x3F
 FILEFLAGS 0x0
 FILEOS 0x40004
@@ -16,12 +16,12 @@ BEGIN
 		BEGIN
 			VALUE "CompanyName", "FaberSuite"
 			VALUE "FileDescription", "FaberSuite Multi-Edition Launchpad & Supervisor"
-			VALUE "FileVersion", "2.31.0"
+			VALUE "FileVersion", "2.31.1"
 			VALUE "InternalName", "FaberSuite"
 			VALUE "LegalCopyright", "FaberSuite Contributors. AGPL-3.0-or-later."
 			VALUE "OriginalFilename", "FaberSuite.exe"
 			VALUE "ProductName", "FaberSuite"
-			VALUE "ProductVersion", "2.31.0"
+			VALUE "ProductVersion", "2.31.1"
 		END
 	END
 	BLOCK "VarFileInfo"

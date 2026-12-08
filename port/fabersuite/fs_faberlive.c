@@ -31,10 +31,14 @@ int win32_webview_open(
 	unsigned long panel_argb,
 	unsigned long panel_bot_argb);
 void win32_webview_set_bounds(int x, int y, int w, int h, int visible);
+void win32_webview_go_back(void);
+void win32_webview_reload(void);
 void win32_webview_close(void);
 void win32_webview_update(void);
 int win32_webview_is_open(void);
+int win32_webview_is_loading(void);
 int win32_webview_poll_close_requested(void);
+void win32_webview_get_url(char *out, unsigned long cap);
 
 static const struct fs_chat_room_desc k_chat_rooms[FS_ROOM_COUNT] = {
 	{ "global",          "#Global",          "#Global",  "ALL" },
@@ -640,7 +644,7 @@ static int faberlive_http_request(
 	if (extra_headers && extra_headers[0])
 		MultiByteToWideChar(CP_UTF8, 0, extra_headers, -1, whdrs, 1024);
 
-	ses = WinHttpOpen(L"FaberSuite/2.31.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+	ses = WinHttpOpen(L"FaberSuite/2.31.1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
 	if (!ses) return 0;
 	WinHttpSetTimeouts(ses, 4000, 4000, 6000, 8000);
 	con = WinHttpConnect(ses, whost, port, 0);
@@ -2203,4 +2207,37 @@ void fs_faberlive_guide_close(struct fs_faberlive_state *st)
 int fs_faberlive_guide_is_open(void)
 {
 	return win32_webview_is_open();
+}
+
+void fs_faberlive_guide_go_back(void)
+{
+	win32_webview_go_back();
+}
+
+void fs_faberlive_guide_reload(void)
+{
+	win32_webview_reload();
+}
+
+int fs_faberlive_guide_is_loading(void)
+{
+	return win32_webview_is_loading();
+}
+
+void fs_faberlive_guide_open_external(const struct fs_faberlive_state *st)
+{
+	char url[1024] = "";
+	win32_webview_get_url(url, (unsigned long)sizeof(url));
+	if (!url[0] && st)
+	{
+		const char *pid = fs_faberlive_active_profile_id(st);
+		snprintf(url, sizeof(url), "%s/?player=%s&suite=1",
+			st->api_base_url[0] ? st->api_base_url : "https://halostats.cc", pid);
+	}
+#ifdef _WIN32
+	if (url[0])
+		ShellExecuteA(NULL, "open", url, NULL, NULL, SW_SHOWNORMAL);
+#else
+	(void)st;
+#endif
 }

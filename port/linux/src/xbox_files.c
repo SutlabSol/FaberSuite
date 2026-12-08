@@ -537,21 +537,32 @@ static int translate_elsewhere(const char *cursor, char *resolved, unsigned long
 		snprintf(resolved, size, "%s", spv3_path);
 		trim_separators(resolved);
 		snprintf(check, sizeof(check), "%s/ui.yelo", resolved);
-		if (posix_stat(check, &info) != 0)
+		if (posix_stat(check, &info) == 0)
 		{
-			snprintf(check, sizeof(check), "%s/maps/ui.yelo", resolved);
-			if (posix_stat(check, &info) == 0)
-				snprintf(resolved, size, "%s/maps", spv3_path);
-			else if (posix_stat(resolved, &info) == 0 && (info.flags & _posix_file_is_directory))
-			{
-				snprintf(check, sizeof(check), "%s/maps", resolved);
-				if (posix_stat(check, &info) == 0 && (info.flags & _posix_file_is_directory))
-					snprintf(resolved, size, "%s/maps", spv3_path);
-			}
-			trim_separators(resolved);
+			*rest = cursor + 9;
+			return 1;
 		}
-		*rest = cursor + 9;
-		return 1;
+		snprintf(check, sizeof(check), "%s/maps/ui.yelo", resolved);
+		if (posix_stat(check, &info) == 0)
+		{
+			snprintf(resolved, size, "%s/maps", spv3_path);
+			trim_separators(resolved);
+			*rest = cursor + 9;
+			return 1;
+		}
+		if (posix_stat(resolved, &info) == 0 && (info.flags & _posix_file_is_directory))
+		{
+			snprintf(check, sizeof(check), "%s/maps", resolved);
+			if (posix_stat(check, &info) == 0 && (info.flags & _posix_file_is_directory))
+			{
+				snprintf(resolved, size, "%s/maps", spv3_path);
+				trim_separators(resolved);
+			}
+			*rest = cursor + 9;
+			return 1;
+		}
+		/* Stale paths.spv3 directory that does not exist on disk: fall back to data root */
+		return 0;
 	}
 	return 0;
 }

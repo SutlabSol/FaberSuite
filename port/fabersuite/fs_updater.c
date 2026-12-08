@@ -106,7 +106,7 @@ static int winhttp_fetch_mem(const char *url, const char *accept_hdr, char **out
 		if (err_buf) snprintf(err_buf, err_sz, "Bad URL");
 		return 0;
 	}
-	hSess = WinHttpOpen(L"FaberSuite/2.27", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+	hSess = WinHttpOpen(L"FaberSuite/2.31.1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
 	if (!hSess) return 0;
 	WinHttpSetTimeouts(hSess, 6000, 8000, 8000, 15000);
 	hConn = WinHttpConnect(hSess, host, port, 0);
@@ -118,7 +118,7 @@ static int winhttp_fetch_mem(const char *url, const char *accept_hdr, char **out
 		DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
 		WinHttpSetOption(hReq, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
 	}
-	_snwprintf(hdr, 256, L"Accept: %S\r\nUser-Agent: FaberSuite/2.27\r\n", accept_hdr ? accept_hdr : "*/*");
+	_snwprintf(hdr, 256, L"Accept: %S\r\nUser-Agent: FaberSuite/2.31.1\r\n", accept_hdr ? accept_hdr : "*/*");
 	if (!WinHttpSendRequest(hReq, hdr, (DWORD)-1L, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
 		!WinHttpReceiveResponse(hReq, NULL))
 	{
@@ -238,9 +238,12 @@ int fs_updater_query_github_release(
 #endif
 }
 
-int fs_updater_download_to_file(
+int fs_updater_download_to_file_ex(
 	const char *url,
 	const char *dest_path,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	volatile long *cancel_flag,
 	char *err_buf,
 	size_t err_sz)
 {
@@ -249,13 +252,14 @@ int fs_updater_download_to_file(
 	INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT;
 	HINTERNET hSess = NULL, hConn = NULL, hReq = NULL;
 	DWORD status = 0, ssz = sizeof(status), avail = 0, got = 0;
+	unsigned long long total_len = 0ULL, done_bytes = 0ULL;
 	FILE *f;
 	char tmp_path[600];
 	uint8_t buf[65536];
 
 	if (!winhttp_crack_https(url, host, 256, &port, path, 768))
 		return 0;
-	hSess = WinHttpOpen(L"FaberSuite/2.27", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+	hSess = WinHttpOpen(L"FaberSuite/2.31.1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
 	if (!hSess) return 0;
 	WinHttpSetTimeouts(hSess, 8000, 10000, 15000, 60000);
 	hConn = WinHttpConnect(hSess, host, port, 0);
@@ -266,7 +270,7 @@ int fs_updater_download_to_file(
 		DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
 		WinHttpSetOption(hReq, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
 	}
-	if (!WinHttpSendRequest(hReq, L"User-Agent: FaberSuite/2.27\r\n", (DWORD)-1L, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+	if (!WinHttpSendRequest(hReq, L"User-Agent: FaberSuite/2.31.1\r\n", (DWORD)-1L, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
 		!WinHttpReceiveResponse(hReq, NULL))
 	{
 		if (err_buf) snprintf(err_buf, err_sz, "Download failed (%lu)", (unsigned long)GetLastError());
@@ -280,6 +284,12 @@ int fs_updater_download_to_file(
 		WinHttpCloseHandle(hReq); WinHttpCloseHandle(hConn); WinHttpCloseHandle(hSess);
 		return 0;
 	}
+	{
+		wchar_t cl_buf[64] = { 0 };
+		DWORD cl_sz = sizeof(cl_buf);
+		if (WinHttpQueryHeaders(hReq, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_HEADER_NAME_BY_INDEX, cl_buf, &cl_sz, WINHTTP_NO_HEADER_INDEX))
+			total_len = (unsigned long long)_wcstoui64(cl_buf, NULL, 10);
+	}
 
 	snprintf(tmp_path, sizeof(tmp_path), "%s.dl", dest_path);
 	f = fopen(tmp_path, "wb");
@@ -292,9 +302,32 @@ int fs_updater_download_to_file(
 	while (WinHttpQueryDataAvailable(hReq, &avail) && avail > 0)
 	{
 		DWORD chunk = (avail > (DWORD)sizeof(buf)) ? (DWORD)sizeof(buf) : avail;
+		if (cancel_flag && *cancel_flag)
+		{
+			fclose(f);
+			remove(tmp_path);
+			WinHttpCloseHandle(hReq); WinHttpCloseHandle(hConn); WinHttpCloseHandle(hSess);
+			if (err_buf) snprintf(err_buf, err_sz, "Download cancelled");
+			return 0;
+		}
 		if (!WinHttpReadData(hReq, buf, chunk, &got) || got == 0)
 			break;
 		fwrite(buf, 1, got, f);
+		done_bytes += (unsigned long long)got;
+		if (progress_cb)
+		{
+			struct fs_import_progress pr;
+			const char *leaf = strrchr(dest_path, '\\');
+			memset(&pr, 0, sizeof(pr));
+			snprintf(pr.stage, sizeof(pr.stage), "Downloading release archive...");
+			snprintf(pr.current_file, sizeof(pr.current_file), "%s", leaf ? leaf + 1 : dest_path);
+			pr.files_done = 0;
+			pr.files_total = 1;
+			pr.bytes_done = done_bytes;
+			pr.bytes_total = total_len;
+			pr.fraction = (total_len > 0ULL) ? (float)((double)done_bytes / (double)total_len) : -1.0f;
+			progress_cb(&pr, progress_user);
+		}
 	}
 	fclose(f);
 	WinHttpCloseHandle(hReq); WinHttpCloseHandle(hConn); WinHttpCloseHandle(hSess);
@@ -306,16 +339,28 @@ int fs_updater_download_to_file(
 	}
 	return 1;
 #else
-	(void)url; (void)dest_path; (void)err_buf; (void)err_sz;
+	(void)url; (void)dest_path; (void)progress_cb; (void)progress_user; (void)cancel_flag; (void)err_buf; (void)err_sz;
 	return 0;
 #endif
 }
 
-int fs_updater_check_and_install_edition(
+int fs_updater_download_to_file(
+	const char *url,
+	const char *dest_path,
+	char *err_buf,
+	size_t err_sz)
+{
+	return fs_updater_download_to_file_ex(url, dest_path, NULL, NULL, NULL, err_buf, err_sz);
+}
+
+int fs_updater_check_and_install_edition_ex(
 	int edition_idx,
 	const char *suite_root,
 	int download_and_install,
 	struct fs_edition_runtime *rt_opt,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	volatile long *cancel_flag,
 	char *msg_buf,
 	size_t msg_sz)
 {
@@ -329,6 +374,15 @@ int fs_updater_check_and_install_edition(
 	{
 		if (msg_buf) snprintf(msg_buf, msg_sz, "Updated with FaberSuite releases");
 		return 0;
+	}
+	if (progress_cb)
+	{
+		struct fs_import_progress pr;
+		memset(&pr, 0, sizeof(pr));
+		snprintf(pr.stage, sizeof(pr.stage), "Checking GitHub latest release...");
+		snprintf(pr.current_file, sizeof(pr.current_file), "%s", ed->github_repo);
+		pr.fraction = -1.0f;
+		progress_cb(&pr, progress_user);
 	}
 	if (!fs_updater_query_github_release(ed->github_repo, ed->release_asset, ed->fallback_asset, &rel))
 	{
@@ -362,12 +416,13 @@ int fs_updater_check_and_install_edition(
 		CreateDirectoryA(ext_dir, NULL);
 	}
 #endif
-	if (!fs_updater_download_to_file(rel.download_url, tmp_zip, err, sizeof(err)))
+	if (!fs_updater_download_to_file_ex(rel.download_url, tmp_zip, progress_cb, progress_user, cancel_flag, err, sizeof(err)))
 	{
 		if (msg_buf) snprintf(msg_buf, msg_sz, "%s", err[0] ? err : "Download failed");
 		return 0;
 	}
-	if (!fs_zip_validate_and_install_edition(edition_idx, tmp_zip, suite_root, rel.tag_name, err, sizeof(err)))
+	if (!fs_zip_validate_and_install_edition_ex(edition_idx, tmp_zip, suite_root, rel.tag_name,
+		progress_cb, progress_user, cancel_flag, err, sizeof(err)))
 	{
 		remove(tmp_zip);
 		if (msg_buf) snprintf(msg_buf, msg_sz, "%s", err[0] ? err : "Install failed");
@@ -376,4 +431,16 @@ int fs_updater_check_and_install_edition(
 	remove(tmp_zip);
 	if (msg_buf) snprintf(msg_buf, msg_sz, "Installed %s (%s)", ed->title, rel.tag_name);
 	return 1;
+}
+
+int fs_updater_check_and_install_edition(
+	int edition_idx,
+	const char *suite_root,
+	int download_and_install,
+	struct fs_edition_runtime *rt_opt,
+	char *msg_buf,
+	size_t msg_sz)
+{
+	return fs_updater_check_and_install_edition_ex(
+		edition_idx, suite_root, download_and_install, rt_opt, NULL, NULL, NULL, msg_buf, msg_sz);
 }

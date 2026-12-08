@@ -253,6 +253,75 @@ static void resolve_effective_maps_root(const char *suite_root, const struct fs_
 	snprintf(out, cap, "%s", def_root);
 }
 
+static int dir_has_spv3_maps(const char *dir)
+{
+	return (dir && dir[0] && has_any_file_pattern(dir, "*.yelo")) ? 1 : 0;
+}
+
+static int resolve_effective_spv3_dir(
+	const char *suite_root,
+	const struct fs_config *cfg,
+	const char *maps_root,
+	char *out_dir,
+	size_t cap)
+{
+	char def_root[600];
+	char cands[8][600];
+	int i;
+
+	join_suite_path(suite_root, (cfg && cfg->maps_dir[0]) ? cfg->maps_dir : "GAME MAPS", def_root, sizeof(def_root));
+	snprintf(cands[0], sizeof(cands[0]), "%s\\spv3_maps", def_root);
+	snprintf(cands[1], sizeof(cands[1]), "%s\\spv3_maps\\maps", def_root);
+	snprintf(cands[2], sizeof(cands[2]), "%s\\spv3_maps", (maps_root && maps_root[0]) ? maps_root : def_root);
+	snprintf(cands[3], sizeof(cands[3]), "%s\\spv3_maps\\maps", (maps_root && maps_root[0]) ? maps_root : def_root);
+	snprintf(cands[4], sizeof(cands[4]), "%s\\GAME MAPS\\spv3_maps", suite_root);
+	snprintf(cands[5], sizeof(cands[5]), "%s\\GAME MAPS\\spv3_maps\\maps", suite_root);
+	snprintf(cands[6], sizeof(cands[6]), "%s\\spv3_maps", suite_root);
+	snprintf(cands[7], sizeof(cands[7]), "%s\\spv3_maps\\maps", suite_root);
+
+	for (i = 0; i < 8; i++)
+	{
+		if (dir_has_spv3_maps(cands[i]))
+		{
+			if (out_dir && cap > 0)
+				snprintf(out_dir, cap, "%s", cands[i]);
+			return 1;
+		}
+	}
+	if (out_dir && cap > 0)
+		snprintf(out_dir, cap, "%s\\spv3_maps", def_root);
+	return 0;
+}
+
+static int resolve_effective_stubbs_dir(
+	const char *suite_root,
+	const struct fs_config *cfg,
+	const char *maps_root,
+	char *out_dir,
+	size_t cap)
+{
+	char def_root[600];
+	char cands[3][600];
+	int i;
+
+	join_suite_path(suite_root, (cfg && cfg->maps_dir[0]) ? cfg->maps_dir : "GAME MAPS", def_root, sizeof(def_root));
+	snprintf(cands[0], sizeof(cands[0]), "%s\\stubbs_maps", def_root);
+	snprintf(cands[1], sizeof(cands[1]), "%s\\stubbs_maps", (maps_root && maps_root[0]) ? maps_root : def_root);
+	snprintf(cands[2], sizeof(cands[2]), "%s\\GAME MAPS\\stubbs_maps", suite_root);
+	for (i = 0; i < 3; i++)
+	{
+		if (has_any_file_pattern(cands[i], "*.map"))
+		{
+			if (out_dir && cap > 0)
+				snprintf(out_dir, cap, "%s", cands[i]);
+			return 1;
+		}
+	}
+	if (out_dir && cap > 0)
+		snprintf(out_dir, cap, "%s\\stubbs_maps", def_root);
+	return 0;
+}
+
 void fs_editions_refresh_status(
 	const char *suite_root,
 	const struct fs_config *cfg,
@@ -264,12 +333,10 @@ void fs_editions_refresh_status(
 
 	resolve_effective_maps_root(suite_root, cfg, maps_root, sizeof(maps_root));
 	snprintf(ui_map, sizeof(ui_map), "%s\\maps\\ui.map", maps_root);
-	snprintf(spv3_sub, sizeof(spv3_sub), "%s\\spv3_maps", maps_root);
-	snprintf(stubbs_sub, sizeof(stubbs_sub), "%s\\stubbs_maps", maps_root);
 
 	has_xbox_maps = file_exists_a(ui_map);
-	has_spv3_maps = has_any_file_pattern(spv3_sub, "*.yelo") || has_any_file_pattern(spv3_sub, "*.map");
-	has_stubbs_maps = has_any_file_pattern(stubbs_sub, "*.map");
+	has_spv3_maps = resolve_effective_spv3_dir(suite_root, cfg, maps_root, spv3_sub, sizeof(spv3_sub));
+	has_stubbs_maps = resolve_effective_stubbs_dir(suite_root, cfg, maps_root, stubbs_sub, sizeof(stubbs_sub));
 
 	for (i = 0; i < FS_EDITION_COUNT; i++)
 	{
@@ -297,7 +364,7 @@ void fs_editions_refresh_status(
 		rt->visible = fs_edition_is_visible(i, cfg);
 
 		if (i == FS_ED_SPV3)
-			rt->data_ready = (has_xbox_maps && has_spv3_maps) ? 1 : 0;
+			rt->data_ready = has_spv3_maps ? 1 : 0;
 		else if (i == FS_ED_STUBBS)
 			rt->data_ready = (has_xbox_maps && has_stubbs_maps) ? 1 : 0;
 		else
@@ -394,11 +461,14 @@ static int zip_is_user_preserved_rel(const char *rel)
 	return 0;
 }
 
-int fs_zip_validate_and_install_edition(
+int fs_zip_validate_and_install_edition_ex(
 	int edition_idx,
 	const char *zip_path,
 	const char *suite_root,
 	const char *version_opt,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	volatile long *cancel_flag,
 	char *err_buf,
 	size_t err_sz)
 {
@@ -411,6 +481,8 @@ int fs_zip_validate_and_install_edition(
 	uint16_t cd_entries = 0;
 	uint8_t *cd_buf;
 	int found_eocd = 0, found_target_exe = 0;
+	int total_files = 0, files_done = 0;
+	unsigned long long bytes_total = 0, bytes_done = 0;
 	char prefix_strip[128] = "";
 	char dest_dir[600], partial_dir[600];
 	uint32_t p;
@@ -479,10 +551,12 @@ int fs_zip_validate_and_install_edition(
 	for (p = 0; p + 46u <= cd_sz; )
 	{
 		uint16_t nlen, xlen, clen;
+		uint32_t uncomp_sz;
 		char name[512];
 		const char *base;
 		if (z_r32(cd_buf + p) != 0x02014B50u)
 			break;
+		uncomp_sz = z_r32(cd_buf + p + 24);
 		nlen = z_r16(cd_buf + p + 28);
 		xlen = z_r16(cd_buf + p + 30);
 		clen = z_r16(cd_buf + p + 32);
@@ -499,6 +573,11 @@ int fs_zip_validate_and_install_edition(
 			free(cd_buf); fclose(zf);
 			if (err_buf) snprintf(err_buf, err_sz, "Unsafe path in ZIP: %s", name);
 			return 0;
+		}
+		if (nlen > 0 && name[nlen - 1] != '/' && name[nlen - 1] != '\\')
+		{
+			total_files++;
+			bytes_total += (unsigned long long)uncomp_sz;
 		}
 		base = strrchr(name, '/');
 		base = base ? (base + 1) : name;
@@ -541,6 +620,12 @@ int fs_zip_validate_and_install_edition(
 		char out_part[600];
 		FILE *of;
 
+		if (cancel_flag && *cancel_flag)
+		{
+			free(cd_buf); fclose(zf);
+			if (err_buf) snprintf(err_buf, err_sz, "Installation cancelled");
+			return 0;
+		}
 		if (z_r32(cd_buf + p) != 0x02014B50u)
 			break;
 		method = z_r16(cd_buf + p + 10);
@@ -563,9 +648,28 @@ int fs_zip_validate_and_install_edition(
 		if (!rel[0])
 			continue;
 
+		if (progress_cb)
+		{
+			struct fs_import_progress pr;
+			memset(&pr, 0, sizeof(pr));
+			snprintf(pr.stage, sizeof(pr.stage), "Extracting %s archive...", ed->title);
+			snprintf(pr.current_file, sizeof(pr.current_file), "%s", rel);
+			pr.files_done = files_done;
+			pr.files_total = total_files;
+			pr.bytes_done = bytes_done;
+			pr.bytes_total = bytes_total;
+			pr.fraction = (bytes_total > 0ULL) ? (float)((double)bytes_done / (double)bytes_total)
+				: (total_files > 0 ? (float)files_done / (float)total_files : 0.0f);
+			progress_cb(&pr, progress_user);
+		}
+
 		snprintf(out_part, sizeof(out_part), "%s\\%s", dest_dir, rel);
 		if (zip_is_user_preserved_rel(rel) && file_exists_a(out_part))
+		{
+			files_done++;
+			bytes_done += (unsigned long long)uncomp_sz;
 			continue; /* Preserve user's config.toml / saves on upgrade! */
+		}
 
 		if (uncomp_sz > 256u * 1024u * 1024u || (long)lfh_off + 30 > fsz ||
 			fseek(zf, (long)lfh_off, SEEK_SET) != 0 || fread(lfh, 1, 30, zf) != 30 ||
@@ -642,6 +746,21 @@ int fs_zip_validate_and_install_edition(
 		}
 		fclose(of);
 		free(raw);
+		files_done++;
+		bytes_done += (unsigned long long)uncomp_sz;
+	}
+
+	if (progress_cb)
+	{
+		struct fs_import_progress pr;
+		memset(&pr, 0, sizeof(pr));
+		snprintf(pr.stage, sizeof(pr.stage), "Finalizing %s files...", ed->title);
+		pr.files_done = total_files;
+		pr.files_total = total_files;
+		pr.bytes_done = bytes_total;
+		pr.bytes_total = bytes_total;
+		pr.fraction = 1.0f;
+		progress_cb(&pr, progress_user);
 	}
 
 	/* Pass 3: Commit staged files from .partial -> dest_dir */
@@ -682,6 +801,18 @@ int fs_zip_validate_and_install_edition(
 	fclose(zf);
 	fs_edition_write_json(dest_dir, ed, (version_opt && version_opt[0]) ? version_opt : "local-zip");
 	return 1;
+}
+
+int fs_zip_validate_and_install_edition(
+	int edition_idx,
+	const char *zip_path,
+	const char *suite_root,
+	const char *version_opt,
+	char *err_buf,
+	size_t err_sz)
+{
+	return fs_zip_validate_and_install_edition_ex(
+		edition_idx, zip_path, suite_root, version_opt, NULL, NULL, NULL, err_buf, err_sz);
 }
 
 int fs_edition_uninstall_external(int edition_idx, const char *suite_root)
@@ -802,6 +933,13 @@ int fs_launch_and_supervise(
 		SetEnvironmentVariableA("HALO_EXTERNAL_LAUNCHPAD", ed->is_external ? NULL : "1");
 		SetEnvironmentVariableA("HALO_FABER_IDENTITY_FILE", ed->is_external ? NULL : id_abs);
 		SetEnvironmentVariableA("HALO_SUITE_HANDOFF_FILE", ed->is_external ? NULL : handoff_path);
+		{
+			char spv3_abs[600];
+			if (!ed->is_external && resolve_effective_spv3_dir(suite_root, cfg, maps_abs, spv3_abs, sizeof(spv3_abs)))
+				SetEnvironmentVariableA("HALO_SPV3_PATH", spv3_abs);
+			else
+				SetEnvironmentVariableA("HALO_SPV3_PATH", NULL);
+		}
 		SetEnvironmentVariableA("HALO_OPENFORGE_STUDIO", (cur_idx == FS_ED_OPENFORGE && strstr(use_args, "--studio")) ? "1" : NULL);
 		SetEnvironmentVariableA("HALO_FORGE_MENU", strstr(use_args, "--forge-menu") ? "1" : NULL);
 		if (cur_idx == FS_ED_FABERCE)

@@ -8,6 +8,19 @@
 extern "C" {
 #endif
 
+struct fs_import_progress
+{
+	char stage[64];
+	char current_file[160];
+	int files_done;
+	int files_total;
+	unsigned long long bytes_done;
+	unsigned long long bytes_total;
+	float fraction; /* 0.0..1.0, or < 0 for indeterminate */
+};
+
+typedef void (*fs_import_progress_fn)(const struct fs_import_progress *prog, void *user);
+
 int fs_pick_file_dialog(const char *filter, const char *title, char *out_path, size_t cap);
 int fs_pick_folder_dialog(const char *title, char *out_path, size_t cap);
 
@@ -27,12 +40,30 @@ int fs_import_xbox_iso(
 	const struct fs_config *cfg,
 	char *msg_buf,
 	size_t msg_sz);
+int fs_import_xbox_iso_ex(
+	const char *iso_path,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	volatile long *cancel_flag,
+	char *msg_buf,
+	size_t msg_sz);
 
 /* Import an already-extracted Halo: CE Xbox maps folder (containing ui.map or maps/ui.map) into <GAME MAPS>/maps */
 int fs_import_xbox_maps_folder(
 	const char *source_dir,
 	const char *suite_root,
 	const struct fs_config *cfg,
+	char *msg_buf,
+	size_t msg_sz);
+int fs_import_xbox_maps_folder_ex(
+	const char *source_dir,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	volatile long *cancel_flag,
 	char *msg_buf,
 	size_t msg_sz);
 
@@ -43,12 +74,30 @@ int fs_import_spv3(
 	const struct fs_config *cfg,
 	char *msg_buf,
 	size_t msg_sz);
+int fs_import_spv3_ex(
+	const char *source_path,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	volatile long *cancel_flag,
+	char *msg_buf,
+	size_t msg_sz);
 
 /* Import Stubbs PC maps/ folder into <GAME MAPS>/stubbs_maps */
 int fs_import_stubbs_folder(
 	const char *source_dir,
 	const char *suite_root,
 	const struct fs_config *cfg,
+	char *msg_buf,
+	size_t msg_sz);
+int fs_import_stubbs_folder_ex(
+	const char *source_dir,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	volatile long *cancel_flag,
 	char *msg_buf,
 	size_t msg_sz);
 

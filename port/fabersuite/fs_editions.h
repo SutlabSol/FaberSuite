@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include "fs_config.h"
+#include "fs_importers.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -78,6 +79,16 @@ int fs_zip_validate_and_install_edition(
 	const char *zip_path,
 	const char *suite_root,
 	const char *version_opt,
+	char *err_buf,
+	size_t err_sz);
+int fs_zip_validate_and_install_edition_ex(
+	int edition_idx,
+	const char *zip_path,
+	const char *suite_root,
+	const char *version_opt,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	volatile long *cancel_flag,
 	char *err_buf,
 	size_t err_sz);
 

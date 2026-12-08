@@ -43,12 +43,30 @@ int fs_updater_download_to_file(
 	const char *dest_path,
 	char *err_buf,
 	size_t err_sz);
+int fs_updater_download_to_file_ex(
+	const char *url,
+	const char *dest_path,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	volatile long *cancel_flag,
+	char *err_buf,
+	size_t err_sz);
 
 int fs_updater_check_and_install_edition(
 	int edition_idx,
 	const char *suite_root,
 	int download_and_install,
 	struct fs_edition_runtime *rt_opt,
+	char *msg_buf,
+	size_t msg_sz);
+int fs_updater_check_and_install_edition_ex(
+	int edition_idx,
+	const char *suite_root,
+	int download_and_install,
+	struct fs_edition_runtime *rt_opt,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	volatile long *cancel_flag,
 	char *msg_buf,
 	size_t msg_sz);
 

@@ -246,7 +246,7 @@ static void build_guide_script(wchar_t *out, size_t wcap)
 		"';"
 		"(document.head||document.documentElement).appendChild(st);"
 		"document.addEventListener('keydown',function(ev){"
-		"  if(ev.key==='Escape'||ev.key==='F9'){"
+		"  if(ev.key==='Escape'||ev.key==='F9'||ev.key==='F1'){"
 		"    ev.preventDefault();"
 		"    if(window.chrome&&window.chrome.webview)window.chrome.webview.postMessage('close');"
 		"  }"
@@ -343,7 +343,7 @@ static HRESULT STDMETHODCALLTYPE wv_accel_invoke(
 	{
 		if ((kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN ||
 			 kind == COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN) &&
-			(vk == VK_ESCAPE || vk == VK_F9))
+			(vk == VK_ESCAPE || vk == VK_F9 || vk == VK_F1))
 		{
 			ICoreWebView2AcceleratorKeyPressedEventArgs_put_Handled(args, TRUE);
 			s_close_requested = 1;

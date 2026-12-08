@@ -21,6 +21,7 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+#include <fcntl.h>
 #include <windows.h>
 
 __attribute__((constructor))
@@ -29,6 +30,7 @@ static void fs_win32_dll_startup(void)
 	char exe[600], probe[600], dll_dir[600];
 	char *slash;
 	DWORD len = GetModuleFileNameA(NULL, exe, (DWORD)sizeof(exe) - 1);
+	_set_fmode(_O_BINARY);
 	if (len == 0 || len >= sizeof(exe)) return;
 	exe[len] = '\0';
 	slash = strrchr(exe, '\\');
@@ -81,6 +83,9 @@ struct fs_app
 	struct fs_art_ctx art;
 	struct fs_setup_state setup;
 	struct fs_credits_state credits;
+
+	int preview_guide;
+	int preview_setup_progress;
 
 	char toast[192];
 	unsigned long toast_until_ms;
@@ -187,7 +192,12 @@ static void launch_edition_index(struct fs_app *app, int vis_pos)
 	}
 	if (!app->rt[ed_idx].data_ready)
 	{
-		show_toast(app, "Missing maps\\ui.map - use IMPORT MAPS FOLDER or IMPORT XBOX .ISO in Content Setup.");
+		if (ed_idx == FS_ED_SPV3)
+			show_toast(app, "Missing SPV3 maps - use IMPORT SPV3 (.ZIP) or IMPORT SPV3 FOLDER in Content Setup.");
+		else if (ed_idx == FS_ED_STUBBS)
+			show_toast(app, "Missing Stubbs maps - use IMPORT STUBBS PC in Content Setup.");
+		else
+			show_toast(app, "Missing maps\\ui.map - use IMPORT MAPS FOLDER or IMPORT XBOX .ISO in Content Setup.");
 		app->screen = FS_SCREEN_SETUP;
 		fs_setup_refresh_counts(&app->setup, app->suite_root, &app->cfg);
 		return;
@@ -240,6 +250,8 @@ struct fs_chrome_metrics
 	float sw_x, sw_y, sw_w, sw_h, sw_btn_w, sw_btn_h;
 	SDL_FRect btn_live, btn_guide, btn_setup, btn_credits;
 	SDL_FRect setup_modal, credits_modal, live_modal;
+	SDL_FRect guide_modal, guide_hdr, guide_content;
+	SDL_FRect btn_guide_back, btn_guide_reload, btn_guide_ext, btn_guide_close;
 };
 
 static void compute_chrome_metrics(float w, float h, struct fs_chrome_metrics *M)
@@ -312,7 +324,71 @@ static void compute_chrome_metrics(float w, float h, struct fs_chrome_metrics *M
 		M->live_modal.y = M->top_h + floorf(10.0f * s);
 		M->live_modal.w = w - floorf(48.0f * s);
 		M->live_modal.h = M->body_h - floorf(20.0f * s);
+
+		M->guide_modal.x = floorf(42.0f * s);
+		M->guide_modal.y = M->top_h + floorf(12.0f * s);
+		M->guide_modal.w = w - floorf(84.0f * s);
+		M->guide_modal.h = M->body_h - floorf(24.0f * s);
+
+		M->guide_hdr.x = M->guide_modal.x;
+		M->guide_hdr.y = M->guide_modal.y;
+		M->guide_hdr.w = M->guide_modal.w;
+		M->guide_hdr.h = floorf(46.0f * s);
+
+		M->guide_content.x = M->guide_modal.x + floorf(8.0f * s);
+		M->guide_content.y = M->guide_modal.y + M->guide_hdr.h + floorf(4.0f * s);
+		M->guide_content.w = M->guide_modal.w - floorf(16.0f * s);
+		M->guide_content.h = M->guide_modal.h - M->guide_hdr.h - floorf(12.0f * s);
+
+		{
+			float bh = floorf(30.0f * s);
+			float by = M->guide_hdr.y + floorf((M->guide_hdr.h - bh) * 0.5f);
+			float pgap = floorf(8.0f * s);
+			float rx = M->guide_hdr.x + M->guide_hdr.w - floorf(14.0f * s);
+			M->btn_guide_close.w = floorf(138.0f * s);  M->btn_guide_close.h = bh;  M->btn_guide_close.y = by;
+			M->btn_guide_ext.w = floorf(116.0f * s);    M->btn_guide_ext.h = bh;    M->btn_guide_ext.y = by;
+			M->btn_guide_reload.w = floorf(84.0f * s);  M->btn_guide_reload.h = bh; M->btn_guide_reload.y = by;
+			M->btn_guide_back.w = floorf(78.0f * s);    M->btn_guide_back.h = bh;   M->btn_guide_back.y = by;
+			rx -= M->btn_guide_close.w;  M->btn_guide_close.x = rx;  rx -= pgap;
+			rx -= M->btn_guide_ext.w;    M->btn_guide_ext.x = rx;    rx -= pgap;
+			rx -= M->btn_guide_reload.w; M->btn_guide_reload.x = rx; rx -= pgap;
+			rx -= M->btn_guide_back.w;   M->btn_guide_back.x = rx;
+		}
 	}
+}
+
+static void guide_render_to_logical(struct fs_app *app, const SDL_FRect *rc, int *ox, int *oy, int *ow, int *oh)
+{
+	int lw = 0, lh = 0;
+	if (app->window) SDL_GetWindowSize(app->window, &lw, &lh);
+	if (lw > 0 && lh > 0 && app->win_w > 0 && app->win_h > 0)
+	{
+		*ox = (int)(rc->x * (float)lw / (float)app->win_w + 0.5f);
+		*oy = (int)(rc->y * (float)lh / (float)app->win_h + 0.5f);
+		*ow = (int)(rc->w * (float)lw / (float)app->win_w + 0.5f);
+		*oh = (int)(rc->h * (float)lh / (float)app->win_h + 0.5f);
+	}
+	else
+	{
+		*ox = (int)(rc->x + 0.5f);
+		*oy = (int)(rc->y + 0.5f);
+		*ow = (int)(rc->w + 0.5f);
+		*oh = (int)(rc->h + 0.5f);
+	}
+	if (*ow < 64) *ow = 64;
+	if (*oh < 64) *oh = 64;
+}
+
+static void guide_open_or_sync(struct fs_app *app, int do_open)
+{
+	struct fs_chrome_metrics M;
+	int lx = 0, ly = 0, lw = 0, lh = 0;
+	compute_chrome_metrics((float)app->win_w, (float)app->win_h, &M);
+	guide_render_to_logical(app, &M.guide_content, &lx, &ly, &lw, &lh);
+	if (do_open)
+		fs_faberlive_guide_open(&app->live, app->window, lx, ly, lw, lh);
+	else
+		fs_faberlive_guide_resize(lx, ly, lw, lh, 1);
 }
 
 static void hidden_pill_rect(float ax, float ay, float aw, float ah, float s, SDL_FRect *out)
@@ -847,6 +923,49 @@ static void render_frame(struct fs_app *app)
 		fs_art_fill_rect(app->renderer, 0.0f, M.top_h, w, M.body_h, T->bg_r, T->bg_g, T->bg_b, 168);
 		render_credits_modal(app, M.credits_modal.x, M.credits_modal.y, M.credits_modal.w, M.credits_modal.h, M.s);
 	}
+	if (fs_faberlive_guide_is_open() || app->preview_guide)
+	{
+		int loading = fs_faberlive_guide_is_loading();
+		fs_art_fill_rect(app->renderer, 0.0f, M.top_h, w, M.body_h, T->bg_r, T->bg_g, T->bg_b, 196);
+		fs_art_draw_glass_panel(&app->art, M.guide_modal.x, M.guide_modal.y, M.guide_modal.w, M.guide_modal.h,
+			14.0f * M.s, T->chrome_r, T->chrome_g, T->chrome_b, 248, T->pri_r, T->pri_g, T->pri_b, 215, 1);
+		fs_art_draw_ce_brackets(&app->art, M.guide_modal.x + 6.0f * M.s, M.guide_modal.y + 6.0f * M.s,
+			M.guide_modal.w - 12.0f * M.s, M.guide_modal.h - 12.0f * M.s, 18.0f * M.s, 2.0f * M.s,
+			T->sec_r, T->sec_g, T->sec_b, 185);
+		fs_art_fill_rect(app->renderer, M.guide_hdr.x + 12.0f * M.s, M.guide_hdr.y + M.guide_hdr.h - 1.0f,
+			M.guide_hdr.w - 24.0f * M.s, 1.5f, T->pri_r, T->pri_g, T->pri_b, 145);
+		fs_art_draw_text(&app->art, FS_FONT_HALO, "HALOSTATS.CC  //  EMBEDDED WEB GUIDE",
+			M.guide_hdr.x + 18.0f * M.s, M.guide_hdr.y + 11.0f * M.s, sc_px(18.0f, M.s),
+			T->pri_r, T->pri_g, T->pri_b, 255, M.btn_guide_back.x - M.guide_hdr.x - (loading ? 130.0f : 28.0f) * M.s);
+		if (loading)
+		{
+			fs_art_draw_pill(&app->art, M.btn_guide_back.x - 112.0f * M.s, M.guide_hdr.y + 12.0f * M.s,
+				100.0f * M.s, 22.0f * M.s, "LOADING...",
+				T->panel_r, T->panel_g, T->panel_b, 235, T->sec_r, T->sec_g, T->sec_b, 210,
+				T->sec_r, T->sec_g, T->sec_b, 1, sc_px(10.0f, M.s));
+		}
+		{
+			int bpx = sc_px(10.5f, M.s);
+			fs_art_pill_button(&app->art, M.btn_guide_back.x, M.btn_guide_back.y, M.btn_guide_back.w, M.btn_guide_back.h, "< BACK",
+				pt_in(app->mx, app->my, M.btn_guide_back.x, M.btn_guide_back.y, M.btn_guide_back.w, M.btn_guide_back.h),
+				0, T->pri_r, T->pri_g, T->pri_b, bpx);
+			fs_art_pill_button(&app->art, M.btn_guide_reload.x, M.btn_guide_reload.y, M.btn_guide_reload.w, M.btn_guide_reload.h, "RELOAD",
+				pt_in(app->mx, app->my, M.btn_guide_reload.x, M.btn_guide_reload.y, M.btn_guide_reload.w, M.btn_guide_reload.h),
+				0, T->pri_r, T->pri_g, T->pri_b, bpx);
+			fs_art_pill_button(&app->art, M.btn_guide_ext.x, M.btn_guide_ext.y, M.btn_guide_ext.w, M.btn_guide_ext.h, "OPEN BROWSER",
+				pt_in(app->mx, app->my, M.btn_guide_ext.x, M.btn_guide_ext.y, M.btn_guide_ext.w, M.btn_guide_ext.h),
+				0, T->sec_r, T->sec_g, T->sec_b, bpx);
+			fs_art_pill_button(&app->art, M.btn_guide_close.x, M.btn_guide_close.y, M.btn_guide_close.w, M.btn_guide_close.h, "CLOSE [ESC / F1]",
+				pt_in(app->mx, app->my, M.btn_guide_close.x, M.btn_guide_close.y, M.btn_guide_close.w, M.btn_guide_close.h),
+				0, 220, 48, 60, bpx);
+		}
+		fs_art_draw_glass_panel(&app->art, M.guide_content.x, M.guide_content.y, M.guide_content.w, M.guide_content.h,
+			8.0f * M.s, T->panel_r, T->panel_g, T->panel_b, 240, T->border_r, T->border_g, T->border_b, 160, 0);
+		fs_art_draw_text(&app->art, FS_FONT_REGULAR,
+			"Embedded HaloStats.cc WebView2 surface  |  Use CLOSE [ESC / F1], press ESC / F1, or click outside this panel to return.",
+			M.guide_content.x + 24.0f * M.s, M.guide_content.y + M.guide_content.h * 0.48f, sc_px(13.0f, M.s),
+			T->mut_r, T->mut_g, T->mut_b, 255, M.guide_content.w - 48.0f * M.s);
+	}
 
 	/* Halo CE Bottom Tactical Strip */
 	fs_art_fill_rect(app->renderer, 0.0f, h - M.bot_h, w, M.bot_h, T->chrome_r, T->chrome_g, T->chrome_b, 242);
@@ -898,6 +1017,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 			float by = M.sw_y + floorf(5.0f * M.s);
 			if (pt_in(mx, my, bx, by, M.sw_btn_w, M.sw_btn_h))
 			{
+				if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
 				app->cfg.layout = i;
 				fs_config_save(&app->cfg, app->toml_path);
 				return;
@@ -905,6 +1025,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 		}
 		if (pt_in(mx, my, M.btn_live.x, M.btn_live.y, M.btn_live.w, M.btn_live.h))
 		{
+			if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
 			app->screen = (app->screen == FS_SCREEN_LIVE) ? FS_SCREEN_MAIN : FS_SCREEN_LIVE;
 			if (app->screen == FS_SCREEN_LIVE)
 			{
@@ -921,24 +1042,48 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 		if (pt_in(mx, my, M.btn_guide.x, M.btn_guide.y, M.btn_guide.w, M.btn_guide.h))
 		{
 			if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
-			else
-			{
-				int gw = (int)(80.0f * M.s), gh = (int)(M.top_h + 6.0f * M.s);
-				fs_faberlive_guide_open(&app->live, app->window, gw, gh, app->win_w - gw * 2, app->win_h - gh - (int)(44.0f * M.s));
-			}
+			else guide_open_or_sync(app, 1);
 			return;
 		}
 		if (pt_in(mx, my, M.btn_setup.x, M.btn_setup.y, M.btn_setup.w, M.btn_setup.h))
 		{
+			if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
 			app->screen = (app->screen == FS_SCREEN_SETUP) ? FS_SCREEN_MAIN : FS_SCREEN_SETUP;
 			if (app->screen == FS_SCREEN_SETUP) fs_setup_refresh_counts(&app->setup, app->suite_root, &app->cfg);
 			return;
 		}
 		if (pt_in(mx, my, M.btn_credits.x, M.btn_credits.y, M.btn_credits.w, M.btn_credits.h))
 		{
+			if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
 			app->screen = (app->screen == FS_SCREEN_CREDITS) ? FS_SCREEN_MAIN : FS_SCREEN_CREDITS;
 			return;
 		}
+	}
+
+	if (fs_faberlive_guide_is_open())
+	{
+		if (pt_in(mx, my, M.btn_guide_close.x, M.btn_guide_close.y, M.btn_guide_close.w, M.btn_guide_close.h) ||
+			!pt_in(mx, my, M.guide_modal.x, M.guide_modal.y, M.guide_modal.w, M.guide_modal.h))
+		{
+			fs_faberlive_guide_close(&app->live);
+			return;
+		}
+		if (pt_in(mx, my, M.btn_guide_back.x, M.btn_guide_back.y, M.btn_guide_back.w, M.btn_guide_back.h))
+		{
+			fs_faberlive_guide_go_back();
+			return;
+		}
+		if (pt_in(mx, my, M.btn_guide_reload.x, M.btn_guide_reload.y, M.btn_guide_reload.w, M.btn_guide_reload.h))
+		{
+			fs_faberlive_guide_reload();
+			return;
+		}
+		if (pt_in(mx, my, M.btn_guide_ext.x, M.btn_guide_ext.y, M.btn_guide_ext.w, M.btn_guide_ext.h))
+		{
+			fs_faberlive_guide_open_external(&app->live);
+			return;
+		}
+		return;
 	}
 
 	if (pt_in(mx, my, w - floorf(178.0f * M.s) - 14.0f * M.s, h - M.bot_h + 5.0f * M.s, floorf(178.0f * M.s), 26.0f * M.s))
@@ -952,7 +1097,8 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 		float sx = M.setup_modal.x, sy = M.setup_modal.y, sw = M.setup_modal.w, sh = M.setup_modal.h;
 		float mpad = 20.0f * clampf_val((sw / 1168.0f) < (sh / 590.0f) ? (sw / 1168.0f) : (sh / 590.0f), 0.85f, 1.85f);
 		float ms = mpad / 20.0f;
-		if (!pt_in(mx, my, sx, sy, sw, sh) || pt_in(mx, my, sx + sw - mpad - 116.0f * ms, sy + 13.0f * ms, 116.0f * ms, 28.0f * ms))
+		if (!fs_setup_is_busy(&app->setup) &&
+			(!pt_in(mx, my, sx, sy, sw, sh) || pt_in(mx, my, sx + sw - mpad - 116.0f * ms, sy + 13.0f * ms, 116.0f * ms, 28.0f * ms)))
 		{
 			app->screen = FS_SCREEN_MAIN;
 			return;
@@ -1031,8 +1177,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 		}
 		else if (act == FS_LIVE_ACT_OPEN_GUIDE)
 		{
-			int gw = (int)(80.0f * M.s), gh = (int)(M.top_h + 6.0f * M.s);
-			fs_faberlive_guide_open(&app->live, app->window, gw, gh, app->win_w - gw * 2, app->win_h - gh - (int)(44.0f * M.s));
+			guide_open_or_sync(app, 1);
 		}
 		else if (act == FS_LIVE_ACT_OPEN_SETUP)
 		{
@@ -1192,12 +1337,28 @@ int main(int argc, char **argv)
 			cli_np_pack = atoi(argv[++i]);
 		}
 	}
+	/* Re-scan optional preview flags cleanly */
+	{
+		int preview_g = 0, preview_sp = 0;
+		for (i = 1; i < argc; i++)
+		{
+			if (strcmp(argv[i], "--preview-guide") == 0) preview_g = 1;
+			else if (strcmp(argv[i], "--preview-setup-progress") == 0) preview_sp = 1;
+		}
+		if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD))
+			return 1;
 
-	if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD))
-		return 1;
-
-	app = (struct fs_app *)calloc(1, sizeof(*app));
-	if (!app) { SDL_Quit(); return 1; }
+		app = (struct fs_app *)calloc(1, sizeof(*app));
+		if (!app) { SDL_Quit(); return 1; }
+		fs_setup_init(&app->setup);
+		app->preview_guide = preview_g;
+		app->preview_setup_progress = preview_sp;
+		if (preview_sp)
+		{
+			cli_screen = FS_SCREEN_SETUP;
+			app->setup.preview_progress = 1;
+		}
+	}
 	app->win_w = init_w;
 	app->win_h = init_h;
 
@@ -1322,7 +1483,7 @@ int main(int argc, char **argv)
 					app->win_w = ev.window.data1;
 					app->win_h = ev.window.data2;
 				}
-				fs_faberlive_guide_resize(80, 74, app->win_w - 160, app->win_h - 114, 1);
+				guide_open_or_sync(app, 0);
 			}
 			else if (ev.type == SDL_EVENT_MOUSE_MOTION)
 			{
@@ -1370,10 +1531,13 @@ int main(int argc, char **argv)
 				if (k == SDLK_ESCAPE)
 				{
 					if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
+					else if (app->screen == FS_SCREEN_SETUP && fs_setup_is_busy(&app->setup))
+						show_toast(app, "Import in progress - wait for completion or click CANCEL IMPORT.");
 					else if (app->screen != FS_SCREEN_MAIN) { app->screen = FS_SCREEN_MAIN; SDL_StopTextInput(app->window); }
 				}
 				else if (k == SDLK_F10)
 				{
+					if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
 					app->screen = (app->screen == FS_SCREEN_LIVE) ? FS_SCREEN_MAIN : FS_SCREEN_LIVE;
 					if (app->screen == FS_SCREEN_LIVE)
 					{
@@ -1386,7 +1550,7 @@ int main(int argc, char **argv)
 				else if (k == SDLK_F1)
 				{
 					if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
-					else fs_faberlive_guide_open(&app->live, app->window, 80, 74, app->win_w - 160, app->win_h - 114);
+					else guide_open_or_sync(app, 1);
 				}
 				else if (k == SDLK_TAB && app->screen == FS_SCREEN_LIVE)
 				{
@@ -1444,11 +1608,20 @@ int main(int argc, char **argv)
 			}
 		}
 
+		{
+			char job_toast[192] = "";
+			if (fs_setup_tick(&app->setup, app->suite_root, app->toml_path, &app->cfg, app->rt, job_toast, sizeof(job_toast)))
+			{
+				rebuild_visible_list(app);
+				if (job_toast[0]) show_toast(app, job_toast);
+			}
+		}
 		fs_faberlive_tick(&app->live);
 		render_frame(app);
 		SDL_Delay(16);
 	}
 
+	fs_setup_shutdown(&app->setup);
 	fs_faberlive_shutdown(&app->live);
 	fs_cosmetics_shutdown(&app->cosmetics);
 	fs_art_shutdown(&app->art);

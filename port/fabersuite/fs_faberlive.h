@@ -243,6 +243,10 @@ int fs_faberlive_guide_open(struct fs_faberlive_state *st, SDL_Window *win, int 
 void fs_faberlive_guide_resize(int x, int y, int w, int h, int visible);
 void fs_faberlive_guide_close(struct fs_faberlive_state *st);
 int fs_faberlive_guide_is_open(void);
+void fs_faberlive_guide_go_back(void);
+void fs_faberlive_guide_reload(void);
+int fs_faberlive_guide_is_loading(void);
+void fs_faberlive_guide_open_external(const struct fs_faberlive_state *st);
 
 #ifdef __cplusplus
 }

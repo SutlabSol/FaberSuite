@@ -9,6 +9,18 @@
 extern "C" {
 #endif
 
+enum fs_setup_job_kind
+{
+	FS_JOB_NONE = 0,
+	FS_JOB_XBOX_FOLDER = 1,
+	FS_JOB_XBOX_ISO = 2,
+	FS_JOB_SPV3 = 3,
+	FS_JOB_STUBBS = 4,
+	FS_JOB_EXT_ZIP = 5,
+	FS_JOB_EXT_DOWNLOAD = 6,
+	FS_JOB_EXT_CHECK = 7
+};
+
 struct fs_setup_state
 {
 	char status_msg[256];
@@ -20,7 +32,42 @@ struct fs_setup_state
 	int stubbs_maps_count;
 	int yelo_maps_count;
 	int spv3_maps_count;
+
+	void *job_lock;
+	void *job_thread;
+	volatile long job_cancel;
+	int job_active;
+	int job_finished;
+	int job_ok;
+	int job_kind;
+	int job_edition_idx;
+	char job_title[96];
+	char job_stage[96];
+	char job_file[160];
+	int job_files_done;
+	int job_files_total;
+	unsigned long long job_bytes_done;
+	unsigned long long job_bytes_total;
+	float job_fraction;
+	unsigned long job_started_ms;
+	char job_result_msg[256];
+
+	int preview_progress;
 };
+
+void fs_setup_init(struct fs_setup_state *st);
+void fs_setup_shutdown(struct fs_setup_state *st);
+int fs_setup_is_busy(const struct fs_setup_state *st);
+void fs_setup_cancel_job(struct fs_setup_state *st);
+
+int fs_setup_tick(
+	struct fs_setup_state *st,
+	const char *suite_root,
+	const char *toml_path,
+	struct fs_config *cfg,
+	struct fs_edition_runtime rt[FS_EDITION_COUNT],
+	char *out_toast,
+	size_t toast_sz);
 
 void fs_setup_refresh_counts(struct fs_setup_state *st, const char *suite_root, const struct fs_config *cfg);
 

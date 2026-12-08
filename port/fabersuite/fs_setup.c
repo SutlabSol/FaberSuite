@@ -3,6 +3,7 @@
 #include "fs_updater.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef _WIN32
@@ -52,6 +53,294 @@ static void resolve_maps_dir(const char *suite_root, const struct fs_config *cfg
 		snprintf(out, cap, "%s\\%s", suite_root, m);
 }
 
+static void format_bytes_human(unsigned long long bytes, char *out, size_t cap)
+{
+	if (bytes >= 1073741824ULL)
+		snprintf(out, cap, "%.2f GB", (double)bytes / 1073741824.0);
+	else if (bytes >= 1048576ULL)
+		snprintf(out, cap, "%.1f MB", (double)bytes / 1048576.0);
+	else if (bytes >= 1024ULL)
+		snprintf(out, cap, "%llu KB", (unsigned long long)(bytes / 1024ULL));
+	else
+		snprintf(out, cap, "%llu B", (unsigned long long)bytes);
+}
+
+void fs_setup_init(struct fs_setup_state *st)
+{
+	if (!st) return;
+#ifdef _WIN32
+	if (!st->job_lock)
+	{
+		CRITICAL_SECTION *cs = (CRITICAL_SECTION *)malloc(sizeof(CRITICAL_SECTION));
+		if (cs)
+		{
+			InitializeCriticalSection(cs);
+			st->job_lock = cs;
+		}
+	}
+#endif
+}
+
+void fs_setup_shutdown(struct fs_setup_state *st)
+{
+	if (!st) return;
+#ifdef _WIN32
+	InterlockedExchange(&st->job_cancel, 1);
+	if (st->job_thread)
+	{
+		WaitForSingleObject((HANDLE)st->job_thread, 5000);
+		CloseHandle((HANDLE)st->job_thread);
+		st->job_thread = NULL;
+	}
+	if (st->job_lock)
+	{
+		DeleteCriticalSection((CRITICAL_SECTION *)st->job_lock);
+		free(st->job_lock);
+		st->job_lock = NULL;
+	}
+#endif
+	st->job_active = 0;
+	st->job_finished = 0;
+}
+
+int fs_setup_is_busy(const struct fs_setup_state *st)
+{
+	int active = 0;
+	if (!st) return 0;
+#ifdef _WIN32
+	if (st->job_lock) EnterCriticalSection((CRITICAL_SECTION *)st->job_lock);
+	active = st->job_active ? 1 : 0;
+	if (st->job_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->job_lock);
+#else
+	active = st->job_active ? 1 : 0;
+#endif
+	return active;
+}
+
+void fs_setup_cancel_job(struct fs_setup_state *st)
+{
+	if (!st) return;
+#ifdef _WIN32
+	InterlockedExchange(&st->job_cancel, 1);
+	if (st->job_lock) EnterCriticalSection((CRITICAL_SECTION *)st->job_lock);
+	snprintf(st->job_stage, sizeof(st->job_stage), "Cancelling operation...");
+	if (st->job_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->job_lock);
+#endif
+}
+
+#ifdef _WIN32
+struct fs_setup_worker_args
+{
+	struct fs_setup_state *st;
+	int kind;
+	int edition_idx;
+	char source_path[600];
+	char suite_root[600];
+	struct fs_config cfg;
+	struct fs_edition_runtime rt_item;
+};
+
+static void setup_worker_progress_cb(const struct fs_import_progress *prog, void *user)
+{
+	struct fs_setup_state *st = (struct fs_setup_state *)user;
+	if (!st || !prog) return;
+	if (st->job_lock) EnterCriticalSection((CRITICAL_SECTION *)st->job_lock);
+	if (prog->stage[0]) snprintf(st->job_stage, sizeof(st->job_stage), "%s", prog->stage);
+	if (prog->current_file[0]) snprintf(st->job_file, sizeof(st->job_file), "%s", prog->current_file);
+	st->job_files_done = prog->files_done;
+	st->job_files_total = prog->files_total;
+	st->job_bytes_done = prog->bytes_done;
+	st->job_bytes_total = prog->bytes_total;
+	st->job_fraction = prog->fraction;
+	if (st->job_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->job_lock);
+}
+
+static DWORD WINAPI setup_worker_proc(LPVOID param)
+{
+	struct fs_setup_worker_args *args = (struct fs_setup_worker_args *)param;
+	struct fs_setup_state *st = args->st;
+	char msg[256] = "";
+	int ok = 0;
+
+	switch (args->kind)
+	{
+	case FS_JOB_XBOX_FOLDER:
+		ok = fs_import_xbox_maps_folder_ex(args->source_path, args->suite_root, &args->cfg,
+			setup_worker_progress_cb, st, &st->job_cancel, msg, sizeof(msg));
+		break;
+	case FS_JOB_XBOX_ISO:
+		ok = fs_import_xbox_iso_ex(args->source_path, args->suite_root, &args->cfg,
+			setup_worker_progress_cb, st, &st->job_cancel, msg, sizeof(msg));
+		break;
+	case FS_JOB_SPV3:
+		ok = fs_import_spv3_ex(args->source_path, args->suite_root, &args->cfg,
+			setup_worker_progress_cb, st, &st->job_cancel, msg, sizeof(msg));
+		break;
+	case FS_JOB_STUBBS:
+		ok = fs_import_stubbs_folder_ex(args->source_path, args->suite_root, &args->cfg,
+			setup_worker_progress_cb, st, &st->job_cancel, msg, sizeof(msg));
+		break;
+	case FS_JOB_EXT_ZIP:
+	{
+		char err[200] = "";
+		const struct fs_edition_desc *ed = fs_editions_get(args->edition_idx);
+		ok = fs_zip_validate_and_install_edition_ex(args->edition_idx, args->source_path, args->suite_root,
+			"local-zip", setup_worker_progress_cb, st, &st->job_cancel, err, sizeof(err));
+		if (ok)
+			snprintf(msg, sizeof(msg), "Installed %s cleanly from ZIP.", ed ? ed->title : "client");
+		else
+			snprintf(msg, sizeof(msg), "%s install failed: %s", ed ? ed->title : "Client", err);
+		break;
+	}
+	case FS_JOB_EXT_DOWNLOAD:
+		ok = fs_updater_check_and_install_edition_ex(args->edition_idx, args->suite_root, 1,
+			&args->rt_item, setup_worker_progress_cb, st, &st->job_cancel, msg, sizeof(msg));
+		break;
+	case FS_JOB_EXT_CHECK:
+		ok = fs_updater_check_and_install_edition_ex(args->edition_idx, args->suite_root, 0,
+			&args->rt_item, setup_worker_progress_cb, st, &st->job_cancel, msg, sizeof(msg));
+		break;
+	default:
+		break;
+	}
+
+	if (st->job_lock) EnterCriticalSection((CRITICAL_SECTION *)st->job_lock);
+	st->job_ok = ok;
+	snprintf(st->job_result_msg, sizeof(st->job_result_msg), "%s", msg);
+	st->job_finished = 1;
+	st->job_active = 0;
+	if (st->job_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->job_lock);
+
+	free(args);
+	return 0;
+}
+
+static int start_async_job(
+	struct fs_setup_state *st,
+	int kind,
+	int edition_idx,
+	const char *title,
+	const char *source_path,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	const struct fs_edition_runtime *rt_opt)
+{
+	struct fs_setup_worker_args *args;
+	HANDLE h;
+	DWORD tid = 0;
+
+	if (!st || fs_setup_is_busy(st))
+		return 0;
+	fs_setup_init(st);
+	if (st->job_thread)
+	{
+		WaitForSingleObject((HANDLE)st->job_thread, INFINITE);
+		CloseHandle((HANDLE)st->job_thread);
+		st->job_thread = NULL;
+	}
+
+	args = (struct fs_setup_worker_args *)calloc(1, sizeof(*args));
+	if (!args) return 0;
+	args->st = st;
+	args->kind = kind;
+	args->edition_idx = edition_idx;
+	if (source_path) snprintf(args->source_path, sizeof(args->source_path), "%s", source_path);
+	if (suite_root) snprintf(args->suite_root, sizeof(args->suite_root), "%s", suite_root);
+	if (cfg) args->cfg = *cfg;
+	if (rt_opt) args->rt_item = *rt_opt;
+
+	InterlockedExchange(&st->job_cancel, 0);
+	if (st->job_lock) EnterCriticalSection((CRITICAL_SECTION *)st->job_lock);
+	st->job_active = 1;
+	st->job_finished = 0;
+	st->job_ok = 0;
+	st->job_kind = kind;
+	st->job_edition_idx = edition_idx;
+	snprintf(st->job_title, sizeof(st->job_title), "%s", title ? title : "IMPORTING CONTENT...");
+	snprintf(st->job_stage, sizeof(st->job_stage), "Initializing worker...");
+	st->job_file[0] = '\0';
+	st->job_files_done = 0;
+	st->job_files_total = 0;
+	st->job_bytes_done = 0ULL;
+	st->job_bytes_total = 0ULL;
+	st->job_fraction = -1.0f;
+	st->job_started_ms = GetTickCount();
+	st->job_result_msg[0] = '\0';
+	if (st->job_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->job_lock);
+
+	h = CreateThread(NULL, 0, setup_worker_proc, args, 0, &tid);
+	if (!h)
+	{
+		if (st->job_lock) EnterCriticalSection((CRITICAL_SECTION *)st->job_lock);
+		st->job_active = 0;
+		if (st->job_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->job_lock);
+		free(args);
+		snprintf(st->status_msg, sizeof(st->status_msg), "Failed starting background import thread.");
+		st->status_ok = 0;
+		return 0;
+	}
+	st->job_thread = (void *)h;
+	return 1;
+}
+#endif
+
+int fs_setup_tick(
+	struct fs_setup_state *st,
+	const char *suite_root,
+	const char *toml_path,
+	struct fs_config *cfg,
+	struct fs_edition_runtime rt[FS_EDITION_COUNT],
+	char *out_toast,
+	size_t toast_sz)
+{
+	int finished = 0, ok = 0, kind = 0, ed_idx = -1;
+	char msg[256] = "";
+	if (out_toast && toast_sz) out_toast[0] = '\0';
+	if (!st) return 0;
+
+#ifdef _WIN32
+	if (st->job_lock) EnterCriticalSection((CRITICAL_SECTION *)st->job_lock);
+	if (st->job_finished)
+	{
+		finished = 1;
+		ok = st->job_ok;
+		kind = st->job_kind;
+		ed_idx = st->job_edition_idx;
+		snprintf(msg, sizeof(msg), "%s", st->job_result_msg);
+		st->job_finished = 0;
+	}
+	if (st->job_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->job_lock);
+
+	if (!finished)
+		return 0;
+
+	if (st->job_thread)
+	{
+		WaitForSingleObject((HANDLE)st->job_thread, 2000);
+		CloseHandle((HANDLE)st->job_thread);
+		st->job_thread = NULL;
+	}
+
+	st->status_ok = ok;
+	snprintf(st->status_msg, sizeof(st->status_msg), "%s", msg[0] ? msg : (ok ? "Operation completed." : "Operation failed."));
+
+	if (ok && (kind == FS_JOB_EXT_ZIP || kind == FS_JOB_EXT_DOWNLOAD) &&
+		ed_idx >= 0 && ed_idx < FS_EDITION_COUNT && cfg)
+	{
+		fs_edition_set_visible(ed_idx, cfg, 1);
+		fs_config_save(cfg, toml_path);
+	}
+	fs_setup_refresh_counts(st, suite_root, cfg);
+	fs_editions_refresh_status(suite_root, cfg, rt);
+	if (out_toast && toast_sz)
+		snprintf(out_toast, toast_sz, "%s", st->status_msg);
+	return 1;
+#else
+	(void)suite_root; (void)toml_path; (void)cfg; (void)rt;
+	return 0;
+#endif
+}
+
 void fs_setup_refresh_counts(struct fs_setup_state *st, const char *suite_root, const struct fs_config *cfg)
 {
 	char maps_root[600], sub[600];
@@ -69,6 +358,11 @@ void fs_setup_refresh_counts(struct fs_setup_state *st, const char *suite_root, 
 	st->yelo_maps_count = count_maps_in_dir(sub);
 	snprintf(sub, sizeof(sub), "%s\\spv3_maps", maps_root);
 	st->spv3_maps_count = count_maps_in_dir(sub);
+	if (st->spv3_maps_count == 0)
+	{
+		snprintf(sub, sizeof(sub), "%s\\spv3_maps\\maps", maps_root);
+		st->spv3_maps_count = count_maps_in_dir(sub);
+	}
 	st->map_counts_valid = 1;
 }
 
@@ -128,7 +422,7 @@ static void compute_setup_layout(float x, float y, float w, float h, struct fs_s
 	L->bw_full = L->col_w - 28.0f * s;
 	L->bw = (L->bw_full - 10.0f * s) * 0.5f;
 	L->bh1 = 31.0f * s;
-	L->bh3 = 30.0f * s;
+	L->bh3 = 31.0f * s;
 	L->by1 = L->sec1_y + 98.0f * s;
 	L->by2 = L->by1 + 37.0f * s;
 	L->by3 = L->by2 + 37.0f * s;
@@ -145,6 +439,34 @@ static void compute_setup_layout(float x, float y, float w, float h, struct fs_s
 	L->btn_h = 29.0f * s;
 }
 
+static void compute_progress_card_rect(
+	float x, float y, float w, float h, float s,
+	float *out_cx, float *out_cy, float *out_cw, float *out_ch,
+	float *out_cbx, float *out_cby, float *out_cbw, float *out_cbh)
+{
+	float cw = w - 64.0f * s;
+	float max_cw = 650.0f * s;
+	float ch = 242.0f * s;
+	float cx, cy, cbw, cbh, cbx, cby;
+	if (cw > max_cw) cw = max_cw;
+	if (cw < 360.0f * s) cw = 360.0f * s;
+	cx = x + (w - cw) * 0.5f;
+	cy = y + (h - ch) * 0.5f;
+	cbw = 176.0f * s;
+	cbh = 34.0f * s;
+	cbx = cx + (cw - cbw) * 0.5f;
+	cby = cy + ch - 48.0f * s;
+
+	if (out_cx) *out_cx = cx;
+	if (out_cy) *out_cy = cy;
+	if (out_cw) *out_cw = cw;
+	if (out_ch) *out_ch = ch;
+	if (out_cbx) *out_cbx = cbx;
+	if (out_cby) *out_cby = cby;
+	if (out_cbw) *out_cbw = cbw;
+	if (out_cbh) *out_cbh = cbh;
+}
+
 int fs_setup_handle_click(
 	struct fs_setup_state *st,
 	float mx, float my,
@@ -159,6 +481,15 @@ int fs_setup_handle_click(
 
 	if (!st || !cfg) return 0;
 	compute_setup_layout(x, y, w, h, &L);
+
+	if (fs_setup_is_busy(st))
+	{
+		float cbx, cby, cbw, cbh;
+		compute_progress_card_rect(x, y, w, h, L.s, NULL, NULL, NULL, NULL, &cbx, &cby, &cbw, &cbh);
+		if (pt_in(mx, my, cbx, cby, cbw, cbh))
+			fs_setup_cancel_job(st);
+		return 1;
+	}
 
 	/* Theme Strip: 5 Launcher Themes */
 	{
@@ -181,7 +512,7 @@ int fs_setup_handle_click(
 		}
 	}
 
-	/* Left Section 1: Shared GAME MAPS/ & Importers */
+	/* Left Section 1: Shared GAME MAPS/ & Importers (2x3 symmetrical grid) */
 	{
 		char picked[600];
 
@@ -189,9 +520,9 @@ int fs_setup_handle_click(
 		{
 			if (fs_pick_folder_dialog("Select Halo Xbox maps Folder (containing ui.map or maps\\ui.map)", picked, sizeof(picked)))
 			{
-				st->status_ok = fs_import_xbox_maps_folder(picked, suite_root, cfg, st->status_msg, sizeof(st->status_msg));
-				fs_setup_refresh_counts(st, suite_root, cfg);
-				fs_editions_refresh_status(suite_root, cfg, rt);
+#ifdef _WIN32
+				start_async_job(st, FS_JOB_XBOX_FOLDER, -1, "IMPORTING XBOX MAPS FOLDER", picked, suite_root, cfg, NULL);
+#endif
 			}
 			return 1;
 		}
@@ -199,33 +530,43 @@ int fs_setup_handle_click(
 		{
 			if (fs_pick_file_dialog("Xbox ISO (*.iso)\0*.iso\0All Files (*.*)\0*.*\0", "Select Halo: Combat Evolved Xbox .ISO", picked, sizeof(picked)))
 			{
-				st->status_ok = fs_import_xbox_iso(picked, suite_root, cfg, st->status_msg, sizeof(st->status_msg));
-				fs_setup_refresh_counts(st, suite_root, cfg);
-				fs_editions_refresh_status(suite_root, cfg, rt);
+#ifdef _WIN32
+				start_async_job(st, FS_JOB_XBOX_ISO, -1, "EXTRACTING HALO XBOX .ISO", picked, suite_root, cfg, NULL);
+#endif
 			}
 			return 1;
 		}
 		if (pt_in(mx, my, L.bx, L.by2, L.bw, L.bh1))
 		{
-			if (fs_pick_file_dialog("SPV3 Archive / Installer (*.zip;*.7z)\0*.zip;*.7z\0All Files (*.*)\0*.*\0", "Select SPV3 Archive", picked, sizeof(picked)))
+			if (fs_pick_file_dialog("SPV3 Archive (*.zip)\0*.zip\0All Files (*.*)\0*.*\0", "Select Halo SPV3 .ZIP Archive", picked, sizeof(picked)))
 			{
-				st->status_ok = fs_import_spv3(picked, suite_root, cfg, st->status_msg, sizeof(st->status_msg));
-				fs_setup_refresh_counts(st, suite_root, cfg);
-				fs_editions_refresh_status(suite_root, cfg, rt);
+#ifdef _WIN32
+				start_async_job(st, FS_JOB_SPV3, -1, "IMPORTING HALO SPV3 (.ZIP)", picked, suite_root, cfg, NULL);
+#endif
 			}
 			return 1;
 		}
 		if (pt_in(mx, my, L.bx + L.bw + 10.0f * L.s, L.by2, L.bw, L.bh1))
 		{
-			if (fs_pick_folder_dialog("Select Stubbs PC Game Folder", picked, sizeof(picked)))
+			if (fs_pick_folder_dialog("Select SPV3 Folder (installer data/ folder or installed SPV3 maps/ folder)", picked, sizeof(picked)))
 			{
-				st->status_ok = fs_import_stubbs_folder(picked, suite_root, cfg, st->status_msg, sizeof(st->status_msg));
-				fs_setup_refresh_counts(st, suite_root, cfg);
-				fs_editions_refresh_status(suite_root, cfg, rt);
+#ifdef _WIN32
+				start_async_job(st, FS_JOB_SPV3, -1, "IMPORTING HALO SPV3 FOLDER", picked, suite_root, cfg, NULL);
+#endif
 			}
 			return 1;
 		}
-		if (pt_in(mx, my, L.bx, L.by3, L.bw_full, L.bh3))
+		if (pt_in(mx, my, L.bx, L.by3, L.bw, L.bh3))
+		{
+			if (fs_pick_folder_dialog("Select Stubbs PC Game Folder", picked, sizeof(picked)))
+			{
+#ifdef _WIN32
+				start_async_job(st, FS_JOB_STUBBS, -1, "IMPORTING STUBBS PC MAPS", picked, suite_root, cfg, NULL);
+#endif
+			}
+			return 1;
+		}
+		if (pt_in(mx, my, L.bx + L.bw + 10.0f * L.s, L.by3, L.bw, L.bh3))
 		{
 			int moved = 0, skipped = 0;
 			st->status_ok = fs_migrate_legacy_maps_to_root(suite_root, cfg, &moved, &skipped, st->status_msg, sizeof(st->status_msg));
@@ -268,43 +609,33 @@ int fs_setup_handle_click(
 		float b2 = b1 + L.btn_w + gap;
 		float b3 = b2 + L.btn_w + gap;
 		float b4 = b3 + L.btn_w + gap;
-		char picked[600];
+		char picked[600], title_buf[96];
 
 		if (pt_in(mx, my, b1, btn_y, L.btn_w, L.btn_h))
 		{
 			if (fs_pick_file_dialog("Release Archive (*.zip)\0*.zip\0All Files (*.*)\0*.*\0", "Select External Release .ZIP", picked, sizeof(picked)))
 			{
-				char err[200] = "";
-				st->status_ok = fs_zip_validate_and_install_edition(ed_idx, picked, suite_root, "local-zip", err, sizeof(err));
-				if (st->status_ok)
-				{
-					fs_edition_set_visible(ed_idx, cfg, 1);
-					fs_config_save(cfg, toml_path);
-					snprintf(st->status_msg, sizeof(st->status_msg), "Installed %s cleanly from ZIP.", ed->title);
-				}
-				else
-				{
-					snprintf(st->status_msg, sizeof(st->status_msg), "%s install failed: %s", ed->title, err);
-				}
-				fs_editions_refresh_status(suite_root, cfg, rt);
+#ifdef _WIN32
+				snprintf(title_buf, sizeof(title_buf), "INSTALLING %s (.ZIP)", ed->title);
+				start_async_job(st, FS_JOB_EXT_ZIP, ed_idx, title_buf, picked, suite_root, cfg, &rt[ed_idx]);
+#endif
 			}
 			return 1;
 		}
 		if (pt_in(mx, my, b2, btn_y, L.btn_w, L.btn_h))
 		{
-			st->status_ok = fs_updater_check_and_install_edition(ed_idx, suite_root, 1, &rt[ed_idx], st->status_msg, sizeof(st->status_msg));
-			if (st->status_ok)
-			{
-				fs_edition_set_visible(ed_idx, cfg, 1);
-				fs_config_save(cfg, toml_path);
-			}
-			fs_editions_refresh_status(suite_root, cfg, rt);
+#ifdef _WIN32
+			snprintf(title_buf, sizeof(title_buf), "DOWNLOADING %s", ed->title);
+			start_async_job(st, FS_JOB_EXT_DOWNLOAD, ed_idx, title_buf, "", suite_root, cfg, &rt[ed_idx]);
+#endif
 			return 1;
 		}
 		if (pt_in(mx, my, b3, btn_y, L.btn_w, L.btn_h))
 		{
-			st->status_ok = fs_updater_check_and_install_edition(ed_idx, suite_root, 0, &rt[ed_idx], st->status_msg, sizeof(st->status_msg));
-			fs_editions_refresh_status(suite_root, cfg, rt);
+#ifdef _WIN32
+			snprintf(title_buf, sizeof(title_buf), "CHECKING %s UPDATES", ed->title);
+			start_async_job(st, FS_JOB_EXT_CHECK, ed_idx, title_buf, "", suite_root, cfg, &rt[ed_idx]);
+#endif
 			return 1;
 		}
 		if (rt[ed_idx].installed && pt_in(mx, my, b4, btn_y, L.btn_w, L.btn_h))
@@ -386,15 +717,17 @@ void fs_setup_render(
 		L.left_x + 14.0f * L.s, L.sec1_y + 73.0f * L.s, su_px(12.0f, L.s), 52, 211, 153, 255, L.col_w - 28.0f * L.s);
 
 	fs_art_button(art, L.bx, L.by1, L.bw, L.bh1, "IMPORT MAPS FOLDER",
-		pt_in(mx, my, L.bx, L.by1, L.bw, L.bh1), 0, T->pri_r, T->pri_g, T->pri_b, su_px(11.5f, L.s));
+		pt_in(mx, my, L.bx, L.by1, L.bw, L.bh1), 0, T->pri_r, T->pri_g, T->pri_b, su_px(11.0f, L.s));
 	fs_art_button(art, L.bx + L.bw + 10.0f * L.s, L.by1, L.bw, L.bh1, "IMPORT XBOX .ISO",
-		pt_in(mx, my, L.bx + L.bw + 10.0f * L.s, L.by1, L.bw, L.bh1), 0, 34, 197, 94, su_px(11.5f, L.s));
-	fs_art_button(art, L.bx, L.by2, L.bw, L.bh1, "IMPORT HALO SPV3",
-		pt_in(mx, my, L.bx, L.by2, L.bw, L.bh1), 0, 167, 139, 250, su_px(11.5f, L.s));
-	fs_art_button(art, L.bx + L.bw + 10.0f * L.s, L.by2, L.bw, L.bh1, "IMPORT STUBBS PC",
-		pt_in(mx, my, L.bx + L.bw + 10.0f * L.s, L.by2, L.bw, L.bh1), 0, 20, 184, 166, su_px(11.5f, L.s));
-	fs_art_button(art, L.bx, L.by3, L.bw_full, L.bh3, "MIGRATE LEGACY MAPS (AUTO MOVE MAPS/ -> GAME MAPS/)",
-		pt_in(mx, my, L.bx, L.by3, L.bw_full, L.bh3), 0, T->sec_r, T->sec_g, T->sec_b, su_px(11.0f, L.s));
+		pt_in(mx, my, L.bx + L.bw + 10.0f * L.s, L.by1, L.bw, L.bh1), 0, 34, 197, 94, su_px(11.0f, L.s));
+	fs_art_button(art, L.bx, L.by2, L.bw, L.bh1, "IMPORT SPV3 (.ZIP)",
+		pt_in(mx, my, L.bx, L.by2, L.bw, L.bh1), 0, 167, 139, 250, su_px(11.0f, L.s));
+	fs_art_button(art, L.bx + L.bw + 10.0f * L.s, L.by2, L.bw, L.bh1, "IMPORT SPV3 FOLDER",
+		pt_in(mx, my, L.bx + L.bw + 10.0f * L.s, L.by2, L.bw, L.bh1), 0, 192, 132, 252, su_px(11.0f, L.s));
+	fs_art_button(art, L.bx, L.by3, L.bw, L.bh3, "IMPORT STUBBS PC",
+		pt_in(mx, my, L.bx, L.by3, L.bw, L.bh3), 0, 20, 184, 166, su_px(11.0f, L.s));
+	fs_art_button(art, L.bx + L.bw + 10.0f * L.s, L.by3, L.bw, L.bh3, "MIGRATE LEGACY MAPS",
+		pt_in(mx, my, L.bx + L.bw + 10.0f * L.s, L.by3, L.bw, L.bh3), 0, T->sec_r, T->sec_g, T->sec_b, su_px(11.0f, L.s));
 
 	/* Section 2: Launchpad Visibility Toggles */
 	fs_art_draw_glass_panel(art, L.right_x, L.sec1_y, L.col_w, L.sec1_h, 10.0f * L.s,
@@ -475,6 +808,133 @@ void fs_setup_render(
 		T->panel_r, T->panel_g, T->panel_b, 240,
 		st->status_ok ? 52 : T->sec_r, st->status_ok ? 211 : T->sec_g, st->status_ok ? 153 : T->sec_b, 185, 0);
 	fs_art_draw_text(art, FS_FONT_REGULAR,
-		st->status_msg[0] ? st->status_msg : "Use IMPORT MAPS FOLDER or IMPORT XBOX .ISO above to populate GAME MAPS\\maps\\ui.map.",
+		st->status_msg[0] ? st->status_msg : "Use IMPORT MAPS FOLDER / XBOX .ISO or IMPORT SPV3 above to populate GAME MAPS\\.",
 		L.left_x + 12.0f * L.s, y + h - 31.0f * L.s, su_px(12.0f, L.s), T->txt_r, T->txt_g, T->txt_b, 255, L.inner_w - 24.0f * L.s);
+
+	/* Live Background Import Progress Overlay Card */
+	if (fs_setup_is_busy(st) || st->preview_progress)
+	{
+		char title[96], stage[96], cur_file[160], pct_lbl[32], bdone_s[32], btot_s[32], stats_line[192], file_line[192];
+		int f_done = 0, f_tot = 0, cancelling = 0;
+		unsigned long long b_done = 0ULL, b_tot = 0ULL;
+		unsigned long elapsed_s = 0UL;
+		float frac = -1.0f;
+		float cx, cy, cw, ch, cbx, cby, cbw, cbh;
+		float bar_x, bar_y, bar_w, bar_h;
+
+		if (st->preview_progress && !fs_setup_is_busy(st))
+		{
+			snprintf(title, sizeof(title), "IMPORTING HALO SPV3 (.ZIP)");
+			snprintf(stage, sizeof(stage), "INFLATING + CRC-32...");
+			snprintf(cur_file, sizeof(cur_file), "spv3a10.yelo");
+			f_done = 7;
+			f_tot = 24;
+			b_done = 1589137899ULL;
+			b_tot = 4509715660ULL;
+			frac = 0.352f;
+			elapsed_s = 42UL;
+		}
+		else
+		{
+#ifdef _WIN32
+			if (st->job_lock) EnterCriticalSection((CRITICAL_SECTION *)st->job_lock);
+			snprintf(title, sizeof(title), "%s", st->job_title);
+			snprintf(stage, sizeof(stage), "%s", st->job_stage);
+			snprintf(cur_file, sizeof(cur_file), "%s", st->job_file);
+			f_done = st->job_files_done;
+			f_tot = st->job_files_total;
+			b_done = st->job_bytes_done;
+			b_tot = st->job_bytes_total;
+			frac = st->job_fraction;
+			elapsed_s = (GetTickCount() - st->job_started_ms) / 1000UL;
+			cancelling = st->job_cancel ? 1 : 0;
+			if (st->job_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->job_lock);
+#endif
+		}
+
+		compute_progress_card_rect(x, y, w, h, L.s, &cx, &cy, &cw, &ch, &cbx, &cby, &cbw, &cbh);
+		fs_art_draw_rounded_box(art, x + 2.0f * L.s, y + 2.0f * L.s, w - 4.0f * L.s, h - 4.0f * L.s,
+			12.0f * L.s, T->bg_r, T->bg_g, T->bg_b, 192);
+		fs_art_draw_glass_panel(art, cx, cy, cw, ch, 12.0f * L.s,
+			T->chrome_r, T->chrome_g, T->chrome_b, 252, T->pri_r, T->pri_g, T->pri_b, 235, 1);
+		fs_art_draw_ce_brackets(art, cx + 6.0f * L.s, cy + 6.0f * L.s, cw - 12.0f * L.s, ch - 12.0f * L.s,
+			16.0f * L.s, 2.0f * L.s, T->sec_r, T->sec_g, T->sec_b, 210);
+
+		fs_art_draw_text(art, FS_FONT_HALO, title[0] ? title : "IMPORTING CONTENT...",
+			cx + 24.0f * L.s, cy + 20.0f * L.s, su_px(18.0f, L.s), T->pri_r, T->pri_g, T->pri_b, 255, cw - 165.0f * L.s);
+		if (frac >= 0.0f)
+			snprintf(pct_lbl, sizeof(pct_lbl), "%.1f%%", (double)(frac * 100.0f));
+		else
+			snprintf(pct_lbl, sizeof(pct_lbl), "WORKING...");
+		fs_art_draw_pill(art, cx + cw - 134.0f * L.s, cy + 19.0f * L.s, 110.0f * L.s, 26.0f * L.s, pct_lbl,
+			T->panel_r, T->panel_g, T->panel_b, 240, T->sec_r, T->sec_g, T->sec_b, 220, T->sec_r, T->sec_g, T->sec_b, 1, su_px(11.5f, L.s));
+
+		fs_art_draw_text(art, FS_FONT_BOLD, stage[0] ? stage : "Working...",
+			cx + 24.0f * L.s, cy + 58.0f * L.s, su_px(13.0f, L.s), T->txt_r, T->txt_g, T->txt_b, 255, cw - 48.0f * L.s);
+
+		/* Progress Bar Track & Illuminated Fill */
+		bar_x = cx + 24.0f * L.s;
+		bar_y = cy + 86.0f * L.s;
+		bar_w = cw - 48.0f * L.s;
+		bar_h = 24.0f * L.s;
+		fs_art_draw_rounded_box(art, bar_x, bar_y, bar_w, bar_h, 7.0f * L.s, T->surf_r, T->surf_g, T->surf_b, 240);
+		fs_art_draw_rounded_outline(art, bar_x, bar_y, bar_w, bar_h, 7.0f * L.s, T->border_r, T->border_g, T->border_b, 210);
+		if (frac >= 0.0f)
+		{
+			float fill_w = (bar_w - 6.0f * L.s) * (frac > 1.0f ? 1.0f : frac);
+			if (fill_w > 6.0f * L.s)
+			{
+				fs_art_draw_rounded_box(art, bar_x + 3.0f * L.s, bar_y + 3.0f * L.s, fill_w, bar_h - 6.0f * L.s, 5.0f * L.s, T->pri_r, T->pri_g, T->pri_b, 235);
+				fs_art_draw_visor_bar(art, bar_x + 4.0f * L.s, bar_y + 4.0f * L.s, fill_w - 2.0f * L.s, 4.0f * L.s, T->sec_r, T->sec_g, T->sec_b, 220);
+			}
+		}
+		else
+		{
+			float seg_w = (bar_w - 6.0f * L.s) * 0.28f;
+			float span = (bar_w - 6.0f * L.s) - seg_w;
+			float t = 0.5f;
+#ifdef _WIN32
+			t = (float)((GetTickCount() % 1400UL) / 1400.0);
+#endif
+			fs_art_draw_rounded_box(art, bar_x + 3.0f * L.s + span * t, bar_y + 3.0f * L.s, seg_w, bar_h - 6.0f * L.s, 5.0f * L.s, T->pri_r, T->pri_g, T->pri_b, 220);
+			fs_art_draw_visor_bar(art, bar_x + 4.0f * L.s + span * t, bar_y + 4.0f * L.s, seg_w - 2.0f * L.s, 4.0f * L.s, T->sec_r, T->sec_g, T->sec_b, 210);
+		}
+
+		snprintf(file_line, sizeof(file_line), "Current: %s", cur_file[0] ? cur_file : "Preparing files...");
+		fs_art_draw_text(art, FS_FONT_REGULAR, file_line,
+			cx + 24.0f * L.s, cy + 122.0f * L.s, su_px(12.5f, L.s), T->mut_r, T->mut_g, T->mut_b, 255, cw - 48.0f * L.s);
+
+		if (b_tot > 0ULL)
+		{
+			format_bytes_human(b_done, bdone_s, sizeof(bdone_s));
+			format_bytes_human(b_tot, btot_s, sizeof(btot_s));
+			if (f_tot > 0)
+				snprintf(stats_line, sizeof(stats_line), "%s / %s   |   %d / %d files   |   Elapsed %lu:%02lu",
+					bdone_s, btot_s, f_done, f_tot, elapsed_s / 60UL, elapsed_s % 60UL);
+			else
+				snprintf(stats_line, sizeof(stats_line), "%s / %s   |   Elapsed %lu:%02lu",
+					bdone_s, btot_s, elapsed_s / 60UL, elapsed_s % 60UL);
+		}
+		else if (b_done > 0ULL)
+		{
+			format_bytes_human(b_done, bdone_s, sizeof(bdone_s));
+			snprintf(stats_line, sizeof(stats_line), "%s downloaded   |   Elapsed %lu:%02lu",
+				bdone_s, elapsed_s / 60UL, elapsed_s % 60UL);
+		}
+		else if (f_tot > 0)
+		{
+			snprintf(stats_line, sizeof(stats_line), "%d / %d files   |   Elapsed %lu:%02lu",
+				f_done, f_tot, elapsed_s / 60UL, elapsed_s % 60UL);
+		}
+		else
+		{
+			snprintf(stats_line, sizeof(stats_line), "Scanning files...   |   Elapsed %lu:%02lu",
+				elapsed_s / 60UL, elapsed_s % 60UL);
+		}
+		fs_art_draw_text(art, FS_FONT_BOLD, stats_line,
+			cx + 24.0f * L.s, cy + 146.0f * L.s, su_px(12.5f, L.s), T->sec_r, T->sec_g, T->sec_b, 255, cw - 48.0f * L.s);
+
+		fs_art_pill_button(art, cbx, cby, cbw, cbh, cancelling ? "CANCELLING..." : "CANCEL IMPORT",
+			pt_in(mx, my, cbx, cby, cbw, cbh), 0, 220, 48, 60, su_px(11.5f, L.s));
+	}
 }
