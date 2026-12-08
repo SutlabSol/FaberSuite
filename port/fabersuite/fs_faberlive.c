@@ -141,17 +141,55 @@ static void derive_ed25519_keypair(
 	memset(sk, 0, sizeof(sk));
 }
 
+static void init_default_stats(struct fs_faberlive_state *st)
+{
+	static const char *const k_game_ids[4] = { "faberce", "openforge", "spv3", "stubbs" };
+	int i;
+	memset(&st->stats, 0, sizeof(st->stats));
+	st->stats.mcc_tour = 1;
+	st->stats.mcc_rank = 1;
+	for (i = 0; i < 4; i++)
+		snprintf(st->stats.games[i].game_id, sizeof(st->stats.games[i].game_id), "%s", k_game_ids[i]);
+}
+
+static void save_local_profile_prefs(const struct fs_faberlive_state *st)
+{
+	char suite_dir[600], id_dir[600], pref_path[600];
+	FILE *fp;
+	if (!st || !st->suite_root[0]) return;
+	snprintf(suite_dir, sizeof(suite_dir), "%s\\Suite", st->suite_root);
+	snprintf(id_dir, sizeof(id_dir), "%s\\Suite\\FaberLive_data", st->suite_root);
+#ifdef _WIN32
+	CreateDirectoryA(suite_dir, NULL);
+	CreateDirectoryA(id_dir, NULL);
+#endif
+	snprintf(pref_path, sizeof(pref_path), "%s\\profile_local.txt", id_dir);
+	fp = fopen(pref_path, "w");
+	if (fp)
+	{
+		fprintf(fp, "gamertag=%s\npresence=%d\n", st->gamertag, st->presence_mode);
+		fclose(fp);
+	}
+}
+
 static void load_or_create_identity(struct fs_faberlive_state *st)
 {
-	char id_dir[600], id_path[600];
+	char suite_dir[600], id_dir[600], id_path[600], legacy_path[600], pref_path[600];
 	FILE *fp;
 
-	snprintf(id_dir, sizeof(id_dir), "%s\\FaberLive_data", st->suite_root);
+	snprintf(suite_dir, sizeof(suite_dir), "%s\\Suite", st->suite_root);
+	snprintf(id_dir, sizeof(id_dir), "%s\\Suite\\FaberLive_data", st->suite_root);
 #ifdef _WIN32
+	CreateDirectoryA(suite_dir, NULL);
 	CreateDirectoryA(id_dir, NULL);
 #endif
 	snprintf(id_path, sizeof(id_path), "%s\\device_identity.txt", id_dir);
+	snprintf(legacy_path, sizeof(legacy_path), "%s\\FaberLive_data\\device_identity.txt", st->suite_root);
 	fp = fopen(id_path, "r");
+	if (!fp)
+	{
+		fp = fopen(legacy_path, "r");
+	}
 	if (fp)
 	{
 		char saved_id[24] = "", saved_key[40] = "";
@@ -161,6 +199,21 @@ static void load_or_create_identity(struct fs_faberlive_state *st)
 			fclose(fp);
 			snprintf(st->player_id, sizeof(st->player_id), "%s", saved_id);
 			snprintf(st->stats_key, sizeof(st->stats_key), "%s", saved_key);
+			/* Ensure canonical copy exists inside Suite\FaberLive_data */
+			fp = fopen(id_path, "r");
+			if (!fp)
+			{
+				fp = fopen(id_path, "w");
+				if (fp)
+				{
+					fprintf(fp, "%s:%s\n", st->player_id, st->stats_key);
+					fclose(fp);
+				}
+			}
+			else
+			{
+				fclose(fp);
+			}
 		}
 		else
 		{
@@ -199,6 +252,26 @@ static void load_or_create_identity(struct fs_faberlive_state *st)
 		const char *tail = plen >= 4 ? (st->player_id + plen - 4) : st->player_id;
 		snprintf(st->friend_code, sizeof(st->friend_code), "FBR-%s", tail);
 		snprintf(st->gamertag, sizeof(st->gamertag), "Spartan-%s", tail);
+	}
+
+	snprintf(pref_path, sizeof(pref_path), "%s\\profile_local.txt", id_dir);
+	fp = fopen(pref_path, "r");
+	if (fp)
+	{
+		char line[128];
+		while (fgets(line, sizeof(line), fp))
+		{
+			size_t ln = strlen(line);
+			while (ln > 0 && (line[ln - 1] == '\r' || line[ln - 1] == '\n')) line[--ln] = '\0';
+			if (strncmp(line, "gamertag=", 9) == 0 && line[9])
+				snprintf(st->gamertag, sizeof(st->gamertag), "%s", line + 9);
+			else if (strncmp(line, "presence=", 9) == 0)
+			{
+				int m = atoi(line + 9);
+				if (m >= FS_PRES_ONLINE && m <= FS_PRES_OFFLINE) st->presence_mode = m;
+			}
+		}
+		fclose(fp);
 	}
 	derive_ed25519_keypair(st->stats_key, NULL, NULL, st->ed25519_pubkey);
 }
@@ -277,7 +350,7 @@ static int faberlive_http_request(
 	if (extra_headers && extra_headers[0])
 		MultiByteToWideChar(CP_UTF8, 0, extra_headers, -1, whdrs, 1024);
 
-	ses = WinHttpOpen(L"FaberSuite/2.27.4", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+	ses = WinHttpOpen(L"FaberSuite/2.28.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
 	if (!ses) return 0;
 	WinHttpSetTimeouts(ses, 4000, 4000, 6000, 8000);
 	con = WinHttpConnect(ses, whost, port, 0);
@@ -420,6 +493,152 @@ static void parse_friend_array(const char *js, const jsmntok_t *t, int arr_idx, 
 	*out_cnt = cnt;
 }
 
+static void parse_request_array(const char *js, const jsmntok_t *t, int arr_idx, struct fs_friend_request *dst, int *out_cnt, int cap)
+{
+	int cur = arr_idx + 1, k;
+	int cnt = 0;
+	for (k = 0; k < t[arr_idx].size; k++)
+	{
+		int obj_i = cur;
+		cur = jsmn_skip(t, obj_i);
+		if (t[obj_i].type == JSMN_OBJECT && cnt < cap)
+		{
+			struct fs_friend_request *rq = &dst[cnt];
+			int f = obj_i + 1, p;
+			memset(rq, 0, sizeof(*rq));
+			for (p = 0; p < t[obj_i].size; p++)
+			{
+				int val = f + 1;
+				if (jsmn_eq(js, &t[f], "player_id")) jsmn_copy_str(js, &t[val], rq->player_id, sizeof(rq->player_id));
+				else if (jsmn_eq(js, &t[f], "gamertag")) jsmn_copy_str(js, &t[val], rq->gamertag, sizeof(rq->gamertag));
+				else if (jsmn_eq(js, &t[f], "friend_code")) jsmn_copy_str(js, &t[val], rq->friend_code, sizeof(rq->friend_code));
+				f = jsmn_skip(t, val);
+			}
+			cnt++;
+		}
+	}
+	*out_cnt = cnt;
+}
+
+static void apply_profile_json(struct fs_faberlive_state *st, const char *json)
+{
+	jsmn_parser p;
+	jsmntok_t *toks;
+	int r, i, pairs;
+	if (!json || !json[0]) return;
+	toks = (jsmntok_t *)calloc(1024, sizeof(jsmntok_t));
+	if (!toks) return;
+	jsmn_init(&p);
+	r = jsmn_parse(&p, json, strlen(json), toks, 1024);
+	if (r < 1 || toks[0].type != JSMN_OBJECT) { free(toks); return; }
+
+	i = 1;
+	for (pairs = 0; pairs < toks[0].size && i < r; pairs++)
+	{
+		int val = i + 1;
+		if (jsmn_eq(json, &toks[i], "profile") && toks[val].type == JSMN_OBJECT)
+		{
+			int f = val + 1, fp;
+			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			for (fp = 0; fp < toks[val].size; fp++)
+			{
+				int v = f + 1;
+				if (jsmn_eq(json, &toks[f], "career_xp")) st->stats.career_xp = (int)jsmn_tolong(json, &toks[v]);
+				else if (jsmn_eq(json, &toks[f], "mcc_tour")) st->stats.mcc_tour = (int)jsmn_tolong(json, &toks[v]);
+				else if (jsmn_eq(json, &toks[f], "mcc_rank")) st->stats.mcc_rank = (int)jsmn_tolong(json, &toks[v]);
+				else if (jsmn_eq(json, &toks[f], "total_matches")) st->stats.total_matches = (int)jsmn_tolong(json, &toks[v]);
+				else if (jsmn_eq(json, &toks[f], "total_assists")) st->stats.total_assists = (int)jsmn_tolong(json, &toks[v]);
+				else if (jsmn_eq(json, &toks[f], "best_spree")) st->stats.best_spree = (int)jsmn_tolong(json, &toks[v]);
+				else if (jsmn_eq(json, &toks[f], "ranked_wins")) st->stats.ranked_wins = (int)jsmn_tolong(json, &toks[v]);
+				else if (jsmn_eq(json, &toks[f], "ranked_losses")) st->stats.ranked_losses = (int)jsmn_tolong(json, &toks[v]);
+				else if (jsmn_eq(json, &toks[f], "ranked_points")) st->stats.ranked_points = (int)jsmn_tolong(json, &toks[v]);
+				else if (jsmn_eq(json, &toks[f], "total_medals")) st->stats.total_medals = (int)jsmn_tolong(json, &toks[v]);
+				else if (jsmn_eq(json, &toks[f], "achievements_unlocked")) st->stats.achievements_unlocked = (int)jsmn_tolong(json, &toks[v]);
+				else if (jsmn_eq(json, &toks[f], "achievement_score"))
+				{
+					int sc = (int)jsmn_tolong(json, &toks[v]);
+					if (sc > st->stats.combined_gamerscore) st->stats.combined_gamerscore = sc;
+					st->stats.games[0].gamerscore = sc;
+				}
+				else if (jsmn_eq(json, &toks[f], "total_seconds")) st->stats.total_seconds = jsmn_tolong(json, &toks[v]);
+				f = jsmn_skip(toks, v);
+			}
+			st->stats.loaded = 1;
+			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+		}
+		i = jsmn_skip(toks, val);
+	}
+	free(toks);
+}
+
+static void apply_stats_json(struct fs_faberlive_state *st, const char *json)
+{
+	jsmn_parser p;
+	jsmntok_t *toks;
+	int r, i, pairs;
+	if (!json || !json[0]) return;
+	toks = (jsmntok_t *)calloc(2048, sizeof(jsmntok_t));
+	if (!toks) return;
+	jsmn_init(&p);
+	r = jsmn_parse(&p, json, strlen(json), toks, 2048);
+	if (r < 1 || toks[0].type != JSMN_OBJECT) { free(toks); return; }
+
+	i = 1;
+	for (pairs = 0; pairs < toks[0].size && i < r; pairs++)
+	{
+		int val = i + 1;
+		const jsmntok_t *sp_obj = NULL;
+		if (jsmn_eq(json, &toks[i], "player") && toks[val].type == JSMN_OBJECT)
+			sp_obj = &toks[val];
+		else if (jsmn_eq(json, &toks[i], "spartan") && toks[val].type == JSMN_OBJECT)
+			sp_obj = &toks[val];
+		if (sp_obj)
+		{
+			int obj_base = val;
+			int f = obj_base + 1, fp;
+			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			for (fp = 0; fp < toks[obj_base].size; fp++)
+			{
+				int v = f + 1;
+				if (jsmn_eq(json, &toks[f], "combined_gamerscore"))
+					st->stats.combined_gamerscore = (int)jsmn_tolong(json, &toks[v]);
+				else if (jsmn_eq(json, &toks[f], "achievement_score") && st->stats.combined_gamerscore == 0)
+					st->stats.combined_gamerscore = (int)jsmn_tolong(json, &toks[v]);
+				else if (jsmn_eq(json, &toks[f], "game_profiles") && toks[v].type == JSMN_OBJECT)
+				{
+					int g = v + 1, gp;
+					for (gp = 0; gp < toks[v].size; gp++)
+					{
+						int gv = g + 1;
+						int idx = -1;
+						if (jsmn_eq(json, &toks[g], "faberce")) idx = 0;
+						else if (jsmn_eq(json, &toks[g], "openforge")) idx = 1;
+						else if (jsmn_eq(json, &toks[g], "spv3")) idx = 2;
+						else if (jsmn_eq(json, &toks[g], "stubbs")) idx = 3;
+						if (idx >= 0 && toks[gv].type == JSMN_OBJECT)
+						{
+							int gf = gv + 1, gfp;
+							for (gfp = 0; gfp < toks[gv].size; gfp++)
+							{
+								int gfv = gf + 1;
+								if (jsmn_eq(json, &toks[gf], "gamerscore"))
+									st->stats.games[idx].gamerscore = (int)jsmn_tolong(json, &toks[gfv]);
+								gf = jsmn_skip(toks, gfv);
+							}
+						}
+						g = jsmn_skip(toks, gv);
+					}
+				}
+				f = jsmn_skip(toks, v);
+			}
+			st->stats.loaded = 1;
+			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+		}
+		i = jsmn_skip(toks, val);
+	}
+	free(toks);
+}
+
 static void apply_poll_json(struct fs_faberlive_state *st, const char *json)
 {
 	jsmn_parser p;
@@ -427,7 +646,8 @@ static void apply_poll_json(struct fs_faberlive_state *st, const char *json)
 	int r, i, pairs;
 	int online_cnt = 0;
 	struct fs_friend_entry tmp_fr[FS_MAX_FRIENDS], tmp_on[FS_MAX_FRIENDS];
-	int tmp_fr_n = 0, tmp_on_n = 0;
+	struct fs_friend_request tmp_rq[FS_MAX_REQUESTS];
+	int tmp_fr_n = 0, tmp_on_n = 0, tmp_rq_n = 0;
 	struct fs_chat_entry tmp_msg[FS_MAX_CHAT_MSGS];
 	int tmp_msg_n = 0;
 
@@ -450,6 +670,8 @@ static void apply_poll_json(struct fs_faberlive_state *st, const char *json)
 			online_cnt = (int)jsmn_tolong(json, &toks[val]);
 		else if (jsmn_eq(json, &toks[i], "friends") && toks[val].type == JSMN_ARRAY)
 			parse_friend_array(json, toks, val, tmp_fr, &tmp_fr_n, FS_MAX_FRIENDS);
+		else if (jsmn_eq(json, &toks[i], "requests") && toks[val].type == JSMN_ARRAY)
+			parse_request_array(json, toks, val, tmp_rq, &tmp_rq_n, FS_MAX_REQUESTS);
 		else if (jsmn_eq(json, &toks[i], "online_players") && toks[val].type == JSMN_ARRAY)
 			parse_friend_array(json, toks, val, tmp_on, &tmp_on_n, FS_MAX_FRIENDS);
 		else if (jsmn_eq(json, &toks[i], "messages") && toks[val].type == JSMN_ARRAY)
@@ -485,6 +707,8 @@ static void apply_poll_json(struct fs_faberlive_state *st, const char *json)
 	st->online_count = online_cnt;
 	st->friend_count = tmp_fr_n;
 	memcpy(st->friends, tmp_fr, sizeof(tmp_fr));
+	st->request_count = tmp_rq_n;
+	memcpy(st->requests, tmp_rq, sizeof(tmp_rq));
 	st->online_player_count = tmp_on_n;
 	memcpy(st->online_players, tmp_on, sizeof(tmp_on));
 	if (tmp_msg_n > 0)
@@ -516,14 +740,18 @@ static DWORD WINAPI worker_proc(LPVOID param)
 
 		if (InterlockedExchange(&st->req_heartbeat, 0))
 		{
-			char ag[32], gd[64], act[128], body[512], hdrs[1024];
-			int is_ext;
+			char ag[32], gd[64], gt[64], act[128], body[512], hdrs[1024];
+			int is_ext, pmode;
+			const char *pstr;
 			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 			json_escape(st->active_game[0] ? st->active_game : "fabersuite", ag, sizeof(ag));
 			json_escape(st->game_detail[0] ? st->game_detail : "In FaberSuite Hub", gd, sizeof(gd));
+			json_escape(st->gamertag, gt, sizeof(gt));
 			is_ext = st->is_external;
+			pmode = st->presence_mode;
 			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 
+			pstr = (pmode == FS_PRES_AWAY) ? "away" : (pmode == FS_PRES_OFFLINE ? "offline" : "online");
 			if (is_ext)
 				snprintf(act, sizeof(act), "Playing %s (External - No Stat Scoring)", gd);
 			else
@@ -532,19 +760,20 @@ static DWORD WINAPI worker_proc(LPVOID param)
 			snprintf(body, sizeof(body),
 				"{\"action\":\"heartbeat\",\"player_id\":\"%s\",\"gamertag\":\"%s\","
 				"\"friend_code\":\"%s\",\"activity\":\"%s\",\"active_game\":\"%s\","
-				"\"game_detail\":\"%s\",\"status\":\"online\"}",
-				st->player_id, st->gamertag, st->friend_code, act, ag, gd);
+				"\"game_detail\":\"%s\",\"status\":\"%s\"}",
+				st->player_id, gt, st->friend_code, act, ag, gd, pstr);
 			build_signed_social_headers(st, body, hdrs, sizeof(hdrs));
 			faberlive_http_request(st->api_base_url, "POST", "/api/social", hdrs, body, resp, resp ? 4096 : 0);
 		}
 
 		if (InterlockedExchange(&st->req_send_chat, 0))
 		{
-			char rslug[32], msg_raw[200], msg_esc[384], body[768], hdrs[1024];
+			char rslug[32], gt[64], msg_raw[200], msg_esc[384], body[768], hdrs[1024];
 			int ch;
 			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 			snprintf(rslug, sizeof(rslug), "%s", st->pending_chat_room[0] ? st->pending_chat_room : "global");
 			snprintf(msg_raw, sizeof(msg_raw), "%s", st->pending_chat_text);
+			json_escape(st->gamertag, gt, sizeof(gt));
 			st->pending_chat_text[0] = '\0';
 			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 
@@ -555,7 +784,50 @@ static DWORD WINAPI worker_proc(LPVOID param)
 				snprintf(body, sizeof(body),
 					"{\"action\":\"chat_send\",\"player_id\":\"%s\",\"gamertag\":\"%s\","
 					"\"channel\":%d,\"room\":\"%s\",\"body\":\"%s\"}",
-					st->player_id, st->gamertag, ch, rslug, msg_esc);
+					st->player_id, gt, ch, rslug, msg_esc);
+				build_signed_social_headers(st, body, hdrs, sizeof(hdrs));
+				if (faberlive_http_request(st->api_base_url, "POST", "/api/social", hdrs, body, resp, resp ? 4096 : 0))
+					InterlockedExchange(&st->req_poll, 1);
+			}
+		}
+
+		if (InterlockedExchange(&st->req_friend_add, 0))
+		{
+			char tgt[64], tgt_esc[128], gt[64], body[384], hdrs[1024];
+			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			snprintf(tgt, sizeof(tgt), "%s", st->pending_friend_target);
+			json_escape(st->gamertag, gt, sizeof(gt));
+			st->pending_friend_target[0] = '\0';
+			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+
+			if (tgt[0])
+			{
+				json_escape(tgt, tgt_esc, sizeof(tgt_esc));
+				snprintf(body, sizeof(body),
+					"{\"action\":\"friend_request\",\"player_id\":\"%s\",\"gamertag\":\"%s\",\"target\":\"%s\"}",
+					st->player_id, gt, tgt_esc);
+				build_signed_social_headers(st, body, hdrs, sizeof(hdrs));
+				if (faberlive_http_request(st->api_base_url, "POST", "/api/social", hdrs, body, resp, resp ? 4096 : 0))
+					InterlockedExchange(&st->req_poll, 1);
+			}
+		}
+
+		if (InterlockedExchange(&st->req_friend_resp, 0))
+		{
+			char fid[32], gt[64], body[320], hdrs[1024];
+			int acc;
+			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			snprintf(fid, sizeof(fid), "%s", st->pending_resp_from);
+			acc = st->pending_resp_accept;
+			json_escape(st->gamertag, gt, sizeof(gt));
+			st->pending_resp_from[0] = '\0';
+			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+
+			if (fid[0])
+			{
+				snprintf(body, sizeof(body),
+					"{\"action\":\"friend_respond\",\"player_id\":\"%s\",\"gamertag\":\"%s\",\"from_id\":\"%s\",\"accept\":%s}",
+					st->player_id, gt, fid, acc ? "true" : "false");
 				build_signed_social_headers(st, body, hdrs, sizeof(hdrs));
 				if (faberlive_http_request(st->api_base_url, "POST", "/api/social", hdrs, body, resp, resp ? 4096 : 0))
 					InterlockedExchange(&st->req_poll, 1);
@@ -574,6 +846,17 @@ static DWORD WINAPI worker_proc(LPVOID param)
 			if (resp && faberlive_http_request(st->api_base_url, "GET", q, NULL, NULL, resp, 131072))
 				apply_poll_json(st, resp);
 		}
+
+		if (InterlockedExchange(&st->req_profile_stats, 0))
+		{
+			char q[256];
+			snprintf(q, sizeof(q), "/api/social?action=profile&target_id=%s", st->player_id);
+			if (resp && faberlive_http_request(st->api_base_url, "GET", q, NULL, NULL, resp, 131072))
+				apply_profile_json(st, resp);
+			snprintf(q, sizeof(q), "/api/stats?player=%s", st->player_id);
+			if (resp && faberlive_http_request(st->api_base_url, "GET", q, NULL, NULL, resp, 131072))
+				apply_stats_json(st, resp);
+		}
 	}
 	free(resp);
 	return 0;
@@ -590,6 +873,7 @@ int fs_faberlive_init(struct fs_faberlive_state *st, const char *suite_root, con
 	snprintf(st->active_game, sizeof(st->active_game), "fabersuite");
 	snprintf(st->game_detail, sizeof(st->game_detail), "In FaberSuite Hub");
 	snprintf(st->status_banner, sizeof(st->status_banner), "FaberLive connecting...");
+	init_default_stats(st);
 	load_or_create_identity(st);
 #ifdef _WIN32
 	{
@@ -599,6 +883,7 @@ int fs_faberlive_init(struct fs_faberlive_state *st, const char *suite_root, con
 		st->worker_event = (void *)CreateEventA(NULL, FALSE, TRUE, NULL);
 		st->req_heartbeat = 1;
 		st->req_poll = 1;
+		st->req_profile_stats = 1;
 		st->worker_thread = (void *)CreateThread(NULL, 0, worker_proc, st, 0, NULL);
 	}
 #endif
@@ -661,6 +946,15 @@ void fs_faberlive_poll_async(struct fs_faberlive_state *st)
 #endif
 }
 
+void fs_faberlive_refresh_stats_async(struct fs_faberlive_state *st)
+{
+	if (!st) return;
+#ifdef _WIN32
+	InterlockedExchange(&st->req_profile_stats, 1);
+	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
+#endif
+}
+
 void fs_faberlive_send_chat(struct fs_faberlive_state *st, int room_idx, const char *text)
 {
 	if (!st || !text || !text[0]) return;
@@ -673,6 +967,60 @@ void fs_faberlive_send_chat(struct fs_faberlive_state *st, int room_idx, const c
 	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
 #else
 	(void)room_idx;
+#endif
+}
+
+void fs_faberlive_set_gamertag(struct fs_faberlive_state *st, const char *gamertag)
+{
+	if (!st || !gamertag || !gamertag[0]) return;
+#ifdef _WIN32
+	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	snprintf(st->gamertag, sizeof(st->gamertag), "%s", gamertag);
+	save_local_profile_prefs(st);
+	if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	InterlockedExchange(&st->req_heartbeat, 1);
+	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
+#endif
+}
+
+void fs_faberlive_set_status_mode(struct fs_faberlive_state *st, int mode)
+{
+	if (!st) return;
+	if (mode < FS_PRES_ONLINE || mode > FS_PRES_OFFLINE) mode = FS_PRES_ONLINE;
+#ifdef _WIN32
+	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	st->presence_mode = mode;
+	save_local_profile_prefs(st);
+	if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	InterlockedExchange(&st->req_heartbeat, 1);
+	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
+#else
+	st->presence_mode = mode;
+#endif
+}
+
+void fs_faberlive_friend_add(struct fs_faberlive_state *st, const char *target)
+{
+	if (!st || !target || !target[0]) return;
+#ifdef _WIN32
+	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	snprintf(st->pending_friend_target, sizeof(st->pending_friend_target), "%s", target);
+	if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	InterlockedExchange(&st->req_friend_add, 1);
+	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
+#endif
+}
+
+void fs_faberlive_friend_respond(struct fs_faberlive_state *st, const char *from_id, int accept)
+{
+	if (!st || !from_id || !from_id[0]) return;
+#ifdef _WIN32
+	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	snprintf(st->pending_resp_from, sizeof(st->pending_resp_from), "%s", from_id);
+	st->pending_resp_accept = accept ? 1 : 0;
+	if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	InterlockedExchange(&st->req_friend_resp, 1);
+	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
 #endif
 }
 
@@ -709,7 +1057,7 @@ int fs_faberlive_guide_open(struct fs_faberlive_state *st, SDL_Window *win, int 
 	char url[512], data_root[600];
 	if (!st) return 0;
 	snprintf(url, sizeof(url), "%s/?player=%s&suite=1", st->api_base_url, st->player_id);
-	snprintf(data_root, sizeof(data_root), "%s\\FaberLive_data", st->suite_root);
+	snprintf(data_root, sizeof(data_root), "%s\\Suite\\FaberLive_data", st->suite_root);
 	if (win32_webview_available() &&
 		win32_webview_open(win, data_root, url, x, y, w, h, 0xFFF5A623UL, 0xFF0A101CUL, 0xFF070B12UL))
 	{

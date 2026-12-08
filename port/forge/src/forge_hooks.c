@@ -2775,7 +2775,12 @@ boolean pc_menu_event_function_invoke(
 				snprintf(ho_path, sizeof(ho_path), "%s", ho_env);
 			}
 			else if (GetFileAttributesA("../../FaberSuite.exe") != INVALID_FILE_ATTRIBUTES ||
-			         GetFileAttributesA("../../FaberLive_data") != INVALID_FILE_ATTRIBUTES)
+			         GetFileAttributesA("../FaberLive_data") != INVALID_FILE_ATTRIBUTES)
+			{
+				CreateDirectoryA("../FaberLive_data", NULL);
+				snprintf(ho_path, sizeof(ho_path), "../FaberLive_data/handoff.txt");
+			}
+			else if (GetFileAttributesA("../../FaberLive_data") != INVALID_FILE_ATTRIBUTES)
 			{
 				CreateDirectoryA("../../FaberLive_data", NULL);
 				snprintf(ho_path, sizeof(ho_path), "../../FaberLive_data/handoff.txt");

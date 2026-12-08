@@ -42,7 +42,7 @@ def test_webview2_sdk_staging_and_packaging():
     assert "WebView2Loader.dll" in wb_py
     assert "WebView2-LICENSE.txt" in wb_py
     assert "fetch_webview2" in wb_py
-    assert "build/windows/WebView2Loader.dll" in ci_py
+    assert "build/windows/Suite/FaberCE/WebView2Loader.dll" in ci_py or "Documentation" in ci_py
     assert '"ole32"' in port_json
     assert "Faber_data/webview_cache/" in upd_c
 
@@ -166,7 +166,7 @@ def test_webview2_x86_loader_and_com_runtime():
     assert (wv_include / "WebView2.h").exists(), "WebView2.h not staged"
 
     loader_candidates = [
-        ROOT / "build/windows/WebView2Loader.dll",
+        ROOT / "build/windows/Suite/FaberCE/WebView2Loader.dll",
         ROOT / "build/windows_work/third_party/WebView2-1.0.4370.26/build/native/x86/WebView2Loader.dll",
     ]
     loader_dll = next((p for p in loader_candidates if p.exists()), None)

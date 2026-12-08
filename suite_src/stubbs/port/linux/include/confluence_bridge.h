@@ -8,7 +8,7 @@ port/linux/src/ platform modules and port/linux/game/confluence_modes.c.
 #ifndef __CONFLUENCE_BRIDGE_H
 #define __CONFLUENCE_BRIDGE_H
 
-#define OPENCONFLUENCE_VERSION "2.27.4"
+#define OPENCONFLUENCE_VERSION "2.28.0"
 
 #define CONFLUENCE_MODE_OPENCE 0
 #define CONFLUENCE_MODE_SPV3   1

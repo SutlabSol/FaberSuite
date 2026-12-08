@@ -488,6 +488,9 @@ static SDL_Texture *load_suite_art_asset(SDL_Renderer *ren, const char *suite_ro
 	SDL_Texture *t = NULL;
 	if (suite_root && suite_root[0])
 	{
+		snprintf(p, sizeof(p), "%s\\Suite\\FaberCE\\Faber_data\\suite_art\\%s", suite_root, filename);
+		t = load_wic_texture_file(ren, p);
+		if (t) return t;
 		snprintf(p, sizeof(p), "%s\\Faber_data\\suite_art\\%s", suite_root, filename);
 		t = load_wic_texture_file(ren, p);
 		if (t) return t;
@@ -510,9 +513,9 @@ int fs_art_init(struct fs_art_ctx *art, SDL_Renderer *renderer, const char *suit
 		"card_content_evolved.jpg",
 		"card_chupathingy.jpg"
 	};
-	char p_reg[4][600], p_bold[4][600];
-	const char *reg_cands[4];
-	const char *bold_cands[4];
+	char p_reg[6][600], p_bold[6][600];
+	const char *reg_cands[6];
+	const char *bold_cands[6];
 	int i;
 
 	if (!art || !renderer) return 0;
@@ -526,20 +529,24 @@ int fs_art_init(struct fs_art_ctx *art, SDL_Renderer *renderer, const char *suit
 	}
 #endif
 
-	snprintf(p_reg[0], sizeof(p_reg[0]), "%s\\Faber_data\\fonts\\Overpass-750.ttf", suite_root);
-	snprintf(p_reg[1], sizeof(p_reg[1]), "%s\\port\\assets\\fonts\\Overpass-750.ttf", suite_root);
-	snprintf(p_reg[2], sizeof(p_reg[2]), "%s\\Faber_data\\fonts\\OpenCE-Regular.ttf", suite_root);
-	snprintf(p_reg[3], sizeof(p_reg[3]), "C:\\Windows\\Fonts\\segoeui.ttf");
-	for (i = 0; i < 4; i++) reg_cands[i] = p_reg[i];
+	snprintf(p_reg[0], sizeof(p_reg[0]), "%s\\Suite\\FaberCE\\Faber_data\\fonts\\Overpass-750.ttf", suite_root);
+	snprintf(p_reg[1], sizeof(p_reg[1]), "%s\\Faber_data\\fonts\\Overpass-750.ttf", suite_root);
+	snprintf(p_reg[2], sizeof(p_reg[2]), "%s\\port\\assets\\fonts\\Overpass-750.ttf", suite_root);
+	snprintf(p_reg[3], sizeof(p_reg[3]), "%s\\Suite\\FaberCE\\Faber_data\\fonts\\OpenCE-Regular.ttf", suite_root);
+	snprintf(p_reg[4], sizeof(p_reg[4]), "%s\\Faber_data\\fonts\\OpenCE-Regular.ttf", suite_root);
+	snprintf(p_reg[5], sizeof(p_reg[5]), "C:\\Windows\\Fonts\\segoeui.ttf");
+	for (i = 0; i < 6; i++) reg_cands[i] = p_reg[i];
 
-	snprintf(p_bold[0], sizeof(p_bold[0]), "%s\\Faber_data\\fonts\\Overpass-900.ttf", suite_root);
-	snprintf(p_bold[1], sizeof(p_bold[1]), "%s\\port\\assets\\fonts\\Overpass-900.ttf", suite_root);
-	snprintf(p_bold[2], sizeof(p_bold[2]), "%s\\Faber_data\\fonts\\Overpass-750.ttf", suite_root);
-	snprintf(p_bold[3], sizeof(p_bold[3]), "C:\\Windows\\Fonts\\segoeuib.ttf");
-	for (i = 0; i < 4; i++) bold_cands[i] = p_bold[i];
+	snprintf(p_bold[0], sizeof(p_bold[0]), "%s\\Suite\\FaberCE\\Faber_data\\fonts\\Overpass-900.ttf", suite_root);
+	snprintf(p_bold[1], sizeof(p_bold[1]), "%s\\Faber_data\\fonts\\Overpass-900.ttf", suite_root);
+	snprintf(p_bold[2], sizeof(p_bold[2]), "%s\\port\\assets\\fonts\\Overpass-900.ttf", suite_root);
+	snprintf(p_bold[3], sizeof(p_bold[3]), "%s\\Suite\\FaberCE\\Faber_data\\fonts\\Overpass-750.ttf", suite_root);
+	snprintf(p_bold[4], sizeof(p_bold[4]), "%s\\Faber_data\\fonts\\Overpass-750.ttf", suite_root);
+	snprintf(p_bold[5], sizeof(p_bold[5]), "C:\\Windows\\Fonts\\segoeuib.ttf");
+	for (i = 0; i < 6; i++) bold_cands[i] = p_bold[i];
 
-	load_font_slot(art, FS_FONT_REGULAR, reg_cands, 4);
-	load_font_slot(art, FS_FONT_BOLD, bold_cands, 4);
+	load_font_slot(art, FS_FONT_REGULAR, reg_cands, 6);
+	load_font_slot(art, FS_FONT_BOLD, bold_cands, 6);
 
 	art->round_fill_tex = build_sdf_round_fill(renderer);
 	art->round_stroke_tex = build_sdf_round_stroke(renderer);

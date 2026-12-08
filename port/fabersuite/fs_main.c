@@ -4,12 +4,12 @@
 #include "fs_credits.h"
 #include "fs_credits_generated.h"
 #include "fs_faberlive.h"
+#include "fs_live_ui.h"
 #include "fs_art.h"
 #include "fs_setup.h"
 #include "fs_updater.h"
 
 #include <SDL3/SDL.h>
-#include <SDL3/SDL_main.h>
 
 #include <math.h>
 #include <stdio.h>
@@ -21,13 +21,36 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+
+__attribute__((constructor))
+static void fs_win32_dll_startup(void)
+{
+	char exe[600], probe[600], dll_dir[600];
+	char *slash;
+	DWORD len = GetModuleFileNameA(NULL, exe, (DWORD)sizeof(exe) - 1);
+	if (len == 0 || len >= sizeof(exe)) return;
+	exe[len] = '\0';
+	slash = strrchr(exe, '\\');
+	if (!slash) slash = strrchr(exe, '/');
+	if (!slash) return;
+	*slash = '\0';
+	snprintf(probe, sizeof(probe), "%s\\SDL3.dll", exe);
+	if (GetFileAttributesA(probe) == INVALID_FILE_ATTRIBUTES)
+	{
+		snprintf(dll_dir, sizeof(dll_dir), "%s\\Suite\\FaberCE", exe);
+		snprintf(probe, sizeof(probe), "%s\\SDL3.dll", dll_dir);
+		if (GetFileAttributesA(probe) != INVALID_FILE_ATTRIBUTES)
+			SetDllDirectoryA(dll_dir);
+	}
+}
 #endif
 
 enum fs_active_screen
 {
 	FS_SCREEN_MAIN = 0,
 	FS_SCREEN_SETUP = 1,
-	FS_SCREEN_CREDITS = 2
+	FS_SCREEN_CREDITS = 2,
+	FS_SCREEN_LIVE = 3
 };
 
 struct fs_app
@@ -50,11 +73,9 @@ struct fs_app
 	int vert_scroll;
 
 	int screen;
-	int social_open;
-	char chat_input[180];
-	int chat_cursor;
 
 	struct fs_faberlive_state live;
+	struct fs_live_ui_state live_ui;
 	struct fs_art_ctx art;
 	struct fs_setup_state setup;
 	struct fs_credits_state credits;
@@ -216,10 +237,10 @@ struct fs_chrome_metrics
 	float body_h;
 	float sw_x, sw_y, sw_w, sw_h, sw_btn_w, sw_btn_h;
 	SDL_FRect btn_live, btn_guide, btn_setup, btn_credits;
-	SDL_FRect setup_modal, credits_modal, social_drawer;
+	SDL_FRect setup_modal, credits_modal, live_modal;
 };
 
-static void compute_chrome_metrics(float w, float h, int social_open, struct fs_chrome_metrics *M)
+static void compute_chrome_metrics(float w, float h, struct fs_chrome_metrics *M)
 {
 	float s = compute_ui_scale(w, h);
 	float btn_y, btn_h, gap;
@@ -228,9 +249,8 @@ static void compute_chrome_metrics(float w, float h, int social_open, struct fs_
 	M->s = s;
 	M->top_h = floorf(68.0f * s);
 	M->bot_h = floorf(36.0f * s);
-	M->social_w = floorf(392.0f * s);
-	if (M->social_w > w * 0.34f) M->social_w = floorf(w * 0.34f);
-	M->body_w = social_open ? (w - M->social_w) : w;
+	M->social_w = 0.0f;
+	M->body_w = w;
 	M->body_h = h - M->top_h - M->bot_h;
 
 	/* Center segmented layout switcher */
@@ -286,10 +306,10 @@ static void compute_chrome_metrics(float w, float h, int social_open, struct fs_
 		M->credits_modal.w = w - floorf(144.0f * s);
 		M->credits_modal.h = M->body_h - floorf(36.0f * s);
 
-		M->social_drawer.x = w - M->social_w + floorf(4.0f * s);
-		M->social_drawer.y = M->top_h + floorf(8.0f * s);
-		M->social_drawer.w = M->social_w - floorf(12.0f * s);
-		M->social_drawer.h = M->body_h - floorf(16.0f * s);
+		M->live_modal.x = floorf(34.0f * s);
+		M->live_modal.y = M->top_h + floorf(12.0f * s);
+		M->live_modal.w = w - floorf(68.0f * s);
+		M->live_modal.h = M->body_h - floorf(24.0f * s);
 	}
 }
 
@@ -609,92 +629,6 @@ static void render_main_horizontal(struct fs_app *app, float ax, float ay, float
 	render_hidden_editions_pill(app, ax, ay, aw, ah, s);
 }
 
-static void render_social_drawer(struct fs_app *app, float x, float y, float w, float h, float s)
-{
-	int i;
-	float pad = 14.0f * s;
-	float room_y = y + 66.0f * s;
-	float friends_y = y + 162.0f * s;
-	float roster_h = 146.0f * s;
-	float chat_y = friends_y + roster_h + 10.0f * s;
-	float input_y = y + h - 46.0f * s;
-	float send_w = 60.0f * s;
-	float box_h = 32.0f * s;
-	char head[96];
-
-	fs_art_draw_glass_panel(&app->art, x, y, w, h, 14.0f * s, 9, 13, 24, 244, 56, 189, 248, 205, 1);
-	snprintf(head, sizeof(head), "FABERLIVE  |  %s", app->live.friend_code);
-	fs_art_draw_text(&app->art, FS_FONT_BOLD, head, x + pad, y + 12.0f * s, sc_px(16.0f, s), 245, 166, 35, 255, w - 60.0f * s);
-	fs_art_draw_text(&app->art, FS_FONT_REGULAR, app->live.status_banner, x + pad, y + 36.0f * s, sc_px(12.0f, s), 148, 163, 184, 255, w - pad * 2.0f);
-
-	/* Multi-room selector pills (3x3 grid) */
-	for (i = 0; i < FS_ROOM_COUNT; i++)
-	{
-		const struct fs_chat_room_desc *rm = fs_faberlive_room_get(i);
-		int col = i % 3, row = i / 3;
-		float gap = 6.0f * s;
-		float pw = (w - pad * 2.0f - gap * 2.0f) / 3.0f;
-		float px = x + pad + (float)col * (pw + gap);
-		float py = room_y + (float)row * (28.0f * s);
-		fs_art_pill_button(&app->art, px, py, pw, 24.0f * s, rm->label,
-			pt_in(app->mx, app->my, px, py, pw, 24.0f * s),
-			i == app->live.selected_room, 56, 189, 248, sc_px(11.0f, s));
-	}
-
-	/* Online Roster with [GAME] badges */
-	fs_art_draw_glass_panel(&app->art, x + pad, friends_y, w - pad * 2.0f, roster_h, 10.0f * s, 13, 19, 32, 230, 48, 66, 94, 180, 0);
-	fs_art_draw_text(&app->art, FS_FONT_BOLD, "ONLINE SPARTANS", x + pad + 10.0f * s, friends_y + 8.0f * s, sc_px(12.0f, s), 56, 189, 248, 255, w - pad * 2.0f - 20.0f * s);
-	if (app->live.online_player_count == 0)
-	{
-		char self_line[128];
-		snprintf(self_line, sizeof(self_line), "%s  [FABERSUITE]  %s", app->live.gamertag, app->live.game_detail);
-		fs_art_draw_text(&app->art, FS_FONT_REGULAR, self_line, x + pad + 10.0f * s, friends_y + 32.0f * s, sc_px(12.0f, s), 226, 234, 244, 255, w - pad * 2.0f - 20.0f * s);
-	}
-	else
-	{
-		int shown = app->live.online_player_count > 5 ? 5 : app->live.online_player_count;
-		for (i = 0; i < shown; i++)
-		{
-			const struct fs_friend_entry *fe = &app->live.online_players[i];
-			char row_txt[140];
-			snprintf(row_txt, sizeof(row_txt), "[%s] %s - %s",
-				fe->active_game[0] ? fe->active_game : "faberce", fe->gamertag, fe->activity);
-			fs_art_draw_text(&app->art, FS_FONT_REGULAR, row_txt, x + pad + 10.0f * s, friends_y + 30.0f * s + (float)i * (21.0f * s), sc_px(12.0f, s), 226, 234, 244, 255, w - pad * 2.0f - 20.0f * s);
-		}
-	}
-
-	/* Room chat log */
-	fs_art_draw_glass_panel(&app->art, x + pad, chat_y, w - pad * 2.0f, input_y - chat_y - 10.0f * s, 10.0f * s, 13, 19, 32, 230, 48, 66, 94, 180, 0);
-	{
-		const struct fs_chat_room_desc *rm = fs_faberlive_room_get(app->live.selected_room);
-		char hdr[80];
-		float y_off = 32.0f * s;
-		float line_step = 20.0f * s;
-		int max_rows = (int)((input_y - chat_y - 50.0f * s) / line_step);
-		int start = (max_rows > 0 && app->live.message_count > max_rows) ? app->live.message_count - max_rows : 0;
-		snprintf(hdr, sizeof(hdr), "ROOM %s", rm->label);
-		fs_art_draw_text(&app->art, FS_FONT_BOLD, hdr, x + pad + 10.0f * s, chat_y + 8.0f * s, sc_px(12.0f, s), 245, 166, 35, 255, w - pad * 2.0f - 20.0f * s);
-		if (app->live.message_count == 0)
-			fs_art_draw_text(&app->art, FS_FONT_REGULAR, "No messages in this room yet. Type below to send!", x + pad + 10.0f * s, chat_y + 34.0f * s, sc_px(12.0f, s), 148, 163, 184, 255, w - pad * 2.0f - 20.0f * s);
-		for (i = start; i < app->live.message_count; i++)
-		{
-			char line[260];
-			snprintf(line, sizeof(line), "%s: %s", app->live.messages[i].sender_name, app->live.messages[i].body);
-			fs_art_draw_text(&app->art, FS_FONT_REGULAR, line, x + pad + 10.0f * s, chat_y + y_off, sc_px(12.0f, s), 230, 236, 246, 255, w - pad * 2.0f - 20.0f * s);
-			y_off += line_step;
-		}
-	}
-
-	/* Input box */
-	fs_art_draw_glass_panel(&app->art, x + pad, input_y, w - pad * 2.0f - send_w - 6.0f * s, box_h, 8.0f * s, 16, 23, 36, 245, 56, 189, 248, 180, 0);
-	fs_art_draw_text(&app->art, FS_FONT_REGULAR,
-		app->chat_input[0] ? app->chat_input : "Type chat message (Enter)...",
-		x + pad + 10.0f * s, input_y + 7.0f * s, sc_px(13.0f, s),
-		app->chat_input[0] ? 242 : 120, app->chat_input[0] ? 248 : 136, app->chat_input[0] ? 255 : 158, 255, w - pad * 2.0f - send_w - 24.0f * s);
-	fs_art_button(&app->art, x + w - pad - send_w, input_y, send_w, box_h, "SEND",
-		pt_in(app->mx, app->my, x + w - pad - send_w, input_y, send_w, box_h), 1, 245, 166, 35, sc_px(12.0f, s));
-}
-
 static void render_credits_modal(struct fs_app *app, float x, float y, float w, float h, float s)
 {
 	int tcount = fs_credits_tab_count();
@@ -759,7 +693,7 @@ static void render_frame(struct fs_app *app)
 	struct fs_chrome_metrics M;
 	char maps_hint[640];
 
-	compute_chrome_metrics(w, h, app->social_open, &M);
+	compute_chrome_metrics(w, h, &M);
 	fs_art_begin_frame(&app->art);
 	SDL_SetRenderDrawColor(app->renderer, 6, 10, 18, 255);
 	SDL_RenderClear(app->renderer);
@@ -810,7 +744,7 @@ static void render_frame(struct fs_app *app)
 		int apx = sc_px(11.0f, M.s);
 		snprintf(live_lbl, sizeof(live_lbl), "[F10] LIVE (%d)", app->live.online_count);
 		fs_art_pill_button(&app->art, M.btn_live.x, M.btn_live.y, M.btn_live.w, M.btn_live.h, live_lbl,
-			pt_in(app->mx, app->my, M.btn_live.x, M.btn_live.y, M.btn_live.w, M.btn_live.h), app->social_open, 56, 189, 248, apx);
+			pt_in(app->mx, app->my, M.btn_live.x, M.btn_live.y, M.btn_live.w, M.btn_live.h), app->screen == FS_SCREEN_LIVE, 56, 189, 248, apx);
 		fs_art_pill_button(&app->art, M.btn_guide.x, M.btn_guide.y, M.btn_guide.w, M.btn_guide.h, "[F1] GUIDE",
 			pt_in(app->mx, app->my, M.btn_guide.x, M.btn_guide.y, M.btn_guide.w, M.btn_guide.h), fs_faberlive_guide_is_open(), 245, 166, 35, apx);
 		fs_art_pill_button(&app->art, M.btn_setup.x, M.btn_setup.y, M.btn_setup.w, M.btn_setup.h, "CONTENT SETUP",
@@ -828,8 +762,12 @@ static void render_frame(struct fs_app *app)
 		render_main_grid(app, 0.0f, M.top_h, M.body_w, M.body_h, M.s);
 
 	/* Drawers & Modals */
-	if (app->social_open)
-		render_social_drawer(app, M.social_drawer.x, M.social_drawer.y, M.social_drawer.w, M.social_drawer.h, M.s);
+	if (app->screen == FS_SCREEN_LIVE)
+	{
+		fs_art_fill_rect(app->renderer, 0.0f, M.top_h, w, M.body_h, 4, 7, 14, 178);
+		fs_live_ui_render(&app->art, &app->live_ui, &app->live, &app->cfg, app->rt, &app->setup,
+			M.live_modal.x, M.live_modal.y, M.live_modal.w, M.live_modal.h, app->mx, app->my);
+	}
 	if (app->screen == FS_SCREEN_SETUP)
 	{
 		fs_art_fill_rect(app->renderer, 0.0f, M.top_h, w, M.body_h, 4, 7, 14, 165);
@@ -869,7 +807,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 	struct fs_chrome_metrics M;
 	int i;
 
-	compute_chrome_metrics(w, h, app->social_open, &M);
+	compute_chrome_metrics(w, h, &M);
 	app->mx = mx;
 	app->my = my;
 
@@ -889,9 +827,17 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 		}
 		if (pt_in(mx, my, M.btn_live.x, M.btn_live.y, M.btn_live.w, M.btn_live.h))
 		{
-			app->social_open = !app->social_open;
-			if (app->social_open) SDL_StartTextInput(app->window);
-			else SDL_StopTextInput(app->window);
+			app->screen = (app->screen == FS_SCREEN_LIVE) ? FS_SCREEN_MAIN : FS_SCREEN_LIVE;
+			if (app->screen == FS_SCREEN_LIVE)
+			{
+				SDL_StartTextInput(app->window);
+				fs_faberlive_poll_async(&app->live);
+				fs_faberlive_refresh_stats_async(&app->live);
+			}
+			else
+			{
+				SDL_StopTextInput(app->window);
+			}
 			return;
 		}
 		if (pt_in(mx, my, M.btn_guide.x, M.btn_guide.y, M.btn_guide.w, M.btn_guide.h))
@@ -979,28 +925,53 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 		return;
 	}
 
-	if (app->social_open && mx >= M.social_drawer.x)
+	if (app->screen == FS_SCREEN_LIVE)
 	{
-		float sx = M.social_drawer.x, sy = M.social_drawer.y, sw = M.social_drawer.w, sh = M.social_drawer.h;
-		float pad = 14.0f * M.s, room_y = sy + 66.0f * M.s, input_y = sy + sh - 46.0f * M.s;
-		float send_w = 60.0f * M.s, box_h = 32.0f * M.s;
-		for (i = 0; i < FS_ROOM_COUNT; i++)
+		float lx = M.live_modal.x, ly = M.live_modal.y, lw = M.live_modal.w, lh = M.live_modal.h;
+		int ed_out = -1;
+		char toast_msg[192] = "";
+		int act;
+		if (!pt_in(mx, my, lx, ly, lw, lh))
 		{
-			int col = i % 3, row = i / 3;
-			float gap = 6.0f * M.s;
-			float pw = (sw - pad * 2.0f - gap * 2.0f) / 3.0f;
-			if (pt_in(mx, my, sx + pad + (float)col * (pw + gap), room_y + (float)row * (28.0f * M.s), pw, 24.0f * M.s))
+			app->screen = FS_SCREEN_MAIN;
+			SDL_StopTextInput(app->window);
+			return;
+		}
+		act = fs_live_ui_handle_click(&app->live_ui, &app->live, &app->cfg, app->rt,
+			mx, my, lx, ly, lw, lh, &ed_out, toast_msg, sizeof(toast_msg));
+		if (act == FS_LIVE_ACT_CLOSE)
+		{
+			app->screen = FS_SCREEN_MAIN;
+			SDL_StopTextInput(app->window);
+		}
+		else if (act == FS_LIVE_ACT_OPEN_GUIDE)
+		{
+			int gw = (int)(80.0f * M.s), gh = (int)(M.top_h + 6.0f * M.s);
+			fs_faberlive_guide_open(&app->live, app->window, gw, gh, app->win_w - gw * 2, app->win_h - gh - (int)(44.0f * M.s));
+		}
+		else if (act == FS_LIVE_ACT_OPEN_SETUP)
+		{
+			app->screen = FS_SCREEN_SETUP;
+			SDL_StopTextInput(app->window);
+			fs_setup_refresh_counts(&app->setup, app->suite_root, &app->cfg);
+		}
+		else if (act == FS_LIVE_ACT_LAUNCH_EDITION && ed_out >= 0)
+		{
+			int vis_p;
+			app->screen = FS_SCREEN_MAIN;
+			SDL_StopTextInput(app->window);
+			for (vis_p = 0; vis_p < app->vis_count; vis_p++)
 			{
-				app->live.selected_room = i;
-				fs_faberlive_poll_async(&app->live);
-				return;
+				if (app->vis_indices[vis_p] == ed_out)
+				{
+					launch_edition_index(app, vis_p);
+					return;
+				}
 			}
 		}
-		if (pt_in(mx, my, sx + sw - pad - send_w, input_y, send_w, box_h) && app->chat_input[0])
+		else if (act == FS_LIVE_ACT_TOAST && toast_msg[0])
 		{
-			fs_faberlive_send_chat(&app->live, app->live.selected_room, app->chat_input);
-			app->chat_input[0] = '\0';
-			app->chat_cursor = 0;
+			show_toast(app, toast_msg);
 		}
 		return;
 	}
@@ -1074,7 +1045,7 @@ int main(int argc, char **argv)
 {
 	struct fs_app *app;
 	const char *dump_path = NULL;
-	int cli_layout = -1, cli_screen = -1, cli_show_all = 0, cli_open_social = 0;
+	int cli_layout = -1, cli_screen = -1, cli_show_all = 0, cli_open_social = 0, cli_live_blade = 0;
 	int init_w = 1280, init_h = 720;
 	int i, running = 1;
 	SDL_Event ev;
@@ -1121,6 +1092,11 @@ int main(int argc, char **argv)
 		}
 		else if (strcmp(argv[i], "--show-all") == 0) cli_show_all = 1;
 		else if (strcmp(argv[i], "--open-social") == 0) cli_open_social = 1;
+		else if (strcmp(argv[i], "--live-blade") == 0 && i + 1 < argc)
+		{
+			cli_open_social = 1;
+			cli_live_blade = atoi(argv[++i]);
+		}
 	}
 
 	if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD))
@@ -1132,14 +1108,26 @@ int main(int argc, char **argv)
 	app->win_h = init_h;
 
 	resolve_suite_root(app->suite_root, sizeof(app->suite_root));
-	snprintf(app->toml_path, sizeof(app->toml_path), "%s\\fabersuite.toml", app->suite_root);
+	snprintf(app->toml_path, sizeof(app->toml_path), "%s\\Suite\\fabersuite.toml", app->suite_root);
 	fs_config_set_defaults(&app->cfg);
-	fs_config_load(&app->cfg, app->toml_path);
+	if (!fs_config_load(&app->cfg, app->toml_path))
+	{
+		char leg_toml[600];
+		snprintf(leg_toml, sizeof(leg_toml), "%s\\fabersuite.toml", app->suite_root);
+		if (fs_config_load(&app->cfg, leg_toml))
+			fs_config_save(&app->cfg, app->toml_path);
+	}
 	fs_credits_init(&app->credits);
+	fs_live_ui_init(&app->live_ui);
 
 	if (cli_layout >= 0) app->cfg.layout = cli_layout;
 	if (cli_screen >= 0) app->screen = cli_screen;
-	if (cli_open_social) app->social_open = 1;
+	if (cli_open_social)
+	{
+		app->screen = FS_SCREEN_LIVE;
+		if (cli_live_blade >= 0 && cli_live_blade < FS_LIVE_BLADE_COUNT)
+			app->live_ui.active_blade = cli_live_blade;
+	}
 	if (cli_show_all)
 	{
 		app->cfg.show_openforge = 1;
@@ -1182,6 +1170,13 @@ int main(int argc, char **argv)
 		snprintf(app->live.gamertag, sizeof(app->live.gamertag), "Spartan-CDEF");
 		snprintf(app->live.game_detail, sizeof(app->live.game_detail), "In FaberSuite Hub");
 		snprintf(app->live.status_banner, sizeof(app->live.status_banner), "FaberLive preview (offline)");
+		snprintf(app->live.ed25519_pubkey, sizeof(app->live.ed25519_pubkey), "ed25519:offline_preview");
+		app->live.stats.mcc_tour = 1;
+		app->live.stats.mcc_rank = 1;
+		snprintf(app->live.stats.games[0].game_id, sizeof(app->live.stats.games[0].game_id), "faberce");
+		snprintf(app->live.stats.games[1].game_id, sizeof(app->live.stats.games[1].game_id), "openforge");
+		snprintf(app->live.stats.games[2].game_id, sizeof(app->live.stats.games[2].game_id), "spv3");
+		snprintf(app->live.stats.games[3].game_id, sizeof(app->live.stats.games[3].game_id), "stubbs");
 	}
 
 	if (dump_path)
@@ -1258,12 +1253,9 @@ int main(int argc, char **argv)
 					if (app->selected_vis >= app->vis_count) app->selected_vis = app->vis_count - 1;
 				}
 			}
-			else if (ev.type == SDL_EVENT_TEXT_INPUT && app->social_open && app->screen == FS_SCREEN_MAIN)
+			else if (ev.type == SDL_EVENT_TEXT_INPUT && app->screen == FS_SCREEN_LIVE)
 			{
-				const char *t = ev.text.text;
-				while (*t && app->chat_cursor + 1 < (int)sizeof(app->chat_input))
-					app->chat_input[app->chat_cursor++] = *t++;
-				app->chat_input[app->chat_cursor] = '\0';
+				fs_live_ui_handle_text_input(&app->live_ui, ev.text.text);
 			}
 			else if (ev.type == SDL_EVENT_KEY_DOWN)
 			{
@@ -1271,13 +1263,17 @@ int main(int argc, char **argv)
 				if (k == SDLK_ESCAPE)
 				{
 					if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
-					else if (app->screen != FS_SCREEN_MAIN) app->screen = FS_SCREEN_MAIN;
-					else if (app->social_open) { app->social_open = 0; SDL_StopTextInput(app->window); }
+					else if (app->screen != FS_SCREEN_MAIN) { app->screen = FS_SCREEN_MAIN; SDL_StopTextInput(app->window); }
 				}
 				else if (k == SDLK_F10)
 				{
-					app->social_open = !app->social_open;
-					if (app->social_open) SDL_StartTextInput(app->window);
+					app->screen = (app->screen == FS_SCREEN_LIVE) ? FS_SCREEN_MAIN : FS_SCREEN_LIVE;
+					if (app->screen == FS_SCREEN_LIVE)
+					{
+						SDL_StartTextInput(app->window);
+						fs_faberlive_poll_async(&app->live);
+						fs_faberlive_refresh_stats_async(&app->live);
+					}
 					else SDL_StopTextInput(app->window);
 				}
 				else if (k == SDLK_F1)
@@ -1290,21 +1286,26 @@ int main(int argc, char **argv)
 					app->cfg.layout = (app->cfg.layout + 1) % 3;
 					fs_config_save(&app->cfg, app->toml_path);
 				}
-				else if (k == SDLK_BACKSPACE && app->social_open && app->chat_cursor > 0)
+				else if (k == SDLK_BACKSPACE && app->screen == FS_SCREEN_LIVE)
 				{
-					app->chat_input[--app->chat_cursor] = '\0';
+					fs_live_ui_handle_backspace(&app->live_ui);
 				}
-				else if ((k == SDLK_RETURN || k == SDLK_KP_ENTER))
+				else if (k == SDLK_RETURN || k == SDLK_KP_ENTER)
 				{
-					if (app->social_open && app->chat_input[0])
-					{
-						fs_faberlive_send_chat(&app->live, app->live.selected_room, app->chat_input);
-						app->chat_input[0] = '\0';
-						app->chat_cursor = 0;
-					}
+					if (app->screen == FS_SCREEN_LIVE)
+						fs_live_ui_handle_return(&app->live_ui, &app->live);
 					else if (app->screen == FS_SCREEN_MAIN)
-					{
 						launch_edition_index(app, app->selected_vis);
+				}
+				else if (app->screen == FS_SCREEN_LIVE)
+				{
+					if (k == SDLK_LEFT || (!fs_live_ui_text_active(&app->live_ui) && k == SDLK_Q))
+					{
+						if (app->live_ui.active_blade > 0) app->live_ui.active_blade--;
+					}
+					else if (k == SDLK_RIGHT || (!fs_live_ui_text_active(&app->live_ui) && k == SDLK_E))
+					{
+						if (app->live_ui.active_blade + 1 < FS_LIVE_BLADE_COUNT) app->live_ui.active_blade++;
 					}
 				}
 				else if ((k == SDLK_LEFT || k == SDLK_UP) && app->screen == FS_SCREEN_MAIN)

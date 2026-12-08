@@ -27,7 +27,7 @@ void fs_config_set_defaults(struct fs_config *cfg)
 	cfg->auto_check_updates = 1;
 	cfg->show_presence = 1;
 	snprintf(cfg->maps_dir, sizeof(cfg->maps_dir), "GAME MAPS");
-	snprintf(cfg->shared_forge_dir, sizeof(cfg->shared_forge_dir), "SharedForge");
+	snprintf(cfg->shared_forge_dir, sizeof(cfg->shared_forge_dir), "Suite\\SharedForge");
 	snprintf(cfg->api_base_url, sizeof(cfg->api_base_url), "https://halostats.cc");
 }
 
@@ -143,6 +143,26 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 			GetFileAttributesA(gm_dir) != INVALID_FILE_ATTRIBUTES)
 		{
 			snprintf(cfg->maps_dir, sizeof(cfg->maps_dir), "GAME MAPS");
+		}
+	}
+	if (_stricmp(cfg->shared_forge_dir, "SharedForge") == 0)
+	{
+		char base_dir[600], leg_sf[600], suite_sf[600], *sl, *sl2;
+		snprintf(base_dir, sizeof(base_dir), "%s", toml_path);
+		sl = strrchr(base_dir, '\\');
+		if (!sl) sl = strrchr(base_dir, '/');
+		if (sl) *sl = '\0';
+		else snprintf(base_dir, sizeof(base_dir), ".");
+		sl2 = strrchr(base_dir, '\\');
+		if (!sl2) sl2 = strrchr(base_dir, '/');
+		if (sl2 && _stricmp(sl2 + 1, "Suite") == 0)
+			*sl2 = '\0';
+		snprintf(leg_sf, sizeof(leg_sf), "%s\\SharedForge", base_dir);
+		snprintf(suite_sf, sizeof(suite_sf), "%s\\Suite\\SharedForge", base_dir);
+		if (GetFileAttributesA(leg_sf) == INVALID_FILE_ATTRIBUTES &&
+			GetFileAttributesA(suite_sf) != INVALID_FILE_ATTRIBUTES)
+		{
+			snprintf(cfg->shared_forge_dir, sizeof(cfg->shared_forge_dir), "Suite\\SharedForge");
 		}
 	}
 #endif

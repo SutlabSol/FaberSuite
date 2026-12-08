@@ -621,8 +621,14 @@ static void resolve_shared_identity_path(char *out_path, size_t out_sz)
 		return;
 	}
 #ifdef _WIN32
-	if (GetFileAttributesA("../../FaberLive_data") != 0xFFFFFFFFUL ||
+	if (GetFileAttributesA("../FaberLive_data") != 0xFFFFFFFFUL ||
 		GetFileAttributesA("../../FaberSuite.exe") != 0xFFFFFFFFUL)
+	{
+		CreateDirectoryA("../FaberLive_data", NULL);
+		snprintf(out_path, out_sz, "../FaberLive_data/device_identity.txt");
+		return;
+	}
+	if (GetFileAttributesA("../../FaberLive_data") != 0xFFFFFFFFUL)
 	{
 		CreateDirectoryA("../../FaberLive_data", NULL);
 		snprintf(out_path, out_sz, "../../FaberLive_data/device_identity.txt");

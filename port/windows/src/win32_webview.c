@@ -172,6 +172,11 @@ static int ensure_loader(void)
 			slash[1] = '\0';
 			snprintf(dll_path, sizeof(dll_path), "%sWebView2Loader.dll", mod_path);
 			s_loader_mod = LoadLibraryA(dll_path);
+			if (!s_loader_mod)
+			{
+				snprintf(dll_path, sizeof(dll_path), "%sSuite\\FaberCE\\WebView2Loader.dll", mod_path);
+				s_loader_mod = LoadLibraryA(dll_path);
+			}
 		}
 	}
 	if (!s_loader_mod)

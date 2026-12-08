@@ -1,6 +1,6 @@
 <div align="center">
 
-# FaberSuite (FaberCE + OpenForge Studio + Stubbs + FaberLive) — v2.27.4
+# FaberSuite (FaberCE + OpenForge Studio + Stubbs + FaberLive) — v2.28.0
 
 **A unified, zero-duplication multi-edition Launchpad, Map Studio, Forge, Firefight, and Community Network built over [OpenCE](https://github.com/OpenCommunityEdition/OpenCE) (Halo: Combat Evolved Decompilation Port).**
 
@@ -22,7 +22,7 @@
 
 ## Expanding on OpenCE & Continued Compatibility
 
-**FaberSuite (`v2.27.4`)** brings **`FaberSuite.exe`** (thin SDL3 + WebView2 launchpad & process supervisor), **`FaberCE.exe`**, **`OpenForge.exe`** (Campaign & `.ofpack` Map Studio), **`Stubbs.exe`** (Confluence engine mode), and **FaberLive (`halostats.cc`)** together under one monorepo while keeping every runtime edition isolated:
+**FaberSuite (`v2.28.0`)** brings **`FaberSuite.exe`** (thin SDL3 + WebView2 launchpad & process supervisor), **`FaberCE.exe`**, **`OpenForge.exe`** (Campaign & `.ofpack` Map Studio), **`Stubbs.exe`** (Confluence engine mode), and **FaberLive (`halostats.cc`)** together under one monorepo while keeping every runtime edition isolated:
 
 - **Single Shared `GAME MAPS/` Folder & Zero-Copy Migration:** All editions — including optional external installs (`External/OpenCE/`, `External/ContentEvolved/`, `External/ChupathingyCE/`) — read map files from the single shared `GAME MAPS/` root (`maps`, `custom_maps`, `mcc_maps`, `stubbs_maps`, `yelo_maps`, `spv3_maps`) without duplicating `.map` / `.yelo` files on disk.
 - **3 Live-Switchable Front Layouts & Toggleable Visibility:** Switch between **Grid** (default 2-card Showcase: `Original Xbox` & `FaberCE`), **Vertical Scroll**, and **Horizontal Carousel** (`fabersuite.toml`). Optional suite editions and external clients stay hidden until enabled or installed in **Content Setup**.
@@ -178,13 +178,14 @@ python tools/ci_build.py fabersuite release --zip
 ```
 *(Run `python configure.py` without `--release --portable` for debug/dev builds.)*
 
-This builds a clean, deduplicated runtime tree in `build/windows/` (with all compiler intermediates isolated in `build/windows_work/`):
-- `build/windows/FaberSuite.exe`, `SDL3.dll`, `WebView2Loader.dll`, `brokers.txt`, `masters.txt`, and license notices
-- `build/windows/Faber_data/{fonts,suite_art}` — Hub UI fonts & 16:9 key art
-- `build/windows/Suite/FaberCE/` (`FaberCE.exe`, `Faber_data/`, `Launch_UI_Studio.bat`, `talking-timer.bin`)
+This builds a spotless, deduplicated runtime tree in `build/windows/` (with all compiler intermediates isolated in `build/windows_work/`):
+- `build/windows/FaberSuite.exe` — Single clean executable at the root (delay-loads DLLs and assets from `Suite/FaberCE/`)
+- `build/windows/Documentation/` — All READMEs, licenses, notices, `init.txt.example`, and `gametypes/`
+- `build/windows/GAME MAPS/` & `build/windows/External/`
+- `build/windows/Suite/FaberCE/` (`FaberCE.exe`, `SDL3.dll`, `WebView2Loader.dll`, `Faber_data/{fonts,suite_art,ui,...}`, `Launch_UI_Studio.bat`, `talking-timer.bin`)
 - `build/windows/Suite/OpenForge/` (`OpenForge.exe`, `OpenForge/`)
 - `build/windows/Suite/Stubbs/` (`Stubbs.exe`)
-- `build/windows/GAME MAPS/` & `build/windows/SharedForge/packs/`
+- `build/windows/Suite/SharedForge/packs/` & `build/windows/Suite/FaberLive_data/`
 
 ### UI & HUD Theme Customization, Live UI Forge `[F7]`, and Companion Studio
 - **Theme Packs (`Faber_data/themes/<id>/`)**: Customize all 88+ menus (`menus/` + `<override>` patches), HUD elements (`hud/hud_layout.xml` & `hud/images/*.png`), overlays (`overlays/overlays.xml`), Social/Firefight icons (`social/*.png`), Forge 3D overlay (`forge/forge_ui.xml`), fonts (`fonts/fonts.json` + `.ttf`), and cursor (`cursor/menu_cursor.png`), with `theme.toml` inheritance and `Settings -> UI` switching.

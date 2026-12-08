@@ -743,7 +743,7 @@ int fs_launch_and_supervise(
 	char handoff_path[600];
 
 	if (err_buf && err_sz) err_buf[0] = '\0';
-	snprintf(handoff_path, sizeof(handoff_path), "%s\\FaberLive_data\\handoff.txt", suite_root);
+	snprintf(handoff_path, sizeof(handoff_path), "%s\\Suite\\FaberLive_data\\handoff.txt", suite_root);
 	remove(handoff_path);
 
 	while (cur_idx >= 0 && cur_idx < FS_EDITION_COUNT)
@@ -771,8 +771,8 @@ int fs_launch_and_supervise(
 		}
 
 		resolve_effective_maps_root(suite_root, cfg, maps_abs, sizeof(maps_abs));
-		join_suite_path(suite_root, (cfg && cfg->shared_forge_dir[0]) ? cfg->shared_forge_dir : "SharedForge", shared_abs, sizeof(shared_abs));
-		snprintf(id_abs, sizeof(id_abs), "%s\\FaberLive_data\\device_identity.txt", suite_root);
+		join_suite_path(suite_root, (cfg && cfg->shared_forge_dir[0]) ? cfg->shared_forge_dir : "Suite\\SharedForge", shared_abs, sizeof(shared_abs));
+		snprintf(id_abs, sizeof(id_abs), "%s\\Suite\\FaberLive_data\\device_identity.txt", suite_root);
 		snprintf(logs_dir, sizeof(logs_dir), "%s\\logs", dir);
 		snprintf(cache_dir, sizeof(cache_dir), "%s\\cache", dir);
 		ensure_dirs_recursive(maps_abs, 0);

@@ -1,0 +1,80 @@
+#ifndef FS_LIVE_UI_H
+#define FS_LIVE_UI_H
+
+#include "fs_art.h"
+#include "fs_config.h"
+#include "fs_editions.h"
+#include "fs_faberlive.h"
+#include "fs_setup.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define FS_LIVE_BLADE_COUNT 5
+
+enum fs_live_blade
+{
+	FS_LIVE_BLADE_PROFILE = 0,
+	FS_LIVE_BLADE_FRIENDS = 1,
+	FS_LIVE_BLADE_GAMES   = 2,
+	FS_LIVE_BLADE_STATS   = 3,
+	FS_LIVE_BLADE_CHAT    = 4
+};
+
+enum fs_live_ui_action
+{
+	FS_LIVE_ACT_NONE = 0,
+	FS_LIVE_ACT_CLOSE = 1,
+	FS_LIVE_ACT_OPEN_GUIDE = 2,
+	FS_LIVE_ACT_OPEN_SETUP = 3,
+	FS_LIVE_ACT_LAUNCH_EDITION = 4,
+	FS_LIVE_ACT_TOAST = 5
+};
+
+struct fs_live_ui_state
+{
+	int active_blade;
+	int editing_tag;
+	char tag_input[40];
+	int tag_cursor;
+	int friend_input_focus;
+	char friend_input[64];
+	int friend_cursor;
+	char chat_input[180];
+	int chat_cursor;
+};
+
+void fs_live_ui_init(struct fs_live_ui_state *ui);
+
+void fs_live_ui_render(
+	struct fs_art_ctx *art,
+	const struct fs_live_ui_state *ui,
+	const struct fs_faberlive_state *live,
+	const struct fs_config *cfg,
+	const struct fs_edition_runtime rt[FS_EDITION_COUNT],
+	const struct fs_setup_state *setup,
+	float x, float y, float w, float h,
+	float mx, float my);
+
+int fs_live_ui_handle_click(
+	struct fs_live_ui_state *ui,
+	struct fs_faberlive_state *live,
+	const struct fs_config *cfg,
+	const struct fs_edition_runtime rt[FS_EDITION_COUNT],
+	float mx, float my,
+	float x, float y, float w, float h,
+	int *out_edition_idx,
+	char *out_toast,
+	size_t toast_sz);
+
+int fs_live_ui_text_active(const struct fs_live_ui_state *ui);
+void fs_live_ui_handle_text_input(struct fs_live_ui_state *ui, const char *text);
+void fs_live_ui_handle_backspace(struct fs_live_ui_state *ui);
+int fs_live_ui_handle_return(struct fs_live_ui_state *ui, struct fs_faberlive_state *live);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* FS_LIVE_UI_H */

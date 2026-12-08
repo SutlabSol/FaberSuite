@@ -799,18 +799,25 @@ def test_windows_release_packaging_and_legacy_cleanup():
     fce_dir = pkg_dir / "Suite/FaberCE"
     assert (pkg_dir / "FaberSuite.exe").is_file()
     assert not (pkg_dir / "FaberCE.exe").exists()
+    assert not (pkg_dir / "Faber_data").exists()
+    assert not (pkg_dir / "SharedForge").exists()
+    assert not (pkg_dir / "SDL3.dll").exists()
     assert (fce_dir / "FaberCE.exe").is_file()
     assert (fce_dir / "SDL3.dll").is_file()
     assert (fce_dir / "Faber_data").is_dir()
+    assert not (fce_dir / "LICENSE.txt").exists()
+    assert (pkg_dir / "Suite/SharedForge/packs").is_dir()
     assert not (pkg_dir / "OpenCE Forge").exists()
     for rel in [
         "Suite/FaberCE/Faber_data/ui/radial/radial_ring_9.png",
         "Suite/FaberCE/Faber_data/ui/radial/radial_ring_11.png",
         "Suite/FaberCE/Faber_data/ui/radial/icon_firefight.png",
-        "brokers.txt",
-        "masters.txt",
-        "README.md",
-        "LICENSE.txt",
+        "Suite/FaberCE/Faber_data/fonts/Overpass-750.ttf",
+        "Suite/FaberCE/Faber_data/suite_art/bg_forerunner.jpg",
+        "Suite/FaberCE/brokers.txt",
+        "Suite/FaberCE/masters.txt",
+        "Documentation/README.md",
+        "Documentation/LICENSE.txt",
     ]:
         assert (pkg_dir / rel).exists(), f"Missing release file: {rel}"
 

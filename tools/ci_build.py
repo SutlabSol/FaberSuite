@@ -33,7 +33,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from tools.windows_build import stage_windows_companion_files, stage_windows_release_faber_data  # noqa: E402
+from tools.windows_build import stage_windows_companion_files, stage_windows_docs, stage_windows_release_faber_data  # noqa: E402
 
 # what each port's build leaves, and what goes into dist/
 OUTPUTS = {
@@ -46,7 +46,7 @@ OUTPUTS = {
         "build/windows/Suite/FaberCE/WebView2Loader.dll",
         "build/windows/Suite/FaberCE/talking-timer.bin",
     ],
-    "fabersuite": ["build/windows/FaberSuite.exe", "build/windows/SDL3.dll", "build/windows/WebView2Loader.dll"],
+    "fabersuite": ["build/windows/FaberSuite.exe"],
     "android": [],  # the APK, below
     "web": [],  # the site, below
 }
@@ -133,23 +133,12 @@ def main() -> int:
         shutil.copy2(ROOT / output, dist)
         print(f"{output} -> {dist.relative_to(ROOT)}", flush=True)
     if args.platform == "fabersuite":
-        stage_windows_companion_files(dist, ROOT)
-        root_fonts = dist / "Faber_data" / "fonts"
-        root_fonts.mkdir(parents=True, exist_ok=True)
-        for fname in ("Overpass-750.ttf", "Overpass-900.ttf", "OpenCE-Regular.ttf"):
-            src_f = ROOT / "port/assets/fonts" / fname
-            if src_f.is_file():
-                shutil.copy2(src_f, root_fonts / fname)
-        root_art = dist / "Faber_data" / "suite_art"
-        root_art.mkdir(parents=True, exist_ok=True)
-        for jpg in sorted((ROOT / "port/fabersuite/art").glob("*.jpg")):
-            if jpg.is_file():
-                shutil.copy2(jpg, root_art / jpg.name)
+        stage_windows_docs(dist / "Documentation", ROOT)
 
-        # Stage isolated Suite/FaberCE, Suite/OpenForge, Suite/Stubbs runtime folders
+        # Stage isolated Suite/FaberCE, Suite/OpenForge, Suite/Stubbs runtime folders (zero loose licenses in engine dirs)
         suite_fce = dist / "Suite" / "FaberCE"
         suite_fce.mkdir(parents=True, exist_ok=True)
-        for fname in ("FaberCE.exe", "SDL3.dll", "WebView2Loader.dll", "WebView2-LICENSE.txt",
+        for fname in ("FaberCE.exe", "SDL3.dll", "WebView2Loader.dll",
                       "brokers.txt", "masters.txt", "talking-timer.bin"):
             src = ROOT / "build/windows/Suite/FaberCE" / fname
             if src.is_file():
@@ -161,6 +150,11 @@ def main() -> int:
             src_f = ROOT / "port/assets/fonts" / fname
             if src_f.is_file():
                 shutil.copy2(src_f, fce_fonts / fname)
+        fce_art = suite_fce / "Faber_data" / "suite_art"
+        fce_art.mkdir(parents=True, exist_ok=True)
+        for jpg in sorted((ROOT / "port/fabersuite/art").glob("*.jpg")):
+            if jpg.is_file():
+                shutil.copy2(jpg, fce_art / jpg.name)
 
         suite_of = dist / "Suite" / "OpenForge"
         suite_of.mkdir(parents=True, exist_ok=True)
@@ -188,14 +182,14 @@ def main() -> int:
             (gm / sub / ".gitkeep").write_text("", encoding="utf-8")
         (gm / "README.txt").write_text(
             "Place or import shared Xbox/CE/MCC/Yelo/SPV3/Stubbs maps here via FaberSuite Content Setup.\n", encoding="utf-8")
-        (dist / "SharedForge" / "packs").mkdir(parents=True, exist_ok=True)
-        (dist / "SharedForge" / "packs" / "README.txt").write_text(
+        (dist / "Suite" / "SharedForge" / "packs").mkdir(parents=True, exist_ok=True)
+        (dist / "Suite" / "SharedForge" / "packs" / "README.txt").write_text(
             "Place shared .ofpack asset packs here for FaberCE Multiplayer Forge & OpenForge Studio.\n", encoding="utf-8")
         (dist / "External").mkdir(parents=True, exist_ok=True)
         (dist / "External" / "README.txt").write_text(
             "Install OpenCE, Content Evolved, or ChupathingyCE here via FaberSuite Content Setup.\n", encoding="utf-8")
-        (dist / "FaberLive_data").mkdir(parents=True, exist_ok=True)
-        (dist / "FaberLive_data" / ".gitkeep").write_text("", encoding="utf-8")
+        (dist / "Suite" / "FaberLive_data").mkdir(parents=True, exist_ok=True)
+        (dist / "Suite" / "FaberLive_data" / ".gitkeep").write_text("", encoding="utf-8")
 
         symbols = ROOT / "dist" / f"{dist_name}-symbols"
         if symbols.exists():

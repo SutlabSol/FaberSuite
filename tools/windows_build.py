@@ -445,12 +445,11 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
 
     tags_header = WORK / "halo_msvc_tags.h"
     obj_dir = WORK / "obj"
-    fce_work_exe = WORK / "FaberCE.exe"
     suite_fce_dir = BUILD / "Suite" / "FaberCE"
     suite_fce_exe = suite_fce_dir / "FaberCE.exe"
-    sdl_dll = BUILD / "SDL3.dll"
-    webview2_dll = BUILD / "WebView2Loader.dll"
-    webview2_lic = BUILD / "WebView2-LICENSE.txt"
+    sdl_dll = suite_fce_dir / "SDL3.dll"
+    webview2_dll = suite_fce_dir / "WebView2Loader.dll"
+    webview2_lic = BUILD / "Documentation" / "WebView2-LICENSE.txt"
     cc = getattr(sln, "windows_cc", None) or "clang"
     prefix_header = PORT_DIR / "include" / "halo_windows_prefix.h"
     crt_include = PORT_DIR / "include" / "crt"
@@ -794,9 +793,9 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
     n.build(outputs=webview2_lic, rule="windows_copy", inputs=WEBVIEW2_DIR / "LICENSE.txt")
     # internet play's MQTT brokers and Custom Edition master servers, files
     # beside the game (network.brokers_file, network.masters_file)
-    brokers = BUILD / "brokers.txt"
+    brokers = suite_fce_dir / "brokers.txt"
     n.build(outputs=brokers, rule="windows_copy", inputs=Path("port/assets/network/brokers.txt"))
-    masters = BUILD / "masters.txt"
+    masters = suite_fce_dir / "masters.txt"
     n.build(outputs=masters, rule="windows_copy", inputs=Path("port/assets/network/masters.txt"))
     timer = talking_timer_pack.build(n, "windows", WORK)
     # FaberCE isolated runtime inside build/windows/Suite/FaberCE/ (never duplicates
@@ -930,6 +929,7 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
         "--target=i686-pc-windows-msvc",
         "-fuse-ld=lld",
         "-g",
+        "-Wl,/DELAYLOAD:SDL3.dll",
         f"-Wl,/PDB:{(WORK / 'FaberSuite.pdb').as_posix()}",
         f"-Wl,/IMPLIB:{(WORK / 'FaberSuite.lib').as_posix()}",
         "-Wl,/LARGEADDRESSAWARE",
@@ -938,7 +938,7 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
     ])
     fs_libs = " ".join([
         quote_path(SDL_DIR / "lib" / "x86" / "SDL3.lib"),
-        "-lwinhttp", "-lcomdlg32", "-lshell32", "-lole32", "-luser32", "-lgdi32", "-ladvapi32", "-lws2_32", "-lbcrypt", "-lwindowscodecs", "-luuid",
+        "-ldelayimp", "-lwinhttp", "-lcomdlg32", "-lshell32", "-lole32", "-luser32", "-lgdi32", "-ladvapi32", "-lws2_32", "-lbcrypt", "-lwindowscodecs", "-luuid",
     ])
     n.build(outputs=fs_exe, rule="windows_link", inputs=fs_objs + [fs_res],
             variables={"ldflags": fs_ldflags, "libs": fs_libs, "rsp": str(WORK / "FaberSuite.exe.rsp")})
@@ -988,6 +988,23 @@ WINDOWS_COMPANION_FILES = (
     ("AUTHORS.md", "AUTHORS.md"),
     ("CREDITS.MD", "CREDITS.MD"),
 )
+
+
+def stage_windows_docs(target_dir: Path, root: Path = Path(".")) -> None:
+    """Copy all docs, licenses, third-party notices, init.txt.example, and gametypes/ cleanly into Documentation/."""
+    import shutil
+    for src_rel, dst_rel in WINDOWS_COMPANION_FILES:
+        if dst_rel in ("brokers.txt", "masters.txt"):
+            continue
+        src = root / src_rel
+        dst = target_dir / dst_rel
+        if src.is_file():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+    wv_lic = root / WEBVIEW2_DIR / "LICENSE.txt"
+    if wv_lic.is_file():
+        target_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(wv_lic, target_dir / "WebView2-LICENSE.txt")
 
 
 def stage_windows_companion_files(target_dir: Path, root: Path = Path(".")) -> None:
@@ -1092,10 +1109,6 @@ def stage_windows_package(root: Path = Path(".")) -> None:
     if stale_opence_forge.is_dir():
         shutil.rmtree(stale_opence_forge, ignore_errors=True)
 
-    for fname in ("SDL3.dll", "WebView2Loader.dll", "WebView2-LICENSE.txt", "brokers.txt", "masters.txt"):
-        src = build / fname
-        if src.is_file():
-            shutil.copy2(src, suite_fce / fname)
     timer_src = work / "talking-timer.bin"
     if timer_src.is_file():
         shutil.copy2(timer_src, suite_fce / "talking-timer.bin")
@@ -1107,52 +1120,56 @@ def stage_windows_package(root: Path = Path(".")) -> None:
         src_f = root / "port/assets/fonts" / fname
         if src_f.is_file():
             shutil.copy2(src_f, fce_fonts / fname)
-    stage_windows_companion_files(suite_fce, root)
+    fce_art = suite_fce / "Faber_data" / "suite_art"
+    fce_art.mkdir(parents=True, exist_ok=True)
+    for jpg in sorted((root / "port/fabersuite/art").glob("*.jpg")):
+        if jpg.is_file():
+            shutil.copy2(jpg, fce_art / jpg.name)
+
+    # Ensure ZERO loose license/doc files sit inside Suite/FaberCE/ (matching OpenForge & Stubbs)
+    for stray_doc in (
+        "WebView2-LICENSE.txt", "LICENSE.txt", "CHANGELOG.md", "README.md", "AUTHORS.md", "CREDITS.MD",
+        "init.txt.example", "bcdec-LICENSE.txt", "dualsense-TriggerEffectGenerator-LICENSE.txt",
+        "dualsense-SDL-LICENSE.txt", "expat-COPYING.txt", "jsmn-LICENSE.txt", "lua54-LICENSE.txt",
+        "lucide-LICENSE.txt", "mbedtls-LICENSE.txt", "miniupnpc-LICENSE.txt", "opus-COPYING.txt",
+        "OpenCE-OFL.txt", "Overpass-OFL.txt", "Gamepad-Asset-Pack-LICENSE.txt",
+        "talking-timer-voice-LICENSE.txt", "zlib-LICENSE.txt",
+    ):
+        p = suite_fce / stray_doc
+        if p.is_file():
+            p.unlink()
+    if (suite_fce / "gametypes").is_dir():
+        shutil.rmtree(suite_fce / "gametypes", ignore_errors=True)
 
 
 def stage_suite_fonts_and_faberce(root: Path = Path(".")) -> None:
-    """Stage deduplicated FaberSuite runtime in build/windows/ (fonts, key art, GAME MAPS/, SharedForge/) with zero repo-root duplicates."""
+    """Stage spotless build/windows/: FaberSuite.exe + Documentation/ + External/ + GAME MAPS/ + Suite/{FaberCE,OpenForge,Stubbs,SharedForge}."""
     import shutil
     build = root / BUILD
     work = root / WORK
     map_subs = ("maps", "custom_maps", "mcc_maps", "stubbs_maps", "yelo_maps", "spv3_maps")
 
-    # 0. Ensure build/windows/ and build/windows_work/ have zero stray/duplicate binaries or intermediates
-    for stray_file in (
-        build / "FaberCE.exe",
-        build / "FaberCE.exe.old",
-        build / "halo.exe",
-        build / "talking-timer.bin",
-        build / "Launch_UI_Studio.bat",
-        build / "halo_msvc_tags.h",
-        work / "FaberCE.exe",
-        work / "FaberSuite.exe",
-    ):
-        if stray_file.is_file():
-            try:
-                stray_file.unlink()
-            except OSError:
-                pass
-    for pattern in ("*.pdb", "*.lib", "*.exp", "*.res", "*.rc", "*.o", "*.d", "*.rsp", "*.stamp"):
-        for stray in build.rglob(pattern):
-            if stray.is_file():
+    # 0. Keep build/windows/ root spotless: only FaberSuite.exe, Documentation/, External/, GAME MAPS/, Suite/
+    allowed_root = {"FaberSuite.exe", "Documentation", "External", "GAME MAPS", "Suite"}
+    if build.is_dir():
+        for entry in list(build.iterdir()):
+            if entry.name in allowed_root:
+                continue
+            if entry.is_dir():
+                shutil.rmtree(entry, ignore_errors=True)
+            else:
                 try:
-                    stray.unlink()
+                    entry.unlink()
                 except OSError:
                     pass
-    for stray_dir in ("obj", "fabersuite_obj", "generated", "inline_exports", "third_party", "OpenCE Forge"):
-        d = build / stray_dir
-        if d.is_dir():
-            shutil.rmtree(d, ignore_errors=True)
-    for stray_fd in ("ui", "cached_tags", "custom_tags", "cosmetics", "themes", "tools"):
-        d = build / "Faber_data" / stray_fd
-        if d.is_dir():
-            shutil.rmtree(d, ignore_errors=True)
-    stray_credits = build / "Faber_data" / "credits.md"
-    if stray_credits.is_file():
-        stray_credits.unlink()
+    for stray_work_exe in (work / "FaberCE.exe", work / "FaberSuite.exe"):
+        if stray_work_exe.is_file():
+            try:
+                stray_work_exe.unlink()
+            except OSError:
+                pass
 
-    # Clean up previously-mirrored untracked binaries/DLLs/Suite/ at repo root (preserve tracked files & root Faber_data/cosmetics)
+    # Clean up previously-mirrored untracked files at repo root (preserve tracked files & root Faber_data/cosmetics)
     for root_stray in (
         root / "FaberCE.exe",
         root / "FaberSuite.exe",
@@ -1176,28 +1193,14 @@ def stage_suite_fonts_and_faberce(root: Path = Path(".")) -> None:
         if root_dir_stray.is_dir():
             shutil.rmtree(root_dir_stray, ignore_errors=True)
 
-    stage_windows_companion_files(build, root)
+    # 1. Stage Documentation/, External/, GAME MAPS/, and Suite/SharedForge/packs/
+    stage_windows_docs(build / "Documentation", root)
     (build / "External").mkdir(parents=True, exist_ok=True)
-
-    # 1. Stage UI fonts, 16:9 key art, GAME MAPS/, and SharedForge/ exclusively into build/windows/
-    fonts_dst = build / "Faber_data" / "fonts"
-    fonts_dst.mkdir(parents=True, exist_ok=True)
-    for fname in ("Overpass-750.ttf", "Overpass-900.ttf", "OpenCE-Regular.ttf"):
-        src_f = root / "port/assets/fonts" / fname
-        if src_f.is_file():
-            shutil.copy2(src_f, fonts_dst / fname)
-
-    art_dst = build / "Faber_data" / "suite_art"
-    art_dst.mkdir(parents=True, exist_ok=True)
-    for jpg in sorted((root / "port/fabersuite/art").glob("*.jpg")):
-        if jpg.is_file():
-            shutil.copy2(jpg, art_dst / jpg.name)
-
     gm_root = build / "GAME MAPS"
     gm_root.mkdir(parents=True, exist_ok=True)
     for sub in map_subs:
         (gm_root / sub).mkdir(parents=True, exist_ok=True)
-    (build / "SharedForge" / "packs").mkdir(parents=True, exist_ok=True)
+    (build / "Suite" / "SharedForge" / "packs").mkdir(parents=True, exist_ok=True)
 
     stamp = work / "suite_stage.stamp"
     stamp.parent.mkdir(parents=True, exist_ok=True)

@@ -146,18 +146,26 @@ char const *shared_forge_root(void)
 
 	if (sf_exe_dir(exe_dir, sizeof(exe_dir)))
 	{
-		/* Running inside Suite/<Title>/ -> check ../../SharedForge first */
-		if (sf_parent_dir(exe_dir, parent, sizeof(parent)) &&
-			sf_parent_dir(parent, grand, sizeof(grand)))
+		/* Running inside Suite/<Title>/ -> check ../SharedForge (Suite/SharedForge) first */
+		if (sf_parent_dir(exe_dir, parent, sizeof(parent)))
 		{
 			char const *tail = strrchr(parent, '\\');
 			if (!tail)
 				tail = strrchr(parent, '/');
-			snprintf(cand, sizeof(cand), "%s%cSharedForge", grand, SF_SEP);
+			snprintf(cand, sizeof(cand), "%s%cSharedForge", parent, SF_SEP);
 			if (sf_dir_exists(cand) || (tail && (_stricmp(tail + 1, "Suite") == 0)))
 			{
 				snprintf(s_sf_root, sizeof(s_sf_root), "%s", cand);
 				return s_sf_root;
+			}
+			if (sf_parent_dir(parent, grand, sizeof(grand)))
+			{
+				snprintf(cand, sizeof(cand), "%s%cSharedForge", grand, SF_SEP);
+				if (sf_dir_exists(cand))
+				{
+					snprintf(s_sf_root, sizeof(s_sf_root), "%s", cand);
+					return s_sf_root;
+				}
 			}
 		}
 
