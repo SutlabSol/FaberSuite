@@ -22,7 +22,9 @@ export const MEM_STORE = {
   profileMetrics: new Map(),   // player_id -> { total_challenges, mcc_rank_steps, combined_gamerscore, total_matches }
   seasonsWallets: new Map(),   // owner_id -> wallet row
   seasonsLedger: new Map(),    // grant_key -> ledger row
-  seasonsUnlocks: new Map()    // "owner_id|item_id" -> unlock row
+  seasonsUnlocks: new Map(),   // "owner_id|item_id" -> unlock row
+  cloudSaves: new Map(),       // "owner_id|scope" -> meta row
+  cloudSaveChunks: new Map()   // "owner_id|scope|chunk_index" -> data_b64
 };
 
 export const FIRST_PARTY_GAME_IDS = ["faberce", "openforge", "spv3", "stubbs"];

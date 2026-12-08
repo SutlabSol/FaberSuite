@@ -1,4 +1,5 @@
 #include "fs_faberlive.h"
+#include "fs_cloud_saves.h"
 #include "sha256.h"
 #include "monocypher-ed25519.h"
 
@@ -279,6 +280,8 @@ int fs_faberlive_cosmetics_save(struct fs_faberlive_state *st)
 	c->has_file = 1;
 #ifdef _WIN32
 	InterlockedExchange(&st->req_heartbeat, 1);
+	if (st->account_signed_in && st->session_token[0])
+		InterlockedOr(&st->req_cloud_push_mask, (1L << FS_CLOUD_SCOPE_SUITE));
 	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
 #endif
 	return 1;
@@ -617,14 +620,15 @@ static int parse_base_url(const char *url, wchar_t *host, size_t host_cap, INTER
 	return 1;
 }
 
-static int faberlive_http_request(
+static int faberlive_http_request_timeout(
 	const char *base_url,
 	const char *method,
 	const char *path_and_query,
 	const char *extra_headers,
 	const char *body,
 	char *out_buf,
-	size_t out_cap)
+	size_t out_cap,
+	int recv_timeout_ms)
 {
 	wchar_t whost[128], wmethod[16], wpath[512], whdrs[1024];
 	char base_path[128], full_path[512];
@@ -644,9 +648,9 @@ static int faberlive_http_request(
 	if (extra_headers && extra_headers[0])
 		MultiByteToWideChar(CP_UTF8, 0, extra_headers, -1, whdrs, 1024);
 
-	ses = WinHttpOpen(L"FaberSuite/2.31.1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+	ses = WinHttpOpen(L"FaberSuite/2.32.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
 	if (!ses) return 0;
-	WinHttpSetTimeouts(ses, 4000, 4000, 6000, 8000);
+	WinHttpSetTimeouts(ses, 4000, 4000, recv_timeout_ms, recv_timeout_ms);
 	con = WinHttpConnect(ses, whost, port, 0);
 	if (!con) { WinHttpCloseHandle(ses); return 0; }
 	if (is_https) flags |= WINHTTP_FLAG_SECURE;
@@ -680,6 +684,19 @@ static int faberlive_http_request(
 	WinHttpCloseHandle(con);
 	WinHttpCloseHandle(ses);
 	return ok ? 1 : 0;
+}
+
+static int faberlive_http_request(
+	const char *base_url,
+	const char *method,
+	const char *path_and_query,
+	const char *extra_headers,
+	const char *body,
+	char *out_buf,
+	size_t out_cap)
+{
+	return faberlive_http_request_timeout(
+		base_url, method, path_and_query, extra_headers, body, out_buf, out_cap, 8000);
 }
 
 static void build_signed_api_headers(
@@ -970,6 +987,7 @@ static void apply_auth_response_json(struct fs_faberlive_state *st, const char *
 		InterlockedExchange(&st->req_poll, 1);
 		InterlockedExchange(&st->req_profile_stats, 1);
 		InterlockedExchange(&st->req_seasons_sync, 1);
+		InterlockedExchange(&st->req_cloud_sync, 1);
 	}
 	else if (is_verify_me)
 	{
@@ -1507,6 +1525,454 @@ static void apply_seasons_json(struct fs_faberlive_state *st, const char *json, 
 	free(toks);
 }
 
+#ifdef _WIN32
+struct cloud_remote_meta
+{
+	int has_cloud;
+	int revision;
+	long updated_at;
+	int file_count;
+	int chunk_count;
+	size_t comp_size;
+	char sha256[65];
+};
+
+static int push_scope_archive_to_cloud(
+	const char *api_base_url,
+	const char *bearer_hdrs,
+	const char *profile_name,
+	const char *device_id,
+	int scope_idx,
+	const struct fs_cloud_archive *arch,
+	struct fs_cloud_scope_state *out_state)
+{
+	const char *sname = fs_cloud_scope_name(scope_idx);
+	int chunk_count, ci;
+	size_t b64_cap = fs_cloud_base64_encoded_size(FS_CLOUD_CHUNK_RAW_MAX);
+	size_t post_cap = b64_cap + 1024U;
+	char *b64 = (char *)malloc(b64_cap);
+	char *post_body = (char *)malloc(post_cap);
+	char *resp = (char *)malloc(8192U);
+	char pname_esc[96];
+	int final_rev = 0;
+	long final_ts = 0;
+	int ok = 1;
+
+	if (!arch || arch->comp_size == 0 || arch->file_count <= 0)
+	{
+		free(b64); free(post_body); free(resp);
+		return 1;
+	}
+	if (!b64 || !post_body || !resp)
+	{
+		free(b64); free(post_body); free(resp);
+		return 0;
+	}
+
+	json_escape(profile_name, pname_esc, sizeof(pname_esc));
+	chunk_count = (int)((arch->comp_size + FS_CLOUD_CHUNK_RAW_MAX - 1U) / FS_CLOUD_CHUNK_RAW_MAX);
+	if (chunk_count < 1) chunk_count = 1;
+
+	for (ci = 0; ci < chunk_count; ci++)
+	{
+		size_t off = (size_t)ci * FS_CLOUD_CHUNK_RAW_MAX;
+		size_t clen = arch->comp_size - off;
+		if (clen > FS_CLOUD_CHUNK_RAW_MAX) clen = FS_CLOUD_CHUNK_RAW_MAX;
+		if (!fs_cloud_base64_encode(arch->comp_data + off, clen, b64, b64_cap))
+		{
+			ok = 0;
+			break;
+		}
+		snprintf(post_body, post_cap,
+			"{\"action\":\"push_chunk\",\"scope\":\"%s\",\"chunk_index\":%d,\"chunk_count\":%d,"
+			"\"sha256\":\"%s\",\"raw_size\":%lu,\"comp_size\":%lu,\"file_count\":%d,"
+			"\"profile_name\":\"%s\",\"device_id\":\"%s\",\"data_b64\":\"%s\"}",
+			sname, ci, chunk_count, arch->sha256_hex,
+			(unsigned long)arch->raw_size, (unsigned long)arch->comp_size, arch->file_count,
+			pname_esc, device_id ? device_id : "", b64);
+		if (!faberlive_http_request_timeout(api_base_url, "POST", "/api/saves", bearer_hdrs, post_body, resp, 8192U, 18000))
+		{
+			ok = 0;
+			break;
+		}
+		{
+			jsmn_parser p;
+			jsmntok_t toks[128];
+			int r, j, pairs, tok_ok = 0;
+			jsmn_init(&p);
+			r = jsmn_parse(&p, resp, strlen(resp), toks, 128);
+			if (r < 1 || toks[0].type != JSMN_OBJECT)
+			{
+				ok = 0;
+				break;
+			}
+			j = 1;
+			for (pairs = 0; pairs < toks[0].size && j < r; pairs++)
+			{
+				int v = j + 1;
+				if (jsmn_eq(resp, &toks[j], "ok")) tok_ok = jsmn_is_true(resp, &toks[v]);
+				else if (jsmn_eq(resp, &toks[j], "revision")) final_rev = (int)jsmn_tolong(resp, &toks[v]);
+				else if (jsmn_eq(resp, &toks[j], "updated_at")) final_ts = jsmn_tolong(resp, &toks[v]);
+				j = jsmn_skip(toks, v);
+			}
+			if (!tok_ok)
+			{
+				ok = 0;
+				break;
+			}
+		}
+	}
+
+	if (ok && out_state)
+	{
+		out_state->revision = final_rev > 0 ? final_rev : (out_state->revision + 1);
+		out_state->updated_at = final_ts;
+		out_state->file_count = arch->file_count;
+		snprintf(out_state->sha256_hex, sizeof(out_state->sha256_hex), "%s", arch->sha256_hex);
+	}
+
+	free(b64);
+	free(post_body);
+	free(resp);
+	return ok;
+}
+
+static int pull_scope_from_cloud(
+	const char *api_base_url,
+	const char *bearer_hdrs,
+	const char *suite_root,
+	int scope_idx,
+	const struct cloud_remote_meta *rmeta,
+	struct fs_cloud_scope_state *out_state)
+{
+	const char *sname = fs_cloud_scope_name(scope_idx);
+	size_t resp_cap = 524288U;
+	size_t buf_cap;
+	char *resp = NULL;
+	unsigned char *comp_buf = NULL;
+	size_t comp_total = 0;
+	int ci, ok = 1;
+
+	if (!rmeta || !rmeta->has_cloud || rmeta->chunk_count <= 0 || rmeta->chunk_count > (int)FS_CLOUD_MAX_CHUNKS)
+		return 0;
+	buf_cap = rmeta->comp_size > 0 ? (rmeta->comp_size + 4096U) : FS_CLOUD_MAX_COMP_BYTES;
+	if (buf_cap > FS_CLOUD_MAX_COMP_BYTES + 4096U)
+		return 0;
+
+	resp = (char *)malloc(resp_cap);
+	comp_buf = (unsigned char *)malloc(buf_cap);
+	if (!resp || !comp_buf)
+	{
+		free(resp); free(comp_buf);
+		return 0;
+	}
+
+	for (ci = 0; ci < rmeta->chunk_count; ci++)
+	{
+		char q[192];
+		jsmn_parser p;
+		jsmntok_t *toks;
+		int r, j, pairs, tok_ok = 0, b64_tok = -1;
+		snprintf(q, sizeof(q), "/api/saves?action=pull&scope=%s&chunk=%d", sname, ci);
+		if (!faberlive_http_request_timeout(api_base_url, "GET", q, bearer_hdrs, NULL, resp, resp_cap, 18000))
+		{
+			ok = 0;
+			break;
+		}
+		toks = (jsmntok_t *)calloc(256, sizeof(jsmntok_t));
+		if (!toks) { ok = 0; break; }
+		jsmn_init(&p);
+		r = jsmn_parse(&p, resp, strlen(resp), toks, 256);
+		if (r < 1 || toks[0].type != JSMN_OBJECT)
+		{
+			free(toks);
+			ok = 0;
+			break;
+		}
+		j = 1;
+		for (pairs = 0; pairs < toks[0].size && j < r; pairs++)
+		{
+			int v = j + 1;
+			if (jsmn_eq(resp, &toks[j], "ok")) tok_ok = jsmn_is_true(resp, &toks[v]);
+			else if (jsmn_eq(resp, &toks[j], "data_b64") && toks[v].type == JSMN_STRING) b64_tok = v;
+			j = jsmn_skip(toks, v);
+		}
+		if (!tok_ok || b64_tok < 0)
+		{
+			free(toks);
+			ok = 0;
+			break;
+		}
+		{
+			const char *b64_ptr = resp + toks[b64_tok].start;
+			size_t b64_len = (size_t)(toks[b64_tok].end - toks[b64_tok].start);
+			size_t decoded_len = 0;
+			if (!fs_cloud_base64_decode(b64_ptr, b64_len, comp_buf + comp_total, buf_cap - comp_total, &decoded_len))
+			{
+				free(toks);
+				ok = 0;
+				break;
+			}
+			comp_total += decoded_len;
+		}
+		free(toks);
+	}
+
+	if (ok)
+		ok = fs_cloud_unpack_scope(suite_root, scope_idx, comp_buf, comp_total, rmeta->sha256, 1);
+
+	if (ok && out_state)
+	{
+		out_state->revision = rmeta->revision;
+		out_state->updated_at = rmeta->updated_at;
+		out_state->file_count = rmeta->file_count;
+		snprintf(out_state->sha256_hex, sizeof(out_state->sha256_hex), "%s", rmeta->sha256);
+	}
+
+	free(comp_buf);
+	free(resp);
+	return ok;
+}
+
+static void reload_suite_files_into_state(struct fs_faberlive_state *st)
+{
+	char pref_path[600], line[160], file_tag[40] = "";
+	FILE *fp;
+	struct fs_faberce_cosmetics cos_reloaded;
+
+	fs_faberlive_cosmetics_load(st->suite_root, &cos_reloaded);
+	snprintf(pref_path, sizeof(pref_path), "%s\\Suite\\FaberLive_data\\profile_local.txt", st->suite_root);
+	fp = fopen(pref_path, "r");
+	if (fp)
+	{
+		while (fgets(line, sizeof(line), fp))
+		{
+			size_t ln = strlen(line);
+			while (ln > 0 && (line[ln - 1] == '\r' || line[ln - 1] == '\n')) line[--ln] = '\0';
+			if (strncmp(line, "gamertag=", 9) == 0 && line[9])
+				snprintf(file_tag, sizeof(file_tag), "%s", line + 9);
+		}
+		fclose(fp);
+	}
+
+	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	st->cosmetics = cos_reloaded;
+	if (st->account_signed_in && st->account_profile_name[0])
+		snprintf(st->gamertag, sizeof(st->gamertag), "%s", st->account_profile_name);
+	else if (file_tag[0])
+		snprintf(st->gamertag, sizeof(st->gamertag), "%s", file_tag);
+	if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	if (st->account_signed_in && st->account_profile_name[0])
+		save_local_profile_prefs(st);
+}
+
+static void run_cloud_sync_work(struct fs_faberlive_state *st, int full_sync, unsigned long push_mask)
+{
+	char api_url[256], suite_root[600], hdrs[256], uid[32], pid[24], pname[40], owner_id[48];
+	int signed_in = 0;
+	struct fs_cloud_sync_manifest manifest;
+	struct cloud_remote_meta remote[FS_CLOUD_SCOPE_COUNT];
+	int si, pulled = 0, pushed = 0, up_to_date = 0, errs = 0;
+
+	EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	signed_in = (st->account_signed_in && st->session_token[0] && st->account_user_id[0]);
+	snprintf(api_url, sizeof(api_url), "%s", st->api_base_url);
+	snprintf(suite_root, sizeof(suite_root), "%s", st->suite_root);
+	snprintf(uid, sizeof(uid), "%s", st->account_user_id);
+	snprintf(pid, sizeof(pid), "%s", fs_faberlive_active_profile_id(st));
+	snprintf(pname, sizeof(pname), "%s", st->gamertag[0] ? st->gamertag : st->account_profile_name);
+	if (signed_in)
+	{
+		st->cloud_sync_busy = 1;
+		build_bearer_headers(st, hdrs, sizeof(hdrs));
+	}
+	LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+
+	if (!signed_in)
+	{
+		EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+		st->cloud_sync_busy = 0;
+		st->cloud_sync_ok = 1;
+		snprintf(st->cloud_status_msg, sizeof(st->cloud_status_msg),
+			"Sign in to HaloStats.cc to sync saves across PCs.");
+		LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+		return;
+	}
+
+	snprintf(owner_id, sizeof(owner_id), "acc:%s", uid);
+	fs_cloud_manifest_load(suite_root, &manifest);
+	if (manifest.owner_id[0] && strcmp(manifest.owner_id, owner_id) != 0)
+	{
+		fs_cloud_stash_owner_saves(suite_root, manifest.owner_id);
+		memset(&manifest, 0, sizeof(manifest));
+		fs_cloud_restore_owner_stash(suite_root, owner_id);
+		full_sync = 1;
+	}
+	snprintf(manifest.owner_id, sizeof(manifest.owner_id), "%s", owner_id);
+	memset(remote, 0, sizeof(remote));
+
+	if (full_sync)
+	{
+		char *mresp = (char *)malloc(65536U);
+		int manifest_ok = 0;
+		if (mresp && faberlive_http_request_timeout(api_url, "GET", "/api/saves?action=manifest", hdrs, NULL, mresp, 65536U, 15000))
+		{
+			jsmn_parser p;
+			jsmntok_t *toks = (jsmntok_t *)calloc(1024, sizeof(jsmntok_t));
+			if (toks)
+			{
+				int r, i, pairs;
+				jsmn_init(&p);
+				r = jsmn_parse(&p, mresp, strlen(mresp), toks, 1024);
+				if (r > 0 && toks[0].type == JSMN_OBJECT)
+				{
+					i = 1;
+					for (pairs = 0; pairs < toks[0].size && i < r; pairs++)
+					{
+						int v = i + 1;
+						if (jsmn_eq(mresp, &toks[i], "ok"))
+							manifest_ok = jsmn_is_true(mresp, &toks[v]);
+						else if (jsmn_eq(mresp, &toks[i], "scopes") && toks[v].type == JSMN_ARRAY)
+						{
+							int cur = v + 1, k;
+							for (k = 0; k < toks[v].size; k++)
+							{
+								int obj = cur;
+								cur = jsmn_skip(toks, obj);
+								if (toks[obj].type == JSMN_OBJECT)
+								{
+									int f = obj + 1, fp, sidx = -1;
+									struct cloud_remote_meta tmp;
+									memset(&tmp, 0, sizeof(tmp));
+									for (fp = 0; fp < toks[obj].size; fp++)
+									{
+										int fv = f + 1;
+										if (jsmn_eq(mresp, &toks[f], "scope"))
+										{
+											char sn[32];
+											jsmn_copy_str(mresp, &toks[fv], sn, sizeof(sn));
+											sidx = fs_cloud_scope_from_name(sn);
+										}
+										else if (jsmn_eq(mresp, &toks[f], "revision")) tmp.revision = (int)jsmn_tolong(mresp, &toks[fv]);
+										else if (jsmn_eq(mresp, &toks[f], "updated_at")) tmp.updated_at = jsmn_tolong(mresp, &toks[fv]);
+										else if (jsmn_eq(mresp, &toks[f], "file_count")) tmp.file_count = (int)jsmn_tolong(mresp, &toks[fv]);
+										else if (jsmn_eq(mresp, &toks[f], "chunk_count")) tmp.chunk_count = (int)jsmn_tolong(mresp, &toks[fv]);
+										else if (jsmn_eq(mresp, &toks[f], "comp_size")) tmp.comp_size = (size_t)jsmn_tolong(mresp, &toks[fv]);
+										else if (jsmn_eq(mresp, &toks[f], "sha256")) jsmn_copy_str(mresp, &toks[fv], tmp.sha256, sizeof(tmp.sha256));
+										f = jsmn_skip(toks, fv);
+									}
+									if (sidx >= 0 && sidx < FS_CLOUD_SCOPE_COUNT)
+									{
+										tmp.has_cloud = 1;
+										remote[sidx] = tmp;
+									}
+								}
+							}
+						}
+						i = jsmn_skip(toks, v);
+					}
+				}
+				free(toks);
+			}
+		}
+		free(mresp);
+
+		if (!manifest_ok)
+		{
+			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			st->cloud_sync_busy = 0;
+			st->cloud_sync_ok = 0;
+			snprintf(st->cloud_status_msg, sizeof(st->cloud_status_msg),
+				"Cloud sync offline — local saves kept safe.");
+			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			return;
+		}
+	}
+
+	for (si = 0; si < FS_CLOUD_SCOPE_COUNT; si++)
+	{
+		struct fs_cloud_archive arch;
+		int want_push_only = (!full_sync && (push_mask & (1UL << si)));
+		if (!full_sync && !want_push_only)
+			continue;
+
+		if (!fs_cloud_pack_scope(suite_root, si, &arch))
+		{
+			errs++;
+			continue;
+		}
+
+		if (want_push_only)
+		{
+			if (arch.file_count > 0 && strcmp(arch.sha256_hex, manifest.scopes[si].sha256_hex) != 0)
+			{
+				if (push_scope_archive_to_cloud(api_url, hdrs, pname, pid, si, &arch, &manifest.scopes[si]))
+					pushed++;
+				else
+					errs++;
+			}
+		}
+		else
+		{
+			const struct cloud_remote_meta *rm = &remote[si];
+			if (rm->has_cloud && arch.file_count > 0 && strcmp(arch.sha256_hex, rm->sha256) == 0)
+			{
+				manifest.scopes[si].revision = rm->revision;
+				manifest.scopes[si].updated_at = rm->updated_at;
+				manifest.scopes[si].file_count = rm->file_count;
+				snprintf(manifest.scopes[si].sha256_hex, sizeof(manifest.scopes[si].sha256_hex), "%s", rm->sha256);
+				up_to_date++;
+			}
+			else if (rm->has_cloud && (arch.file_count == 0 ||
+				(rm->revision > manifest.scopes[si].revision &&
+				 (!manifest.scopes[si].sha256_hex[0] || strcmp(arch.sha256_hex, manifest.scopes[si].sha256_hex) == 0))))
+			{
+				if (pull_scope_from_cloud(api_url, hdrs, suite_root, si, rm, &manifest.scopes[si]))
+				{
+					pulled++;
+					if (si == FS_CLOUD_SCOPE_SUITE)
+						reload_suite_files_into_state(st);
+				}
+				else
+					errs++;
+			}
+			else if (arch.file_count > 0)
+			{
+				if (push_scope_archive_to_cloud(api_url, hdrs, pname, pid, si, &arch, &manifest.scopes[si]))
+					pushed++;
+				else
+					errs++;
+			}
+		}
+		fs_cloud_archive_free(&arch);
+	}
+
+	fs_cloud_manifest_save(suite_root, &manifest);
+
+	{
+		int total_active = 0;
+		for (si = 0; si < FS_CLOUD_SCOPE_COUNT; si++)
+		{
+			if (manifest.scopes[si].revision > 0 || manifest.scopes[si].file_count > 0)
+				total_active++;
+		}
+		EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+		st->cloud_sync_busy = 0;
+		st->cloud_sync_ok = (errs == 0);
+		st->cloud_synced_scopes = total_active;
+		st->cloud_last_sync_ts = (long)time(NULL);
+		if (errs > 0)
+			snprintf(st->cloud_status_msg, sizeof(st->cloud_status_msg),
+				"Cloud sync partial (%d ok, %d error%s).", pulled + pushed + up_to_date, errs, errs == 1 ? "" : "s");
+		else
+			snprintf(st->cloud_status_msg, sizeof(st->cloud_status_msg),
+				"Cloud Saves Synced (%d scope%s) | Pulled %d, Pushed %d",
+				total_active, total_active == 1 ? "" : "s", pulled, pushed);
+		LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	}
+}
+#endif
+
 static DWORD WINAPI worker_proc(LPVOID param)
 {
 	struct fs_faberlive_state *st = (struct fs_faberlive_state *)param;
@@ -1826,6 +2292,30 @@ static DWORD WINAPI worker_proc(LPVOID param)
 					apply_seasons_json(st, "", 1);
 			}
 		}
+
+		if (InterlockedExchange(&st->req_profile_rename, 0))
+		{
+			char new_name[40], esc_name[96], body[192], hdrs[256];
+			int signed_in = 0;
+			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			snprintf(new_name, sizeof(new_name), "%s", st->pending_rename_tag);
+			signed_in = (st->account_signed_in && st->session_token[0]);
+			if (signed_in) build_bearer_headers(st, hdrs, sizeof(hdrs));
+			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			if (signed_in && new_name[0] && resp)
+			{
+				json_escape(new_name, esc_name, sizeof(esc_name));
+				snprintf(body, sizeof(body), "{\"action\":\"update_profile\",\"profile_name\":\"%s\"}", esc_name);
+				faberlive_http_request(st->api_base_url, "POST", "/api/stats", hdrs, body, resp, 16384);
+			}
+		}
+
+		{
+			long do_full = InterlockedExchange(&st->req_cloud_sync, 0);
+			long push_mask = InterlockedExchange(&st->req_cloud_push_mask, 0);
+			if (do_full || push_mask)
+				run_cloud_sync_work(st, do_full ? 1 : 0, (unsigned long)push_mask);
+		}
 	}
 	free(resp);
 	return 0;
@@ -1842,11 +2332,20 @@ int fs_faberlive_init(struct fs_faberlive_state *st, const char *suite_root, con
 	snprintf(st->active_game, sizeof(st->active_game), "fabersuite");
 	snprintf(st->game_detail, sizeof(st->game_detail), "In FaberSuite Hub");
 	snprintf(st->status_banner, sizeof(st->status_banner), "FaberLive connecting...");
+	snprintf(st->cloud_status_msg, sizeof(st->cloud_status_msg),
+		"Sign in to HaloStats.cc to sync saves across PCs.");
 	init_default_stats(st);
 	fs_faberlive_cosmetics_load(st->suite_root, &st->cosmetics);
 	fs_faberlive_seasons_load_cache(st->suite_root, &st->seasons);
 	load_or_create_identity(st);
 	load_account_session(st);
+	if (st->account_signed_in && st->account_profile_name[0])
+	{
+		snprintf(st->gamertag, sizeof(st->gamertag), "%s", st->account_profile_name);
+		save_local_profile_prefs(st);
+		snprintf(st->cloud_status_msg, sizeof(st->cloud_status_msg),
+			"Account connected — checking HaloStats.cc cloud saves...");
+	}
 #ifdef _WIN32
 	{
 		CRITICAL_SECTION *cs = (CRITICAL_SECTION *)malloc(sizeof(CRITICAL_SECTION));
@@ -1960,6 +2459,12 @@ void fs_faberlive_auth_sign_out(struct fs_faberlive_state *st)
 #ifdef _WIN32
 	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 #endif
+	if (st->account_signed_in && st->account_user_id[0])
+	{
+		char owner_id[48];
+		snprintf(owner_id, sizeof(owner_id), "acc:%s", st->account_user_id);
+		fs_cloud_stash_owner_saves(st->suite_root, owner_id);
+	}
 	st->account_signed_in = 0;
 	st->session_token[0] = '\0';
 	st->account_user_id[0] = '\0';
@@ -1971,6 +2476,8 @@ void fs_faberlive_auth_sign_out(struct fs_faberlive_state *st)
 	st->active_link_code[0] = '\0';
 	st->auth_busy = 0;
 	st->auth_feedback_ok = 1;
+	st->cloud_sync_busy = 0;
+	snprintf(st->cloud_status_msg, sizeof(st->cloud_status_msg), "Signed out — local saves preserved.");
 	snprintf(st->auth_feedback, sizeof(st->auth_feedback), "Signed out (using local PC device ID).");
 	save_account_session(st);
 #ifdef _WIN32
@@ -2074,6 +2581,72 @@ void fs_faberlive_season_unlock_async(struct fs_faberlive_state *st, int np_id)
 #endif
 }
 
+void fs_faberlive_cloud_sync_async(struct fs_faberlive_state *st)
+{
+	if (!st) return;
+#ifdef _WIN32
+	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	if (!st->account_signed_in || !st->session_token[0])
+	{
+		st->cloud_sync_busy = 0;
+		st->cloud_sync_ok = 1;
+		snprintf(st->cloud_status_msg, sizeof(st->cloud_status_msg),
+			"Sign in to HaloStats.cc to sync saves across PCs.");
+		if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+		return;
+	}
+	st->cloud_sync_busy = 1;
+	st->cloud_sync_ok = 1;
+	snprintf(st->cloud_status_msg, sizeof(st->cloud_status_msg), "Syncing account saves with halostats.cc...");
+	if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	InterlockedExchange(&st->req_cloud_sync, 1);
+	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
+#endif
+}
+
+void fs_faberlive_cloud_push_scope_async(struct fs_faberlive_state *st, int scope_idx)
+{
+	if (!st || scope_idx < 0 || scope_idx >= FS_CLOUD_SCOPE_COUNT) return;
+#ifdef _WIN32
+	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	if (!st->account_signed_in || !st->session_token[0])
+	{
+		if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+		return;
+	}
+	st->cloud_sync_busy = 1;
+	snprintf(st->cloud_status_msg, sizeof(st->cloud_status_msg), "Uploading %s save data to cloud...", fs_cloud_scope_name(scope_idx));
+	if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	InterlockedOr(&st->req_cloud_push_mask, (1L << scope_idx));
+	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
+#else
+	(void)scope_idx;
+#endif
+}
+
+void fs_faberlive_cloud_wait_idle(struct fs_faberlive_state *st, unsigned long timeout_ms)
+{
+#ifdef _WIN32
+	unsigned long start_ms;
+	if (!st) return;
+	start_ms = GetTickCount();
+	for (;;)
+	{
+		int busy = 0;
+		if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+		busy = st->cloud_sync_busy ||
+			InterlockedCompareExchange(&st->req_cloud_sync, 0, 0) != 0 ||
+			InterlockedCompareExchange(&st->req_cloud_push_mask, 0, 0) != 0;
+		if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+		if (!busy || (GetTickCount() - start_ms) >= timeout_ms)
+			break;
+		Sleep(50);
+	}
+#else
+	(void)st; (void)timeout_ms;
+#endif
+}
+
 void fs_faberlive_send_chat(struct fs_faberlive_state *st, int room_idx, const char *text)
 {
 	if (!st || !text || !text[0]) return;
@@ -2096,6 +2669,14 @@ void fs_faberlive_set_gamertag(struct fs_faberlive_state *st, const char *gamert
 	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 	snprintf(st->gamertag, sizeof(st->gamertag), "%s", gamertag);
 	save_local_profile_prefs(st);
+	if (st->account_signed_in && st->session_token[0])
+	{
+		snprintf(st->account_profile_name, sizeof(st->account_profile_name), "%s", st->gamertag);
+		save_account_session(st);
+		snprintf(st->pending_rename_tag, sizeof(st->pending_rename_tag), "%s", st->gamertag);
+		InterlockedExchange(&st->req_profile_rename, 1);
+		InterlockedOr(&st->req_cloud_push_mask, (1L << FS_CLOUD_SCOPE_SUITE));
+	}
 	if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 	InterlockedExchange(&st->req_heartbeat, 1);
 	if (st->worker_event) SetEvent((HANDLE)st->worker_event);

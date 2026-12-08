@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { onRequestPost as statsPost, onRequestGet as statsGet } from "../web/faberlive/functions/api/stats.js";
 import { onRequestPost as socialPost, onRequestGet as socialGet } from "../web/faberlive/functions/api/social.js";
 import { onRequestPost as seasonsPost, onRequestGet as seasonsGet } from "../web/faberlive/functions/api/seasons.js";
+import { onRequestPost as savesPost, onRequestGet as savesGet } from "../web/faberlive/functions/api/saves.js";
 
 function makeReq(url, method = "GET", bodyObj = null, headers = {}) {
   const opts = { method, headers: { ...headers } };
@@ -214,6 +215,93 @@ async function runTests() {
   assert.ok(acctJson.unlocked_np_ids.includes(100));
   assert.equal(acctJson.wallet.credits_balance, bal1 - 250, "Merged account must not double-grant welcome bonus");
   console.log("[PASS] Seasons wallet, idempotent credit grants, unlock deduction, insufficient-cR 400 & device merge");
+
+  // 5. Phase 3 Cloud Saves Sync (/api/saves): auth enforcement, multi-chunk push/pull, stale cleanup, cross-PC portability & isolation
+  const unauthSaves = await savesGet({ request: makeReq("https://halostats.cc/api/saves?action=manifest"), env });
+  assert.equal(unauthSaves.status, 401);
+
+  const regRes2 = await statsPost({
+    request: makeReq("https://halostats.cc/api/stats", "POST", {
+      action: "register", username: "cloud_other", profile_name: "OtherUser", password: "test-password-456"
+    }),
+    env
+  });
+  assert.equal(regRes2.status, 200);
+  const regJson2 = await regRes2.json();
+
+  const encSave = new TextEncoder().encode("FSV1_FAKE_ZLIB_SAVE_ARCHIVE_BYTES_0123456789");
+  const fullSha = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", encSave)))
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+  const c0 = Buffer.from(encSave.slice(0, 16)).toString("base64");
+  const c1 = Buffer.from(encSave.slice(16, 32)).toString("base64");
+  const c2 = Buffer.from(encSave.slice(32)).toString("base64");
+
+  const authHdrA = { Authorization: `Bearer ${regJson.token}` };
+  const authHdrB = { Authorization: `Bearer ${regJson2.token}` };
+
+  // 3-chunk push from PC #1
+  let cp = await (await savesPost({
+    request: makeReq("https://halostats.cc/api/saves", "POST", {
+      action: "push_chunk", scope: "faberce", chunk_index: 0, chunk_count: 3, sha256: fullSha,
+      raw_size: 1024, comp_size: encSave.length, file_count: 5, profile_name: "Mota-Lev", device_id: "PC_ONE", data_b64: c0
+    }, authHdrA), env
+  })).json();
+  assert.equal(cp.committed, false);
+  cp = await (await savesPost({
+    request: makeReq("https://halostats.cc/api/saves", "POST", {
+      action: "push_chunk", scope: "faberce", chunk_index: 1, chunk_count: 3, sha256: fullSha,
+      raw_size: 1024, comp_size: encSave.length, file_count: 5, profile_name: "Mota-Lev", device_id: "PC_ONE", data_b64: c1
+    }, authHdrA), env
+  })).json();
+  assert.equal(cp.committed, false);
+  cp = await (await savesPost({
+    request: makeReq("https://halostats.cc/api/saves", "POST", {
+      action: "push_chunk", scope: "faberce", chunk_index: 2, chunk_count: 3, sha256: fullSha,
+      raw_size: 1024, comp_size: encSave.length, file_count: 5, profile_name: "Mota-Lev", device_id: "PC_ONE", data_b64: c2
+    }, authHdrA), env
+  })).json();
+  assert.equal(cp.committed, true);
+  assert.equal(cp.revision, 1);
+
+  // Pull on PC #2 using same account Bearer token & reassemble chunks
+  const mA = await (await savesGet({ request: makeReq("https://halostats.cc/api/saves?action=manifest", "GET", null, authHdrA), env })).json();
+  assert.equal(mA.scopes.length, 1);
+  assert.equal(mA.scopes[0].scope, "faberce");
+  assert.equal(mA.scopes[0].chunk_count, 3);
+  const pulledParts = [];
+  for (let ci = 0; ci < 3; ci++) {
+    const pr = await (await savesGet({
+      request: makeReq(`https://halostats.cc/api/saves?action=pull&scope=faberce&chunk=${ci}`, "GET", null, authHdrA), env
+    })).json();
+    assert.equal(pr.ok, true);
+    pulledParts.push(Buffer.from(pr.data_b64, "base64"));
+  }
+  assert.equal(Buffer.concat(pulledParts).toString("utf8"), Buffer.from(encSave).toString("utf8"));
+
+  // Account B cannot see or pull Account A's saves
+  const mB = await (await savesGet({ request: makeReq("https://halostats.cc/api/saves?action=manifest", "GET", null, authHdrB), env })).json();
+  assert.equal(mB.scopes.length, 0);
+  const pB = await savesGet({ request: makeReq("https://halostats.cc/api/saves?action=pull&scope=faberce&chunk=0", "GET", null, authHdrB), env });
+  assert.equal(pB.status, 404);
+
+  // Shrinking to 1 chunk removes stale trailing chunks and increments revision
+  const shrinkPush = await (await savesPost({
+    request: makeReq("https://halostats.cc/api/saves", "POST", {
+      action: "push", scope: "faberce", chunk_index: 0, chunk_count: 1, sha256: fullSha,
+      raw_size: 512, comp_size: 16, file_count: 2, data_b64: c0
+    }, authHdrA), env
+  })).json();
+  assert.equal(shrinkPush.committed, true);
+  assert.equal(shrinkPush.revision, 2);
+  const staleChunk = await savesGet({ request: makeReq("https://halostats.cc/api/saves?action=pull&scope=faberce&chunk=1", "GET", null, authHdrA), env });
+  assert.equal(staleChunk.status, 400);
+
+  // Reject invalid scope
+  const badScope = await savesPost({
+    request: makeReq("https://halostats.cc/api/saves", "POST", { action: "push", scope: "invalid_scope", data_b64: c0, sha256: fullSha }, authHdrA), env
+  });
+  assert.equal(badScope.status, 400);
+  console.log("[PASS] /api/saves cloud sync (401 auth, 3-chunk push/pull, cross-PC portability, account isolation, stale chunk cleanup)");
 }
 
 runTests().catch((err) => {

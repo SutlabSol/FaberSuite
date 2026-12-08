@@ -3687,7 +3687,7 @@ static void profile_name_edit_done(char const *text)
 		sizeof(profile_list.profiles[profile_list.chosen].player_name));
 	ustrncpy(profile_list.profiles[profile_list.chosen].player_name, cleaned,
 		MAXIMUM_PLAYER_PROFILE_NAME_LENGTH - 1);
-	player_profile_save(profile_list.indices[profile_list.chosen],
+	player_profile_save_synchronous(profile_list.indices[profile_list.chosen],
 		&profile_list.profiles[profile_list.chosen]);
 	player_ui_set_active_player_profile(0, profile_list.indices[profile_list.chosen],
 		&profile_list.profiles[profile_list.chosen]);
@@ -4015,7 +4015,7 @@ static boolean armor_hall_commit_and_exit(struct widget_instance *list)
 	{
 		struct player_profile *chosen = &profile_list.profiles[profile_list.chosen];
 		chosen->primary_color_index = (short)PIN(profile_list.armor.primary_color, 0, COLOR_COUNT - 1);
-		player_profile_save(pid, chosen);
+		player_profile_save_synchronous(pid, chosen);
 		player_ui_set_active_player_profile(0, pid, chosen);
 		player_ui_remember_player1_profile(TRUE);
 		faber_armor_set_loadout(pid, &profile_list.armor);
@@ -4849,7 +4849,7 @@ static boolean profile_choose(struct widget_instance *widget, short controller)
 			struct faber_armor_loadout ar;
 
 			chosen->primary_color_index = (short)PIN(color_list.color, 0, COLOR_COUNT - 1);
-			player_profile_save(pid, chosen);
+			player_profile_save_synchronous(pid, chosen);
 			player_ui_set_active_player_profile(0, pid, chosen);
 			player_ui_remember_player1_profile(TRUE);
 			firefight_stats_set_emblem(pid, &profile_list.emblem);

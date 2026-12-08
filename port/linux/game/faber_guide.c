@@ -167,6 +167,7 @@ static void guide_url_encode(char const *src, char *dst, size_t cap)
 
 static void guide_get_local_gamertag(char *out_gt, size_t gt_sz)
 {
+	char const *env_gt;
 	struct player_profile prof;
 	long pidx;
 	size_t i = 0;
@@ -174,6 +175,19 @@ static void guide_get_local_gamertag(char *out_gt, size_t gt_sz)
 	if (!out_gt || gt_sz == 0)
 		return;
 	out_gt[0] = '\0';
+
+	env_gt = getenv("HALO_FABER_GAMERTAG");
+	if (env_gt && env_gt[0])
+	{
+		for (; env_gt[i] && i + 1 < gt_sz; i++)
+		{
+			unsigned char ch = (unsigned char)env_gt[i];
+			out_gt[i] = (ch >= 32 && ch < 127) ? (char)ch : '_';
+		}
+		out_gt[i] = '\0';
+		if (out_gt[0])
+			return;
+	}
 
 	pidx = player_ui_get_active_player_profile_index(0);
 	if (pidx == NONE)

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "product": "FaberSuite",
-  "version": "2.31.1",
+  "version": "2.32.0",
   "tabs": [
     {
       "id": "suite",
@@ -9,7 +9,7 @@
       "entries": [
         {
           "component": "FaberSuite Hub Launcher (port/fabersuite/)",
-          "chain": "FaberSuite Monorepo (v2.31.1) built over SDL3 + WebView2",
+          "chain": "FaberSuite Monorepo (v2.32.0) built over SDL3 + WebView2",
           "author": "Mota-Lev / FaberSuite Contributors",
           "license": "AGPL-3.0-or-later",
           "url": "https://github.com/SutlabSol/FaberSuite",

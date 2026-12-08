@@ -17,6 +17,7 @@
 #include "fs_editions.h"
 #include "fs_updater.h"
 #include "fs_faberlive.h"
+#include "fs_cloud_saves.h"
 #include "fs_cosmetics.h"
 #include "fs_importers.h"
 
@@ -406,6 +407,7 @@ int main(void)
 	printf("[PASS] Network version isolation constants distinct (OpenCE=44, SPV3=14, Forge=0x4631, Stubbs=12)\n");
 
 	/* Version comparisons */
+	assert(fs_version_compare("2.32.0", "2.31.1", FS_VER_SEMVER) > 0);
 	assert(fs_version_compare("2.31.1", "2.31.0", FS_VER_SEMVER) > 0);
 	assert(fs_version_compare("2.31.0", "2.30.0", FS_VER_SEMVER) > 0);
 	assert(fs_version_compare("build-500", "build-499", FS_VER_BUILD_NUM) > 0);
@@ -611,6 +613,108 @@ int main(void)
 		fs_editions_refresh_status(zip_suite, &cfg, rt);
 		assert(rt[FS_ED_SPV3].data_ready == 1);
 		printf("[PASS] SPV3 direct .ZIP fallback extraction & map discovery\n");
+	}
+
+	/* Unified FaberLive profile name sanitization, Base64, Cloud Save Vault pack/unpack, security & multi-account stash */
+	{
+		char prof_buf[16];
+		fs_faberlive_sanitize_halo_profile_name("  MasterChief_SuperLongTag  ", prof_buf, sizeof(prof_buf));
+		assert(strcmp(prof_buf, "MasterChief") == 0);
+		fs_faberlive_sanitize_halo_profile_name("   \n\t  ", prof_buf, sizeof(prof_buf));
+		assert(strcmp(prof_buf, "Spartan") == 0);
+
+		const unsigned char raw_b[] = { 0x00, 0x1A, 0xFF, 'F', 'S', 'V', '1', 0x0D, 0x0A };
+		char b64[64];
+		unsigned char dec[64];
+		size_t dec_len = 0;
+		assert(fs_cloud_base64_encode(raw_b, sizeof(raw_b), b64, sizeof(b64)) == 1);
+		assert(fs_cloud_base64_decode(b64, strlen(b64), dec, sizeof(dec), &dec_len) == 1);
+		assert(dec_len == sizeof(raw_b) && memcmp(dec, raw_b, sizeof(raw_b)) == 0);
+
+		char cloud_src[512], cloud_dst[512], fp[512];
+		snprintf(cloud_src, sizeof(cloud_src), "%s\\cloud_src", sf_root);
+		snprintf(cloud_dst, sizeof(cloud_dst), "%s\\cloud_dst", sf_root);
+		CreateDirectoryA(cloud_src, NULL);
+		CreateDirectoryA(cloud_dst, NULL);
+		{
+			char dirs[6][512];
+			snprintf(dirs[0], 512, "%s\\Suite", cloud_src);
+			snprintf(dirs[1], 512, "%s\\Suite\\FaberCE", cloud_src);
+			snprintf(dirs[2], 512, "%s\\Suite\\FaberCE\\z", cloud_src);
+			snprintf(dirs[3], 512, "%s\\Suite\\FaberCE\\z\\saved", cloud_src);
+			snprintf(dirs[4], 512, "%s\\Suite\\FaberCE\\u", cloud_src);
+			snprintf(dirs[5], 512, "%s\\Suite\\FaberCE\\u\\UDATA", cloud_src);
+			for (int d = 0; d < 6; d++) CreateDirectoryA(dirs[d], NULL);
+			snprintf(fp, 512, "%s\\Suite\\FaberCE\\u\\UDATA\\AABBCCDDEEFF", cloud_src);
+			CreateDirectoryA(fp, NULL);
+		}
+		{
+			FILE *f;
+			snprintf(fp, 512, "%s\\Suite\\FaberCE\\z\\lastprof.txt", cloud_src);
+			f = fopen(fp, "wb"); fprintf(f, "u:\\UDATA\\AABBCCDDEEFF\\\n"); fclose(f);
+			snprintf(fp, 512, "%s\\Suite\\FaberCE\\u\\UDATA\\AABBCCDDEEFF\\blam.sav", cloud_src);
+			f = fopen(fp, "wb"); fprintf(f, "SAV_PAYLOAD_512"); fclose(f);
+			snprintf(fp, 512, "%s\\Suite\\FaberCE\\u\\UDATA\\AABBCCDDEEFF\\SaveMeta.xbx", cloud_src);
+			f = fopen(fp, "wb"); fwrite("M\0o\0t\0a\0", 1, 8, f); fclose(f);
+			snprintf(fp, 512, "%s\\Suite\\FaberCE\\u\\UDATA\\AABBCCDDEEFF\\firefight_records.txt", cloud_src);
+			f = fopen(fp, "wb"); fprintf(f, "SCORE=9999\n"); fclose(f);
+			snprintf(fp, 512, "%s\\Suite\\FaberCE\\u\\UDATA\\AABBCCDDEEFF\\savegame.bin", cloud_src);
+			f = fopen(fp, "wb"); fprintf(f, "CHECKPOINT_BYTES"); fclose(f);
+			/* Excluded cache/mapfile files must NOT be packed */
+			snprintf(fp, 512, "%s\\Suite\\FaberCE\\z\\cache000.map", cloud_src);
+			f = fopen(fp, "wb"); fprintf(f, "HUGE_CACHE"); fclose(f);
+			snprintf(fp, 512, "%s\\Suite\\FaberCE\\z\\saved\\hdmu.map", cloud_src);
+			f = fopen(fp, "wb"); fprintf(f, "OLD_HDMU"); fclose(f);
+		}
+
+		struct fs_cloud_archive arch1, arch2;
+		assert(fs_cloud_pack_scope(cloud_src, FS_CLOUD_SCOPE_FABERCE, &arch1) == 1);
+		assert(fs_cloud_pack_scope(cloud_src, FS_CLOUD_SCOPE_FABERCE, &arch2) == 1);
+		assert(arch1.file_count == 5);
+		assert(strcmp(arch1.sha256_hex, arch2.sha256_hex) == 0);
+		assert(fs_cloud_unpack_scope(cloud_dst, FS_CLOUD_SCOPE_FABERCE, arch1.comp_data, arch1.comp_size,
+			"0000000000000000000000000000000000000000000000000000000000000000", 1) == 0);
+		assert(fs_cloud_unpack_scope(cloud_dst, FS_CLOUD_SCOPE_FABERCE, arch1.comp_data, arch1.comp_size,
+			arch1.sha256_hex, 1) == 1);
+		snprintf(fp, 512, "%s\\Suite\\FaberCE\\u\\UDATA\\AABBCCDDEEFF\\firefight_records.txt", cloud_dst);
+		assert(GetFileAttributesA(fp) != INVALID_FILE_ATTRIBUTES);
+		snprintf(fp, 512, "%s\\Suite\\FaberCE\\z\\lastprof.txt", cloud_dst);
+		assert(GetFileAttributesA(fp) != INVALID_FILE_ATTRIBUTES);
+		snprintf(fp, 512, "%s\\Suite\\FaberCE\\z\\cache000.map", cloud_dst);
+		assert(GetFileAttributesA(fp) == INVALID_FILE_ATTRIBUTES);
+
+		/* Path traversal FSV1 archive must be rejected before writing anything */
+		{
+			const unsigned char bad_raw[] = {
+				'F', 'S', 'V', '1', 1, 0, 0, 0,
+				13, 0, 0, 0, 3, 0, 0, 0,
+				'.', '.', '/', 'e', 's', 'c', 'a', 'p', 'e', '.', 't', 'x', 't',
+				'B', 'A', 'D'
+			};
+			unsigned char bad_comp[256];
+			z_stream zs;
+			memset(&zs, 0, sizeof(zs));
+			assert(deflateInit(&zs, 6) == Z_OK);
+			zs.next_in = (Bytef *)bad_raw;
+			zs.avail_in = (uInt)sizeof(bad_raw);
+			zs.next_out = bad_comp;
+			zs.avail_out = sizeof(bad_comp);
+			assert(deflate(&zs, Z_FINISH) == Z_STREAM_END);
+			deflateEnd(&zs);
+			assert(fs_cloud_unpack_scope(cloud_dst, FS_CLOUD_SCOPE_FABERCE, bad_comp, (size_t)zs.total_out, NULL, 0) == 0);
+		}
+
+		/* Multi-account stash isolation round-trip */
+		assert(fs_cloud_stash_owner_saves(cloud_dst, "acc:u_alpha") == 1);
+		snprintf(fp, 512, "%s\\Suite\\FaberCE\\u\\UDATA\\AABBCCDDEEFF\\firefight_records.txt", cloud_dst);
+		DeleteFileA(fp);
+		assert(GetFileAttributesA(fp) == INVALID_FILE_ATTRIBUTES);
+		assert(fs_cloud_restore_owner_stash(cloud_dst, "acc:u_alpha") == 1);
+		assert(GetFileAttributesA(fp) != INVALID_FILE_ATTRIBUTES);
+
+		fs_cloud_archive_free(&arch1);
+		fs_cloud_archive_free(&arch2);
+		printf("[PASS] Unified profile name + Base64 + Cloud Save Vault (deterministic SHA-256, traversal reject, multi-account stash)\n");
 	}
 
 	/* Cleanup temp folder */

@@ -172,7 +172,7 @@ struct profile_boxes
 	SDL_FRect btn_copy_code, btn_copy_key, btn_open_cust;
 	SDL_FRect btn_restore_hw;
 	SDL_FRect tog_signin, tog_create;
-	SDL_FRect in_user, in_pass, in_prof, btn_auth_submit, btn_link_pc, btn_sign_out;
+	SDL_FRect in_user, in_pass, in_prof, btn_auth_submit, btn_link_pc, btn_sync_saves, btn_sign_out;
 	SDL_FRect btn_jump_games, btn_full_prof;
 };
 
@@ -224,8 +224,15 @@ static void compute_profile_boxes(const struct blade_layout *L, struct profile_b
 		P->in_prof = (SDL_FRect){ ax, ay + floorf(134.0f * s), floorf(aw * 0.45f), floorf(32.0f * s) };
 		P->btn_auth_submit = (SDL_FRect){ ax + floorf(aw * 0.45f) + floorf(8.0f * s), ay + floorf(134.0f * s), aw - floorf(aw * 0.45f) - floorf(8.0f * s), floorf(32.0f * s) };
 		/* Signed-in action buttons */
-		P->btn_link_pc = (SDL_FRect){ ax, ay + floorf(134.0f * s), floorf(aw * 0.60f), floorf(32.0f * s) };
-		P->btn_sign_out = (SDL_FRect){ ax + floorf(aw * 0.60f) + floorf(8.0f * s), ay + floorf(134.0f * s), aw - floorf(aw * 0.60f) - floorf(8.0f * s), floorf(32.0f * s) };
+		{
+			float gap = floorf(6.0f * s);
+			float b_link = floorf(aw * 0.34f);
+			float b_sync = floorf(aw * 0.42f);
+			float b_out  = aw - b_link - b_sync - gap * 2.0f;
+			P->btn_link_pc    = (SDL_FRect){ ax, ay + floorf(124.0f * s), b_link, floorf(30.0f * s) };
+			P->btn_sync_saves = (SDL_FRect){ ax + b_link + gap, ay + floorf(124.0f * s), b_sync, floorf(30.0f * s) };
+			P->btn_sign_out   = (SDL_FRect){ ax + b_link + b_sync + gap * 2.0f, ay + floorf(124.0f * s), b_out, floorf(30.0f * s) };
+		}
 	}
 
 	/* Right column bottom CTA buttons */
@@ -636,20 +643,31 @@ static void render_profile_blade(
 
 		if (live->account_signed_in && live->account_username[0])
 		{
-			fs_art_draw_text(art, FS_FONT_BOLD, "HALOSTATS.CC ACCOUNT CONNECTED",
-				ax, ay + floorf(66.0f * s), lu_px(12.0f, s), 34, 197, 94, 255, aw);
+			fs_art_draw_text(art, FS_FONT_BOLD, "HALOSTATS.CC ACCOUNT CONNECTED  |  UNIFIED SUITE PROFILE",
+				ax, ay + floorf(60.0f * s), lu_px(11.5f, s), 34, 197, 94, 255, aw);
 			snprintf(line, sizeof(line), "Handle: %s   |   Main Profile: %s   |   Linked PCs: %d",
 				live->account_username, fs_faberlive_active_profile_id(live),
 				live->linked_device_count > 0 ? live->linked_device_count : 1);
-			fs_art_draw_text(art, FS_FONT_REGULAR, line, ax, ay + floorf(94.0f * s), lu_px(12.5f, s),
+			fs_art_draw_text(art, FS_FONT_REGULAR, line, ax, ay + floorf(79.0f * s), lu_px(12.0f, s),
 				T->txt_r, T->txt_g, T->txt_b, 255, aw);
+			fs_art_draw_text(art, FS_FONT_REGULAR,
+				live->cloud_status_msg[0] ? live->cloud_status_msg : "Cloud Saves ready (all Suite games linked).",
+				ax, ay + floorf(99.0f * s), lu_px(11.0f, s),
+				live->cloud_sync_ok ? T->pri_r : 245,
+				live->cloud_sync_ok ? T->pri_g : 166,
+				live->cloud_sync_ok ? T->pri_b : 35,
+				255, aw);
 
 			fs_art_button(art, P.btn_link_pc.x, P.btn_link_pc.y, P.btn_link_pc.w, P.btn_link_pc.h,
-				live->this_pc_linked ? "THIS PC LINKED (RE-SYNC)" : "LINK THIS PC TO ACCOUNT",
+				live->this_pc_linked ? "PC LINKED" : "LINK THIS PC",
 				pt_in_rc(mx, my, &P.btn_link_pc), !live->this_pc_linked,
-				live->this_pc_linked ? 34 : T->pri_r, live->this_pc_linked ? 197 : T->pri_g, live->this_pc_linked ? 94 : T->pri_b, lu_px(11.5f, s));
+				live->this_pc_linked ? 34 : T->pri_r, live->this_pc_linked ? 197 : T->pri_g, live->this_pc_linked ? 94 : T->pri_b, lu_px(10.5f, s));
+			fs_art_button(art, P.btn_sync_saves.x, P.btn_sync_saves.y, P.btn_sync_saves.w, P.btn_sync_saves.h,
+				live->cloud_sync_busy ? "SYNCING SAVES..." : "SYNC CLOUD SAVES",
+				pt_in_rc(mx, my, &P.btn_sync_saves), 1,
+				56, 189, 248, lu_px(10.5f, s));
 			fs_art_pill_button(art, P.btn_sign_out.x, P.btn_sign_out.y, P.btn_sign_out.w, P.btn_sign_out.h,
-				"SIGN OUT", pt_in_rc(mx, my, &P.btn_sign_out), 0, 239, 68, 68, lu_px(11.0f, s));
+				"SIGN OUT", pt_in_rc(mx, my, &P.btn_sign_out), 0, 239, 68, 68, lu_px(10.5f, s));
 		}
 		else
 		{
@@ -1837,7 +1855,10 @@ int fs_live_ui_handle_click(
 	{
 		fs_faberlive_poll_async(live);
 		fs_faberlive_refresh_stats_async(live);
-		if (out_toast) snprintf(out_toast, toast_sz, "Syncing FaberLive profile, roster, stats & Credits...");
+		if (live->account_signed_in)
+			fs_faberlive_cloud_sync_async(live);
+		if (out_toast) snprintf(out_toast, toast_sz,
+			live->account_signed_in ? "Syncing FaberLive profile, stats & cloud saves..." : "Syncing FaberLive profile, roster, stats & Credits...");
 		return FS_LIVE_ACT_TOAST;
 	}
 
@@ -1926,6 +1947,12 @@ int fs_live_ui_handle_click(
 			{
 				fs_faberlive_auth_link_this_pc(live);
 				if (out_toast) snprintf(out_toast, toast_sz, "Linking this PC (%s) to %s...", live->player_id, live->account_username);
+				return FS_LIVE_ACT_TOAST;
+			}
+			if (pt_in_rc(mx, my, &P.btn_sync_saves))
+			{
+				fs_faberlive_cloud_sync_async(live);
+				if (out_toast) snprintf(out_toast, toast_sz, "Syncing account saves across all Suite games...");
 				return FS_LIVE_ACT_TOAST;
 			}
 			if (pt_in_rc(mx, my, &P.btn_sign_out))

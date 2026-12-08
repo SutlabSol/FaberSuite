@@ -4,6 +4,7 @@
 #include "fs_credits.h"
 #include "fs_credits_generated.h"
 #include "fs_faberlive.h"
+#include "fs_cloud_saves.h"
 #include "fs_cosmetics.h"
 #include "fs_live_ui.h"
 #include "fs_art.h"
@@ -203,6 +204,7 @@ static void launch_edition_index(struct fs_app *app, int vis_pos)
 		return;
 	}
 
+	fs_faberlive_cloud_wait_idle(&app->live, 4000);
 	fs_faberlive_set_presence(&app->live, ed->slug, ed->title, ed->is_external);
 	SDL_MinimizeWindow(app->window);
 	ok = fs_launch_and_supervise(ed_idx, app->suite_root, &app->cfg, supervisor_idle_tick, app, err, sizeof(err));
@@ -210,11 +212,21 @@ static void launch_edition_index(struct fs_app *app, int vis_pos)
 	SDL_RaiseWindow(app->window);
 
 	fs_faberlive_set_presence(&app->live, "fabersuite", "In FaberSuite Hub", 0);
+	{
+		int sync_scope = fs_cloud_scope_for_edition(ed_idx);
+		if (ok && sync_scope >= 0 && app->live.account_signed_in)
+		{
+			fs_faberlive_cloud_push_scope_async(&app->live, sync_scope);
+			fs_faberlive_cloud_push_scope_async(&app->live, FS_CLOUD_SCOPE_SUITE);
+		}
+	}
 	fs_editions_refresh_status(app->suite_root, &app->cfg, app->rt);
 	fs_setup_refresh_counts(&app->setup, app->suite_root, &app->cfg);
 	rebuild_visible_list(app);
 	if (!ok && err[0])
 		show_toast(app, err);
+	else if (app->live.account_signed_in && fs_cloud_scope_for_edition(ed_idx) >= 0)
+		show_toast(app, "Returned cleanly to FaberSuite Hub — syncing saves to HaloStats.cc...");
 	else
 		show_toast(app, "Returned cleanly to FaberSuite Hub.");
 }

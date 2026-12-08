@@ -166,6 +166,13 @@ struct fs_faberlive_state
 	int auth_feedback_ok;
 	int auth_busy;
 
+	/* HaloStats.cc Account Cloud Saves Sync State */
+	int cloud_sync_busy;
+	int cloud_sync_ok;
+	int cloud_synced_scopes;
+	long cloud_last_sync_ts;
+	char cloud_status_msg[160];
+
 	/* FaberCE-only Emblem, Nameplate & Armor Customization */
 	struct fs_faberce_cosmetics cosmetics;
 	struct fs_seasons_state seasons;
@@ -189,7 +196,11 @@ struct fs_faberlive_state
 	volatile long req_auth_verify;
 	volatile long req_seasons_sync;
 	volatile long req_season_unlock;
+	volatile long req_cloud_sync;
+	volatile long req_cloud_push_mask;
+	volatile long req_profile_rename;
 	int pending_unlock_np_id;
+	char pending_rename_tag[40];
 	char pending_chat_room[32];
 	char pending_chat_text[200];
 	char pending_friend_target[64];
@@ -222,6 +233,9 @@ int fs_faberlive_seasons_load_cache(const char *suite_root, struct fs_seasons_st
 int fs_faberlive_seasons_save_cache(const char *suite_root, const struct fs_seasons_state *se);
 void fs_faberlive_seasons_sync_async(struct fs_faberlive_state *st);
 void fs_faberlive_season_unlock_async(struct fs_faberlive_state *st, int np_id);
+void fs_faberlive_cloud_sync_async(struct fs_faberlive_state *st);
+void fs_faberlive_cloud_push_scope_async(struct fs_faberlive_state *st, int scope_idx);
+void fs_faberlive_cloud_wait_idle(struct fs_faberlive_state *st, unsigned long timeout_ms);
 
 void fs_faberlive_set_presence(
 	struct fs_faberlive_state *st,

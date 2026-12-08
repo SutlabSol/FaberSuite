@@ -203,3 +203,29 @@ CREATE TABLE IF NOT EXISTS user_unlocks (
 
 CREATE INDEX IF NOT EXISTS idx_credit_ledger_owner ON credit_ledger(owner_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_user_unlocks_owner ON user_unlocks(owner_id, season_num);
+
+-- v2.32.0 Account-Linked Cross-PC Cloud Save Sync (FSV1 zlib archives, chunked)
+CREATE TABLE IF NOT EXISTS cloud_saves (
+  owner_id TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  profile_name TEXT DEFAULT '',
+  revision INTEGER DEFAULT 1,
+  sha256 TEXT NOT NULL,
+  raw_size INTEGER DEFAULT 0,
+  comp_size INTEGER DEFAULT 0,
+  chunk_count INTEGER DEFAULT 0,
+  file_count INTEGER DEFAULT 0,
+  device_id TEXT DEFAULT '',
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (owner_id, scope)
+);
+
+CREATE TABLE IF NOT EXISTS cloud_save_chunks (
+  owner_id TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  chunk_index INTEGER NOT NULL,
+  data_b64 TEXT NOT NULL,
+  PRIMARY KEY (owner_id, scope, chunk_index)
+);
+
+CREATE INDEX IF NOT EXISTS idx_cloud_saves_owner ON cloud_saves(owner_id, updated_at DESC);

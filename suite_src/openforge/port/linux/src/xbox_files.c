@@ -26,6 +26,9 @@ matched case-insensitively, like the Xbox's FATX volumes.
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
+#ifndef O_BINARY
+#define O_BINARY 0
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -635,7 +638,7 @@ HANDLE WINAPI CreateFileA(LPCSTR file_name, DWORD desired_access, DWORD share_mo
 		return INVALID_HANDLE_VALUE;
 	}
 
-	descriptor = open(path, flags | O_CLOEXEC, 0644);
+	descriptor = open(path, flags | O_CLOEXEC | O_BINARY, 0644);
 	if (descriptor < 0)
 	{
 		platform_set_last_error_from_errno(errno);
@@ -1076,13 +1079,13 @@ BOOL WINAPI CopyFileA(LPCSTR existing_file_name, LPCSTR new_file_name, BOOL fail
 
 	platform_translate_path(existing_file_name, from, sizeof(from));
 	platform_translate_path(new_file_name, to, sizeof(to));
-	source = open(from, O_RDONLY | O_CLOEXEC);
+	source = open(from, O_RDONLY | O_CLOEXEC | O_BINARY);
 	if (source < 0)
 	{
 		platform_set_last_error_from_errno(errno);
 		return FALSE;
 	}
-	destination = open(to, O_WRONLY | O_CREAT | O_CLOEXEC | (fail_if_exists ? O_EXCL : O_TRUNC), 0644);
+	destination = open(to, O_WRONLY | O_CREAT | O_CLOEXEC | O_BINARY | (fail_if_exists ? O_EXCL : O_TRUNC), 0644);
 	if (destination < 0)
 	{
 		platform_set_last_error_from_errno(errno);

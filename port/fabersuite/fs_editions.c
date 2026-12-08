@@ -1,4 +1,5 @@
 #include "fs_editions.h"
+#include "fs_cloud_saves.h"
 #include "fs_version.h"
 #include "zlib_prefixed.h"
 
@@ -857,6 +858,51 @@ static int read_handoff_kv(const char *handoff_path, char *out_target, size_t t_
 	return out_target[0] ? 1 : 0;
 }
 
+static void read_suite_gamertag(const char *suite_root, char *out, size_t cap)
+{
+	char path[600], line[160];
+	FILE *fp;
+	if (!out || !cap) return;
+	out[0] = '\0';
+	snprintf(path, sizeof(path), "%s\\Suite\\FaberLive_data\\profile_local.txt", suite_root);
+	fp = fopen(path, "r");
+	if (fp)
+	{
+		while (fgets(line, sizeof(line), fp))
+		{
+			size_t ln = strlen(line);
+			while (ln > 0 && (line[ln - 1] == '\r' || line[ln - 1] == '\n')) line[--ln] = '\0';
+			if (strncmp(line, "gamertag=", 9) == 0 && line[9])
+			{
+				snprintf(out, cap, "%s", line + 9);
+				break;
+			}
+		}
+		fclose(fp);
+	}
+	if (!out[0])
+	{
+		snprintf(path, sizeof(path), "%s\\Suite\\FaberLive_data\\account_session.txt", suite_root);
+		fp = fopen(path, "r");
+		if (fp)
+		{
+			while (fgets(line, sizeof(line), fp))
+			{
+				size_t ln = strlen(line);
+				while (ln > 0 && (line[ln - 1] == '\r' || line[ln - 1] == '\n')) line[--ln] = '\0';
+				if (strncmp(line, "profile_name=", 13) == 0 && line[13])
+				{
+					snprintf(out, cap, "%s", line + 13);
+					break;
+				}
+			}
+			fclose(fp);
+		}
+	}
+	if (!out[0])
+		snprintf(out, cap, "%s", "Spartan");
+}
+
 int fs_launch_and_supervise(
 	int edition_idx,
 	const char *suite_root,
@@ -933,6 +979,22 @@ int fs_launch_and_supervise(
 		SetEnvironmentVariableA("HALO_EXTERNAL_LAUNCHPAD", ed->is_external ? NULL : "1");
 		SetEnvironmentVariableA("HALO_FABER_IDENTITY_FILE", ed->is_external ? NULL : id_abs);
 		SetEnvironmentVariableA("HALO_SUITE_HANDOFF_FILE", ed->is_external ? NULL : handoff_path);
+		if (!ed->is_external)
+		{
+			char prof_file[600], gt_buf[40], halo_prof[16];
+			snprintf(prof_file, sizeof(prof_file), "%s\\Suite\\FaberLive_data\\profile_local.txt", suite_root);
+			read_suite_gamertag(suite_root, gt_buf, sizeof(gt_buf));
+			fs_faberlive_sanitize_halo_profile_name(gt_buf, halo_prof, sizeof(halo_prof));
+			SetEnvironmentVariableA("HALO_FABER_GAMERTAG", gt_buf);
+			SetEnvironmentVariableA("HALO_FABER_PROFILE_NAME", halo_prof);
+			SetEnvironmentVariableA("HALO_FABER_PROFILE_FILE", prof_file);
+		}
+		else
+		{
+			SetEnvironmentVariableA("HALO_FABER_GAMERTAG", NULL);
+			SetEnvironmentVariableA("HALO_FABER_PROFILE_NAME", NULL);
+			SetEnvironmentVariableA("HALO_FABER_PROFILE_FILE", NULL);
+		}
 		{
 			char spv3_abs[600];
 			if (!ed->is_external && resolve_effective_spv3_dir(suite_root, cfg, maps_abs, spv3_abs, sizeof(spv3_abs)))

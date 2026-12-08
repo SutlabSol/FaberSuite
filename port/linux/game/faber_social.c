@@ -509,6 +509,7 @@ static void parse_armor_obj(char const *obj_s, char const *obj_e, struct faber_a
 
 static void get_local_identity(char *out_id, size_t id_sz, char *out_gt, size_t gt_sz, char *out_fc, size_t fc_sz)
 {
+	char const *env_gt;
 	struct player_profile prof;
 	long pidx = player_ui_get_active_player_profile_index(0);
 	size_t i = 0;
@@ -519,15 +520,25 @@ static void get_local_identity(char *out_id, size_t id_sz, char *out_gt, size_t 
 	firefight_stats_get_friend_code(pidx, out_fc, fc_sz);
 
 	out_gt[0] = '\0';
-	if (pidx != NONE && player_profile_get(pidx, &prof))
+	env_gt = getenv("HALO_FABER_GAMERTAG");
+	if (env_gt && env_gt[0])
+	{
+		for (; env_gt[i] && i + 1 < gt_sz; i++)
+		{
+			unsigned char ch = (unsigned char)env_gt[i];
+			out_gt[i] = (ch >= 32 && ch < 127) ? (char)ch : '_';
+		}
+		out_gt[i] = '\0';
+	}
+	if (!out_gt[0] && pidx != NONE && player_profile_get(pidx, &prof))
 	{
 		for (; i < MAXIMUM_PLAYER_PROFILE_NAME_LENGTH && prof.player_name[i] && i + 1 < gt_sz; i++)
 		{
 			wchar_t ch = prof.player_name[i];
 			out_gt[i] = (ch >= 32 && ch < 127) ? (char)ch : '_';
 		}
+		out_gt[i] = '\0';
 	}
-	out_gt[i] = '\0';
 	if (!out_gt[0])
 		snprintf(out_gt, gt_sz, "Spartan");
 }
