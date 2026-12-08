@@ -168,3 +168,38 @@ CREATE TABLE IF NOT EXISTS game_profiles (
 
 CREATE INDEX IF NOT EXISTS idx_game_profiles_game_gs ON game_profiles(game_id, gamerscore DESC);
 CREATE INDEX IF NOT EXISTS idx_social_messages_room ON social_messages(channel, room, id DESC);
+
+-- v2.31.0 Non-Expiring MCC-Style Seasons, Credits Ledger & Authoritative Unlocks
+CREATE TABLE IF NOT EXISTS user_wallets (
+  owner_id TEXT PRIMARY KEY,
+  credits_balance INTEGER DEFAULT 0,
+  lifetime_earned INTEGER DEFAULT 0,
+  lifetime_spent INTEGER DEFAULT 0,
+  chal_paid INTEGER DEFAULT 0,
+  rank_paid INTEGER DEFAULT 0,
+  gs_steps_paid INTEGER DEFAULT 0,
+  matches_paid INTEGER DEFAULT 0,
+  daily_match_day TEXT DEFAULT '',
+  daily_match_count INTEGER DEFAULT 0,
+  updated_at TEXT DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS credit_ledger (
+  grant_key TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  delta_cr INTEGER NOT NULL,
+  reason TEXT DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_unlocks (
+  owner_id TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  season_num INTEGER NOT NULL,
+  cost_paid INTEGER DEFAULT 0,
+  unlocked_at INTEGER NOT NULL,
+  PRIMARY KEY (owner_id, item_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_credit_ledger_owner ON credit_ledger(owner_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_user_unlocks_owner ON user_unlocks(owner_id, season_num);

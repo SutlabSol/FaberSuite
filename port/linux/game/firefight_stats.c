@@ -1855,7 +1855,7 @@ static void load_profile_records(long profile_index)
 					g_profile_emblem.primary_color = (short)PIN(c1, 0, FIREFIGHT_EMBLEM_COLOR_COUNT - 1);
 					g_profile_emblem.secondary_color = (short)PIN(c2, 0, FIREFIGHT_EMBLEM_COLOR_COUNT - 1);
 					g_profile_emblem.background_color = (short)PIN(c3, 0, FIREFIGHT_EMBLEM_COLOR_COUNT - 1);
-					g_profile_emblem.nameplate = (short)PIN(np, 0, FIREFIGHT_NAMEPLATE_COUNT - 1);
+					g_profile_emblem.nameplate = (short)PIN(np, 0, FIREFIGHT_NAMEPLATE_MAX_ID);
 				}
 			}
 			else if (strncmp(line, "COUNTRY:", 8) == 0)
@@ -2365,7 +2365,7 @@ static boolean sync_suite_cosmetics_file(void)
 				g_profile_emblem.primary_color = (short)PIN(c1, 0, FIREFIGHT_EMBLEM_COLOR_COUNT - 1);
 				g_profile_emblem.secondary_color = (short)PIN(c2, 0, FIREFIGHT_EMBLEM_COLOR_COUNT - 1);
 				g_profile_emblem.background_color = (short)PIN(c3, 0, FIREFIGHT_EMBLEM_COLOR_COUNT - 1);
-				g_profile_emblem.nameplate = (short)PIN(np, 0, FIREFIGHT_NAMEPLATE_COUNT - 1);
+				g_profile_emblem.nameplate = (short)PIN(np, 0, FIREFIGHT_NAMEPLATE_MAX_ID);
 			}
 		}
 		else if (strncmp(cline, "ARMOR:", 6) == 0)
@@ -3533,7 +3533,7 @@ void firefight_stats_set_emblem(long profile_index, struct firefight_emblem_info
 	g_profile_emblem.primary_color = (short)PIN(emblem->primary_color, 0, FIREFIGHT_EMBLEM_COLOR_COUNT - 1);
 	g_profile_emblem.secondary_color = (short)PIN(emblem->secondary_color, 0, FIREFIGHT_EMBLEM_COLOR_COUNT - 1);
 	g_profile_emblem.background_color = (short)PIN(emblem->background_color, 0, FIREFIGHT_EMBLEM_COLOR_COUNT - 1);
-	g_profile_emblem.nameplate = (short)PIN(emblem->nameplate, 0, FIREFIGHT_NAMEPLATE_COUNT - 1);
+	g_profile_emblem.nameplate = (short)PIN(emblem->nameplate, 0, FIREFIGHT_NAMEPLATE_MAX_ID);
 	save_profile_records(profile_index);
 	fill_sync_telemetry_session(profile_index, "auto_sync", &sync_session);
 	dispatch_telemetry_post_async(profile_index, &sync_session);

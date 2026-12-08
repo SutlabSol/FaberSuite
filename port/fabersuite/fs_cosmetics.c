@@ -121,6 +121,177 @@ static const char *const k_elite_presets[5] = {
 	"ELITE MINOR", "ELITE MAJOR", "COMMANDER / ZEALOT", "SPEC-OPS STEALTH", "CUSTOM MODULAR"
 };
 
+static struct fs_cosmetic_pack s_packs[FS_MAX_COSMETIC_PACKS];
+static int s_pack_count = 0;
+static struct fs_pack_nameplate s_pack_nps[FS_MAX_PACK_NAMEPLATES];
+static int s_pack_np_count = 0;
+static int s_pack_id_map[FS_NAMEPLATE_MAX_ID + 1]; /* -1 if none, else index in s_pack_nps */
+static int s_packs_initialized = 0;
+
+static void reset_pack_registry(void)
+{
+	int i;
+	s_pack_count = 0;
+	s_pack_np_count = 0;
+	for (i = 0; i <= FS_NAMEPLATE_MAX_ID; i++) s_pack_id_map[i] = -1;
+	s_packs_initialized = 1;
+}
+
+static int find_pack_by_id(const char *pack_id)
+{
+	int i;
+	for (i = 0; i < s_pack_count; i++)
+	{
+		if (strcmp(s_packs[i].pack_id, pack_id) == 0) return i;
+	}
+	return -1;
+}
+
+static void parse_pack_manifest_dir(const char *pack_dir, const char *folder_name)
+{
+	char man_path[640], line[384];
+	FILE *fp;
+	struct fs_cosmetic_pack pk;
+	int pk_idx = -1;
+
+	if (!pack_dir || !folder_name) return;
+	snprintf(man_path, sizeof(man_path), "%s\\manifest.txt", pack_dir);
+	fp = fopen(man_path, "r");
+	if (!fp) return;
+
+	memset(&pk, 0, sizeof(pk));
+	snprintf(pk.pack_id, sizeof(pk.pack_id), "%s", folder_name);
+	snprintf(pk.pack_name, sizeof(pk.pack_name), "%s", folder_name);
+	pk.season_num = 1;
+	snprintf(pk.season_title, sizeof(pk.season_title), "Season 1");
+	pk.first_item = s_pack_np_count;
+
+	while (fgets(line, sizeof(line), fp))
+	{
+		size_t ln = strlen(line);
+		while (ln > 0 && (line[ln - 1] == '\r' || line[ln - 1] == '\n')) line[--ln] = '\0';
+		if (strncmp(line, "PACK_ID:", 8) == 0 && line[8])
+			snprintf(pk.pack_id, sizeof(pk.pack_id), "%s", line + 8);
+		else if (strncmp(line, "PACK_NAME:", 10) == 0 && line[10])
+			snprintf(pk.pack_name, sizeof(pk.pack_name), "%s", line + 10);
+		else if (strncmp(line, "SEASON:", 7) == 0)
+			pk.season_num = atoi(line + 7);
+		else if (strncmp(line, "SEASON_TITLE:", 13) == 0 && line[13])
+			snprintf(pk.season_title, sizeof(pk.season_title), "%s", line + 13);
+		else if (strncmp(line, "ITEM:", 5) == 0)
+		{
+			char *p = line + 5;
+			char *toks[7];
+			int nt = 0;
+			if (pk_idx < 0)
+			{
+				if (find_pack_by_id(pk.pack_id) >= 0 || s_pack_count >= FS_MAX_COSMETIC_PACKS)
+				{
+					fclose(fp);
+					return;
+				}
+				pk_idx = s_pack_count++;
+				s_packs[pk_idx] = pk;
+				s_packs[pk_idx].first_item = s_pack_np_count;
+				s_packs[pk_idx].item_count = 0;
+			}
+			toks[nt++] = p;
+			while (*p && nt < 7)
+			{
+				if (*p == '|') { *p = '\0'; toks[nt++] = p + 1; }
+				p++;
+			}
+			if (nt >= 7 && s_pack_np_count < FS_MAX_PACK_NAMEPLATES)
+			{
+				int id = atoi(toks[0]);
+				if (id >= FS_NAMEPLATE_STOCK_COUNT && id <= FS_NAMEPLATE_MAX_ID && s_pack_id_map[id] < 0)
+				{
+					int slot = s_pack_np_count++;
+					struct fs_pack_nameplate *it = &s_pack_nps[slot];
+					memset(it, 0, sizeof(*it));
+					it->id = id;
+					it->pack_idx = pk_idx;
+					snprintf(it->slug, sizeof(it->slug), "%s", toks[1]);
+					snprintf(it->name, sizeof(it->name), "%s", toks[2]);
+					snprintf(it->category, sizeof(it->category), "%s", toks[3]);
+					it->tier = atoi(toks[4]);
+					it->cost_cr = atoi(toks[5]);
+					snprintf(it->file_path, sizeof(it->file_path), "%s\\%s", pack_dir, toks[6]);
+					s_pack_id_map[id] = slot;
+					s_packs[pk_idx].item_count++;
+				}
+			}
+		}
+	}
+	fclose(fp);
+}
+
+static void scan_packs_in_dir(const char *packs_dir)
+{
+#ifdef _WIN32
+	char pat[640], sub[640];
+	WIN32_FIND_DATAA fd;
+	HANDLE h;
+	if (!packs_dir || !packs_dir[0]) return;
+	snprintf(pat, sizeof(pat), "%s\\*", packs_dir);
+	h = FindFirstFileA(pat, &fd);
+	if (h == INVALID_HANDLE_VALUE) return;
+	do
+	{
+		if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
+			fd.cFileName[0] != '.' && fd.cFileName[0] != '\0')
+		{
+			snprintf(sub, sizeof(sub), "%s\\%s", packs_dir, fd.cFileName);
+			parse_pack_manifest_dir(sub, fd.cFileName);
+		}
+	} while (FindNextFileA(h, &fd));
+	FindClose(h);
+#else
+	(void)packs_dir;
+#endif
+}
+
+int fs_cosmetics_scan_packs(const char *suite_root)
+{
+	char dirs[4][600];
+	int i;
+	reset_pack_registry();
+	if (suite_root && suite_root[0])
+	{
+		snprintf(dirs[0], sizeof(dirs[0]), "%s\\Suite\\FaberCE\\Faber_data\\cosmetics\\packs", suite_root);
+		snprintf(dirs[1], sizeof(dirs[1]), "%s\\Faber_data\\cosmetics\\packs", suite_root);
+	}
+	else
+	{
+		snprintf(dirs[0], sizeof(dirs[0]), "Suite\\FaberCE\\Faber_data\\cosmetics\\packs");
+		snprintf(dirs[1], sizeof(dirs[1]), "Faber_data\\cosmetics\\packs");
+	}
+	snprintf(dirs[2], sizeof(dirs[2]), "Suite\\FaberCE\\Faber_data\\cosmetics\\packs");
+	snprintf(dirs[3], sizeof(dirs[3]), "Faber_data\\cosmetics\\packs");
+	for (i = 0; i < 4; i++) scan_packs_in_dir(dirs[i]);
+	return s_pack_np_count;
+}
+
+int fs_cosmetics_pack_count(void) { return s_packs_initialized ? s_pack_count : 0; }
+const struct fs_cosmetic_pack *fs_cosmetics_pack_get(int pack_idx)
+{
+	if (!s_packs_initialized || pack_idx < 0 || pack_idx >= s_pack_count) return NULL;
+	return &s_packs[pack_idx];
+}
+int fs_cosmetics_pack_np_count(void) { return s_packs_initialized ? s_pack_np_count : 0; }
+const struct fs_pack_nameplate *fs_cosmetics_pack_np_get(int idx)
+{
+	if (!s_packs_initialized || idx < 0 || idx >= s_pack_np_count) return NULL;
+	return &s_pack_nps[idx];
+}
+const struct fs_pack_nameplate *fs_cosmetics_find_pack_np(int np_id)
+{
+	int slot;
+	if (!s_packs_initialized || np_id < FS_NAMEPLATE_STOCK_COUNT || np_id > FS_NAMEPLATE_MAX_ID) return NULL;
+	slot = s_pack_id_map[np_id];
+	return (slot >= 0 && slot < s_pack_np_count) ? &s_pack_nps[slot] : NULL;
+}
+
 static unsigned char *load_cosmetic_rgba(const char *suite_root, const char *filename, int *out_w, int *out_h)
 {
 	char paths[4][600];
@@ -153,6 +324,7 @@ int fs_cosmetics_init(struct fs_cosmetics_ctx *ctx, SDL_Renderer *renderer, cons
 	memset(ctx, 0, sizeof(*ctx));
 	ctx->renderer = renderer;
 	snprintf(ctx->suite_root, sizeof(ctx->suite_root), "%s", suite_root ? suite_root : ".");
+	fs_cosmetics_scan_packs(ctx->suite_root);
 	ctx->fg_atlas = load_cosmetic_rgba(ctx->suite_root, "emblems_fg_atlas.png", &ctx->fg_w, &ctx->fg_h);
 	ctx->bg_atlas = load_cosmetic_rgba(ctx->suite_root, "emblems_bg_atlas.png", &ctx->bg_w, &ctx->bg_h);
 	return 1;
@@ -501,17 +673,30 @@ static SDL_Texture *build_synthetic_nameplate(struct fs_cosmetics_ctx *ctx, int 
 
 static SDL_Texture *build_nameplate_texture(struct fs_cosmetics_ctx *ctx, int np_id)
 {
-	char paths[4][600];
+	char paths[5][640];
 	unsigned char *rgba = NULL;
-	int w = 0, h = 0, i;
+	int w = 0, h = 0, i, npaths = 0;
 	SDL_Texture *tex = NULL;
 
-	snprintf(paths[0], sizeof(paths[0]), "%s\\Suite\\FaberCE\\Faber_data\\cosmetics\\nameplates\\np_%02d.fnp", ctx->suite_root, np_id);
-	snprintf(paths[1], sizeof(paths[1]), "%s\\Faber_data\\cosmetics\\nameplates\\np_%02d.fnp", ctx->suite_root, np_id);
-	snprintf(paths[2], sizeof(paths[2]), "Suite\\FaberCE\\Faber_data\\cosmetics\\nameplates\\np_%02d.fnp", np_id);
-	snprintf(paths[3], sizeof(paths[3]), "Faber_data\\cosmetics\\nameplates\\np_%02d.fnp", np_id);
+	if (np_id >= FS_NAMEPLATE_STOCK_COUNT)
+	{
+		const struct fs_pack_nameplate *pn = fs_cosmetics_find_pack_np(np_id);
+		if (pn && pn->file_path[0])
+		{
+			snprintf(paths[npaths++], sizeof(paths[0]), "%s", pn->file_path);
+		}
+		snprintf(paths[npaths++], sizeof(paths[0]), "%s\\Suite\\FaberCE\\Faber_data\\cosmetics\\packs\\s1_ce_archives\\np_%d.fnp", ctx->suite_root, np_id);
+		snprintf(paths[npaths++], sizeof(paths[0]), "Faber_data\\cosmetics\\packs\\s1_ce_archives\\np_%d.fnp", np_id);
+	}
+	else
+	{
+		snprintf(paths[npaths++], sizeof(paths[0]), "%s\\Suite\\FaberCE\\Faber_data\\cosmetics\\nameplates\\np_%02d.fnp", ctx->suite_root, np_id);
+		snprintf(paths[npaths++], sizeof(paths[0]), "%s\\Faber_data\\cosmetics\\nameplates\\np_%02d.fnp", ctx->suite_root, np_id);
+		snprintf(paths[npaths++], sizeof(paths[0]), "Suite\\FaberCE\\Faber_data\\cosmetics\\nameplates\\np_%02d.fnp", np_id);
+		snprintf(paths[npaths++], sizeof(paths[0]), "Faber_data\\cosmetics\\nameplates\\np_%02d.fnp", np_id);
+	}
 
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < npaths; i++)
 	{
 		if (try_load_fnp(paths[i], &rgba, &w, &h))
 		{
@@ -527,7 +712,7 @@ static SDL_Texture *build_nameplate_texture(struct fs_cosmetics_ctx *ctx, int np
 		}
 	}
 
-	/* Also check web PNG fallback for flags/core if .fnp isn't staged yet */
+	/* Also check web PNG fallback if .fnp isn't staged */
 	snprintf(paths[0], sizeof(paths[0]), "%s\\web\\faberlive\\nameplates\\np_%02d.png", ctx->suite_root, np_id);
 	snprintf(paths[1], sizeof(paths[1]), "web\\faberlive\\nameplates\\np_%02d.png", np_id);
 	for (i = 0; i < 2; i++)
@@ -564,7 +749,7 @@ void fs_cosmetics_draw_nameplate(
 	SDL_FRect dst;
 
 	if (!ctx || !ctx->renderer) return;
-	np_id = clamp_c(np_id, 0, FS_NAMEPLATE_COUNT - 1);
+	np_id = clamp_c(np_id, 0, FS_NAMEPLATE_MAX_ID);
 
 	for (i = 0; i < FS_NP_CACHE_CAP; i++)
 	{
@@ -614,7 +799,16 @@ void fs_cosmetics_color_rgb(int color_idx, unsigned char *r, unsigned char *g, u
 const char *fs_cosmetics_color_name(int color_idx) { return k_color_names[clamp_c(color_idx, 0, FS_HALO_COLOR_COUNT - 1)]; }
 const char *fs_cosmetics_fg_name(int fg) { return k_fg_names[clamp_c(fg, 0, FS_EMBLEM_FG_COUNT - 1)]; }
 const char *fs_cosmetics_bg_name(int bg) { return k_bg_names[clamp_c(bg, 0, FS_EMBLEM_BG_COUNT - 1)]; }
-const char *fs_cosmetics_nameplate_name(int np_id) { return k_np_names[clamp_c(np_id, 0, FS_NAMEPLATE_COUNT - 1)]; }
+const char *fs_cosmetics_nameplate_name(int np_id)
+{
+	if (np_id >= FS_NAMEPLATE_STOCK_COUNT)
+	{
+		const struct fs_pack_nameplate *pn = fs_cosmetics_find_pack_np(np_id);
+		if (pn && pn->name[0]) return pn->name;
+		return "Seasonal Nameplate";
+	}
+	return k_np_names[clamp_c(np_id, 0, FS_NAMEPLATE_COUNT - 1)];
+}
 const char *fs_cosmetics_country_name(int country_idx) { return k_country_names[clamp_c(country_idx, 0, FS_COUNTRY_COUNT - 1)]; }
 const char *fs_cosmetics_corner_name(int corner_idx) { return k_corner_names[clamp_c(corner_idx, 0, 3)]; }
 const char *fs_cosmetics_spartan_preset_name(int preset_idx) { return k_spartan_presets[clamp_c(preset_idx, 0, 4)]; }

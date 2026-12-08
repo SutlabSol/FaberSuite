@@ -11,11 +11,38 @@ extern "C" {
 #define FS_EMBLEM_FG_COUNT 164
 #define FS_EMBLEM_BG_COUNT 16
 #define FS_HALO_COLOR_COUNT 18
+#define FS_NAMEPLATE_STOCK_COUNT 84
 #define FS_NAMEPLATE_COUNT 84
+#define FS_NAMEPLATE_MAX_ID 511
 #define FS_COUNTRY_COUNT 24
 
+#define FS_MAX_COSMETIC_PACKS 16
+#define FS_MAX_PACK_NAMEPLATES 512
+
 #define FS_EM_CACHE_CAP 64
-#define FS_NP_CACHE_CAP 24
+#define FS_NP_CACHE_CAP 32
+
+struct fs_cosmetic_pack
+{
+	char pack_id[48];
+	char pack_name[64];
+	int season_num;
+	char season_title[96];
+	int first_item;
+	int item_count;
+};
+
+struct fs_pack_nameplate
+{
+	int id;
+	int pack_idx;
+	int tier;
+	int cost_cr;
+	char slug[64];
+	char name[64];
+	char category[32];
+	char file_path[600];
+};
 
 struct fs_em_cache_slot
 {
@@ -49,6 +76,13 @@ struct fs_cosmetics_ctx
 int fs_cosmetics_init(struct fs_cosmetics_ctx *ctx, SDL_Renderer *renderer, const char *suite_root);
 void fs_cosmetics_shutdown(struct fs_cosmetics_ctx *ctx);
 void fs_cosmetics_begin_frame(struct fs_cosmetics_ctx *ctx);
+
+int fs_cosmetics_scan_packs(const char *suite_root);
+int fs_cosmetics_pack_count(void);
+const struct fs_cosmetic_pack *fs_cosmetics_pack_get(int pack_idx);
+int fs_cosmetics_pack_np_count(void);
+const struct fs_pack_nameplate *fs_cosmetics_pack_np_get(int idx);
+const struct fs_pack_nameplate *fs_cosmetics_find_pack_np(int np_id);
 
 void fs_cosmetics_draw_emblem(
 	struct fs_cosmetics_ctx *ctx,

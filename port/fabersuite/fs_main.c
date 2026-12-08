@@ -1130,7 +1130,7 @@ int main(int argc, char **argv)
 {
 	struct fs_app *app;
 	const char *dump_path = NULL;
-	int cli_layout = -1, cli_theme = -1, cli_screen = -1, cli_show_all = 0, cli_open_social = 0, cli_live_blade = 0, cli_live_subtab = 0;
+	int cli_layout = -1, cli_theme = -1, cli_screen = -1, cli_show_all = 0, cli_open_social = 0, cli_live_blade = 0, cli_live_subtab = 0, cli_np_pack = -1;
 	int init_w = 1280, init_h = 720;
 	int i, running = 1;
 	SDL_Event ev;
@@ -1187,6 +1187,10 @@ int main(int argc, char **argv)
 		{
 			cli_live_subtab = atoi(argv[++i]);
 		}
+		else if (strcmp(argv[i], "--np-pack") == 0 && i + 1 < argc)
+		{
+			cli_np_pack = atoi(argv[++i]);
+		}
 	}
 
 	if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD))
@@ -1218,8 +1222,10 @@ int main(int argc, char **argv)
 		app->screen = FS_SCREEN_LIVE;
 		if (cli_live_blade >= 0 && cli_live_blade < FS_LIVE_BLADE_COUNT)
 			app->live_ui.active_blade = cli_live_blade;
-		if (cli_live_subtab >= 0 && cli_live_subtab < 3)
+		if (cli_live_subtab >= 0 && cli_live_subtab < 4)
 			app->live_ui.custom_subtab = cli_live_subtab;
+		if (cli_np_pack >= 0)
+			app->live_ui.np_pack_tab = cli_np_pack;
 	}
 	if (cli_show_all)
 	{

@@ -812,6 +812,8 @@ def test_windows_release_packaging_and_legacy_cleanup():
         "Suite/FaberCE/Faber_data/ui/radial/radial_ring_9.png",
         "Suite/FaberCE/Faber_data/ui/radial/radial_ring_11.png",
         "Suite/FaberCE/Faber_data/ui/radial/icon_firefight.png",
+        "Suite/FaberCE/Faber_data/cosmetics/packs/s1_ce_archives/manifest.txt",
+        "Suite/FaberCE/Faber_data/cosmetics/packs/s1_ce_archives/np_100.fnp",
         "Suite/FaberCE/Faber_data/fonts/Overpass-750.ttf",
         "Suite/FaberCE/Faber_data/suite_art/bg_forerunner.jpg",
         "Suite/FaberCE/brokers.txt",

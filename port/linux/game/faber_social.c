@@ -472,7 +472,7 @@ static void parse_emblem_obj(char const *obj_s, char const *obj_e, struct firefi
 	if (j_long(obj_s, obj_e, "c1", &v)) emb->primary_color = (short)PIN(v, 0, FIREFIGHT_EMBLEM_COLOR_COUNT - 1);
 	if (j_long(obj_s, obj_e, "c2", &v)) emb->secondary_color = (short)PIN(v, 0, FIREFIGHT_EMBLEM_COLOR_COUNT - 1);
 	if (j_long(obj_s, obj_e, "c3", &v)) emb->background_color = (short)PIN(v, 0, FIREFIGHT_EMBLEM_COLOR_COUNT - 1);
-	if (j_long(obj_s, obj_e, "nameplate", &v)) emb->nameplate = (short)PIN(v, 0, FIREFIGHT_NAMEPLATE_COUNT - 1);
+	if (j_long(obj_s, obj_e, "nameplate", &v)) emb->nameplate = (short)PIN(v, 0, FIREFIGHT_NAMEPLATE_MAX_ID);
 }
 
 static void parse_armor_obj(char const *obj_s, char const *obj_e, struct faber_armor_loadout *ar)

@@ -18,7 +18,11 @@ export const MEM_STORE = {
   accountsByToken: new Map(),  // session_token -> account obj
   presence: new Map(),         // player_id -> presence row
   gameProfiles: new Map(),     // "PID|game_id" -> { player_id, game_id, stats_json, gamerscore, unlocked_json, pinned_json, updated_at }
-  ed25519Challenges: new Map() // nonce -> { nonce, expires_at }
+  ed25519Challenges: new Map(), // nonce -> { nonce, expires_at }
+  profileMetrics: new Map(),   // player_id -> { total_challenges, mcc_rank_steps, combined_gamerscore, total_matches }
+  seasonsWallets: new Map(),   // owner_id -> wallet row
+  seasonsLedger: new Map(),    // grant_key -> ledger row
+  seasonsUnlocks: new Map()    // "owner_id|item_id" -> unlock row
 };
 
 export const FIRST_PARTY_GAME_IDS = ["faberce", "openforge", "spv3", "stubbs"];

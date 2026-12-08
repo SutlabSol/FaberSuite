@@ -31,6 +31,13 @@ import {
   isExternalGameId,
   validateTelemetryPlausibility
 } from "../_lib/security.js";
+import {
+  extractMetricsFromPayload,
+  loadAggregateMetricsForOwner,
+  mergeDeviceWalletIntoAccount,
+  resolveOwnerKey,
+  syncEarnedCreditsFromProfile
+} from "../_lib/seasons_ledger.js";
 
 const MEMORY_CACHE = new Map(); // device_id -> raw telemetry payload
 const LINK_CODES = new Map();   // 6-digit code -> { device_id, gamertag, expires_at }
@@ -939,6 +946,10 @@ export async function onRequestPost(context) {
         });
       }
 
+      try {
+        await mergeDeviceWalletIntoAccount(env.DB || null, resolvedDeviceId, acc.user_id);
+      } catch (_) {}
+
       return jsonResponse({
         ok: true,
         device_id: resolvedDeviceId,
@@ -1258,6 +1269,14 @@ export async function onRequestPost(context) {
         mergedStats, verifiedGameAch.achievement_score, verifiedGameAch.achievements, nextPinned
       );
 
+      let creditsBalance = undefined;
+      try {
+        const ownerId = await resolveOwnerKey(env.DB || null, playerId, null);
+        const aggMetrics = await loadAggregateMetricsForOwner(env.DB || null, ownerId, playerId);
+        const crRes = await syncEarnedCreditsFromProfile(env.DB || null, ownerId, aggMetrics);
+        creditsBalance = crRes.wallet.credits_balance;
+      } catch (_) {}
+
       const hasBase = env.DB
         ? Boolean(await env.DB.prepare("SELECT player_id FROM spartan_profiles WHERE player_id = ?1").bind(playerId).first())
         : MEMORY_CACHE.has(playerId);
@@ -1289,6 +1308,7 @@ export async function onRequestPost(context) {
         game_id: rawGameId,
         gamerscore: verifiedGameAch.achievement_score,
         stats: mergedStats,
+        credits_balance: creditsBalance,
         trust_tier: verifyRes.trustTier
       });
     }
@@ -1550,6 +1570,7 @@ export async function onRequestPost(context) {
     };
 
     await saveProfileRecord(playerId, enriched, /^\d{6}$/.test(linkCode) ? linkCode : "", linkExpiresAt);
+    MEM_STORE.profileMetrics.set(playerId, extractMetricsFromPayload(enriched, null));
     await upsertGameProfileRow(
       env.DB || null,
       playerId,
@@ -1564,6 +1585,15 @@ export async function onRequestPost(context) {
       verifiedAchResult.achievements,
       enriched.pinned_achievements
     );
+    let creditsBalance = undefined;
+    if (!plausibility.flagged) {
+      try {
+        const ownerId = await resolveOwnerKey(env.DB || null, playerId, null);
+        const aggMetrics = await loadAggregateMetricsForOwner(env.DB || null, ownerId, playerId);
+        const crRes = await syncEarnedCreditsFromProfile(env.DB || null, ownerId, aggMetrics);
+        creditsBalance = crRes.wallet.credits_balance;
+      } catch (_) {}
+    }
 
     // Ranked Peer Match Attestation (>= 2 signed clients promote trust_tier -> "attested")
     const att = body.match_attestation;
@@ -1649,6 +1679,7 @@ export async function onRequestPost(context) {
       ok: true,
       player_id: playerId,
       link_code_active: /^\d{6}$/.test(linkCode),
+      credits_balance: creditsBalance,
       trust_tier: enriched.trust_tier
     });
   } catch (err) {

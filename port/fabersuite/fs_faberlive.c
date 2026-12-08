@@ -199,7 +199,7 @@ int fs_faberlive_cosmetics_load(const char *suite_root, struct fs_faberce_cosmet
 				c->primary_color = pin_int(c1, 0, 17);
 				c->secondary_color = pin_int(c2, 0, 17);
 				c->background_color = pin_int(c3, 0, 17);
-				c->nameplate = pin_int(np, 0, 83);
+				c->nameplate = pin_int(np, 0, 511);
 			}
 		}
 		else if (strncmp(line, "ARMOR:", 6) == 0)
@@ -260,7 +260,7 @@ int fs_faberlive_cosmetics_save(struct fs_faberlive_state *st)
 	fprintf(fp, "EMBLEM:%d:%d:%d:%d:%d:%d:%d\n",
 		pin_int(c->fg, 0, 163), pin_int(c->bg, 0, 15), c->secondary_layer ? 1 : 0,
 		pin_int(c->primary_color, 0, 17), pin_int(c->secondary_color, 0, 17),
-		pin_int(c->background_color, 0, 17), pin_int(c->nameplate, 0, 83));
+		pin_int(c->background_color, 0, 17), pin_int(c->nameplate, 0, 511));
 	fprintf(fp, "ARMOR:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d\n",
 		pin_int(c->armor_species, 0, 1), pin_int(c->elite_preset, 0, 4), pin_int(c->spartan_preset, 0, 4),
 		pin_int(c->armor_primary, 0, 17), pin_int(c->armor_secondary, 0, 17), pin_int(c->armor_visor, 0, 17),
@@ -640,7 +640,7 @@ static int faberlive_http_request(
 	if (extra_headers && extra_headers[0])
 		MultiByteToWideChar(CP_UTF8, 0, extra_headers, -1, whdrs, 1024);
 
-	ses = WinHttpOpen(L"FaberSuite/2.30.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+	ses = WinHttpOpen(L"FaberSuite/2.31.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
 	if (!ses) return 0;
 	WinHttpSetTimeouts(ses, 4000, 4000, 6000, 8000);
 	con = WinHttpConnect(ses, whost, port, 0);
@@ -804,7 +804,7 @@ static void parse_emblem_json_obj(const char *js, const jsmntok_t *toks, int obj
 		else if (jsmn_eq(js, &toks[f], "c1")) c->primary_color = pin_int((int)jsmn_tolong(js, &toks[v]), 0, 17);
 		else if (jsmn_eq(js, &toks[f], "c2")) c->secondary_color = pin_int((int)jsmn_tolong(js, &toks[v]), 0, 17);
 		else if (jsmn_eq(js, &toks[f], "c3")) c->background_color = pin_int((int)jsmn_tolong(js, &toks[v]), 0, 17);
-		else if (jsmn_eq(js, &toks[f], "nameplate")) c->nameplate = pin_int((int)jsmn_tolong(js, &toks[v]), 0, 83);
+		else if (jsmn_eq(js, &toks[f], "nameplate")) c->nameplate = pin_int((int)jsmn_tolong(js, &toks[v]), 0, 511);
 		f = jsmn_skip(toks, v);
 	}
 }
@@ -965,6 +965,7 @@ static void apply_auth_response_json(struct fs_faberlive_state *st, const char *
 		InterlockedExchange(&st->req_heartbeat, 1);
 		InterlockedExchange(&st->req_poll, 1);
 		InterlockedExchange(&st->req_profile_stats, 1);
+		InterlockedExchange(&st->req_seasons_sync, 1);
 	}
 	else if (is_verify_me)
 	{
@@ -1267,14 +1268,239 @@ static void apply_poll_json(struct fs_faberlive_state *st, const char *json)
 	free(toks);
 }
 
-static void copy_active_social_pid(struct fs_faberlive_state *st, char *out, size_t cap)
+void fs_faberlive_seasons_set_unlocked(struct fs_seasons_state *se, int np_id, int unlocked)
 {
-	EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
-	snprintf(out, cap, "%s",
-		(st->account_signed_in && st->this_pc_linked && st->account_primary_device_id[0])
-			? st->account_primary_device_id
-			: st->player_id);
-	LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	int byte_i, bit_i;
+	if (!se || np_id < 0 || np_id > 511) return;
+	byte_i = np_id >> 3;
+	bit_i = np_id & 7;
+	if (unlocked)
+		se->unlocked_mask[byte_i] |= (unsigned char)(1u << bit_i);
+	else
+		se->unlocked_mask[byte_i] &= (unsigned char)(~(1u << bit_i));
+}
+
+int fs_faberlive_np_is_unlocked(const struct fs_faberlive_state *st, int np_id)
+{
+	int byte_i, bit_i;
+	if (np_id >= 0 && np_id < 84) return 1;
+	if (!st || np_id < 84 || np_id > 511) return 0;
+	byte_i = np_id >> 3;
+	bit_i = np_id & 7;
+	return (st->seasons.unlocked_mask[byte_i] & (unsigned char)(1u << bit_i)) != 0;
+}
+
+int fs_faberlive_seasons_save_cache(const char *suite_root, const struct fs_seasons_state *se)
+{
+	char suite_dir[600], id_dir[600], path[600];
+	FILE *fp;
+	int i, first = 1;
+	if (!suite_root || !suite_root[0] || !se) return 0;
+	snprintf(suite_dir, sizeof(suite_dir), "%s\\Suite", suite_root);
+	snprintf(id_dir, sizeof(id_dir), "%s\\Suite\\FaberLive_data", suite_root);
+#ifdef _WIN32
+	CreateDirectoryA(suite_dir, NULL);
+	CreateDirectoryA(id_dir, NULL);
+#endif
+	snprintf(path, sizeof(path), "%s\\seasons_entitlements.txt", id_dir);
+	fp = fopen(path, "w");
+	if (!fp) return 0;
+	fprintf(fp, "OWNER:%s\n", se->owner_id);
+	fprintf(fp, "CREDITS:%d:%d:%d\n", se->credits_balance, se->lifetime_earned, se->lifetime_spent);
+	fprintf(fp, "UNLOCKED:");
+	for (i = 84; i <= 511; i++)
+	{
+		if ((se->unlocked_mask[i >> 3] & (unsigned char)(1u << (i & 7))) != 0)
+		{
+			fprintf(fp, "%s%d", first ? "" : ",", i);
+			first = 0;
+		}
+	}
+	fprintf(fp, "\nRECEIPT:%s\n", se->receipt_sig);
+	fclose(fp);
+	return 1;
+}
+
+int fs_faberlive_seasons_load_cache(const char *suite_root, struct fs_seasons_state *se)
+{
+	char path[600], line[2048];
+	FILE *fp;
+	if (!se) return 0;
+	memset(se, 0, sizeof(*se));
+	snprintf(se->status_msg, sizeof(se->status_msg), "Earn Credits from Challenges, Ranks & Suite Games.");
+	se->status_ok = 1;
+	if (!suite_root || !suite_root[0]) return 0;
+	snprintf(path, sizeof(path), "%s\\Suite\\FaberLive_data\\seasons_entitlements.txt", suite_root);
+	fp = fopen(path, "r");
+	if (!fp) return 0;
+	while (fgets(line, sizeof(line), fp))
+	{
+		size_t ln = strlen(line);
+		while (ln > 0 && (line[ln - 1] == '\r' || line[ln - 1] == '\n')) line[--ln] = '\0';
+		if (strncmp(line, "OWNER:", 6) == 0)
+			snprintf(se->owner_id, sizeof(se->owner_id), "%s", line + 6);
+		else if (strncmp(line, "CREDITS:", 8) == 0)
+			sscanf(line + 8, "%d:%d:%d", &se->credits_balance, &se->lifetime_earned, &se->lifetime_spent);
+		else if (strncmp(line, "UNLOCKED:", 9) == 0)
+		{
+			const char *p = line + 9;
+			while (*p)
+			{
+				while (*p == ',' || *p == ' ') p++;
+				if (!*p) break;
+				{
+					int id = atoi(p);
+					if (id >= 84 && id <= 511)
+					{
+						fs_faberlive_seasons_set_unlocked(se, id, 1);
+						se->unlocked_count++;
+					}
+					while (*p && *p != ',') p++;
+				}
+			}
+		}
+		else if (strncmp(line, "RECEIPT:", 8) == 0)
+			snprintf(se->receipt_sig, sizeof(se->receipt_sig), "%s", line + 8);
+	}
+	fclose(fp);
+	se->loaded = 1;
+	return 1;
+}
+
+static void apply_seasons_json(struct fs_faberlive_state *st, const char *json, int is_unlock_resp)
+{
+	jsmn_parser p;
+	jsmntok_t *toks;
+	int r, i, pairs;
+	int ok_flag = 0, bal = -1, earned = -1, spent = -1, newly_granted = 0, unl_cnt = 0;
+	unsigned char new_mask[64];
+	char err[128] = "", owner[48] = "", rsig[96] = "", unl_name[64] = "";
+	int unlocked_np = -1;
+	if (!json || !json[0])
+	{
+#ifdef _WIN32
+		if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+		st->seasons.busy = 0;
+		if (is_unlock_resp)
+		{
+			st->seasons.status_ok = 0;
+			snprintf(st->seasons.status_msg, sizeof(st->seasons.status_msg), "Offline: unable to reach halostats.cc/api/seasons.");
+		}
+		if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+#endif
+		return;
+	}
+	toks = (jsmntok_t *)calloc(2048, sizeof(jsmntok_t));
+	if (!toks) return;
+	jsmn_init(&p);
+	r = jsmn_parse(&p, json, strlen(json), toks, 2048);
+	if (r < 1 || toks[0].type != JSMN_OBJECT) { free(toks); return; }
+	memset(new_mask, 0, sizeof(new_mask));
+
+	i = 1;
+	for (pairs = 0; pairs < toks[0].size && i < r; pairs++)
+	{
+		int v = i + 1;
+		if (jsmn_eq(json, &toks[i], "ok")) ok_flag = jsmn_is_true(json, &toks[v]);
+		else if (jsmn_eq(json, &toks[i], "error")) jsmn_copy_str(json, &toks[v], err, sizeof(err));
+		else if (jsmn_eq(json, &toks[i], "owner_id")) jsmn_copy_str(json, &toks[v], owner, sizeof(owner));
+		else if (jsmn_eq(json, &toks[i], "newly_granted")) newly_granted = (int)jsmn_tolong(json, &toks[v]);
+		else if (jsmn_eq(json, &toks[i], "wallet") && toks[v].type == JSMN_OBJECT)
+		{
+			int f = v + 1, fp;
+			for (fp = 0; fp < toks[v].size; fp++)
+			{
+				int wv = f + 1;
+				if (jsmn_eq(json, &toks[f], "credits_balance")) bal = (int)jsmn_tolong(json, &toks[wv]);
+				else if (jsmn_eq(json, &toks[f], "lifetime_earned")) earned = (int)jsmn_tolong(json, &toks[wv]);
+				else if (jsmn_eq(json, &toks[f], "lifetime_spent")) spent = (int)jsmn_tolong(json, &toks[wv]);
+				f = jsmn_skip(toks, wv);
+			}
+		}
+		else if (jsmn_eq(json, &toks[i], "unlocked_np_ids") && toks[v].type == JSMN_ARRAY)
+		{
+			int a = v + 1, k;
+			for (k = 0; k < toks[v].size; k++)
+			{
+				int id = (int)jsmn_tolong(json, &toks[a]);
+				if (id >= 84 && id <= 511)
+				{
+					new_mask[id >> 3] |= (unsigned char)(1u << (id & 7));
+					unl_cnt++;
+				}
+				a = jsmn_skip(toks, a);
+			}
+		}
+		else if (jsmn_eq(json, &toks[i], "unlocked_item") && toks[v].type == JSMN_OBJECT)
+		{
+			int f = v + 1, fp;
+			for (fp = 0; fp < toks[v].size; fp++)
+			{
+				int wv = f + 1;
+				if (jsmn_eq(json, &toks[f], "np_id")) unlocked_np = (int)jsmn_tolong(json, &toks[wv]);
+				else if (jsmn_eq(json, &toks[f], "name")) jsmn_copy_str(json, &toks[wv], unl_name, sizeof(unl_name));
+				f = jsmn_skip(toks, wv);
+			}
+		}
+		else if (jsmn_eq(json, &toks[i], "receipt") && toks[v].type == JSMN_OBJECT)
+		{
+			int f = v + 1, fp;
+			for (fp = 0; fp < toks[v].size; fp++)
+			{
+				int wv = f + 1;
+				if (jsmn_eq(json, &toks[f], "sig")) jsmn_copy_str(json, &toks[wv], rsig, sizeof(rsig));
+				f = jsmn_skip(toks, wv);
+			}
+		}
+		i = jsmn_skip(toks, v);
+	}
+
+#ifdef _WIN32
+	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+#endif
+	st->seasons.busy = 0;
+	if (ok_flag)
+	{
+		st->seasons.loaded = 1;
+		if (owner[0]) snprintf(st->seasons.owner_id, sizeof(st->seasons.owner_id), "%s", owner);
+		if (bal >= 0) st->seasons.credits_balance = bal;
+		if (earned >= 0) st->seasons.lifetime_earned = earned;
+		if (spent >= 0) st->seasons.lifetime_spent = spent;
+		memcpy(st->seasons.unlocked_mask, new_mask, sizeof(new_mask));
+		st->seasons.unlocked_count = unl_cnt;
+		if (rsig[0]) snprintf(st->seasons.receipt_sig, sizeof(st->seasons.receipt_sig), "%s", rsig);
+		st->seasons.status_ok = 1;
+		if (is_unlock_resp && unlocked_np >= 84)
+		{
+			st->cosmetics.nameplate = unlocked_np;
+			st->cosmetics.dirty_local = 1;
+			snprintf(st->seasons.status_msg, sizeof(st->seasons.status_msg),
+				"Unlocked & Equipped: %s! (%d cR left)",
+				unl_name[0] ? unl_name : "Nameplate", st->seasons.credits_balance);
+		}
+		else if (newly_granted > 0)
+		{
+			snprintf(st->seasons.status_msg, sizeof(st->seasons.status_msg),
+				"Credited +%d cR from stats/challenges! Balance: %d cR", newly_granted, st->seasons.credits_balance);
+		}
+		else
+		{
+			snprintf(st->seasons.status_msg, sizeof(st->seasons.status_msg),
+				"Balance: %d cR  |  %d Seasonal Items Unlocked", st->seasons.credits_balance, st->seasons.unlocked_count);
+		}
+		fs_faberlive_seasons_save_cache(st->suite_root, &st->seasons);
+		if (is_unlock_resp && unlocked_np >= 84)
+			fs_faberlive_cosmetics_save(st);
+	}
+	else if (err[0])
+	{
+		st->seasons.status_ok = 0;
+		snprintf(st->seasons.status_msg, sizeof(st->seasons.status_msg), "%s", err);
+	}
+#ifdef _WIN32
+	if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+#endif
+	free(toks);
 }
 
 static DWORD WINAPI worker_proc(LPVOID param)
@@ -1557,6 +1783,45 @@ static DWORD WINAPI worker_proc(LPVOID param)
 			if (resp && faberlive_http_request(st->api_base_url, "GET", q, signed_in ? hdrs : NULL, NULL, resp, 131072))
 				apply_stats_json(st, resp);
 		}
+
+		if (InterlockedExchange(&st->req_seasons_sync, 0))
+		{
+			char q[256], pid[24], hdrs[256];
+			int signed_in = 0;
+			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			snprintf(pid, sizeof(pid), "%s", fs_faberlive_active_profile_id(st));
+			signed_in = (st->account_signed_in && st->session_token[0]);
+			if (signed_in) build_bearer_headers(st, hdrs, sizeof(hdrs));
+			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			snprintf(q, sizeof(q), "/api/seasons?player_id=%s", pid);
+			if (resp && faberlive_http_request(st->api_base_url, "GET", q, signed_in ? hdrs : NULL, NULL, resp, 131072))
+				apply_seasons_json(st, resp, 0);
+		}
+
+		if (InterlockedExchange(&st->req_season_unlock, 0))
+		{
+			char pid[24], body[256], hdrs[1024];
+			int np_id = st->pending_unlock_np_id;
+			int signed_in = 0;
+			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			snprintf(pid, sizeof(pid), "%s",
+				(st->account_signed_in && st->this_pc_linked && st->account_primary_device_id[0])
+					? st->account_primary_device_id : st->player_id);
+			signed_in = (st->account_signed_in && st->session_token[0]);
+			snprintf(body, sizeof(body), "{\"action\":\"unlock\",\"np_id\":%d,\"player_id\":\"%s\"}", np_id, pid);
+			if (signed_in)
+				build_bearer_headers(st, hdrs, sizeof(hdrs));
+			else
+				build_signed_api_headers(st, "/api/seasons", body, hdrs, sizeof(hdrs));
+			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			if (resp)
+			{
+				if (faberlive_http_request(st->api_base_url, "POST", "/api/seasons", hdrs, body, resp, 131072))
+					apply_seasons_json(st, resp, 1);
+				else
+					apply_seasons_json(st, "", 1);
+			}
+		}
 	}
 	free(resp);
 	return 0;
@@ -1575,6 +1840,7 @@ int fs_faberlive_init(struct fs_faberlive_state *st, const char *suite_root, con
 	snprintf(st->status_banner, sizeof(st->status_banner), "FaberLive connecting...");
 	init_default_stats(st);
 	fs_faberlive_cosmetics_load(st->suite_root, &st->cosmetics);
+	fs_faberlive_seasons_load_cache(st->suite_root, &st->seasons);
 	load_or_create_identity(st);
 	load_account_session(st);
 #ifdef _WIN32
@@ -1586,6 +1852,7 @@ int fs_faberlive_init(struct fs_faberlive_state *st, const char *suite_root, con
 		st->req_heartbeat = 1;
 		st->req_poll = 1;
 		st->req_profile_stats = 1;
+		st->req_seasons_sync = 1;
 		if (st->account_signed_in && st->session_token[0])
 			st->req_auth_verify = 1;
 		st->worker_thread = (void *)CreateThread(NULL, 0, worker_proc, st, 0, NULL);
@@ -1771,6 +2038,34 @@ void fs_faberlive_refresh_stats_async(struct fs_faberlive_state *st)
 	if (!st) return;
 #ifdef _WIN32
 	InterlockedExchange(&st->req_profile_stats, 1);
+	InterlockedExchange(&st->req_seasons_sync, 1);
+	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
+#endif
+}
+
+void fs_faberlive_seasons_sync_async(struct fs_faberlive_state *st)
+{
+	if (!st) return;
+#ifdef _WIN32
+	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	st->seasons.busy = 1;
+	if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	InterlockedExchange(&st->req_seasons_sync, 1);
+	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
+#endif
+}
+
+void fs_faberlive_season_unlock_async(struct fs_faberlive_state *st, int np_id)
+{
+	if (!st || np_id < 84 || np_id > 511) return;
+#ifdef _WIN32
+	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	st->pending_unlock_np_id = np_id;
+	st->seasons.busy = 1;
+	st->seasons.status_ok = 1;
+	snprintf(st->seasons.status_msg, sizeof(st->seasons.status_msg), "Unlocking nameplate...");
+	if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	InterlockedExchange(&st->req_season_unlock, 1);
 	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
 #endif
 }

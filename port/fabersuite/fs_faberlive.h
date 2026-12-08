@@ -36,7 +36,7 @@ struct fs_faberce_cosmetics
 	int primary_color;     /* 0..17 */
 	int secondary_color;   /* 0..17 */
 	int background_color;  /* 0..17 */
-	int nameplate;         /* 0..83 */
+	int nameplate;         /* 0..511 */
 	int nameplate_enabled; /* 0 or 1 */
 	int nameplate_corner;  /* 0=top_right, 1=top_left, 2=bottom_left, 3=bottom_right */
 	int country_idx;       /* 0..23 */
@@ -109,6 +109,21 @@ struct fs_chat_entry
 	long ts;
 };
 
+struct fs_seasons_state
+{
+	int loaded;
+	int credits_balance;
+	int lifetime_earned;
+	int lifetime_spent;
+	int unlocked_count;
+	unsigned char unlocked_mask[64]; /* bitmask for IDs 0..511 */
+	char owner_id[48];
+	char receipt_sig[96];
+	char status_msg[128];
+	int status_ok;
+	int busy;
+};
+
 struct fs_faberlive_state
 {
 	char suite_root[600];
@@ -153,6 +168,7 @@ struct fs_faberlive_state
 
 	/* FaberCE-only Emblem, Nameplate & Armor Customization */
 	struct fs_faberce_cosmetics cosmetics;
+	struct fs_seasons_state seasons;
 
 	int guide_open;
 	int chat_dirty;
@@ -171,6 +187,9 @@ struct fs_faberlive_state
 	volatile long req_auth_register;
 	volatile long req_auth_link_pc;
 	volatile long req_auth_verify;
+	volatile long req_seasons_sync;
+	volatile long req_season_unlock;
+	int pending_unlock_np_id;
 	char pending_chat_room[32];
 	char pending_chat_text[200];
 	char pending_friend_target[64];
@@ -197,6 +216,12 @@ void fs_faberlive_auth_sign_out(struct fs_faberlive_state *st);
 void fs_faberlive_cosmetics_set_defaults(struct fs_faberce_cosmetics *c);
 int fs_faberlive_cosmetics_load(const char *suite_root, struct fs_faberce_cosmetics *c);
 int fs_faberlive_cosmetics_save(struct fs_faberlive_state *st);
+int fs_faberlive_np_is_unlocked(const struct fs_faberlive_state *st, int np_id);
+void fs_faberlive_seasons_set_unlocked(struct fs_seasons_state *se, int np_id, int unlocked);
+int fs_faberlive_seasons_load_cache(const char *suite_root, struct fs_seasons_state *se);
+int fs_faberlive_seasons_save_cache(const char *suite_root, const struct fs_seasons_state *se);
+void fs_faberlive_seasons_sync_async(struct fs_faberlive_state *st);
+void fs_faberlive_season_unlock_async(struct fs_faberlive_state *st, int np_id);
 
 void fs_faberlive_set_presence(
 	struct fs_faberlive_state *st,

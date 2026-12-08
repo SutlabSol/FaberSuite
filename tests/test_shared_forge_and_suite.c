@@ -17,6 +17,7 @@
 #include "fs_editions.h"
 #include "fs_updater.h"
 #include "fs_faberlive.h"
+#include "fs_cosmetics.h"
 
 static void w16(uint8_t *p, uint16_t v)
 {
@@ -289,7 +290,7 @@ int main(void)
 	printf("[PASS] Network version isolation constants distinct (OpenCE=44, SPV3=14, Forge=0x4631, Stubbs=12)\n");
 
 	/* Version comparisons */
-	assert(fs_version_compare("2.30.0", "2.29.0", FS_VER_SEMVER) > 0);
+	assert(fs_version_compare("2.31.0", "2.30.0", FS_VER_SEMVER) > 0);
 	assert(fs_version_compare("build-500", "build-499", FS_VER_BUILD_NUM) > 0);
 	assert(fs_version_compare("v0.9.2c", "v0.9.2b", FS_VER_SEMVER_LETTER) > 0);
 	assert(fs_version_compare("v0.9.2b", "v0.9.2b", FS_VER_SEMVER_LETTER) == 0);
@@ -311,6 +312,36 @@ int main(void)
 			assert(rm && rm->short_label && rm->short_label[0] == '#');
 		}
 		printf("[PASS] Deterministic PC HW identity, chat room labels & FaberCE cosmetics defaults\n");
+	}
+
+	/* Season 1 Nameplate Pack registry + Credits entitlement cache */
+	{
+		assert(fs_cosmetics_scan_packs("build\\windows") == 57);
+		assert(fs_cosmetics_pack_count() >= 1);
+		const struct fs_cosmetic_pack *pk = fs_cosmetics_pack_get(0);
+		assert(pk && strcmp(pk->pack_id, "s1_ce_archives") == 0 && pk->item_count == 57);
+		const struct fs_pack_nameplate *it100 = fs_cosmetics_find_pack_np(100);
+		const struct fs_pack_nameplate *it156 = fs_cosmetics_find_pack_np(156);
+		assert(it100 && it100->cost_cr == 50 && strcmp(it100->category, "Library") == 0);
+		assert(it156 && it156->cost_cr == 200 && strcmp(it156->category, "Terminals") == 0);
+
+		struct fs_faberlive_state dummy_live;
+		memset(&dummy_live, 0, sizeof(dummy_live));
+		assert(fs_faberlive_np_is_unlocked(&dummy_live, 0) == 1);
+		assert(fs_faberlive_np_is_unlocked(&dummy_live, 83) == 1);
+		assert(fs_faberlive_np_is_unlocked(&dummy_live, 100) == 0);
+		dummy_live.seasons.credits_balance = 175;
+		fs_faberlive_seasons_set_unlocked(&dummy_live.seasons, 100, 1);
+		snprintf(dummy_live.seasons.owner_id, sizeof(dummy_live.seasons.owner_id), "pid:TEST0001");
+		assert(fs_faberlive_np_is_unlocked(&dummy_live, 100) == 1);
+		assert(fs_faberlive_seasons_save_cache(sf_root, &dummy_live.seasons) == 1);
+		struct fs_faberlive_state reload_live;
+		memset(&reload_live, 0, sizeof(reload_live));
+		assert(fs_faberlive_seasons_load_cache(sf_root, &reload_live.seasons) == 1);
+		assert(reload_live.seasons.credits_balance == 175);
+		assert(fs_faberlive_np_is_unlocked(&reload_live, 100) == 1);
+		assert(fs_faberlive_np_is_unlocked(&reload_live, 147) == 0);
+		printf("[PASS] Season 1 CE Archives pack manifest (57) & offline Credits entitlement cache\n");
 	}
 
 	/* Config defaults: Halo CE theme, 4 suite editions visible by default, GAME MAPS default */

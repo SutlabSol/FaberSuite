@@ -496,7 +496,24 @@ const MCC_NAMEPLATE_THEMES = [
 ];
 
 function getNameplateTheme(rawNpId) {
-  const npId = Math.max(0, Math.min(83, Number(rawNpId || 0)));
+  const npId = Math.max(0, Math.min(511, Number(rawNpId || 0)));
+  if (npId >= 100 && npId <= 156) {
+    const isTerminal = npId >= 147;
+    const label = isTerminal
+      ? `CE Terminal ${String(npId - 146).padStart(2, "0")}`
+      : `CE Library #${String(npId - 99).padStart(2, "0")}`;
+    return {
+      id: npId,
+      name: `[S1] ${label}`,
+      bg: isTerminal
+        ? "linear-gradient(90deg, rgba(10,36,58,0.95), rgba(18,54,84,0.95))"
+        : "linear-gradient(90deg, rgba(24,34,46,0.95), rgba(46,32,12,0.95))",
+      border: isTerminal ? "#38bdf8" : "#f5a623",
+      accent: isTerminal ? "#38bdf8" : "#f5a623",
+      animated: false,
+      img: `nameplates/np_${npId}.png`
+    };
+  }
   const animated = npId >= 10 && npId <= 15;
   const img = (npId < 16 || npId >= 56) ? `nameplates/np_${String(npId).padStart(2, "0")}.png` : "";
   if (npId < MCC_NAMEPLATE_THEMES.length) {

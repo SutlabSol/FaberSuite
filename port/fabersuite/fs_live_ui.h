@@ -39,12 +39,16 @@ struct fs_live_ui_state
 	int active_blade;
 
 	/* FaberCE Cosmetics Studio state */
-	int custom_subtab;      /* 0=Emblem, 1=Nameplate, 2=Armor & Clan */
+	int custom_subtab;      /* 0=Emblem, 1=Nameplate, 2=Armor & Clan, 3=Seasons */
 	int emblem_filter;      /* 0=All, 1=Halo 3, 2=Halo 4 */
 	int emblem_page;
 	int emblem_color_slot;  /* 0=Primary, 1=Secondary, 2=Background */
-	int np_filter;          /* 0=All, 1=Core/Prestige, 2=Weapons, 3=Flags/Events */
+	int np_pack_tab;        /* 0=Base Game (84), 1..N=Installed Packs */
+	int np_filter;          /* Base: 0=All,1=Core,2=Weapons,3=Flags; Pack: 0=All,1=Library,2=Terminals,3=Owned */
 	int np_page;
+	int np_preview_id;      /* -1=equipped, else previewing np_id >= 0 */
+	int season_tier_filter; /* 0=All, 1..5=Tier 1..5 */
+	int season_page;
 	int armor_color_slot;   /* 0=Primary, 1=Secondary, 2=Visor */
 	int editing_clan;
 	char clan_input[8];

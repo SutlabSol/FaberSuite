@@ -76,6 +76,7 @@ void custom_render_nav_point(short local_player_index, real_point3d const *posit
 void render_interpolation_object_point(long object_index, real_point3d *point);
 extern int forge_ff_get_zone_markers(unsigned char ff_type, float *out_xyz3, float *out_radius, unsigned char *out_channel, int max_count);
 extern boolean network_chat_typing(void);
+extern int platform_enum_host_files(const char *host_dir, void (*callback)(const char *name, void *context), void *context);
 
 static boolean g_ff_hud_prev_keys[20];
 static boolean ff_hud_key_edge(short slot, short key_code)
@@ -3486,9 +3487,75 @@ static pixel32 const s_mcc_extra_np_borders[28] =
 	0xFF38D47A  /* 83: ZA */
 };
 
+struct ff_pack_np_entry
+{
+	boolean present;
+	boolean is_terminal;
+	char fnp_path[192];
+};
+
+static struct ff_pack_np_entry s_ff_pack_nps[FIREFIGHT_NAMEPLATE_MAX_ID + 1];
+static boolean s_ff_packs_scanned = FALSE;
+
+static void ff_scan_pack_dir_cb(const char *name, void *ctx)
+{
+	char man_path[224];
+	FILE *fp;
+	char line[320];
+	(void)ctx;
+	if (!name || !name[0] || name[0] == '.')
+		return;
+	snprintf(man_path, sizeof(man_path), "Faber_data/cosmetics/packs/%s/manifest.txt", name);
+	fp = fopen(man_path, "r");
+	if (!fp)
+		return;
+	while (fgets(line, sizeof(line), fp))
+	{
+		size_t ln = strlen(line);
+		while (ln > 0 && (line[ln - 1] == '\r' || line[ln - 1] == '\n'))
+			line[--ln] = '\0';
+		if (strncmp(line, "ITEM:", 5) == 0)
+		{
+			char *p = line + 5;
+			char *toks[7];
+			int nt = 0;
+			toks[nt++] = p;
+			while (*p && nt < 7)
+			{
+				if (*p == '|')
+				{
+					*p = '\0';
+					toks[nt++] = p + 1;
+				}
+				p++;
+			}
+			if (nt >= 7)
+			{
+				long id = strtol(toks[0], NULL, 10);
+				if (id >= FIREFIGHT_NAMEPLATE_COUNT && id <= FIREFIGHT_NAMEPLATE_MAX_ID)
+				{
+					s_ff_pack_nps[id].present = TRUE;
+					s_ff_pack_nps[id].is_terminal = (strcmp(toks[3], "Terminals") == 0);
+					snprintf(s_ff_pack_nps[id].fnp_path, sizeof(s_ff_pack_nps[id].fnp_path),
+						"Faber_data/cosmetics/packs/%s/%s", name, toks[6]);
+				}
+			}
+		}
+	}
+	fclose(fp);
+}
+
+static void ff_scan_cosmetic_packs_once(void)
+{
+	if (s_ff_packs_scanned)
+		return;
+	s_ff_packs_scanned = TRUE;
+	platform_enum_host_files("Faber_data/cosmetics/packs", ff_scan_pack_dir_cb, NULL);
+}
+
 static boolean ff_load_external_fnp(short id, pixel32 *out_pixels)
 {
-	char path[128];
+	char path[224];
 	FILE *fp;
 	unsigned char hdr[16];
 	unsigned short w, h;
@@ -3497,9 +3564,19 @@ static boolean ff_load_external_fnp(short id, pixel32 *out_pixels)
 	z_stream strm;
 	int rc;
 
-	if (!out_pixels)
+	if (!out_pixels || id < 0 || id > FIREFIGHT_NAMEPLATE_MAX_ID)
 		return FALSE;
-	snprintf(path, sizeof(path), "Faber_data/cosmetics/nameplates/np_%02d.fnp", (int)id);
+	ff_scan_cosmetic_packs_once();
+	if (id >= FIREFIGHT_NAMEPLATE_COUNT)
+	{
+		if (!s_ff_pack_nps[id].present || !s_ff_pack_nps[id].fnp_path[0])
+			return FALSE;
+		snprintf(path, sizeof(path), "%s", s_ff_pack_nps[id].fnp_path);
+	}
+	else
+	{
+		snprintf(path, sizeof(path), "Faber_data/cosmetics/nameplates/np_%02d.fnp", (int)id);
+	}
 	fp = fopen(path, "rb");
 	if (!fp)
 		return FALSE;
@@ -3559,7 +3636,7 @@ void firefight_draw_mcc_nameplate(
 	pixel32 armor_accent,
 	real alpha)
 {
-	short id = (short)PIN(nameplate_id, 0, FIREFIGHT_NAMEPLATE_COUNT - 1);
+	short id = (short)PIN(nameplate_id, 0, FIREFIGHT_NAMEPLATE_MAX_ID);
 	short w = (short)(x1 - x0);
 	short h = (short)(y1 - y0);
 	pixel32 border_col;
@@ -3569,8 +3646,12 @@ void firefight_draw_mcc_nameplate(
 	if (w <= 8 || h <= 6)
 		return;
 
+	ff_scan_cosmetic_packs_once();
+
 	if (id < 16)
 		border_col = (id == 0 && (armor_accent & 0x00FFFFFFUL) != 0) ? armor_accent : s_mcc_core_np_borders[id];
+	else if (id >= FIREFIGHT_NAMEPLATE_COUNT)
+		border_col = s_ff_pack_nps[id].is_terminal ? 0xFF38BDF8UL : 0xFFF5A623UL;
 	else if (id >= FIREFIGHT_NAMEPLATE_EVENT_START)
 		border_col = s_mcc_extra_np_borders[PIN(id - FIREFIGHT_NAMEPLATE_EVENT_START, 0, 27)];
 	else
@@ -3594,7 +3675,9 @@ void firefight_draw_mcc_nameplate(
 					static unsigned char s_raw565[FF_NP_W * FF_NP_H * 2];
 					struct mcc_compressed_blob const *blob = (id < 16)
 						? &mcc_nameplate_art[id]
-						: &mcc_extra_nameplate_art[PIN(id - FIREFIGHT_NAMEPLATE_EVENT_START, 0, 27)];
+						: (id < FIREFIGHT_NAMEPLATE_COUNT
+							? &mcc_extra_nameplate_art[PIN(id - FIREFIGHT_NAMEPLATE_EVENT_START, 0, 27)]
+							: &mcc_nameplate_art[0]);
 					if (ff_zlib_decompress(blob, s_raw565, sizeof(s_raw565)))
 					{
 						int i;

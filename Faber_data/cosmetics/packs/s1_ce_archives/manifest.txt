@@ -1,0 +1,61 @@
+PACK_ID:s1_ce_archives
+PACK_NAME:S1: CE Archives
+SEASON:1
+SEASON_TITLE:Season 1: Combat Evolved Archives
+ITEM:100|lib_assault_rifle|MA5B Assault Rifle|Library|1|50|np_100.fnp
+ITEM:101|lib_pistol|M6D Magnum|Library|1|50|np_101.fnp
+ITEM:102|lib_shotgun|M90 Shotgun|Library|1|50|np_102.fnp
+ITEM:103|lib_sniper_rifle|S2 AM Sniper|Library|1|50|np_103.fnp
+ITEM:104|lib_rocket_launcher|M19 Rocket Launcher|Library|1|50|np_104.fnp
+ITEM:105|lib_frag_grenade|M9 Frag Grenade|Library|1|50|np_105.fnp
+ITEM:106|lib_cryo_tube|Cryo Tube|Library|1|50|np_106.fnp
+ITEM:107|lib_bumblebee|Bumblebee Escape Pod|Library|1|50|np_107.fnp
+ITEM:108|lib_marine|UNSC Marine|Library|1|50|np_108.fnp
+ITEM:109|lib_marine_armored|Armored Marine|Library|1|50|np_109.fnp
+ITEM:110|lib_johnson|Sgt. Avery Johnson|Library|1|50|np_110.fnp
+ITEM:111|lib_keyes|Capt. Jacob Keyes|Library|1|50|np_111.fnp
+ITEM:112|lib_poa|Pillar of Autumn|Library|1|50|np_112.fnp
+ITEM:113|lib_warthog|M12 Warthog|Library|2|75|np_113.fnp
+ITEM:114|lib_scorpion|M808B Scorpion|Library|2|75|np_114.fnp
+ITEM:115|lib_pelican|D77-TC Pelican|Library|2|75|np_115.fnp
+ITEM:116|lib_longsword|GA-TL1 Longsword|Library|2|75|np_116.fnp
+ITEM:117|lib_ghost|Type-32 Ghost|Library|2|75|np_117.fnp
+ITEM:118|lib_banshee|Type-26 Banshee|Library|2|75|np_118.fnp
+ITEM:119|lib_wraith|Type-25 Wraith|Library|2|75|np_119.fnp
+ITEM:120|lib_spirit_dropship|Spirit Dropship|Library|2|75|np_120.fnp
+ITEM:121|lib_shade_turret|Shade Turret|Library|2|75|np_121.fnp
+ITEM:122|lib_cov_cruiser|Covenant Cruiser|Library|2|75|np_122.fnp
+ITEM:123|lib_plasma_pistol|Plasma Pistol|Library|3|100|np_123.fnp
+ITEM:124|lib_plasma_rifle|Plasma Rifle|Library|3|100|np_124.fnp
+ITEM:125|lib_needler|Type-33 Needler|Library|3|100|np_125.fnp
+ITEM:126|lib_plasma_grenade|Plasma Grenade|Library|3|100|np_126.fnp
+ITEM:127|lib_energy_sword|Energy Sword|Library|3|100|np_127.fnp
+ITEM:128|lib_grunt_minor|Grunt Minor|Library|3|100|np_128.fnp
+ITEM:129|lib_grunt_major|Grunt Major|Library|3|100|np_129.fnp
+ITEM:130|lib_grunt_specops|Spec-Ops Grunt|Library|3|100|np_130.fnp
+ITEM:131|lib_jackal_minor|Jackal Minor|Library|3|100|np_131.fnp
+ITEM:132|lib_jackal_major|Jackal Major|Library|3|100|np_132.fnp
+ITEM:133|lib_elite_minor|Elite Minor|Library|3|100|np_133.fnp
+ITEM:134|lib_elite_major|Elite Major|Library|3|100|np_134.fnp
+ITEM:135|lib_elite_specops|Spec-Ops Elite|Library|3|100|np_135.fnp
+ITEM:136|lib_elite_stealth|Stealth Elite|Library|3|100|np_136.fnp
+ITEM:137|lib_elite_commander|Elite Commander|Library|3|100|np_137.fnp
+ITEM:138|lib_hunter|Mgalekgolo Hunter|Library|3|100|np_138.fnp
+ITEM:139|lib_flood_infection|Flood Infection Form|Library|4|150|np_139.fnp
+ITEM:140|lib_flood_carrier|Flood Carrier Form|Library|4|150|np_140.fnp
+ITEM:141|lib_flood_marine|Flood Combat Marine|Library|4|150|np_141.fnp
+ITEM:142|lib_flood_elite|Flood Combat Elite|Library|4|150|np_142.fnp
+ITEM:143|lib_flood_keyes|Proto-Gravemind Keyes|Library|4|150|np_143.fnp
+ITEM:144|lib_sentinel|Aggressor Sentinel|Library|4|150|np_144.fnp
+ITEM:145|lib_guilty_spark|343 Guilty Spark|Library|4|150|np_145.fnp
+ITEM:146|lib_index|Sacred Index|Library|4|150|np_146.fnp
+ITEM:147|terminals_screen_i1|CE Terminal 01|Terminals|5|200|np_147.fnp
+ITEM:148|terminals_screen_i4|CE Terminal 02|Terminals|5|200|np_148.fnp
+ITEM:149|terminals_screen_i7|CE Terminal 03|Terminals|5|200|np_149.fnp
+ITEM:150|terminals_screen_ia|CE Terminal 04|Terminals|5|200|np_150.fnp
+ITEM:151|terminals_screen_id|CE Terminal 05|Terminals|5|200|np_151.fnp
+ITEM:152|terminals_screen_i10|CE Terminal 06|Terminals|5|200|np_152.fnp
+ITEM:153|terminals_screen_i13|CE Terminal 07|Terminals|5|200|np_153.fnp
+ITEM:154|terminals_screen_i16|CE Terminal 08|Terminals|5|200|np_154.fnp
+ITEM:155|terminals_screen_i19|CE Terminal 09|Terminals|5|200|np_155.fnp
+ITEM:156|terminals_screen_i1c|CE Terminal 10|Terminals|5|200|np_156.fnp
