@@ -215,6 +215,7 @@ def main() -> int:
         if args.zip:
             zip_path = ROOT / "dist" / f"{dist_name}.zip"
             _write_zip(dist, zip_path)
+            shutil.rmtree(dist)
             print(f"{dist.relative_to(ROOT)} -> {zip_path.relative_to(ROOT)}", flush=True)
         return 0
     if args.platform == "windows":
@@ -231,6 +232,7 @@ def main() -> int:
         if args.zip:
             zip_path = ROOT / "dist" / f"{dist_name}.zip"
             _write_zip(dist, zip_path)
+            shutil.rmtree(dist)
             print(f"{dist.relative_to(ROOT)} -> {zip_path.relative_to(ROOT)}", flush=True)
         return 0
     # OpenCE's own licence, the AGPL, which asks each copy to carry its text
@@ -301,6 +303,7 @@ def main() -> int:
     if args.zip:
         zip_path = ROOT / "dist" / f"{dist_name}.zip"
         _write_zip(dist, zip_path)
+        shutil.rmtree(dist)
         print(f"{dist.relative_to(ROOT)} -> {zip_path.relative_to(ROOT)}", flush=True)
     return 0
 

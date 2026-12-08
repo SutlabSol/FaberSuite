@@ -498,9 +498,9 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
     rsp_quoting = "windows" if sys.platform == "win32" else "posix"
     n.rule(
         name="windows_link",
-        command=f"{cross_prefix}$windows_cc $ldflags -o $out --rsp-quoting={rsp_quoting} @$out.rsp $libs",
+        command=f"{cross_prefix}$windows_cc $ldflags -o $out --rsp-quoting={rsp_quoting} @$rsp $libs",
         description="WINDOWS LINK $out",
-        rspfile="$out.rsp",
+        rspfile="$rsp",
         rspfile_content="$in_newline",
     )
     # the executable's resources (port/windows/halo.rc: its icon and version
@@ -724,7 +724,11 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
             outputs=output,
             rule="windows_link",
             inputs=objects + extra_objects + [resources],
-            variables={"ldflags": " ".join(base_ldflags + extra_ldflags), "libs": libs},
+            variables={
+                "ldflags": " ".join(base_ldflags + extra_ldflags),
+                "libs": libs,
+                "rsp": str(WORK / f"{output.name}.rsp"),
+            },
         )
 
     # Profile-guided optimisation: with the committed Windows profile (or
@@ -776,11 +780,15 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
         )
 
     # link-time optimisation (configure.py --lto)
+    suite_fce_dir.mkdir(parents=True, exist_ok=True)
     lto = lto_mode(sln)
     lto_cflags = [] if lto == "off" else ["-flto=thin" if lto == "thin" else "-flto=full"]
-    emit(obj_dir, fce_work_exe, lto_cflags + profile_use_flags(profile),
-         lto_cflags + [OPTIMISATION] if lto_cflags else [], [], [profile] if profile else [])
-    n.build(outputs=suite_fce_exe, rule="windows_copy", inputs=fce_work_exe)
+    fce_extra_ldflags = (lto_cflags + [OPTIMISATION] if lto_cflags else []) + [
+        f"-Wl,/PDB:{(WORK / 'FaberCE.pdb').as_posix()}",
+        f"-Wl,/IMPLIB:{(WORK / 'FaberCE.lib').as_posix()}",
+    ]
+    emit(obj_dir, suite_fce_exe, lto_cflags + profile_use_flags(profile),
+         fce_extra_ldflags, [], [profile] if profile else [])
     n.build(outputs=sdl_dll, rule="windows_copy", inputs=SDL_DIR / "lib" / "x86" / "SDL3.dll")
     n.build(outputs=webview2_dll, rule="windows_copy", inputs=WEBVIEW2_DIR / "build" / "native" / "x86" / "WebView2Loader.dll")
     n.build(outputs=webview2_lic, rule="windows_copy", inputs=WEBVIEW2_DIR / "LICENSE.txt")
@@ -917,12 +925,13 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
         n.build(outputs=o, rule="windows_cc", inputs=src, variables={"cflags": fs_third_cflags})
         fs_objs.append(o)
 
-    fs_work_exe = WORK / "FaberSuite.exe"
     fs_exe = BUILD / "FaberSuite.exe"
     fs_ldflags = " ".join([
         "--target=i686-pc-windows-msvc",
         "-fuse-ld=lld",
         "-g",
+        f"-Wl,/PDB:{(WORK / 'FaberSuite.pdb').as_posix()}",
+        f"-Wl,/IMPLIB:{(WORK / 'FaberSuite.lib').as_posix()}",
         "-Wl,/LARGEADDRESSAWARE",
         "-Wl,/SUBSYSTEM:WINDOWS",
         "-Wl,/ENTRY:mainCRTStartup",
@@ -931,9 +940,8 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
         quote_path(SDL_DIR / "lib" / "x86" / "SDL3.lib"),
         "-lwinhttp", "-lcomdlg32", "-lshell32", "-lole32", "-luser32", "-lgdi32", "-ladvapi32", "-lws2_32", "-lbcrypt", "-lwindowscodecs", "-luuid",
     ])
-    n.build(outputs=fs_work_exe, rule="windows_link", inputs=fs_objs + [fs_res],
-            variables={"ldflags": fs_ldflags, "libs": fs_libs})
-    n.build(outputs=fs_exe, rule="windows_copy", inputs=fs_work_exe)
+    n.build(outputs=fs_exe, rule="windows_link", inputs=fs_objs + [fs_res],
+            variables={"ldflags": fs_ldflags, "libs": fs_libs, "rsp": str(WORK / "FaberSuite.exe.rsp")})
     n.build(outputs="fabersuite", rule="phony", inputs=[fs_exe, sdl_dll, webview2_dll, webview2_lic, brokers, masters, credits_header])
 
     suite_stage_marker = WORK / "suite_stage.stamp"
@@ -1068,8 +1076,11 @@ def stage_windows_package(root: Path = Path(".")) -> None:
         build / "FaberSuite.exp",
         build / "talking-timer.bin",
         build / "Launch_UI_Studio.bat",
+        work / "FaberCE.exe",
+        work / "FaberSuite.exe",
         root / "OpenCE - Faber.exe",
         root / "FaberCE.exe",
+        root / "FaberSuite.exe",
         root / "halo.exe",
     ):
         if stale.is_file():
@@ -1100,13 +1111,13 @@ def stage_windows_package(root: Path = Path(".")) -> None:
 
 
 def stage_suite_fonts_and_faberce(root: Path = Path(".")) -> None:
-    """Stage deduplicated FaberSuite root runtime, fonts, key art, GAME MAPS/, SharedForge/, and sync repo root."""
+    """Stage deduplicated FaberSuite runtime in build/windows/ (fonts, key art, GAME MAPS/, SharedForge/) with zero repo-root duplicates."""
     import shutil
     build = root / BUILD
     work = root / WORK
     map_subs = ("maps", "custom_maps", "mcc_maps", "stubbs_maps", "yelo_maps", "spv3_maps")
 
-    # 0. Ensure build/windows/ root stays spotless (no FaberCE-only files or intermediates)
+    # 0. Ensure build/windows/ and build/windows_work/ have zero stray/duplicate binaries or intermediates
     for stray_file in (
         build / "FaberCE.exe",
         build / "FaberCE.exe.old",
@@ -1114,6 +1125,8 @@ def stage_suite_fonts_and_faberce(root: Path = Path(".")) -> None:
         build / "talking-timer.bin",
         build / "Launch_UI_Studio.bat",
         build / "halo_msvc_tags.h",
+        work / "FaberCE.exe",
+        work / "FaberSuite.exe",
     ):
         if stray_file.is_file():
             try:
@@ -1121,7 +1134,7 @@ def stage_suite_fonts_and_faberce(root: Path = Path(".")) -> None:
             except OSError:
                 pass
     for pattern in ("*.pdb", "*.lib", "*.exp", "*.res", "*.rc", "*.o", "*.d", "*.rsp", "*.stamp"):
-        for stray in build.glob(pattern):
+        for stray in build.rglob(pattern):
             if stray.is_file():
                 try:
                     stray.unlink()
@@ -1139,52 +1152,52 @@ def stage_suite_fonts_and_faberce(root: Path = Path(".")) -> None:
     if stray_credits.is_file():
         stray_credits.unlink()
 
+    # Clean up previously-mirrored untracked binaries/DLLs/Suite/ at repo root (preserve tracked files & root Faber_data/cosmetics)
+    for root_stray in (
+        root / "FaberCE.exe",
+        root / "FaberSuite.exe",
+        root / "SDL3.dll",
+        root / "WebView2Loader.dll",
+        root / "WebView2-LICENSE.txt",
+        root / "brokers.txt",
+        root / "masters.txt",
+        root / "LICENSE.txt",
+    ):
+        if root_stray.is_file():
+            try:
+                root_stray.unlink()
+            except OSError:
+                pass
+    for root_dir_stray in (
+        root / "Suite",
+        root / "Faber_data" / "fonts",
+        root / "Faber_data" / "suite_art",
+    ):
+        if root_dir_stray.is_dir():
+            shutil.rmtree(root_dir_stray, ignore_errors=True)
+
     stage_windows_companion_files(build, root)
     (build / "External").mkdir(parents=True, exist_ok=True)
-    sdl_src = build / "SDL3.dll"
-    wv_src = build / "WebView2Loader.dll"
-    if sdl_src.is_file():
-        shutil.copyfile(sdl_src, root / "SDL3.dll")
-    if wv_src.is_file():
-        shutil.copyfile(wv_src, root / "WebView2Loader.dll")
 
-    # 1. Stage UI fonts & 16:9 key art to both build/windows/Faber_data and root/Faber_data
-    for base in (build, root):
-        fonts_dst = base / "Faber_data" / "fonts"
-        fonts_dst.mkdir(parents=True, exist_ok=True)
-        for fname in ("Overpass-750.ttf", "Overpass-900.ttf", "OpenCE-Regular.ttf"):
-            src_f = root / "port/assets/fonts" / fname
-            if src_f.is_file():
-                shutil.copy2(src_f, fonts_dst / fname)
+    # 1. Stage UI fonts, 16:9 key art, GAME MAPS/, and SharedForge/ exclusively into build/windows/
+    fonts_dst = build / "Faber_data" / "fonts"
+    fonts_dst.mkdir(parents=True, exist_ok=True)
+    for fname in ("Overpass-750.ttf", "Overpass-900.ttf", "OpenCE-Regular.ttf"):
+        src_f = root / "port/assets/fonts" / fname
+        if src_f.is_file():
+            shutil.copy2(src_f, fonts_dst / fname)
 
-        art_dst = base / "Faber_data" / "suite_art"
-        art_dst.mkdir(parents=True, exist_ok=True)
-        for jpg in sorted((root / "port/fabersuite/art").glob("*.jpg")):
-            if jpg.is_file():
-                shutil.copy2(jpg, art_dst / jpg.name)
+    art_dst = build / "Faber_data" / "suite_art"
+    art_dst.mkdir(parents=True, exist_ok=True)
+    for jpg in sorted((root / "port/fabersuite/art").glob("*.jpg")):
+        if jpg.is_file():
+            shutil.copy2(jpg, art_dst / jpg.name)
 
-        gm_root = base / "GAME MAPS"
-        gm_root.mkdir(parents=True, exist_ok=True)
-        for sub in map_subs:
-            (gm_root / sub).mkdir(parents=True, exist_ok=True)
-        (base / "SharedForge" / "packs").mkdir(parents=True, exist_ok=True)
-
-    # 2. Publish ready-to-launch FaberSuite.exe & Suite/ at repo root (removing stale root FaberCE.exe)
-    stale_root_fce = root / "FaberCE.exe"
-    if stale_root_fce.is_file():
-        try:
-            stale_root_fce.unlink()
-        except OSError:
-            pass
-    for fname in ("FaberSuite.exe", "SDL3.dll", "WebView2Loader.dll", "WebView2-LICENSE.txt",
-                  "brokers.txt", "masters.txt", "CREDITS.MD", "AUTHORS.md", "LICENSE.txt"):
-        src = build / fname
-        if src.is_file():
-            shutil.copy2(src, root / fname)
-    for sub in ("FaberCE", "OpenForge", "Stubbs"):
-        src_sub = build / "Suite" / sub
-        if src_sub.is_dir():
-            shutil.copytree(src_sub, root / "Suite" / sub, dirs_exist_ok=True)
+    gm_root = build / "GAME MAPS"
+    gm_root.mkdir(parents=True, exist_ok=True)
+    for sub in map_subs:
+        (gm_root / sub).mkdir(parents=True, exist_ok=True)
+    (build / "SharedForge" / "packs").mkdir(parents=True, exist_ok=True)
 
     stamp = work / "suite_stage.stamp"
     stamp.parent.mkdir(parents=True, exist_ok=True)

@@ -1,6 +1,6 @@
 <div align="center">
 
-# FaberSuite (FaberCE + OpenForge Studio + Stubbs + FaberLive) — v2.27.3
+# FaberSuite (FaberCE + OpenForge Studio + Stubbs + FaberLive) — v2.27.4
 
 **A unified, zero-duplication multi-edition Launchpad, Map Studio, Forge, Firefight, and Community Network built over [OpenCE](https://github.com/OpenCommunityEdition/OpenCE) (Halo: Combat Evolved Decompilation Port).**
 
@@ -22,7 +22,7 @@
 
 ## Expanding on OpenCE & Continued Compatibility
 
-**FaberSuite (`v2.27.3`)** brings **`FaberSuite.exe`** (thin SDL3 + WebView2 launchpad & process supervisor), **`FaberCE.exe`**, **`OpenForge.exe`** (Campaign & `.ofpack` Map Studio), **`Stubbs.exe`** (Confluence engine mode), and **FaberLive (`halostats.cc`)** together under one monorepo while keeping every runtime edition isolated:
+**FaberSuite (`v2.27.4`)** brings **`FaberSuite.exe`** (thin SDL3 + WebView2 launchpad & process supervisor), **`FaberCE.exe`**, **`OpenForge.exe`** (Campaign & `.ofpack` Map Studio), **`Stubbs.exe`** (Confluence engine mode), and **FaberLive (`halostats.cc`)** together under one monorepo while keeping every runtime edition isolated:
 
 - **Single Shared `GAME MAPS/` Folder & Zero-Copy Migration:** All editions — including optional external installs (`External/OpenCE/`, `External/ContentEvolved/`, `External/ChupathingyCE/`) — read map files from the single shared `GAME MAPS/` root (`maps`, `custom_maps`, `mcc_maps`, `stubbs_maps`, `yelo_maps`, `spv3_maps`) without duplicating `.map` / `.yelo` files on disk.
 - **3 Live-Switchable Front Layouts & Toggleable Visibility:** Switch between **Grid** (default 2-card Showcase: `Original Xbox` & `FaberCE`), **Vertical Scroll**, and **Horizontal Carousel** (`fabersuite.toml`). Optional suite editions and external clients stay hidden until enabled or installed in **Content Setup**.

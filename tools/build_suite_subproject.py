@@ -38,7 +38,10 @@ def stage_openforge(sub_root: Path) -> None:
     sub_build = sub_root / "build" / "windows"
     dst = BUILD_WIN / "Suite" / "OpenForge"
     dst.mkdir(parents=True, exist_ok=True)
-    for fname in ("OpenForge.exe", "SDL3.dll", "brokers.txt", "masters.txt", "talking-timer.bin"):
+    exe = sub_build / "OpenForge.exe"
+    if exe.is_file():
+        shutil.move(str(exe), str(dst / "OpenForge.exe"))
+    for fname in ("SDL3.dll", "brokers.txt", "masters.txt", "talking-timer.bin"):
         s = sub_build / fname
         if s.is_file():
             shutil.copy2(s, dst / fname)
@@ -56,7 +59,10 @@ def stage_stubbs(sub_root: Path) -> None:
     sub_build = sub_root / "build" / "windows"
     dst = BUILD_WIN / "Suite" / "Stubbs"
     dst.mkdir(parents=True, exist_ok=True)
-    for fname in ("Stubbs.exe", "SDL3.dll", "brokers.txt", "masters.txt"):
+    exe = sub_build / "Stubbs.exe"
+    if exe.is_file():
+        shutil.move(str(exe), str(dst / "Stubbs.exe"))
+    for fname in ("SDL3.dll", "brokers.txt", "masters.txt"):
         s = sub_build / fname
         if s.is_file():
             shutil.copy2(s, dst / fname)
