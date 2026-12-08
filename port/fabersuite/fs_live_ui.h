@@ -76,6 +76,12 @@ struct fs_live_ui_state
 	char chat_input[180];
 	int chat_cursor;
 	int chat_scroll;
+
+	/* In-Game Xbox 360-style Overlay context */
+	int overlay_active;
+	int overlay_ed_idx;
+	int overlay_is_external;
+	char overlay_game_title[64];
 };
 
 void fs_live_ui_init(struct fs_live_ui_state *ui);

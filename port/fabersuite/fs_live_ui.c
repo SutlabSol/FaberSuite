@@ -837,9 +837,9 @@ static void render_customize_blade(
 			(i == 3) ? 56 : 245, (i == 3) ? 189 : 166, (i == 3) ? 248 : 35, lu_px(11.0f, s));
 	}
 	fs_art_button(art, C.btn_save.x, C.btn_save.y, C.btn_save.w, C.btn_save.h,
-		c->dirty_local ? "SAVE TO FABERCE*" : "SAVED TO FABERCE",
-		pt_in_rc(mx, my, &C.btn_save), c->dirty_local,
-		c->dirty_local ? 34 : 56, c->dirty_local ? 197 : 189, c->dirty_local ? 94 : 248, lu_px(11.0f, s));
+		c->dirty_local ? "SAVE & SYNC*" : "SAVE & SYNC",
+		pt_in_rc(mx, my, &C.btn_save), 1,
+		c->dirty_local ? 245 : 34, c->dirty_local ? 166 : 197, c->dirty_local ? 35 : 94, lu_px(11.0f, s));
 
 	/* Left Live Player Preview + Active Controls */
 	fs_art_draw_glass_panel(art, L->cx, C.body_y, C.left_w, C.body_h, 12.0f * s,
@@ -866,10 +866,17 @@ static void render_customize_blade(
 		else
 			snprintf(disp_tag, sizeof(disp_tag), "%s", live->gamertag);
 		fs_art_draw_text(art, FS_FONT_BOLD, disp_tag, px + ems + 18.0f * s, py + 14.0f * s, lu_px(17.0f, s), 255, 255, 255, 255, pw - ems - 26.0f * s);
-		fs_art_draw_text(art, FS_FONT_REGULAR,
-			disp_locked ? "SEASONAL PREVIEW  |  LOCKED" : "FABERCE EXCLUSIVE  |  LIVE PREVIEW",
-			px + ems + 18.0f * s, py + 39.0f * s, lu_px(10.5f, s),
-			disp_locked ? 56 : 245, disp_locked ? 189 : 166, disp_locked ? 248 : 35, 255, pw - ems - 26.0f * s);
+		{
+			const char *sub_note = "FABERCE EXCLUSIVE  |  LIVE PREVIEW";
+			if (ui->overlay_active)
+				sub_note = ui->overlay_is_external
+					? "FABERCE EXCLUSIVE  |  EXTERNAL UNTOUCHED"
+					: "LIVE SYNCED TO FABERCE";
+			fs_art_draw_text(art, FS_FONT_REGULAR,
+				disp_locked ? "SEASONAL PREVIEW  |  LOCKED" : sub_note,
+				px + ems + 18.0f * s, py + 39.0f * s, lu_px(10.5f, s),
+				disp_locked ? 56 : 245, disp_locked ? 189 : 166, disp_locked ? 248 : 35, 255, pw - ems - 26.0f * s);
+		}
 
 		snprintf(line, sizeof(line), "%s  |  BG: %s", fs_cosmetics_fg_name(c->fg), fs_cosmetics_bg_name(c->bg));
 		fs_art_draw_text(art, FS_FONT_BOLD, line, px, py + ph + floorf(8.0f * s), lu_px(12.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, pw);
@@ -1466,6 +1473,7 @@ static void render_friends_blade(
 
 static void render_games_blade(
 	struct fs_art_ctx *art,
+	const struct fs_live_ui_state *ui,
 	const struct fs_edition_runtime rt[FS_EDITION_COUNT],
 	const struct fs_setup_state *setup,
 	const struct blade_layout *L,
@@ -1489,32 +1497,39 @@ static void render_games_blade(
 		float gx = L->cx + (float)col * (cw + gap);
 		float gy = L->cy + (float)row * (ch + gap);
 		unsigned char ar, ag, ab;
+		int is_running = (ui && ui->overlay_active && ui->overlay_ed_idx == i);
 		int hov = pt_in(mx, my, gx, gy, cw, ch);
 		int can_play = (r->exe_present && r->data_ready);
 		const char *score_lbl = ed->is_external ? "External (Display Only)"
-			: (i == FS_ED_XBOX ? "Display Only (0 G)" : "1,000 G Scored");
+			: (i == FS_ED_XBOX ? "Unified Profile (Xbox)" : "1,000 G Scored");
 
 		fs_art_edition_accent(i, &ar, &ag, &ab);
 		fs_art_draw_glass_panel(art, gx, gy, cw, ch, 11.0f * s,
 			T->panel_r, T->panel_g, T->panel_b, 240,
-			hov ? ar : T->border_r, hov ? ag : T->border_g, hov ? ab : T->border_b, hov ? 235 : 185, hov);
+			is_running ? 34 : (hov ? ar : T->border_r),
+			is_running ? 197 : (hov ? ag : T->border_g),
+			is_running ? 94 : (hov ? ab : T->border_b),
+			is_running ? 255 : (hov ? 235 : 185), hov || is_running);
 		if (art->card_art[i])
 			fs_art_draw_cover_texture(art, art->card_art[i], gx + 2.0f, gy + 2.0f, cw - 4.0f, ch * 0.52f, 9.0f * s, 255, 255, 255, 240);
 		fs_art_draw_vgrad(art, gx + 2.0f, gy + ch * 0.24f, cw - 4.0f, ch * 0.36f, T->panel_r, T->panel_g, T->panel_b, 20, 245);
 
 		fs_art_draw_pill(art, gx + 10.0f * s, gy + 10.0f * s, floorf(120.0f * s), floorf(21.0f * s),
-			r->status_label, T->chrome_r, T->chrome_g, T->chrome_b, 232,
-			can_play ? 34 : 245, can_play ? 197 : 166, can_play ? 94 : 35, 210,
-			can_play ? 134 : 253, can_play ? 239 : 224, can_play ? 172 : 120, 1, lu_px(9.5f, s));
+			is_running ? "RUNNING NOW" : r->status_label, T->chrome_r, T->chrome_g, T->chrome_b, 232,
+			(is_running || can_play) ? 34 : 245, (is_running || can_play) ? 197 : 166, (is_running || can_play) ? 94 : 35, 210,
+			(is_running || can_play) ? 134 : 253, (is_running || can_play) ? 239 : 224, (is_running || can_play) ? 172 : 120, 1, lu_px(9.5f, s));
 
 		fs_art_draw_text(art, FS_FONT_BOLD, ed->title,
 			gx + 12.0f * s, gy + ch * 0.53f, lu_px(14.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, cw - 24.0f * s);
 		fs_art_draw_text(art, FS_FONT_REGULAR, score_lbl,
 			gx + 12.0f * s, gy + ch * 0.53f + 22.0f * s, lu_px(11.0f, s), ar, ag, ab, 255, cw - 24.0f * s);
 		fs_art_button(art, gx + 12.0f * s, gy + ch - floorf(38.0f * s), cw - 24.0f * s, floorf(28.0f * s),
-			can_play ? "PLAY NOW" : "CONTENT SETUP",
+			is_running ? "RUNNING NOW" : ((ui && ui->overlay_active) ? "IN GAME" : (can_play ? "PLAY NOW" : "CONTENT SETUP")),
 			pt_in(mx, my, gx + 12.0f * s, gy + ch - floorf(38.0f * s), cw - 24.0f * s, floorf(28.0f * s)),
-			can_play, can_play ? 34 : ar, can_play ? 197 : ag, can_play ? 94 : ab, lu_px(11.0f, s));
+			is_running || can_play,
+			is_running ? 34 : (can_play ? 34 : ar),
+			is_running ? 197 : (can_play ? 197 : ag),
+			is_running ? 94 : (can_play ? 94 : ab), lu_px(11.0f, s));
 	}
 
 	snprintf(foot, sizeof(foot),
@@ -1790,7 +1805,8 @@ void fs_live_ui_render(
 			pt_in_rc(mx, my, &L.btn_sync), 0, act->r, act->g, act->b, lu_px(11.0f, L.s));
 		fs_art_pill_button(art, L.btn_guide.x, L.btn_guide.y, L.btn_guide.w, L.btn_guide.h, "WEB GUIDE [F1]",
 			pt_in_rc(mx, my, &L.btn_guide), 0, T->sec_r, T->sec_g, T->sec_b, lu_px(11.0f, L.s));
-		fs_art_pill_button(art, L.btn_close.x, L.btn_close.y, L.btn_close.w, L.btn_close.h, "CLOSE [ESC]",
+		fs_art_pill_button(art, L.btn_close.x, L.btn_close.y, L.btn_close.w, L.btn_close.h,
+			ui->overlay_active ? "RESUME [ESC]" : "CLOSE [ESC]",
 			pt_in_rc(mx, my, &L.btn_close), 0, 239, 68, 68, lu_px(11.0f, L.s));
 	}
 
@@ -1812,7 +1828,7 @@ void fs_live_ui_render(
 	else if (ui->active_blade == FS_LIVE_BLADE_FRIENDS)
 		render_friends_blade(art, ui, live, &L, mx, my);
 	else if (ui->active_blade == FS_LIVE_BLADE_GAMES)
-		render_games_blade(art, rt, setup, &L, mx, my);
+		render_games_blade(art, ui, rt, setup, &L, mx, my);
 	else if (ui->active_blade == FS_LIVE_BLADE_STATS)
 		render_stats_blade(art, live, &L, mx, my);
 	else
@@ -2037,12 +2053,13 @@ int fs_live_ui_handle_click(
 					else if (ui->emblem_color_slot == 1) c->secondary_color = i;
 					else c->background_color = i;
 					c->dirty_local = 1;
+					fs_faberlive_cosmetics_save(live);
 					return FS_LIVE_ACT_NONE;
 				}
 			}
-			if (pt_in_rc(mx, my, &C.bg_prev)) { c->bg = (c->bg + FS_EMBLEM_BG_COUNT - 1) % FS_EMBLEM_BG_COUNT; c->dirty_local = 1; return FS_LIVE_ACT_NONE; }
-			if (pt_in_rc(mx, my, &C.bg_next)) { c->bg = (c->bg + 1) % FS_EMBLEM_BG_COUNT; c->dirty_local = 1; return FS_LIVE_ACT_NONE; }
-			if (pt_in_rc(mx, my, &C.sec_tog)) { c->secondary_layer = !c->secondary_layer; c->dirty_local = 1; return FS_LIVE_ACT_NONE; }
+			if (pt_in_rc(mx, my, &C.bg_prev)) { c->bg = (c->bg + FS_EMBLEM_BG_COUNT - 1) % FS_EMBLEM_BG_COUNT; c->dirty_local = 1; fs_faberlive_cosmetics_save(live); return FS_LIVE_ACT_NONE; }
+			if (pt_in_rc(mx, my, &C.bg_next)) { c->bg = (c->bg + 1) % FS_EMBLEM_BG_COUNT; c->dirty_local = 1; fs_faberlive_cosmetics_save(live); return FS_LIVE_ACT_NONE; }
+			if (pt_in_rc(mx, my, &C.sec_tog)) { c->secondary_layer = !c->secondary_layer; c->dirty_local = 1; fs_faberlive_cosmetics_save(live); return FS_LIVE_ACT_NONE; }
 
 			total = collect_emblem_ids(ui->emblem_filter, ids);
 			pages = (total + per_page - 1) / per_page;
@@ -2068,6 +2085,7 @@ int fs_live_ui_handle_click(
 				{
 					c->fg = ids[idx];
 					c->dirty_local = 1;
+					fs_faberlive_cosmetics_save(live);
 					return FS_LIVE_ACT_NONE;
 				}
 			}
@@ -2100,10 +2118,10 @@ int fs_live_ui_handle_click(
 			}
 			else
 			{
-				if (pt_in_rc(mx, my, &C.np_disp_tog)) { c->nameplate_enabled = !c->nameplate_enabled; c->dirty_local = 1; return FS_LIVE_ACT_NONE; }
-				if (pt_in_rc(mx, my, &C.np_corner_btn)) { c->nameplate_corner = (c->nameplate_corner + 1) % 4; c->dirty_local = 1; return FS_LIVE_ACT_NONE; }
-				if (pt_in_rc(mx, my, &C.ctry_prev)) { c->country_idx = (c->country_idx + FS_COUNTRY_COUNT - 1) % FS_COUNTRY_COUNT; c->dirty_local = 1; return FS_LIVE_ACT_NONE; }
-				if (pt_in_rc(mx, my, &C.ctry_next)) { c->country_idx = (c->country_idx + 1) % FS_COUNTRY_COUNT; c->dirty_local = 1; return FS_LIVE_ACT_NONE; }
+				if (pt_in_rc(mx, my, &C.np_disp_tog)) { c->nameplate_enabled = !c->nameplate_enabled; c->dirty_local = 1; fs_faberlive_cosmetics_save(live); return FS_LIVE_ACT_NONE; }
+				if (pt_in_rc(mx, my, &C.np_corner_btn)) { c->nameplate_corner = (c->nameplate_corner + 1) % 4; c->dirty_local = 1; fs_faberlive_cosmetics_save(live); return FS_LIVE_ACT_NONE; }
+				if (pt_in_rc(mx, my, &C.ctry_prev)) { c->country_idx = (c->country_idx + FS_COUNTRY_COUNT - 1) % FS_COUNTRY_COUNT; c->dirty_local = 1; fs_faberlive_cosmetics_save(live); return FS_LIVE_ACT_NONE; }
+				if (pt_in_rc(mx, my, &C.ctry_next)) { c->country_idx = (c->country_idx + 1) % FS_COUNTRY_COUNT; c->dirty_local = 1; fs_faberlive_cosmetics_save(live); return FS_LIVE_ACT_NONE; }
 			}
 
 			for (i = 0; i < tab_cnt; i++)
@@ -2139,6 +2157,7 @@ int fs_live_ui_handle_click(
 						c->nameplate = picked;
 						ui->np_preview_id = -1;
 						c->dirty_local = 1;
+						fs_faberlive_cosmetics_save(live);
 					}
 					else
 					{
@@ -2152,13 +2171,14 @@ int fs_live_ui_handle_click(
 		{
 			int slot_n = (c->armor_species == 1) ? 4 : 8;
 			int max_p = (c->armor_species == 1) ? 2 : 4;
-			if (pt_in_rc(mx, my, &C.sp_spartan)) { fs_cosmetics_apply_spartan_preset(c, c->spartan_preset); c->dirty_local = 1; return FS_LIVE_ACT_NONE; }
-			if (pt_in_rc(mx, my, &C.sp_elite))   { fs_cosmetics_apply_elite_preset(c, c->elite_preset); c->dirty_local = 1; return FS_LIVE_ACT_NONE; }
+			if (pt_in_rc(mx, my, &C.sp_spartan)) { fs_cosmetics_apply_spartan_preset(c, c->spartan_preset); c->dirty_local = 1; fs_faberlive_cosmetics_save(live); return FS_LIVE_ACT_NONE; }
+			if (pt_in_rc(mx, my, &C.sp_elite))   { fs_cosmetics_apply_elite_preset(c, c->elite_preset); c->dirty_local = 1; fs_faberlive_cosmetics_save(live); return FS_LIVE_ACT_NONE; }
 			if (pt_in_rc(mx, my, &C.preset_prev))
 			{
 				if (c->armor_species == 1) fs_cosmetics_apply_elite_preset(c, (c->elite_preset + 4) % 5);
 				else fs_cosmetics_apply_spartan_preset(c, (c->spartan_preset + 4) % 5);
 				c->dirty_local = 1;
+				fs_faberlive_cosmetics_save(live);
 				return FS_LIVE_ACT_NONE;
 			}
 			if (pt_in_rc(mx, my, &C.preset_next))
@@ -2166,6 +2186,7 @@ int fs_live_ui_handle_click(
 				if (c->armor_species == 1) fs_cosmetics_apply_elite_preset(c, (c->elite_preset + 1) % 5);
 				else fs_cosmetics_apply_spartan_preset(c, (c->spartan_preset + 1) % 5);
 				c->dirty_local = 1;
+				fs_faberlive_cosmetics_save(live);
 				return FS_LIVE_ACT_NONE;
 			}
 			if (pt_in_rc(mx, my, &C.clan_in))
@@ -2183,6 +2204,7 @@ int fs_live_ui_handle_click(
 				{
 					c->armor_regions[i] = (c->armor_regions[i] + 1) % max_p;
 					c->dirty_local = 1;
+					fs_faberlive_cosmetics_save(live);
 					return FS_LIVE_ACT_NONE;
 				}
 			}
@@ -2204,6 +2226,7 @@ int fs_live_ui_handle_click(
 						else if (ui->armor_color_slot == 1) c->armor_secondary = i;
 						else c->armor_visor = i;
 						c->dirty_local = 1;
+						fs_faberlive_cosmetics_save(live);
 						return FS_LIVE_ACT_NONE;
 					}
 				}
@@ -2260,6 +2283,7 @@ int fs_live_ui_handle_click(
 						c->nameplate = picked;
 						ui->np_preview_id = -1;
 						c->dirty_local = 1;
+						fs_faberlive_cosmetics_save(live);
 					}
 					else
 					{
@@ -2358,6 +2382,11 @@ int fs_live_ui_handle_click(
 			float gy = L.cy + (float)row * (ch + gap);
 			if (pt_in(mx, my, gx + 12.0f * s, gy + ch - floorf(38.0f * s), cw - 24.0f * s, floorf(28.0f * s)))
 			{
+				if (ui->overlay_active)
+				{
+					if (out_toast) snprintf(out_toast, toast_sz, "Close the running game first (or press F9) to launch another edition.");
+					return FS_LIVE_ACT_TOAST;
+				}
 				if (rt[i].exe_present && rt[i].data_ready)
 				{
 					if (out_edition_idx) *out_edition_idx = i;
@@ -2567,6 +2596,7 @@ int fs_live_ui_handle_return(struct fs_live_ui_state *ui, struct fs_faberlive_st
 		ui->editing_clan = 0;
 		snprintf(live->cosmetics.clan_tag, sizeof(live->cosmetics.clan_tag), "%s", ui->clan_input);
 		live->cosmetics.dirty_local = 1;
+		fs_faberlive_cosmetics_save(live);
 		return 1;
 	}
 	if (ui->active_blade == FS_LIVE_BLADE_FRIENDS && ui->friend_input_focus && ui->friend_input[0])

@@ -2549,6 +2549,18 @@ void platform_pump_events(void)
 				platform_window_set_fullscreen(!platform_window_fullscreen());
 			}
 #endif
+			if (event.key.down && !event.key.repeat &&
+				(event.key.scancode == SDL_SCANCODE_F9 || event.key.scancode == SDL_SCANCODE_F6) &&
+				!halo_server_mode())
+			{
+				const char *ext_lp = getenv("HALO_EXTERNAL_LAUNCHPAD");
+				if (ext_lp && strcmp(ext_lp, "1") == 0)
+				{
+					pthread_mutex_unlock(&input_lock);
+					platform_log("F9: returning to FaberSuite");
+					exit(EXIT_SUCCESS);
+				}
+			}
 			break;
 		case SDL_EVENT_MOUSE_MOTION:
 #ifndef HALO_ANDROID

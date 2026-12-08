@@ -94,6 +94,44 @@ int fs_zip_validate_and_install_edition_ex(
 
 int fs_edition_uninstall_external(int edition_idx, const char *suite_root);
 
+struct fs_game_session
+{
+	int active;
+	int edition_idx;
+	int is_external;
+	void *process_handle;
+	void *thread_handle;
+	unsigned long pid;
+	void *game_hwnd;
+	unsigned long overlay_host_pid;
+	char pend_ret_target[64];
+	char pend_ret_args[256];
+	char handoff_path[600];
+	char active_args[256];
+};
+
+int fs_session_start(
+	struct fs_game_session *sess,
+	int edition_idx,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	unsigned long overlay_host_pid,
+	char *err_buf,
+	size_t err_sz);
+
+/* Non-blocking poll: returns 1 while still running (or switched to handoff target), 0 once exited. */
+int fs_session_poll(
+	struct fs_game_session *sess,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	int *out_switched_ed,
+	int *out_exited,
+	char *err_buf,
+	size_t err_sz);
+
+void *fs_session_get_game_hwnd(struct fs_game_session *sess);
+int fs_session_request_close(struct fs_game_session *sess);
+
 /* Launches target process under isolated env vars, updating heartbeat periodically while child runs,
  * and seamlessly executing FaberLive_data/handoff.txt round-trips (exit code 42 -> OpenForge --studio -> FaberCE --forge-menu). */
 int fs_launch_and_supervise(

@@ -38,6 +38,7 @@ and the debug keyboard that the game's console reads.
 /* port/windows/src/win32_window.c & win32_webview.c, compiled with the Windows SDK */
 void win32_window_borderless_apply(SDL_Window *window);
 int win32_window_open_web_overlay(SDL_Window *window, const char *url);
+int win32_overlay_signal_host(int open_guide);
 int win32_webview_available(void);
 int win32_webview_open(SDL_Window *window, const char *data_root, const char *url,
 	int x, int y, int w, int h, unsigned long accent_argb, unsigned long panel_argb, unsigned long panel_bot_argb);
@@ -1666,6 +1667,22 @@ unsigned int platform_guide_poll_keys(unsigned int *pressed_out)
 	return held;
 }
 
+int platform_overlay_host_active(void)
+{
+	const char *v = getenv("HALO_FABERLIVE_OVERLAY");
+	return (v && strcmp(v, "1") == 0) ? 1 : 0;
+}
+
+int platform_overlay_signal_host(int open_guide)
+{
+#ifdef HALO_WINDOWS
+	return win32_overlay_signal_host(open_guide);
+#else
+	(void)open_guide;
+	return 0;
+#endif
+}
+
 int platform_webview_available(void)
 {
 #ifdef HALO_WINDOWS
@@ -3001,7 +3018,11 @@ void platform_pump_events(void)
 					case SDL_SCANCODE_KP_ENTER: ui_editor_keys_pressed |= PLATFORM_UI_ED_KEY_ENTER; break;
 					case SDL_SCANCODE_F9:
 						ui_editor_keys_pressed |= PLATFORM_UI_ED_KEY_F9;
-						guide_keys_pressed |= PLATFORM_UI_ED_KEY_F9;
+						{
+							const char *ov = getenv("HALO_FABERLIVE_OVERLAY");
+							if (!ov || strcmp(ov, "1") != 0)
+								guide_keys_pressed |= PLATFORM_UI_ED_KEY_F9;
+						}
 						break;
 					case SDL_SCANCODE_F10:
 						ui_editor_keys_pressed |= PLATFORM_UI_ED_KEY_F10;
@@ -3050,8 +3071,9 @@ void platform_pump_events(void)
 				platform_window_set_fullscreen(!platform_window_fullscreen());
 			}
 #endif
-			/* F6 returns to Launchpad anytime (client mode), keeping F9 free for Faber Guide */
-			if (event.key.down && !event.key.repeat && event.key.scancode == SDL_SCANCODE_F6 &&
+			/* F9 / F6 returns to FaberSuite Launchpad anytime (client mode) */
+			if (event.key.down && !event.key.repeat &&
+				(event.key.scancode == SDL_SCANCODE_F9 || event.key.scancode == SDL_SCANCODE_F6) &&
 				!halo_server_mode())
 			{
 				launchpad_request_return();

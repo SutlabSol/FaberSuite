@@ -87,6 +87,27 @@ struct fs_app
 
 	int preview_guide;
 	int preview_setup_progress;
+	int preview_overlay_ed;
+
+	SDL_Gamepad *gamepads[4];
+	int gamepad_count;
+	int prev_gp_guide;
+	int prev_gp_back_ls;
+
+	int overlay_mode;
+	int overlay_visible;
+	int overlay_ed_idx;
+	struct fs_game_session session;
+	int saved_hub_x, saved_hub_y, saved_hub_w, saved_hub_h;
+	int saved_hub_pos_valid;
+	int prev_global_f10;
+	int prev_global_shift_tab;
+	unsigned long last_overlay_toggle_ms;
+#ifdef _WIN32
+	HANDLE ev_overlay_toggle;
+	HANDLE ev_overlay_guide;
+	unsigned long overlay_host_pid;
+#endif
 
 	char toast[192];
 	unsigned long toast_until_ms;
@@ -161,15 +182,215 @@ static void rebuild_visible_list(struct fs_app *app)
 		app->selected_vis = 0;
 }
 
-static void supervisor_idle_tick(const char *active_game, const char *detail, int is_external, void *user)
+static void refresh_open_gamepads(struct fs_app *app)
 {
-	struct fs_app *app = (struct fs_app *)user;
-	SDL_Event ev;
-	while (SDL_PollEvent(&ev))
+	SDL_JoystickID *ids;
+	int count = 0;
+	int i;
+	for (i = 0; i < app->gamepad_count; i++)
 	{
+		if (app->gamepads[i])
+			SDL_CloseGamepad(app->gamepads[i]);
+		app->gamepads[i] = NULL;
 	}
-	fs_faberlive_set_presence(&app->live, active_game, detail, is_external);
-	fs_faberlive_tick(&app->live);
+	app->gamepad_count = 0;
+	ids = SDL_GetGamepads(&count);
+	if (!ids)
+		return;
+	for (i = 0; i < count && app->gamepad_count < 4; i++)
+	{
+		SDL_Gamepad *gp = SDL_OpenGamepad(ids[i]);
+		if (gp)
+			app->gamepads[app->gamepad_count++] = gp;
+	}
+	SDL_free(ids);
+}
+
+#ifdef _WIN32
+static HWND fs_get_app_hwnd(SDL_Window *win)
+{
+	if (!win)
+		return NULL;
+	return (HWND)SDL_GetPointerProperty(SDL_GetWindowProperties(win), SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
+}
+
+static void fs_force_foreground_hwnd(HWND target)
+{
+	HWND fg;
+	DWORD fg_tid, cur_tid;
+	if (!target || !IsWindow(target))
+		return;
+	fg = GetForegroundWindow();
+	fg_tid = fg ? GetWindowThreadProcessId(fg, NULL) : 0;
+	cur_tid = GetCurrentThreadId();
+	if (fg_tid && fg_tid != cur_tid)
+		AttachThreadInput(cur_tid, fg_tid, TRUE);
+	SetForegroundWindow(target);
+	SetFocus(target);
+	if (fg_tid && fg_tid != cur_tid)
+		AttachThreadInput(cur_tid, fg_tid, FALSE);
+}
+
+static void overlay_apply_window_style(struct fs_app *app, int enable_overlay)
+{
+	HWND hwnd = fs_get_app_hwnd(app->window);
+	if (enable_overlay)
+	{
+		HWND ghwnd = (HWND)fs_session_get_game_hwnd(&app->session);
+		HMONITOR mon;
+		MONITORINFO mi;
+		int mx = 0, my = 0, mw = app->win_w, mh = app->win_h;
+		if (!app->saved_hub_pos_valid)
+		{
+			SDL_GetWindowPosition(app->window, &app->saved_hub_x, &app->saved_hub_y);
+			SDL_GetWindowSize(app->window, &app->saved_hub_w, &app->saved_hub_h);
+			app->saved_hub_pos_valid = 1;
+		}
+		mon = MonitorFromWindow((ghwnd && IsWindow(ghwnd)) ? ghwnd : hwnd, MONITOR_DEFAULTTONEAREST);
+		memset(&mi, 0, sizeof(mi));
+		mi.cbSize = sizeof(mi);
+		if (mon && GetMonitorInfoA(mon, &mi))
+		{
+			mx = (int)mi.rcMonitor.left;
+			my = (int)mi.rcMonitor.top;
+			mw = (int)(mi.rcMonitor.right - mi.rcMonitor.left);
+			mh = (int)(mi.rcMonitor.bottom - mi.rcMonitor.top);
+		}
+		SDL_SetWindowBordered(app->window, false);
+		SDL_SetWindowAlwaysOnTop(app->window, true);
+		SDL_SetWindowPosition(app->window, mx, my);
+		SDL_SetWindowSize(app->window, mw, mh);
+		if (hwnd)
+		{
+			LONG_PTR ex = GetWindowLongPtrA(hwnd, GWL_EXSTYLE);
+			SetWindowLongPtrA(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED | WS_EX_TOPMOST);
+			SetLayeredWindowAttributes(hwnd, 0, 238, LWA_ALPHA);
+			SetWindowPos(hwnd, HWND_TOPMOST, mx, my, mw, mh, SWP_NOACTIVATE | SWP_FRAMECHANGED);
+		}
+		{
+			int pw = 0, ph = 0;
+			if (SDL_GetWindowSizeInPixels(app->window, &pw, &ph) && pw > 0 && ph > 0)
+			{
+				app->win_w = pw;
+				app->win_h = ph;
+			}
+		}
+	}
+	else
+	{
+		if (hwnd)
+		{
+			LONG_PTR ex = GetWindowLongPtrA(hwnd, GWL_EXSTYLE);
+			SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+			SetWindowLongPtrA(hwnd, GWL_EXSTYLE, ex & ~(LONG_PTR)(WS_EX_LAYERED | WS_EX_TOPMOST));
+			SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+		}
+		SDL_SetWindowAlwaysOnTop(app->window, false);
+		SDL_SetWindowBordered(app->window, true);
+		if (app->saved_hub_pos_valid)
+		{
+			SDL_SetWindowSize(app->window, app->saved_hub_w, app->saved_hub_h);
+			SDL_SetWindowPosition(app->window, app->saved_hub_x, app->saved_hub_y);
+			app->saved_hub_pos_valid = 0;
+		}
+		{
+			int pw = 0, ph = 0;
+			if (SDL_GetWindowSizeInPixels(app->window, &pw, &ph) && pw > 0 && ph > 0)
+			{
+				app->win_w = pw;
+				app->win_h = ph;
+			}
+		}
+	}
+}
+#endif
+
+static void guide_open_or_sync(struct fs_app *app, int do_open);
+
+static void overlay_show(struct fs_app *app, int open_guide)
+{
+#ifdef _WIN32
+	DWORD now = GetTickCount();
+	if (now - app->last_overlay_toggle_ms < 180UL)
+		return;
+	app->last_overlay_toggle_ms = now;
+#endif
+	app->overlay_visible = 1;
+	app->screen = FS_SCREEN_LIVE;
+#ifdef _WIN32
+	overlay_apply_window_style(app, 1);
+#endif
+	SDL_ShowWindow(app->window);
+	SDL_RaiseWindow(app->window);
+#ifdef _WIN32
+	fs_force_foreground_hwnd(fs_get_app_hwnd(app->window));
+#endif
+	SDL_StartTextInput(app->window);
+	fs_faberlive_poll_async(&app->live);
+	if (!app->live_ui.overlay_is_external)
+		fs_faberlive_refresh_stats_async(&app->live);
+	if (open_guide)
+		guide_open_or_sync(app, 1);
+}
+
+static void overlay_hide(struct fs_app *app)
+{
+#ifdef _WIN32
+	app->last_overlay_toggle_ms = GetTickCount();
+#endif
+	if (fs_faberlive_guide_is_open())
+		fs_faberlive_guide_close(&app->live);
+	SDL_StopTextInput(app->window);
+	app->overlay_visible = 0;
+	SDL_HideWindow(app->window);
+#ifdef _WIN32
+	fs_force_foreground_hwnd((HWND)fs_session_get_game_hwnd(&app->session));
+#endif
+}
+
+static void overlay_exit_to_hub(struct fs_app *app, int exited_ok, const char *err)
+{
+	int ended_ed = app->overlay_ed_idx;
+	const struct fs_edition_desc *ed = fs_editions_get(ended_ed);
+	int sync_scope = fs_cloud_scope_for_edition(ended_ed);
+
+	if (fs_faberlive_guide_is_open())
+		fs_faberlive_guide_close(&app->live);
+	SDL_StopTextInput(app->window);
+
+	app->overlay_mode = 0;
+	app->overlay_visible = 0;
+	app->overlay_ed_idx = -1;
+	app->live.suppress_auto_heartbeat = 0;
+	app->live_ui.overlay_active = 0;
+	app->live_ui.overlay_ed_idx = -1;
+	app->live_ui.overlay_is_external = 0;
+	app->live_ui.overlay_game_title[0] = '\0';
+	app->screen = FS_SCREEN_MAIN;
+
+#ifdef _WIN32
+	overlay_apply_window_style(app, 0);
+#endif
+	SDL_ShowWindow(app->window);
+	SDL_RestoreWindow(app->window);
+	SDL_RaiseWindow(app->window);
+
+	fs_faberlive_set_presence(&app->live, "fabersuite", "In FaberSuite Hub", 0);
+	if (exited_ok && sync_scope >= 0 && ed && !ed->is_external && app->live.account_signed_in)
+	{
+		fs_faberlive_cloud_push_scope_async(&app->live, sync_scope);
+		fs_faberlive_cloud_push_scope_async(&app->live, FS_CLOUD_SCOPE_SUITE);
+	}
+	fs_editions_refresh_status(app->suite_root, &app->cfg, app->rt);
+	fs_setup_refresh_counts(&app->setup, app->suite_root, &app->cfg);
+	rebuild_visible_list(app);
+
+	if (!exited_ok && err && err[0])
+		show_toast(app, err);
+	else if (app->live.account_signed_in && sync_scope >= 0 && ed && !ed->is_external)
+		show_toast(app, "Returned cleanly to FaberSuite Hub - syncing saves to HaloStats.cc...");
+	else
+		show_toast(app, "Returned cleanly to FaberSuite Hub.");
 }
 
 static void launch_edition_index(struct fs_app *app, int vis_pos)
@@ -177,7 +398,7 @@ static void launch_edition_index(struct fs_app *app, int vis_pos)
 	int ed_idx;
 	const struct fs_edition_desc *ed;
 	char err[256] = "";
-	int ok;
+	unsigned long host_pid = 0;
 
 	if (vis_pos < 0 || vis_pos >= app->vis_count) return;
 	ed_idx = app->vis_indices[vis_pos];
@@ -204,31 +425,37 @@ static void launch_edition_index(struct fs_app *app, int vis_pos)
 		return;
 	}
 
+	if (fs_faberlive_guide_is_open())
+		fs_faberlive_guide_close(&app->live);
+	if (app->live.cosmetics.dirty_local)
+		fs_faberlive_cosmetics_save(&app->live);
 	fs_faberlive_cloud_wait_idle(&app->live, 4000);
 	fs_faberlive_set_presence(&app->live, ed->slug, ed->title, ed->is_external);
-	SDL_MinimizeWindow(app->window);
-	ok = fs_launch_and_supervise(ed_idx, app->suite_root, &app->cfg, supervisor_idle_tick, app, err, sizeof(err));
-	SDL_RestoreWindow(app->window);
-	SDL_RaiseWindow(app->window);
 
-	fs_faberlive_set_presence(&app->live, "fabersuite", "In FaberSuite Hub", 0);
+#ifdef _WIN32
+	host_pid = ed->is_external ? 0UL : app->overlay_host_pid;
+#endif
+	if (!fs_session_start(&app->session, ed_idx, app->suite_root, &app->cfg, host_pid, err, sizeof(err)))
 	{
-		int sync_scope = fs_cloud_scope_for_edition(ed_idx);
-		if (ok && sync_scope >= 0 && app->live.account_signed_in)
-		{
-			fs_faberlive_cloud_push_scope_async(&app->live, sync_scope);
-			fs_faberlive_cloud_push_scope_async(&app->live, FS_CLOUD_SCOPE_SUITE);
-		}
+		fs_faberlive_set_presence(&app->live, "fabersuite", "In FaberSuite Hub", 0);
+		if (err[0]) show_toast(app, err);
+		return;
 	}
-	fs_editions_refresh_status(app->suite_root, &app->cfg, app->rt);
-	fs_setup_refresh_counts(&app->setup, app->suite_root, &app->cfg);
-	rebuild_visible_list(app);
-	if (!ok && err[0])
-		show_toast(app, err);
-	else if (app->live.account_signed_in && fs_cloud_scope_for_edition(ed_idx) >= 0)
-		show_toast(app, "Returned cleanly to FaberSuite Hub — syncing saves to HaloStats.cc...");
-	else
-		show_toast(app, "Returned cleanly to FaberSuite Hub.");
+
+	app->overlay_mode = 1;
+	app->overlay_visible = 0;
+	app->overlay_ed_idx = ed_idx;
+	app->live.suppress_auto_heartbeat = (ed_idx == FS_ED_FABERCE || ed_idx == FS_ED_SPV3) ? 1 : 0;
+	app->live_ui.overlay_active = 1;
+	app->live_ui.overlay_ed_idx = ed_idx;
+	app->live_ui.overlay_is_external = ed->is_external;
+	snprintf(app->live_ui.overlay_game_title, sizeof(app->live_ui.overlay_game_title), "%s", ed->title);
+#ifdef _WIN32
+	if (app->ev_overlay_toggle) ResetEvent(app->ev_overlay_toggle);
+	if (app->ev_overlay_guide) ResetEvent(app->ev_overlay_guide);
+#endif
+	SDL_StopTextInput(app->window);
+	SDL_HideWindow(app->window);
 }
 
 static float clampf_val(float v, float lo, float hi)
@@ -824,6 +1051,169 @@ static void render_credits_modal(struct fs_app *app, float x, float y, float w, 
 	}
 }
 
+static void render_guide_modal_chrome(struct fs_app *app, const struct fs_theme_palette *T,
+	const struct fs_chrome_metrics *M, float w)
+{
+	int loading = fs_faberlive_guide_is_loading();
+	int bpx = sc_px(10.5f, M->s);
+	fs_art_fill_rect(app->renderer, 0.0f, M->top_h, w, M->body_h, T->bg_r, T->bg_g, T->bg_b, 196);
+	fs_art_draw_glass_panel(&app->art, M->guide_modal.x, M->guide_modal.y, M->guide_modal.w, M->guide_modal.h,
+		14.0f * M->s, T->chrome_r, T->chrome_g, T->chrome_b, 248, T->pri_r, T->pri_g, T->pri_b, 215, 1);
+	fs_art_draw_ce_brackets(&app->art, M->guide_modal.x + 6.0f * M->s, M->guide_modal.y + 6.0f * M->s,
+		M->guide_modal.w - 12.0f * M->s, M->guide_modal.h - 12.0f * M->s, 18.0f * M->s, 2.0f * M->s,
+		T->sec_r, T->sec_g, T->sec_b, 185);
+	fs_art_fill_rect(app->renderer, M->guide_hdr.x + 12.0f * M->s, M->guide_hdr.y + M->guide_hdr.h - 1.0f,
+		M->guide_hdr.w - 24.0f * M->s, 1.5f, T->pri_r, T->pri_g, T->pri_b, 145);
+	fs_art_draw_text(&app->art, FS_FONT_HALO, "HALOSTATS.CC  //  EMBEDDED WEB GUIDE",
+		M->guide_hdr.x + 18.0f * M->s, M->guide_hdr.y + 11.0f * M->s, sc_px(18.0f, M->s),
+		T->pri_r, T->pri_g, T->pri_b, 255, M->btn_guide_back.x - M->guide_hdr.x - (loading ? 130.0f : 28.0f) * M->s);
+	if (loading)
+	{
+		fs_art_draw_pill(&app->art, M->btn_guide_back.x - 112.0f * M->s, M->guide_hdr.y + 12.0f * M->s,
+			100.0f * M->s, 22.0f * M->s, "LOADING...",
+			T->panel_r, T->panel_g, T->panel_b, 235, T->sec_r, T->sec_g, T->sec_b, 210,
+			T->sec_r, T->sec_g, T->sec_b, 1, sc_px(10.0f, M->s));
+	}
+	fs_art_pill_button(&app->art, M->btn_guide_back.x, M->btn_guide_back.y, M->btn_guide_back.w, M->btn_guide_back.h, "< BACK",
+		pt_in(app->mx, app->my, M->btn_guide_back.x, M->btn_guide_back.y, M->btn_guide_back.w, M->btn_guide_back.h),
+		0, T->pri_r, T->pri_g, T->pri_b, bpx);
+	fs_art_pill_button(&app->art, M->btn_guide_reload.x, M->btn_guide_reload.y, M->btn_guide_reload.w, M->btn_guide_reload.h, "RELOAD",
+		pt_in(app->mx, app->my, M->btn_guide_reload.x, M->btn_guide_reload.y, M->btn_guide_reload.w, M->btn_guide_reload.h),
+		0, T->pri_r, T->pri_g, T->pri_b, bpx);
+	fs_art_pill_button(&app->art, M->btn_guide_ext.x, M->btn_guide_ext.y, M->btn_guide_ext.w, M->btn_guide_ext.h, "OPEN BROWSER",
+		pt_in(app->mx, app->my, M->btn_guide_ext.x, M->btn_guide_ext.y, M->btn_guide_ext.w, M->btn_guide_ext.h),
+		0, T->sec_r, T->sec_g, T->sec_b, bpx);
+	fs_art_pill_button(&app->art, M->btn_guide_close.x, M->btn_guide_close.y, M->btn_guide_close.w, M->btn_guide_close.h, "CLOSE [ESC / F1]",
+		pt_in(app->mx, app->my, M->btn_guide_close.x, M->btn_guide_close.y, M->btn_guide_close.w, M->btn_guide_close.h),
+		0, 220, 48, 60, bpx);
+	fs_art_draw_glass_panel(&app->art, M->guide_content.x, M->guide_content.y, M->guide_content.w, M->guide_content.h,
+		8.0f * M->s, T->panel_r, T->panel_g, T->panel_b, 240, T->border_r, T->border_g, T->border_b, 160, 0);
+	fs_art_draw_text(&app->art, FS_FONT_REGULAR,
+		"Embedded HaloStats.cc WebView2 surface  |  Use CLOSE [ESC / F1], press ESC / F1, or click outside this panel to return.",
+		M->guide_content.x + 24.0f * M->s, M->guide_content.y + M->guide_content.h * 0.48f, sc_px(13.0f, M->s),
+		T->mut_r, T->mut_g, T->mut_b, 255, M->guide_content.w - 48.0f * M->s);
+}
+
+static void compute_overlay_buttons(float w, const struct fs_chrome_metrics *M, int is_external,
+	SDL_FRect *btn_guide, SDL_FRect *btn_hub, SDL_FRect *btn_resume)
+{
+	float bh = floorf(34.0f * M->s);
+	float by = floorf((M->top_h - bh) * 0.5f);
+	float gap = floorf(8.0f * M->s);
+	float rx = w - floorf(18.0f * M->s);
+
+	btn_resume->w = floorf(148.0f * M->s); btn_resume->h = bh; btn_resume->y = by;
+	rx -= btn_resume->w; btn_resume->x = rx;
+
+	if (!is_external)
+	{
+		rx -= gap;
+		btn_hub->w = floorf(140.0f * M->s); btn_hub->h = bh; btn_hub->y = by;
+		rx -= btn_hub->w; btn_hub->x = rx;
+	}
+	else
+	{
+		memset(btn_hub, 0, sizeof(*btn_hub));
+	}
+
+	rx -= gap;
+	btn_guide->w = floorf(122.0f * M->s); btn_guide->h = bh; btn_guide->y = by;
+	rx -= btn_guide->w; btn_guide->x = rx;
+}
+
+static void render_overlay_frame(struct fs_app *app)
+{
+	const struct fs_theme_palette *T = fs_art_get_theme(&app->art);
+	float w = (float)app->win_w;
+	float h = (float)app->win_h;
+	struct fs_chrome_metrics M;
+	SDL_FRect btn_guide, btn_hub, btn_resume;
+	char sub_txt[160], iso_lbl[64], theme_lbl[48];
+	float th_w, badge_x;
+	int apx;
+	int is_ext = app->live_ui.overlay_is_external;
+
+	compute_chrome_metrics(w, h, &M);
+	compute_overlay_buttons(w, &M, is_ext, &btn_guide, &btn_hub, &btn_resume);
+	apx = sc_px(11.0f, M.s);
+	fs_art_begin_frame(&app->art);
+	fs_cosmetics_begin_frame(&app->cosmetics);
+
+	SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_BLEND);
+	SDL_SetRenderDrawColor(app->renderer, T->bg_r, T->bg_g, T->bg_b, 206);
+	SDL_RenderClear(app->renderer);
+	fs_art_draw_scanlines(&app->art, 0.0f, 0.0f, w, h, 4.0f, 115);
+
+	/* Overlay Header Bar */
+	fs_art_fill_rect(app->renderer, 0.0f, 0.0f, w, M.top_h, T->chrome_r, T->chrome_g, T->chrome_b, 240);
+	fs_art_draw_scanlines(&app->art, 0.0f, 0.0f, w, M.top_h, 3.0f, 175);
+	fs_art_fill_rect(app->renderer, 0.0f, M.top_h - 2.0f, w, 2.0f, T->pri_r, T->pri_g, T->pri_b, 180);
+
+	fs_art_draw_ring_emblem(&app->art, 30.0f * M.s, M.top_h * 0.5f, 15.0f * M.s,
+		T->pri_r, T->pri_g, T->pri_b, T->sec_r, T->sec_g, T->sec_b);
+	{
+		int brand_px = sc_px(21.0f, M.s);
+		float brand_w = (float)fs_art_measure_text(&app->art, FS_FONT_HALO, brand_px, "FABERLIVE OVERLAY");
+		fs_art_draw_text(&app->art, FS_FONT_HALO, "FABERLIVE OVERLAY",
+			54.0f * M.s, 11.0f * M.s, brand_px, T->txt_r, T->txt_g, T->txt_b, 255, brand_w + 18.0f * M.s);
+		badge_x = 54.0f * M.s + brand_w + 14.0f * M.s;
+		snprintf(iso_lbl, sizeof(iso_lbl), "%s",
+			is_ext ? "OVERLAY ONLY  |  STATS & SAVES ISOLATED" : "HALOSTATS + CLOUD SYNC ACTIVE");
+		fs_art_draw_pill(&app->art, badge_x, 14.0f * M.s,
+			is_ext ? 260.0f * M.s : 220.0f * M.s, 22.0f * M.s, iso_lbl,
+			T->panel_r, T->panel_g, T->panel_b, 235,
+			is_ext ? 245 : 34, is_ext ? 166 : 197, is_ext ? 35 : 94, 210,
+			is_ext ? 245 : 34, is_ext ? 166 : 197, is_ext ? 35 : 94, 1, sc_px(10.0f, M.s));
+	}
+	snprintf(sub_txt, sizeof(sub_txt), "ACTIVE GAME: %s   //   XBOX 360-STYLE GUIDE OVERLAY",
+		app->live_ui.overlay_game_title[0] ? app->live_ui.overlay_game_title : "Halo");
+	fs_art_draw_text(&app->art, FS_FONT_REGULAR, sub_txt,
+		54.0f * M.s, 40.0f * M.s, sc_px(11.0f, M.s), T->mut_r, T->mut_g, T->mut_b, 255, btn_guide.x - 66.0f * M.s);
+
+	fs_art_pill_button(&app->art, btn_guide.x, btn_guide.y, btn_guide.w, btn_guide.h, "[F1] WEB GUIDE",
+		pt_in(app->mx, app->my, btn_guide.x, btn_guide.y, btn_guide.w, btn_guide.h),
+		fs_faberlive_guide_is_open(), T->sec_r, T->sec_g, T->sec_b, apx);
+	if (!is_ext)
+	{
+		fs_art_pill_button(&app->art, btn_hub.x, btn_hub.y, btn_hub.w, btn_hub.h, "RETURN TO HUB",
+			pt_in(app->mx, app->my, btn_hub.x, btn_hub.y, btn_hub.w, btn_hub.h),
+			0, 220, 90, 45, apx);
+	}
+	fs_art_pill_button(&app->art, btn_resume.x, btn_resume.y, btn_resume.w, btn_resume.h, "RESUME [F10]",
+		pt_in(app->mx, app->my, btn_resume.x, btn_resume.y, btn_resume.w, btn_resume.h),
+		1, 34, 197, 94, apx);
+
+	/* Live Blades Panel */
+	fs_live_ui_render(&app->art, &app->cosmetics, &app->live_ui, &app->live, &app->cfg, app->rt, &app->setup,
+		M.live_modal.x, M.live_modal.y, M.live_modal.w, M.live_modal.h, app->mx, app->my);
+
+	if (fs_faberlive_guide_is_open())
+		render_guide_modal_chrome(app, T, &M, w);
+
+	/* Bottom Bar */
+	fs_art_fill_rect(app->renderer, 0.0f, h - M.bot_h, w, M.bot_h, T->chrome_r, T->chrome_g, T->chrome_b, 242);
+	fs_art_fill_rect(app->renderer, 0.0f, h - M.bot_h, w, 2.0f, T->pri_r, T->pri_g, T->pri_b, 130);
+	th_w = floorf(178.0f * M.s);
+	fs_art_draw_text(&app->art, FS_FONT_REGULAR,
+		"[F10] / [Shift+Tab] / [Guide] / [Back+LS] Toggle Overlay   |   [F1] Web Guide   |   [ESC] Resume Game",
+		18.0f * M.s, h - M.bot_h + 9.0f * M.s, sc_px(12.0f, M.s), T->mut_r, T->mut_g, T->mut_b, 255, w - th_w - 40.0f * M.s);
+	snprintf(theme_lbl, sizeof(theme_lbl), "[T] THEME: %s", T->short_name);
+	fs_art_pill_button(&app->art, w - th_w - 14.0f * M.s, h - M.bot_h + 5.0f * M.s, th_w, 26.0f * M.s, theme_lbl,
+		pt_in(app->mx, app->my, w - th_w - 14.0f * M.s, h - M.bot_h + 5.0f * M.s, th_w, 26.0f * M.s),
+		0, T->pri_r, T->pri_g, T->pri_b, sc_px(10.5f, M.s));
+
+	if (app->toast[0])
+	{
+#ifdef _WIN32
+		if (GetTickCount() <= app->toast_until_ms)
+#endif
+		fs_art_draw_pill(&app->art, w - th_w - 430.0f * M.s, h - M.bot_h + 5.0f * M.s, 404.0f * M.s, 26.0f * M.s, app->toast,
+			T->panel_r, T->panel_g, T->panel_b, 242, T->sec_r, T->sec_g, T->sec_b, 210, T->sec_r, T->sec_g, T->sec_b, 1, sc_px(11.0f, M.s));
+	}
+
+	SDL_RenderPresent(app->renderer);
+}
+
 static void render_frame(struct fs_app *app)
 {
 	const struct fs_theme_palette *T = fs_art_get_theme(&app->art);
@@ -833,6 +1223,13 @@ static void render_frame(struct fs_app *app)
 	char maps_hint[640], theme_lbl[48];
 	float th_w;
 	int ready_maps;
+
+	if (app->overlay_mode)
+	{
+		if (app->overlay_visible)
+			render_overlay_frame(app);
+		return;
+	}
 
 	compute_chrome_metrics(w, h, &M);
 	fs_art_begin_frame(&app->art);
@@ -936,48 +1333,7 @@ static void render_frame(struct fs_app *app)
 		render_credits_modal(app, M.credits_modal.x, M.credits_modal.y, M.credits_modal.w, M.credits_modal.h, M.s);
 	}
 	if (fs_faberlive_guide_is_open() || app->preview_guide)
-	{
-		int loading = fs_faberlive_guide_is_loading();
-		fs_art_fill_rect(app->renderer, 0.0f, M.top_h, w, M.body_h, T->bg_r, T->bg_g, T->bg_b, 196);
-		fs_art_draw_glass_panel(&app->art, M.guide_modal.x, M.guide_modal.y, M.guide_modal.w, M.guide_modal.h,
-			14.0f * M.s, T->chrome_r, T->chrome_g, T->chrome_b, 248, T->pri_r, T->pri_g, T->pri_b, 215, 1);
-		fs_art_draw_ce_brackets(&app->art, M.guide_modal.x + 6.0f * M.s, M.guide_modal.y + 6.0f * M.s,
-			M.guide_modal.w - 12.0f * M.s, M.guide_modal.h - 12.0f * M.s, 18.0f * M.s, 2.0f * M.s,
-			T->sec_r, T->sec_g, T->sec_b, 185);
-		fs_art_fill_rect(app->renderer, M.guide_hdr.x + 12.0f * M.s, M.guide_hdr.y + M.guide_hdr.h - 1.0f,
-			M.guide_hdr.w - 24.0f * M.s, 1.5f, T->pri_r, T->pri_g, T->pri_b, 145);
-		fs_art_draw_text(&app->art, FS_FONT_HALO, "HALOSTATS.CC  //  EMBEDDED WEB GUIDE",
-			M.guide_hdr.x + 18.0f * M.s, M.guide_hdr.y + 11.0f * M.s, sc_px(18.0f, M.s),
-			T->pri_r, T->pri_g, T->pri_b, 255, M.btn_guide_back.x - M.guide_hdr.x - (loading ? 130.0f : 28.0f) * M.s);
-		if (loading)
-		{
-			fs_art_draw_pill(&app->art, M.btn_guide_back.x - 112.0f * M.s, M.guide_hdr.y + 12.0f * M.s,
-				100.0f * M.s, 22.0f * M.s, "LOADING...",
-				T->panel_r, T->panel_g, T->panel_b, 235, T->sec_r, T->sec_g, T->sec_b, 210,
-				T->sec_r, T->sec_g, T->sec_b, 1, sc_px(10.0f, M.s));
-		}
-		{
-			int bpx = sc_px(10.5f, M.s);
-			fs_art_pill_button(&app->art, M.btn_guide_back.x, M.btn_guide_back.y, M.btn_guide_back.w, M.btn_guide_back.h, "< BACK",
-				pt_in(app->mx, app->my, M.btn_guide_back.x, M.btn_guide_back.y, M.btn_guide_back.w, M.btn_guide_back.h),
-				0, T->pri_r, T->pri_g, T->pri_b, bpx);
-			fs_art_pill_button(&app->art, M.btn_guide_reload.x, M.btn_guide_reload.y, M.btn_guide_reload.w, M.btn_guide_reload.h, "RELOAD",
-				pt_in(app->mx, app->my, M.btn_guide_reload.x, M.btn_guide_reload.y, M.btn_guide_reload.w, M.btn_guide_reload.h),
-				0, T->pri_r, T->pri_g, T->pri_b, bpx);
-			fs_art_pill_button(&app->art, M.btn_guide_ext.x, M.btn_guide_ext.y, M.btn_guide_ext.w, M.btn_guide_ext.h, "OPEN BROWSER",
-				pt_in(app->mx, app->my, M.btn_guide_ext.x, M.btn_guide_ext.y, M.btn_guide_ext.w, M.btn_guide_ext.h),
-				0, T->sec_r, T->sec_g, T->sec_b, bpx);
-			fs_art_pill_button(&app->art, M.btn_guide_close.x, M.btn_guide_close.y, M.btn_guide_close.w, M.btn_guide_close.h, "CLOSE [ESC / F1]",
-				pt_in(app->mx, app->my, M.btn_guide_close.x, M.btn_guide_close.y, M.btn_guide_close.w, M.btn_guide_close.h),
-				0, 220, 48, 60, bpx);
-		}
-		fs_art_draw_glass_panel(&app->art, M.guide_content.x, M.guide_content.y, M.guide_content.w, M.guide_content.h,
-			8.0f * M.s, T->panel_r, T->panel_g, T->panel_b, 240, T->border_r, T->border_g, T->border_b, 160, 0);
-		fs_art_draw_text(&app->art, FS_FONT_REGULAR,
-			"Embedded HaloStats.cc WebView2 surface  |  Use CLOSE [ESC / F1], press ESC / F1, or click outside this panel to return.",
-			M.guide_content.x + 24.0f * M.s, M.guide_content.y + M.guide_content.h * 0.48f, sc_px(13.0f, M.s),
-			T->mut_r, T->mut_g, T->mut_b, 255, M.guide_content.w - 48.0f * M.s);
-	}
+		render_guide_modal_chrome(app, T, &M, w);
 
 	/* Halo CE Bottom Tactical Strip */
 	fs_art_fill_rect(app->renderer, 0.0f, h - M.bot_h, w, M.bot_h, T->chrome_r, T->chrome_g, T->chrome_b, 242);
@@ -986,7 +1342,7 @@ static void render_frame(struct fs_app *app)
 	ready_maps = app->rt[FS_ED_FABERCE].data_ready;
 	fs_art_draw_rounded_box(&app->art, 16.0f * M.s, h - M.bot_h + 13.0f * M.s, 10.0f * M.s, 10.0f * M.s, 5.0f * M.s,
 		ready_maps ? 34 : 245, ready_maps ? 197 : 166, ready_maps ? 94 : 35, 255);
-	snprintf(maps_hint, sizeof(maps_hint), "GAME MAPS: %s\\%s   |   Visible: %d/%d   |   [TAB] Layout   [T] Theme   [ENTER] Launch",
+	snprintf(maps_hint, sizeof(maps_hint), "GAME MAPS: %s\\%s   |   Visible: %d/%d   |   [TAB] Layout   [T] Theme   [F10] Live Overlay   [ENTER] Launch",
 		app->suite_root, app->cfg.maps_dir, app->vis_count, FS_EDITION_COUNT);
 	th_w = floorf(178.0f * M.s);
 	fs_art_draw_text(&app->art, FS_FONT_REGULAR, maps_hint,
@@ -1009,6 +1365,31 @@ static void render_frame(struct fs_app *app)
 	SDL_RenderPresent(app->renderer);
 }
 
+static void handle_guide_click(struct fs_app *app, const struct fs_chrome_metrics *M, float mx, float my)
+{
+	if (pt_in(mx, my, M->btn_guide_close.x, M->btn_guide_close.y, M->btn_guide_close.w, M->btn_guide_close.h) ||
+		!pt_in(mx, my, M->guide_modal.x, M->guide_modal.y, M->guide_modal.w, M->guide_modal.h))
+	{
+		fs_faberlive_guide_close(&app->live);
+		return;
+	}
+	if (pt_in(mx, my, M->btn_guide_back.x, M->btn_guide_back.y, M->btn_guide_back.w, M->btn_guide_back.h))
+	{
+		fs_faberlive_guide_go_back();
+		return;
+	}
+	if (pt_in(mx, my, M->btn_guide_reload.x, M->btn_guide_reload.y, M->btn_guide_reload.w, M->btn_guide_reload.h))
+	{
+		fs_faberlive_guide_reload();
+		return;
+	}
+	if (pt_in(mx, my, M->btn_guide_ext.x, M->btn_guide_ext.y, M->btn_guide_ext.w, M->btn_guide_ext.h))
+	{
+		fs_faberlive_guide_open_external(&app->live);
+		return;
+	}
+}
+
 static void handle_mouse_click(struct fs_app *app, float mx, float my)
 {
 	float w = (float)app->win_w;
@@ -1019,6 +1400,59 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 	compute_chrome_metrics(w, h, &M);
 	app->mx = mx;
 	app->my = my;
+
+	if (app->overlay_mode)
+	{
+		SDL_FRect btn_guide, btn_hub, btn_resume;
+		float lx = M.live_modal.x, ly = M.live_modal.y, lw = M.live_modal.w, lh = M.live_modal.h;
+		int ed_out = -1;
+		char toast_msg[192] = "";
+		int act;
+
+		if (!app->overlay_visible)
+			return;
+		if (fs_faberlive_guide_is_open())
+		{
+			handle_guide_click(app, &M, mx, my);
+			return;
+		}
+		compute_overlay_buttons(w, &M, app->live_ui.overlay_is_external, &btn_guide, &btn_hub, &btn_resume);
+		if (pt_in(mx, my, btn_guide.x, btn_guide.y, btn_guide.w, btn_guide.h))
+		{
+			guide_open_or_sync(app, 1);
+			return;
+		}
+		if (!app->live_ui.overlay_is_external && pt_in(mx, my, btn_hub.x, btn_hub.y, btn_hub.w, btn_hub.h))
+		{
+			fs_session_request_close(&app->session);
+			show_toast(app, "Returning game to FaberSuite Hub...");
+			return;
+		}
+		if (pt_in(mx, my, btn_resume.x, btn_resume.y, btn_resume.w, btn_resume.h))
+		{
+			overlay_hide(app);
+			return;
+		}
+		if (pt_in(mx, my, w - floorf(178.0f * M.s) - 14.0f * M.s, h - M.bot_h + 5.0f * M.s, floorf(178.0f * M.s), 26.0f * M.s))
+		{
+			cycle_launcher_theme(app);
+			return;
+		}
+		if (!pt_in(mx, my, lx, ly, lw, lh))
+		{
+			overlay_hide(app);
+			return;
+		}
+		act = fs_live_ui_handle_click(&app->live_ui, &app->live, &app->cfg, app->rt,
+			mx, my, lx, ly, lw, lh, &ed_out, toast_msg, sizeof(toast_msg));
+		if (act == FS_LIVE_ACT_CLOSE)
+			overlay_hide(app);
+		else if (act == FS_LIVE_ACT_OPEN_GUIDE)
+			guide_open_or_sync(app, 1);
+		else if (act == FS_LIVE_ACT_TOAST && toast_msg[0])
+			show_toast(app, toast_msg);
+		return;
+	}
 
 	/* Top Bar buttons */
 	{
@@ -1074,27 +1508,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 
 	if (fs_faberlive_guide_is_open())
 	{
-		if (pt_in(mx, my, M.btn_guide_close.x, M.btn_guide_close.y, M.btn_guide_close.w, M.btn_guide_close.h) ||
-			!pt_in(mx, my, M.guide_modal.x, M.guide_modal.y, M.guide_modal.w, M.guide_modal.h))
-		{
-			fs_faberlive_guide_close(&app->live);
-			return;
-		}
-		if (pt_in(mx, my, M.btn_guide_back.x, M.btn_guide_back.y, M.btn_guide_back.w, M.btn_guide_back.h))
-		{
-			fs_faberlive_guide_go_back();
-			return;
-		}
-		if (pt_in(mx, my, M.btn_guide_reload.x, M.btn_guide_reload.y, M.btn_guide_reload.w, M.btn_guide_reload.h))
-		{
-			fs_faberlive_guide_reload();
-			return;
-		}
-		if (pt_in(mx, my, M.btn_guide_ext.x, M.btn_guide_ext.y, M.btn_guide_ext.w, M.btn_guide_ext.h))
-		{
-			fs_faberlive_guide_open_external(&app->live);
-			return;
-		}
+		handle_guide_click(app, &M, mx, my);
 		return;
 	}
 
@@ -1283,10 +1697,102 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 	}
 }
 
+static void overlay_poll_hotkeys_and_events(struct fs_app *app)
+{
+	int switched = 0, exited = 0;
+	char err[256] = "";
+	int ok_poll;
+	int toggle_req = 0, guide_req = 0;
+	int i, guide_dn = 0, back_ls_dn = 0;
+	int fg_ok = 0;
+
+	if (!app->overlay_mode)
+		return;
+
+	ok_poll = fs_session_poll(&app->session, app->suite_root, &app->cfg, &switched, &exited, err, sizeof(err));
+	if (switched)
+	{
+		int cur_ed = app->session.edition_idx;
+		const struct fs_edition_desc *ced = fs_editions_get(cur_ed);
+		if (ced)
+		{
+			app->overlay_ed_idx = cur_ed;
+			app->live.suppress_auto_heartbeat = (cur_ed == FS_ED_FABERCE || cur_ed == FS_ED_SPV3) ? 1 : 0;
+			app->live_ui.overlay_ed_idx = cur_ed;
+			app->live_ui.overlay_is_external = ced->is_external;
+			snprintf(app->live_ui.overlay_game_title, sizeof(app->live_ui.overlay_game_title), "%s", ced->title);
+			fs_faberlive_set_presence(&app->live, ced->slug, ced->title, ced->is_external);
+		}
+	}
+	if (exited || !ok_poll)
+	{
+		overlay_exit_to_hub(app, err[0] == '\0' ? 1 : 0, err);
+		return;
+	}
+
+#ifdef _WIN32
+	if (app->ev_overlay_toggle && WaitForSingleObject(app->ev_overlay_toggle, 0) == WAIT_OBJECT_0)
+		toggle_req = 1;
+	if (app->ev_overlay_guide && WaitForSingleObject(app->ev_overlay_guide, 0) == WAIT_OBJECT_0)
+		guide_req = 1;
+	{
+		HWND fg = GetForegroundWindow();
+		HWND ghwnd = (HWND)fs_session_get_game_hwnd(&app->session);
+		DWORD fg_pid = 0;
+		int f10, stab;
+		if (fg) GetWindowThreadProcessId(fg, &fg_pid);
+		fg_ok = (fg && ((app->session.pid && fg_pid == app->session.pid) ||
+			(ghwnd && fg == ghwnd) || fg_pid == app->overlay_host_pid)) ? 1 : 0;
+
+		f10 = (GetAsyncKeyState(VK_F10) & 0x8000) != 0;
+		stab = ((GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0) && ((GetAsyncKeyState(VK_TAB) & 0x8000) != 0);
+		if (fg_ok && f10 && !app->prev_global_f10)
+			toggle_req = 1;
+		if (fg_ok && stab && !app->prev_global_shift_tab)
+			toggle_req = 1;
+		app->prev_global_f10 = f10;
+		app->prev_global_shift_tab = stab;
+	}
+#else
+	fg_ok = app->overlay_visible;
+#endif
+
+	for (i = 0; i < app->gamepad_count; i++)
+	{
+		SDL_Gamepad *gp = app->gamepads[i];
+		if (!gp) continue;
+		if (SDL_GetGamepadButton(gp, SDL_GAMEPAD_BUTTON_GUIDE))
+			guide_dn = 1;
+		if (SDL_GetGamepadButton(gp, SDL_GAMEPAD_BUTTON_BACK) &&
+			SDL_GetGamepadButton(gp, SDL_GAMEPAD_BUTTON_LEFT_STICK))
+			back_ls_dn = 1;
+	}
+	if (fg_ok && ((guide_dn && !app->prev_gp_guide) || (back_ls_dn && !app->prev_gp_back_ls)))
+		toggle_req = 1;
+	app->prev_gp_guide = guide_dn;
+	app->prev_gp_back_ls = back_ls_dn;
+
+	if (guide_req)
+	{
+		if (app->overlay_visible && fs_faberlive_guide_is_open())
+			overlay_hide(app);
+		else
+			overlay_show(app, 1);
+	}
+	else if (toggle_req)
+	{
+		if (app->overlay_visible)
+			overlay_hide(app);
+		else
+			overlay_show(app, 0);
+	}
+}
+
 int main(int argc, char **argv)
 {
 	struct fs_app *app;
 	const char *dump_path = NULL;
+	const char *preview_overlay_slug = NULL;
 	int cli_layout = -1, cli_theme = -1, cli_screen = -1, cli_show_all = 0, cli_open_social = 0, cli_live_blade = 0, cli_live_subtab = 0, cli_np_pack = -1;
 	int init_w = 1280, init_h = 720;
 	int i, running = 1;
@@ -1356,7 +1862,9 @@ int main(int argc, char **argv)
 		{
 			if (strcmp(argv[i], "--preview-guide") == 0) preview_g = 1;
 			else if (strcmp(argv[i], "--preview-setup-progress") == 0) preview_sp = 1;
+			else if (strcmp(argv[i], "--preview-overlay") == 0 && i + 1 < argc) preview_overlay_slug = argv[++i];
 		}
+		SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
 		if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD))
 			return 1;
 
@@ -1365,6 +1873,20 @@ int main(int argc, char **argv)
 		fs_setup_init(&app->setup);
 		app->preview_guide = preview_g;
 		app->preview_setup_progress = preview_sp;
+		app->preview_overlay_ed = -1;
+		app->overlay_ed_idx = -1;
+		app->live_ui.overlay_ed_idx = -1;
+#ifdef _WIN32
+		app->overlay_host_pid = (unsigned long)GetCurrentProcessId();
+		{
+			char ev_name[96];
+			snprintf(ev_name, sizeof(ev_name), "Local\\FaberSuite_OverlayToggle_%lu", app->overlay_host_pid);
+			app->ev_overlay_toggle = CreateEventA(NULL, FALSE, FALSE, ev_name);
+			snprintf(ev_name, sizeof(ev_name), "Local\\FaberSuite_OverlayGuide_%lu", app->overlay_host_pid);
+			app->ev_overlay_guide = CreateEventA(NULL, FALSE, FALSE, ev_name);
+		}
+#endif
+		refresh_open_gamepads(app);
 		if (preview_sp)
 		{
 			cli_screen = FS_SCREEN_SETUP;
@@ -1453,6 +1975,26 @@ int main(int argc, char **argv)
 		snprintf(app->live.stats.games[2].game_id, sizeof(app->live.stats.games[2].game_id), "spv3");
 		snprintf(app->live.stats.games[3].game_id, sizeof(app->live.stats.games[3].game_id), "stubbs");
 	}
+	if (preview_overlay_slug && preview_overlay_slug[0])
+	{
+		int ped = fs_editions_find_by_slug(preview_overlay_slug);
+		const struct fs_edition_desc *ed = ped >= 0 ? fs_editions_get(ped) : NULL;
+		if (ed)
+		{
+			app->preview_overlay_ed = ped;
+			app->overlay_mode = 1;
+			app->overlay_visible = 1;
+			app->overlay_ed_idx = ped;
+			app->screen = FS_SCREEN_LIVE;
+			app->live_ui.overlay_active = 1;
+			app->live_ui.overlay_ed_idx = ped;
+			app->live_ui.overlay_is_external = ed->is_external;
+			snprintf(app->live_ui.overlay_game_title, sizeof(app->live_ui.overlay_game_title), "%s", ed->title);
+			snprintf(app->live.game_detail, sizeof(app->live.game_detail), "%s", ed->title);
+			snprintf(app->live.active_game, sizeof(app->live.active_game), "%s", ed->slug);
+			app->live.is_external = ed->is_external;
+		}
+	}
 
 	if (dump_path)
 	{
@@ -1480,6 +2022,10 @@ int main(int argc, char **argv)
 		{
 			if (ev.type == SDL_EVENT_QUIT)
 				running = 0;
+			else if (ev.type == SDL_EVENT_GAMEPAD_ADDED || ev.type == SDL_EVENT_GAMEPAD_REMOVED)
+			{
+				refresh_open_gamepads(app);
+			}
 			else if (ev.type == SDL_EVENT_WINDOW_RESIZED ||
 					 ev.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||
 					 ev.type == SDL_EVENT_WINDOW_MAXIMIZED)
@@ -1543,11 +2089,12 @@ int main(int argc, char **argv)
 				if (k == SDLK_ESCAPE)
 				{
 					if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
+					else if (app->overlay_mode && app->overlay_visible) overlay_hide(app);
 					else if (app->screen == FS_SCREEN_SETUP && fs_setup_is_busy(&app->setup))
 						show_toast(app, "Import in progress - wait for completion or click CANCEL IMPORT.");
-					else if (app->screen != FS_SCREEN_MAIN) { app->screen = FS_SCREEN_MAIN; SDL_StopTextInput(app->window); }
+					else if (!app->overlay_mode && app->screen != FS_SCREEN_MAIN) { app->screen = FS_SCREEN_MAIN; SDL_StopTextInput(app->window); }
 				}
-				else if (k == SDLK_F10)
+				else if (k == SDLK_F10 && !app->overlay_mode)
 				{
 					if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
 					app->screen = (app->screen == FS_SCREEN_LIVE) ? FS_SCREEN_MAIN : FS_SCREEN_LIVE;
@@ -1559,12 +2106,12 @@ int main(int argc, char **argv)
 					}
 					else SDL_StopTextInput(app->window);
 				}
-				else if (k == SDLK_F1)
+				else if (k == SDLK_F1 && (!app->overlay_mode || app->overlay_visible))
 				{
 					if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
 					else guide_open_or_sync(app, 1);
 				}
-				else if (k == SDLK_TAB && app->screen == FS_SCREEN_LIVE)
+				else if (k == SDLK_TAB && !(ev.key.mod & SDL_KMOD_SHIFT) && app->screen == FS_SCREEN_LIVE)
 				{
 					fs_live_ui_handle_tab(&app->live_ui);
 				}
@@ -1578,7 +2125,7 @@ int main(int argc, char **argv)
 						SDL_free(clip);
 					}
 				}
-				else if (k == SDLK_TAB && app->screen == FS_SCREEN_MAIN)
+				else if (k == SDLK_TAB && !app->overlay_mode && app->screen == FS_SCREEN_MAIN)
 				{
 					app->cfg.layout = (app->cfg.layout + 1) % 3;
 					fs_config_save(&app->cfg, app->toml_path);
@@ -1595,7 +2142,7 @@ int main(int argc, char **argv)
 				{
 					if (app->screen == FS_SCREEN_LIVE)
 						fs_live_ui_handle_return(&app->live_ui, &app->live);
-					else if (app->screen == FS_SCREEN_MAIN)
+					else if (!app->overlay_mode && app->screen == FS_SCREEN_MAIN)
 						launch_edition_index(app, app->selected_vis);
 				}
 				else if (app->screen == FS_SCREEN_LIVE)
@@ -1609,17 +2156,18 @@ int main(int argc, char **argv)
 						if (app->live_ui.active_blade + 1 < FS_LIVE_BLADE_COUNT) app->live_ui.active_blade++;
 					}
 				}
-				else if ((k == SDLK_LEFT || k == SDLK_UP) && app->screen == FS_SCREEN_MAIN)
+				else if (!app->overlay_mode && (k == SDLK_LEFT || k == SDLK_UP) && app->screen == FS_SCREEN_MAIN)
 				{
 					if (app->selected_vis > 0) app->selected_vis--;
 				}
-				else if ((k == SDLK_RIGHT || k == SDLK_DOWN) && app->screen == FS_SCREEN_MAIN)
+				else if (!app->overlay_mode && (k == SDLK_RIGHT || k == SDLK_DOWN) && app->screen == FS_SCREEN_MAIN)
 				{
 					if (app->selected_vis + 1 < app->vis_count) app->selected_vis++;
 				}
 			}
 		}
 
+		overlay_poll_hotkeys_and_events(app);
 		{
 			char job_toast[192] = "";
 			if (fs_setup_tick(&app->setup, app->suite_root, app->toml_path, &app->cfg, app->rt, job_toast, sizeof(job_toast)))
@@ -1630,9 +2178,17 @@ int main(int argc, char **argv)
 		}
 		fs_faberlive_tick(&app->live);
 		render_frame(app);
-		SDL_Delay(16);
+		SDL_Delay((app->overlay_mode && !app->overlay_visible) ? 25 : 16);
 	}
 
+	for (i = 0; i < app->gamepad_count; i++)
+	{
+		if (app->gamepads[i]) SDL_CloseGamepad(app->gamepads[i]);
+	}
+#ifdef _WIN32
+	if (app->ev_overlay_toggle) CloseHandle(app->ev_overlay_toggle);
+	if (app->ev_overlay_guide) CloseHandle(app->ev_overlay_guide);
+#endif
 	fs_setup_shutdown(&app->setup);
 	fs_faberlive_shutdown(&app->live);
 	fs_cosmetics_shutdown(&app->cosmetics);

@@ -248,7 +248,7 @@ int fs_faberlive_cosmetics_load(const char *suite_root, struct fs_faberce_cosmet
 
 int fs_faberlive_cosmetics_save(struct fs_faberlive_state *st)
 {
-	char suite_dir[600], id_dir[600], path[600];
+	char suite_dir[600], id_dir[600], path[600], tmp_path[620];
 	FILE *fp;
 	struct fs_faberce_cosmetics *c;
 	if (!st || !st->suite_root[0]) return 0;
@@ -260,7 +260,8 @@ int fs_faberlive_cosmetics_save(struct fs_faberlive_state *st)
 	CreateDirectoryA(id_dir, NULL);
 #endif
 	snprintf(path, sizeof(path), "%s\\faberce_cosmetics.txt", id_dir);
-	fp = fopen(path, "w");
+	snprintf(tmp_path, sizeof(tmp_path), "%s\\faberce_cosmetics.txt.tmp", id_dir);
+	fp = fopen(tmp_path, "wb");
 	if (!fp) return 0;
 	fprintf(fp, "EMBLEM:%d:%d:%d:%d:%d:%d:%d\n",
 		pin_int(c->fg, 0, 163), pin_int(c->bg, 0, 15), c->secondary_layer ? 1 : 0,
@@ -275,7 +276,21 @@ int fs_faberlive_cosmetics_save(struct fs_faberlive_state *st)
 	fprintf(fp, "CLAN:%s\n", c->clan_tag);
 	fprintf(fp, "NAMEPLATE_DISPLAY:%d\n", c->nameplate_enabled ? 1 : 0);
 	fprintf(fp, "NAMEPLATE_CORNER:%d\n", pin_int(c->nameplate_corner, 0, 3));
+	fflush(fp);
 	fclose(fp);
+#ifdef _WIN32
+	if (!MoveFileExA(tmp_path, path, MOVEFILE_REPLACE_EXISTING))
+	{
+		remove(tmp_path);
+		return 0;
+	}
+#else
+	if (rename(tmp_path, path) != 0)
+	{
+		remove(tmp_path);
+		return 0;
+	}
+#endif
 	c->dirty_local = 0;
 	c->has_file = 1;
 #ifdef _WIN32
@@ -648,7 +663,7 @@ static int faberlive_http_request_timeout(
 	if (extra_headers && extra_headers[0])
 		MultiByteToWideChar(CP_UTF8, 0, extra_headers, -1, whdrs, 1024);
 
-	ses = WinHttpOpen(L"FaberSuite/2.32.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+	ses = WinHttpOpen(L"FaberSuite/2.33.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
 	if (!ses) return 0;
 	WinHttpSetTimeouts(ses, 4000, 4000, recv_timeout_ms, recv_timeout_ms);
 	con = WinHttpConnect(ses, whost, port, 0);
@@ -1756,7 +1771,8 @@ static void reload_suite_files_into_state(struct fs_faberlive_state *st)
 	}
 
 	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
-	st->cosmetics = cos_reloaded;
+	if (cos_reloaded.has_file && !st->cosmetics.dirty_local)
+		st->cosmetics = cos_reloaded;
 	if (st->account_signed_in && st->account_profile_name[0])
 		snprintf(st->gamertag, sizeof(st->gamertag), "%s", st->account_profile_name);
 	else if (file_tag[0])
@@ -2738,8 +2754,11 @@ void fs_faberlive_tick(struct fs_faberlive_state *st)
 	if (now_ms - st->last_heartbeat_ms >= 25000UL)
 	{
 		st->last_heartbeat_ms = now_ms;
-		InterlockedExchange(&st->req_heartbeat, 1);
-		if (st->worker_event) SetEvent((HANDLE)st->worker_event);
+		if (!st->suppress_auto_heartbeat)
+		{
+			InterlockedExchange(&st->req_heartbeat, 1);
+			if (st->worker_event) SetEvent((HANDLE)st->worker_event);
+		}
 	}
 	if (now_ms - st->last_poll_ms >= 10000UL)
 	{

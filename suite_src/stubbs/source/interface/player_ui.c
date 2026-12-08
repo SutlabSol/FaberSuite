@@ -855,7 +855,8 @@ static void player_ui_read_desired_faberlive_name(
 	env_file = getenv("HALO_FABER_PROFILE_FILE");
 	if (env_file && env_file[0])
 	{
-		FILE *fp = fopen(env_file, "r");
+		extern FILE *platform_fopen_host(char const *path, char const *mode);
+		FILE *fp = platform_fopen_host(env_file, "r");
 		if (fp)
 		{
 			char line[160];

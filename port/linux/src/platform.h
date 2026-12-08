@@ -322,5 +322,7 @@ int platform_webview_is_open(void);
 int platform_webview_is_loading(void);
 int platform_webview_poll_close_requested(void);
 void platform_webview_get_url(char *out, unsigned long cap);
+int platform_overlay_host_active(void);
+int platform_overlay_signal_host(int open_guide);
 
 #endif

@@ -46,6 +46,7 @@ and web-ready JSON exporter:
 #include "launchpad_mode.h"
 #include "faber_guide.h"
 #include "interface/hud_messaging.h"
+#include "../src/posix.h"
 
 /* ---------- constants */
 
@@ -61,6 +62,7 @@ extern struct game_variant global_variant;
 extern int g_forge_session_enabled;
 extern struct network_game_server *global_network_game_server_get(void);
 void platform_log(const char *format, ...);
+FILE *platform_fopen_host(const char *path, const char *mode);
 boolean multiplayer_gamemode_is_ranked(void);
 boolean player_profile_get_enclosing_directory_path(long profile, char *full_path);
 int config_boolean(const char *name);
@@ -621,22 +623,23 @@ static void resolve_shared_identity_path(char *out_path, size_t out_sz)
 		snprintf(out_path, out_sz, "%s", env_id);
 		return;
 	}
-#ifdef _WIN32
-	if (GetFileAttributesA("../FaberLive_data") != 0xFFFFFFFFUL ||
-		GetFileAttributesA("../../FaberSuite.exe") != 0xFFFFFFFFUL)
 	{
-		CreateDirectoryA("../FaberLive_data", NULL);
-		snprintf(out_path, out_sz, "../FaberLive_data/device_identity.txt");
-		return;
+		struct posix_file_information info;
+		if (posix_stat("../FaberLive_data", &info) == 0 ||
+			posix_stat("../../FaberSuite.exe", &info) == 0)
+		{
+			posix_make_directory("../FaberLive_data");
+			snprintf(out_path, out_sz, "../FaberLive_data/device_identity.txt");
+			return;
+		}
+		if (posix_stat("../../FaberLive_data", &info) == 0)
+		{
+			posix_make_directory("../../FaberLive_data");
+			snprintf(out_path, out_sz, "../../FaberLive_data/device_identity.txt");
+			return;
+		}
+		posix_make_directory("Faber_data");
 	}
-	if (GetFileAttributesA("../../FaberLive_data") != 0xFFFFFFFFUL)
-	{
-		CreateDirectoryA("../../FaberLive_data", NULL);
-		snprintf(out_path, out_sz, "../../FaberLive_data/device_identity.txt");
-		return;
-	}
-	CreateDirectoryA("Faber_data", NULL);
-#endif
 	snprintf(out_path, out_sz, "Faber_data/device_identity.txt");
 }
 
@@ -665,7 +668,7 @@ static boolean derive_device_linked_identity(char *out_player_id, size_t id_size
 	resolve_shared_identity_path(id_path, sizeof(id_path));
 
 	/* Check shared identity file first so FaberSuite & all editions share one cryptographic identity */
-	fp = fopen(id_path, "r");
+	fp = platform_fopen_host(id_path, "r");
 	if (fp)
 	{
 		char saved_id[24] = "";
@@ -701,7 +704,7 @@ static boolean derive_device_linked_identity(char *out_player_id, size_t id_size
 		snprintf(g_cached_dev_key, sizeof(g_cached_dev_key), "%s", out_stats_key);
 		g_cached_dev_identity_valid = TRUE;
 
-		fp = fopen(id_path, "w");
+		fp = platform_fopen_host(id_path, "w");
 		if (fp)
 		{
 			fprintf(fp, "%s:%s\n", out_player_id, out_stats_key);
@@ -742,7 +745,7 @@ static void generate_profile_identity(long profile_index)
 	{
 		char id_path[512];
 		resolve_shared_identity_path(id_path, sizeof(id_path));
-		fp = fopen(id_path, "w");
+		fp = platform_fopen_host(id_path, "w");
 	}
 	if (fp)
 	{
@@ -1713,6 +1716,8 @@ static boolean sync_retroactive_achievements(boolean announce_hud)
 	return changed;
 }
 
+static void maybe_reload_suite_cosmetics_live(long profile_index);
+
 static void load_profile_records(long profile_index)
 {
 	char path[300];
@@ -1726,6 +1731,7 @@ static void load_profile_records(long profile_index)
 	if (g_loaded_profile_index == profile_index && g_career_loaded)
 	{
 		check_and_rotate_challenge_periods();
+		maybe_reload_suite_cosmetics_live(profile_index);
 		return;
 	}
 
@@ -2287,14 +2293,33 @@ static void resolve_suite_cosmetics_path(char *out_path, size_t out_sz)
 		snprintf(out_path, out_sz, "%s", env_cos);
 		return;
 	}
-#ifdef _WIN32
-	if (GetFileAttributesA("../FaberLive_data") != 0xFFFFFFFFUL ||
-		GetFileAttributesA("../../FaberSuite.exe") != 0xFFFFFFFFUL)
 	{
-		snprintf(out_path, out_sz, "../FaberLive_data/faberce_cosmetics.txt");
-		return;
+		struct posix_file_information info;
+		if (posix_stat("../FaberLive_data", &info) == 0 ||
+			posix_stat("../../FaberSuite.exe", &info) == 0)
+		{
+			snprintf(out_path, out_sz, "../FaberLive_data/faberce_cosmetics.txt");
+			return;
+		}
 	}
-#endif
+}
+
+static unsigned long s_cosmetics_mtime_sec = 0;
+static unsigned long s_cosmetics_mtime_nsec = 0;
+static unsigned long s_cosmetics_size = 0;
+static unsigned long s_cosmetics_last_poll_ms = 0;
+static boolean s_cosmetics_stat_valid = FALSE;
+
+static void record_cosmetics_file_stamp(char const *cpath)
+{
+	struct posix_file_information info;
+	if (cpath && cpath[0] && posix_stat(cpath, &info) == 0)
+	{
+		s_cosmetics_mtime_sec = (unsigned long)info.modification_seconds;
+		s_cosmetics_mtime_nsec = (unsigned long)info.modification_nanoseconds;
+		s_cosmetics_size = (unsigned long)info.size_low;
+		s_cosmetics_stat_valid = TRUE;
+	}
 }
 
 static boolean sync_suite_cosmetics_file(void)
@@ -2310,11 +2335,17 @@ static boolean sync_suite_cosmetics_file(void)
 	if (!cpath[0])
 		return FALSE;
 
-	fp = fopen(cpath, "r");
+	fp = platform_fopen_host(cpath, "r");
 	if (!fp)
 	{
-		/* One-time seed export so existing players keep their emblem & armor in FaberSuite Live */
-		fp = fopen(cpath, "w");
+		/* Never overwrite an existing faberce_cosmetics.txt on transient sharing/lock errors */
+		{
+			struct posix_file_information existing_info;
+			if (posix_stat(cpath, &existing_info) == 0)
+				return FALSE;
+		}
+		/* One-time seed export only when faberce_cosmetics.txt does not exist at all */
+		fp = platform_fopen_host(cpath, "w");
 		if (!fp) return FALSE;
 		faber_armor_get_loadout(NONE, &lo);
 		fprintf(fp, "EMBLEM:%d:%d:%d:%d:%d:%d:%d\n",
@@ -2347,6 +2378,7 @@ static boolean sync_suite_cosmetics_file(void)
 			fprintf(fp, "NAMEPLATE_CORNER:%d\n", seed_corner);
 		}
 		fclose(fp);
+		record_cosmetics_file_stamp(cpath);
 		return FALSE;
 	}
 
@@ -2407,7 +2439,44 @@ static boolean sync_suite_cosmetics_file(void)
 		}
 	}
 	fclose(fp);
+	record_cosmetics_file_stamp(cpath);
 	return TRUE;
+}
+
+static void maybe_reload_suite_cosmetics_live(long profile_index)
+{
+	char cpath[512];
+	unsigned long now_ms;
+	struct posix_file_information info;
+
+	now_ms = system_milliseconds();
+	if (s_cosmetics_last_poll_ms != 0 && (now_ms - s_cosmetics_last_poll_ms) < 500UL)
+		return;
+	s_cosmetics_last_poll_ms = now_ms ? now_ms : 1UL;
+
+	resolve_suite_cosmetics_path(cpath, sizeof(cpath));
+	if (!cpath[0])
+		return;
+
+	if (posix_stat(cpath, &info) != 0)
+		return;
+	if (!s_cosmetics_stat_valid ||
+		s_cosmetics_mtime_sec != (unsigned long)info.modification_seconds ||
+		s_cosmetics_mtime_nsec != (unsigned long)info.modification_nanoseconds ||
+		s_cosmetics_size != (unsigned long)info.size_low)
+	{
+		if (sync_suite_cosmetics_file())
+		{
+			long active_idx = get_active_profile_index(profile_index);
+			save_profile_records(active_idx);
+			if (g_player_id[0] != '\0')
+			{
+				struct firefight_telemetry_session sync_session;
+				fill_sync_telemetry_session(active_idx, "auto_sync", &sync_session);
+				dispatch_telemetry_post_async(active_idx, &sync_session);
+			}
+		}
+	}
 }
 
 static void save_profile_records(long profile_index)
@@ -3517,6 +3586,7 @@ void firefight_stats_get_emblem(long profile_index, struct firefight_emblem_info
 	if (!out_emblem)
 		return;
 	load_profile_records(profile_index);
+	maybe_reload_suite_cosmetics_live(profile_index);
 	*out_emblem = g_profile_emblem;
 }
 

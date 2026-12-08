@@ -179,6 +179,7 @@ struct fs_faberlive_state
 
 	int guide_open;
 	int chat_dirty;
+	int suppress_auto_heartbeat;
 
 	void *worker_lock;     /* CRITICAL_SECTION* */
 	void *worker_event;    /* HANDLE */

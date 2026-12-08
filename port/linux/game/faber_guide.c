@@ -323,11 +323,27 @@ static void guide_sync_webview_bounds(void)
 
 /* ---------- public API */
 
+int faber_overlay_host_active(void)
+{
+	return platform_overlay_host_active();
+}
+
+int faber_overlay_signal_host(int open_guide)
+{
+	return platform_overlay_signal_host(open_guide);
+}
+
 void faber_guide_open_url(char const *url, int tab_index)
 {
 	short vx0, vy0, vx1, vy1, screen_w;
 	int px = 0, py = 0, pw = 640, ph = 420;
 	pixel32 acc, pan, bot;
+
+	if (faber_overlay_host_active())
+	{
+		faber_overlay_signal_host(1);
+		return;
+	}
 
 	if (!url || !url[0])
 		return;
@@ -382,6 +398,11 @@ void faber_guide_open_tab(int tab_index)
 
 	if (launchpad_active_title() == _launchpad_title_xbox)
 		return;
+	if (faber_overlay_host_active())
+	{
+		faber_overlay_signal_host(1);
+		return;
+	}
 
 	if (tab_index < 0 || tab_index >= FABER_GUIDE_TAB_COUNT)
 		tab_index = _faber_guide_tab_profile;
@@ -393,6 +414,12 @@ void faber_guide_open_profile(char const *gamertag, char const *player_id)
 {
 	char url[1024];
 	char enc[128];
+
+	if (faber_overlay_host_active())
+	{
+		faber_overlay_signal_host(1);
+		return;
+	}
 
 	if (gamertag && gamertag[0])
 	{
@@ -413,6 +440,11 @@ void faber_guide_open_profile(char const *gamertag, char const *player_id)
 
 void faber_guide_toggle(void)
 {
+	if (faber_overlay_host_active())
+	{
+		faber_overlay_signal_host(1);
+		return;
+	}
 	if (s_guide_open)
 		faber_guide_close();
 	else
@@ -431,6 +463,8 @@ void faber_guide_close(void)
 
 int faber_guide_is_open(void)
 {
+	if (faber_overlay_host_active())
+		return 0;
 	if (s_guide_open || s_guide_slide > 0.01f)
 		return 1;
 	if (s_esc_suppress_until_ms && system_milliseconds() < s_esc_suppress_until_ms)
@@ -445,7 +479,7 @@ void faber_guide_update(void)
 	unsigned int held;
 	boolean text_locked;
 
-	if (launchpad_active_title() == _launchpad_title_xbox)
+	if (launchpad_active_title() == _launchpad_title_xbox || faber_overlay_host_active())
 		return;
 
 	now_ms = system_milliseconds();
@@ -513,7 +547,7 @@ void faber_guide_draw(boolean in_main_menu)
 	rectangle2d vp_rc;
 	(void)in_main_menu;
 
-	if (launchpad_active_title() == _launchpad_title_xbox)
+	if (launchpad_active_title() == _launchpad_title_xbox || faber_overlay_host_active())
 		return;
 	if (!s_guide_open && s_guide_slide <= 0.01f)
 		return;
@@ -618,6 +652,8 @@ boolean faber_guide_handle_pointer(struct halo_ui_pointer const *pointer)
 	short hdr_y, back_x0, rel_x0, web_x0, soc_x0, cls_x0;
 	short t;
 
+	if (faber_overlay_host_active())
+		return FALSE;
 	if (!s_guide_open && s_guide_slide <= 0.01f)
 		return FALSE;
 	if (!pointer)

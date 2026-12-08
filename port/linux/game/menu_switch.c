@@ -58,7 +58,7 @@ static rectangle2d const menu_switch_click_bounds = { { 395, 56, 431, 260 } };
 #ifdef HALO_ANDROID
 static char const menu_switch_line[] = "Y: LAUNCHPAD";
 #else
-static char const menu_switch_line[] = "Y (TAB) / F6: LAUNCHPAD";
+static char const menu_switch_line[] = "Y (TAB) / F9: FABERSUITE";
 #endif
 
 /* ---------- prototypes */

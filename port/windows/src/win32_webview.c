@@ -750,3 +750,23 @@ void win32_webview_get_url(char *out, unsigned long cap)
 		return;
 	snprintf(out, (size_t)cap, "%s", s_current_url);
 }
+
+int win32_overlay_signal_host(int open_guide)
+{
+	const char *pid = getenv("HALO_FABERLIVE_OVERLAY_PID");
+	char ev_name[96];
+	HANDLE ev;
+	BOOL ok = FALSE;
+	if (!pid || !pid[0])
+		return 0;
+	snprintf(ev_name, sizeof(ev_name),
+		open_guide ? "Local\\FaberSuite_OverlayGuide_%s" : "Local\\FaberSuite_OverlayToggle_%s",
+		pid);
+	ev = OpenEventA(EVENT_MODIFY_STATE, FALSE, ev_name);
+	if (ev)
+	{
+		ok = SetEvent(ev);
+		CloseHandle(ev);
+	}
+	return ok ? 1 : 0;
+}

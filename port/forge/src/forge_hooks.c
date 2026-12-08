@@ -2770,6 +2770,7 @@ boolean pc_menu_event_function_invoke(
 			char const *ho_env = getenv("HALO_SUITE_HANDOFF_FILE");
 			char ho_path[512];
 			FILE *hf;
+			extern FILE *platform_fopen_host(char const *path, char const *mode);
 			if (ho_env && ho_env[0])
 			{
 				snprintf(ho_path, sizeof(ho_path), "%s", ho_env);
@@ -2790,7 +2791,7 @@ boolean pc_menu_event_function_invoke(
 				CreateDirectoryA("FaberLive_data", NULL);
 				snprintf(ho_path, sizeof(ho_path), "FaberLive_data/handoff.txt");
 			}
-			hf = fopen(ho_path, "wb");
+			hf = platform_fopen_host(ho_path, "wb");
 			if (hf)
 			{
 				fprintf(hf, "target=openforge\nargs=--studio\nreturn_target=faberce\nreturn_args=--mode faberce --forge-menu\n");

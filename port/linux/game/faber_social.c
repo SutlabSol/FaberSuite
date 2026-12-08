@@ -1243,6 +1243,11 @@ void faber_social_cycle_status(void)
 
 void faber_social_toggle_drawer(void)
 {
+	if (faber_overlay_host_active())
+	{
+		faber_overlay_signal_host(0);
+		return;
+	}
 	s_drawer_reopen_after_profile = FALSE;
 	s_drawer_open = !s_drawer_open;
 	if (!s_drawer_open)
@@ -1674,6 +1679,9 @@ void faber_social_update(void)
 		}
 	}
 
+	if (faber_overlay_host_active())
+		return;
+
 	if (console_is_active())
 	{
 		s_prev_f10 = input_key_is_down(_key_f10);
@@ -1789,7 +1797,7 @@ void faber_social_update(void)
 void faber_social_draw(boolean in_main_menu)
 {
 	long prev_ui_off;
-	if (launchpad_active_title() == _launchpad_title_xbox)
+	if (launchpad_active_title() == _launchpad_title_xbox || faber_overlay_host_active())
 		return;
 	prev_ui_off = halo_screen_ui_offset_current();
 	short screen_left = 0;
@@ -2358,7 +2366,7 @@ boolean faber_social_handle_pointer(struct halo_ui_pointer const *pointer)
 	short mx, my, cx, cy, i;
 	short dx0, dy0, dx1, dy1, tab_x0, tab_y0, tab_x1, tab_y1;
 
-	if (!pointer || launchpad_active_title() == _launchpad_title_xbox)
+	if (!pointer || launchpad_active_title() == _launchpad_title_xbox || faber_overlay_host_active())
 		return FALSE;
 
 	mx = (short)(pointer->x + half_extra);

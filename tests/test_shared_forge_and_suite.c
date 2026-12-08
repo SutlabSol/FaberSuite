@@ -407,6 +407,7 @@ int main(void)
 	printf("[PASS] Network version isolation constants distinct (OpenCE=44, SPV3=14, Forge=0x4631, Stubbs=12)\n");
 
 	/* Version comparisons */
+	assert(fs_version_compare("2.33.0", "2.32.0", FS_VER_SEMVER) > 0);
 	assert(fs_version_compare("2.32.0", "2.31.1", FS_VER_SEMVER) > 0);
 	assert(fs_version_compare("2.31.1", "2.31.0", FS_VER_SEMVER) > 0);
 	assert(fs_version_compare("2.31.0", "2.30.0", FS_VER_SEMVER) > 0);
@@ -715,6 +716,56 @@ int main(void)
 		fs_cloud_archive_free(&arch1);
 		fs_cloud_archive_free(&arch2);
 		printf("[PASS] Unified profile name + Base64 + Cloud Save Vault (deterministic SHA-256, traversal reject, multi-account stash)\n");
+	}
+
+	/* v2.33.0 Atomic FaberCE Cosmetics Save/Reload + External Overlay Isolation */
+	{
+		struct fs_faberlive_state cos_st;
+		struct fs_faberce_cosmetics loaded;
+		char tmp_check[600], dir_s[600];
+		int first_party[] = { FS_ED_XBOX, FS_ED_FABERCE, FS_ED_SPV3, FS_ED_OPENFORGE, FS_ED_STUBBS };
+		int ext_ed[] = { FS_ED_OPENCE, FS_ED_CONTENT_EVOLVED, FS_ED_CHUPATHINGY };
+		int k;
+
+		snprintf(dir_s, sizeof(dir_s), "%s\\Suite", sf_root);
+		CreateDirectoryA(dir_s, NULL);
+		snprintf(dir_s, sizeof(dir_s), "%s\\Suite\\FaberLive_data", sf_root);
+		CreateDirectoryA(dir_s, NULL);
+
+		memset(&cos_st, 0, sizeof(cos_st));
+		snprintf(cos_st.suite_root, sizeof(cos_st.suite_root), "%s", sf_root);
+		fs_faberlive_cosmetics_set_defaults(&cos_st.cosmetics);
+		cos_st.cosmetics.fg = 9;
+		cos_st.cosmetics.bg = 2;
+		cos_st.cosmetics.secondary_layer = 1;
+		cos_st.cosmetics.primary_color = 4;
+		cos_st.cosmetics.secondary_color = 7;
+		cos_st.cosmetics.background_color = 12;
+		cos_st.cosmetics.nameplate = 5;
+		snprintf(cos_st.cosmetics.clan_tag, sizeof(cos_st.cosmetics.clan_tag), "FBR");
+		assert(fs_faberlive_cosmetics_save(&cos_st) == 1);
+
+		snprintf(tmp_check, sizeof(tmp_check), "%s\\Suite\\FaberLive_data\\faberce_cosmetics.txt.tmp", sf_root);
+		assert(GetFileAttributesA(tmp_check) == INVALID_FILE_ATTRIBUTES);
+
+		fs_faberlive_cosmetics_set_defaults(&loaded);
+		assert(fs_faberlive_cosmetics_load(sf_root, &loaded) == 1);
+		assert(loaded.fg == 9 && loaded.bg == 2 && loaded.secondary_layer == 1);
+		assert(loaded.primary_color == 4 && loaded.secondary_color == 7 && loaded.background_color == 12);
+		assert(loaded.nameplate == 5 && strcmp(loaded.clan_tag, "FBR") == 0);
+
+		for (k = 0; k < 5; k++)
+		{
+			const struct fs_edition_desc *ed = fs_editions_get(first_party[k]);
+			assert(ed && ed->is_external == 0);
+		}
+		for (k = 0; k < 3; k++)
+		{
+			const struct fs_edition_desc *ed = fs_editions_get(ext_ed[k]);
+			assert(ed && ed->is_external == 1);
+			assert(fs_cloud_scope_for_edition(ext_ed[k]) < 0);
+		}
+		printf("[PASS] Atomic FaberCE cosmetics save/reload & first-party vs external edition isolation\n");
 	}
 
 	/* Cleanup temp folder */
