@@ -28,6 +28,14 @@ int fs_import_xbox_iso(
 	char *msg_buf,
 	size_t msg_sz);
 
+/* Import an already-extracted Halo: CE Xbox maps folder (containing ui.map or maps/ui.map) into <GAME MAPS>/maps */
+int fs_import_xbox_maps_folder(
+	const char *source_dir,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	char *msg_buf,
+	size_t msg_sz);
+
 /* Import SPV3 (.zip or extracted SPV3 folder) into <GAME MAPS>/spv3_maps using spv3_extractor.c */
 int fs_import_spv3(
 	const char *source_path,

@@ -40,7 +40,18 @@ static BOOL directory_exists(const char *path)
 	return posix_stat(path, &information) == 0;
 }
 
-/* whether directory has a maps folder, in any case */
+static BOOL has_xbox_ui_map(const char *directory)
+{
+	char maps_on_disk[256], ui_on_disk[256], maps_dir[MAX_PATH];
+
+	if (!directory || !directory[0] || !directory_exists(directory))
+		return FALSE;
+	if (!posix_find_entry_case_insensitive(directory, "maps", maps_on_disk, sizeof(maps_on_disk)))
+		return FALSE;
+	snprintf(maps_dir, sizeof(maps_dir), "%s/%s", directory, maps_on_disk);
+	return posix_find_entry_case_insensitive(maps_dir, "ui.map", ui_on_disk, sizeof(ui_on_disk)) != 0;
+}
+
 static BOOL has_maps(const char *directory)
 {
 	char on_disk[256];
@@ -65,12 +76,13 @@ const char *platform_data_root(void)
 		char executable[MAX_PATH];
 		char executable_directory[MAX_PATH] = "";
 		char grand[MAX_PATH] = "";
+		char root_grand[MAX_PATH] = "";
 		char suite_probe[MAX_PATH];
 		ssize_t length = readlink("/proc/self/exe", executable, sizeof(executable) - 1);
 
 		if (length > 0)
 		{
-			char *slash, *s1, *s2;
+			char *slash, *s1, *s2, *s3, *s4;
 			executable[length] = '\0';
 			snprintf(executable_directory, sizeof(executable_directory), "%s", executable);
 			slash = strrchr(executable_directory, '/');
@@ -91,41 +103,67 @@ const char *platform_data_root(void)
 			{
 				grand[0] = '\0';
 			}
+			if (grand[0])
+			{
+				snprintf(root_grand, sizeof(root_grand), "%s", grand);
+				s3 = strrchr(root_grand, '/');
+				if (!s3) s3 = strrchr(root_grand, '\\');
+				if (s3)
+				{
+					*s3 = '\0';
+					s4 = strrchr(root_grand, '/');
+					if (!s4) s4 = strrchr(root_grand, '\\');
+					if (s4) *s4 = '\0';
+					else root_grand[0] = '\0';
+				}
+				else
+				{
+					root_grand[0] = '\0';
+				}
+			}
 		}
 
 		root[0] = '\0';
-		if (*environment && has_maps(environment))
+		/* Pass 1: Prefer a root with maps/ui.map */
+		if (*environment && has_xbox_ui_map(environment))
 			snprintf(root, sizeof(root), "%s", environment);
-		else if (has_maps("GAME MAPS"))
+		else if (has_xbox_ui_map("GAME MAPS"))
 			snprintf(root, sizeof(root), "GAME MAPS");
-		else if (has_maps("MAPS"))
+		else if (has_xbox_ui_map("MAPS"))
 			snprintf(root, sizeof(root), "MAPS");
-		else if (grand[0] && snprintf(suite_probe, sizeof(suite_probe), "%s/GAME MAPS", grand) > 0 && has_maps(suite_probe))
+		else if (grand[0] && snprintf(suite_probe, sizeof(suite_probe), "%s/GAME MAPS", grand) > 0 && has_xbox_ui_map(suite_probe))
 			snprintf(root, sizeof(root), "%s", suite_probe);
-		else if (grand[0] && snprintf(suite_probe, sizeof(suite_probe), "%s/MAPS", grand) > 0 && has_maps(suite_probe))
+		else if (root_grand[0] && snprintf(suite_probe, sizeof(suite_probe), "%s/GAME MAPS", root_grand) > 0 && has_xbox_ui_map(suite_probe))
 			snprintf(root, sizeof(root), "%s", suite_probe);
-		else if (executable_directory[0] && snprintf(suite_probe, sizeof(suite_probe), "%s/GAME MAPS", executable_directory) > 0 && has_maps(suite_probe))
+		else if (grand[0] && snprintf(suite_probe, sizeof(suite_probe), "%s/MAPS", grand) > 0 && has_xbox_ui_map(suite_probe))
 			snprintf(root, sizeof(root), "%s", suite_probe);
-		else if (executable_directory[0] && snprintf(suite_probe, sizeof(suite_probe), "%s/MAPS", executable_directory) > 0 && has_maps(suite_probe))
+		else if (executable_directory[0] && snprintf(suite_probe, sizeof(suite_probe), "%s/GAME MAPS", executable_directory) > 0 && has_xbox_ui_map(suite_probe))
 			snprintf(root, sizeof(root), "%s", suite_probe);
-		else if (has_maps("."))
+		else if (executable_directory[0] && snprintf(suite_probe, sizeof(suite_probe), "%s/MAPS", executable_directory) > 0 && has_xbox_ui_map(suite_probe))
+			snprintf(root, sizeof(root), "%s", suite_probe);
+		else if (has_xbox_ui_map("."))
 			snprintf(root, sizeof(root), ".");
-		else if (executable_directory[0] && has_maps(executable_directory))
+		else if (executable_directory[0] && has_xbox_ui_map(executable_directory))
 			snprintf(root, sizeof(root), "%s", executable_directory);
-		else if (grand[0] && has_maps(grand))
+		else if (grand[0] && has_xbox_ui_map(grand))
 			snprintf(root, sizeof(root), "%s", grand);
-		else if (has_maps("assets"))
+		else if (has_xbox_ui_map("assets"))
 			snprintf(root, sizeof(root), "assets");
-		else if (*environment)
+		/* Pass 2: Fallback folder structure */
+		else if (*environment && has_maps(environment))
 			snprintf(root, sizeof(root), "%s", environment);
 		else if (grand[0] && snprintf(suite_probe, sizeof(suite_probe), "%s/GAME MAPS", grand) > 0 && directory_exists(suite_probe))
 			snprintf(root, sizeof(root), "%s", suite_probe);
+		else if (root_grand[0] && snprintf(suite_probe, sizeof(suite_probe), "%s/GAME MAPS", root_grand) > 0 && directory_exists(suite_probe))
+			snprintf(root, sizeof(root), "%s", suite_probe);
+		else if (*environment)
+			snprintf(root, sizeof(root), "%s", environment);
 		else if (directory_exists("GAME MAPS"))
 			snprintf(root, sizeof(root), "GAME MAPS");
 		else
 			snprintf(root, sizeof(root), ".");
 
-		if (!has_maps(root) && length > 0 && !directory_exists("GAME MAPS"))
+		if (!has_xbox_ui_map(root) && length > 0 && !directory_exists("GAME MAPS"))
 		{
 			char *slash;
 			int level;

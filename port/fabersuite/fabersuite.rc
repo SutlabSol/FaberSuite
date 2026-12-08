@@ -1,8 +1,9 @@
 1 ICON "opence-icon.ico"
+1 24 "fabersuite.manifest"
 
 1 VERSIONINFO
-FILEVERSION 2,27,1,0
-PRODUCTVERSION 2,27,1,0
+FILEVERSION 2,27,2,0
+PRODUCTVERSION 2,27,2,0
 FILEFLAGSMASK 0x3F
 FILEFLAGS 0x0
 FILEOS 0x40004
@@ -15,12 +16,12 @@ BEGIN
 		BEGIN
 			VALUE "CompanyName", "FaberSuite"
 			VALUE "FileDescription", "FaberSuite Multi-Edition Launchpad & Supervisor"
-			VALUE "FileVersion", "2.27.1"
+			VALUE "FileVersion", "2.27.2"
 			VALUE "InternalName", "FaberSuite"
 			VALUE "LegalCopyright", "FaberSuite Contributors. AGPL-3.0-or-later."
 			VALUE "OriginalFilename", "FaberSuite.exe"
 			VALUE "ProductName", "FaberSuite"
-			VALUE "ProductVersion", "2.27.1"
+			VALUE "ProductVersion", "2.27.2"
 		END
 	END
 	BLOCK "VarFileInfo"

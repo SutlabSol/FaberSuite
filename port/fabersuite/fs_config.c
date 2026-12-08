@@ -127,6 +127,25 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 	read_str_key(res.toptab, "social.api_base_url", cfg->api_base_url, sizeof(cfg->api_base_url));
 
 	toml_free(res);
+
+#ifdef _WIN32
+	if (_stricmp(cfg->maps_dir, "MAPS") == 0)
+	{
+		char base_dir[600], old_ui[600], gm_dir[600], *sl;
+		snprintf(base_dir, sizeof(base_dir), "%s", toml_path);
+		sl = strrchr(base_dir, '\\');
+		if (!sl) sl = strrchr(base_dir, '/');
+		if (sl) *sl = '\0';
+		else snprintf(base_dir, sizeof(base_dir), ".");
+		snprintf(old_ui, sizeof(old_ui), "%s\\MAPS\\maps\\ui.map", base_dir);
+		snprintf(gm_dir, sizeof(gm_dir), "%s\\GAME MAPS", base_dir);
+		if (GetFileAttributesA(old_ui) == INVALID_FILE_ATTRIBUTES &&
+			GetFileAttributesA(gm_dir) != INVALID_FILE_ATTRIBUTES)
+		{
+			snprintf(cfg->maps_dir, sizeof(cfg->maps_dir), "GAME MAPS");
+		}
+	}
+#endif
 	return 1;
 }
 

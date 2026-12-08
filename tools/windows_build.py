@@ -826,7 +826,8 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
     n.build(outputs=credits_header, rule="fabersuite_credits",
             inputs=[FABERSUITE_DIR / "credits_manifest.json", Path("tools/build_credits.py")])
     fs_res = BUILD / "fabersuite.res"
-    n.build(outputs=fs_res, rule="windows_rc", inputs=FABERSUITE_DIR / "fabersuite.rc")
+    n.build(outputs=fs_res, rule="windows_rc", inputs=FABERSUITE_DIR / "fabersuite.rc",
+            implicit=[FABERSUITE_DIR / "fabersuite.manifest"])
 
     webview2_include = WEBVIEW2_DIR / "build" / "native" / "include"
     fs_obj_dir = BUILD / "fabersuite_obj"

@@ -750,10 +750,47 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 	}
 	if (!has_loading)
 		xiso_write_loading_picture(&image, &xbe, partial_path, file_path, XISO_MAXIMUM_PATH);
+	if (snprintf(file_path, XISO_MAXIMUM_PATH, "%s/.gitkeep", maps_path) < XISO_MAXIMUM_PATH)
+		remove(file_path);
+	rmdir(maps_path);
 	if (rename(partial_path, maps_path) != 0)
 	{
-		xiso_error(error, error_size, "Could not create %s.", maps_path);
-		goto done;
+		void *dir = posix_directory_open(partial_path);
+		int move_ok = 0;
+		if (dir)
+		{
+			char name[260];
+			char *dst_path = malloc(XISO_MAXIMUM_PATH);
+			if (dst_path)
+			{
+				posix_make_directory(maps_path);
+				move_ok = 1;
+				while (posix_directory_next(dir, name, sizeof(name)))
+				{
+					if (snprintf(file_path, XISO_MAXIMUM_PATH, "%s/%s", partial_path, name) >= XISO_MAXIMUM_PATH ||
+						snprintf(dst_path, XISO_MAXIMUM_PATH, "%s/%s", maps_path, name) >= XISO_MAXIMUM_PATH)
+					{
+						move_ok = 0;
+						break;
+					}
+					remove(dst_path);
+					if (rename(file_path, dst_path) != 0)
+					{
+						move_ok = 0;
+						break;
+					}
+				}
+				free(dst_path);
+			}
+			posix_directory_close(dir);
+			if (move_ok)
+				rmdir(partial_path);
+		}
+		if (!move_ok)
+		{
+			xiso_error(error, error_size, "Could not create %s.", maps_path);
+			goto done;
+		}
 	}
 	succeeded = 1;
 

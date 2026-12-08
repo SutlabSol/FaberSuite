@@ -14,7 +14,7 @@ enum fs_font_id
 	FS_FONT_BOLD = 1
 };
 
-#define FS_TEXT_CACHE_CAP 320
+#define FS_TEXT_CACHE_CAP 384
 
 struct fs_text_cache_entry
 {

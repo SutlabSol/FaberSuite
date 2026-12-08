@@ -234,6 +234,26 @@ static void recover_partial_maps(const char *root)
 }
 #endif
 
+static BOOL has_xbox_ui_map(const char *directory)
+{
+	char maps_on_disk[256], ui_on_disk[256], maps_dir[MAX_PATH];
+	size_t len;
+
+	if (!directory || !directory[0] || !directory_exists(directory))
+		return FALSE;
+	if (!posix_find_entry_case_insensitive(directory, "maps", maps_on_disk, sizeof(maps_on_disk)))
+		return FALSE;
+	if (strcmp(directory, ".") == 0)
+		snprintf(maps_dir, sizeof(maps_dir), "%s", maps_on_disk);
+	else
+	{
+		len = strlen(directory);
+		snprintf(maps_dir, sizeof(maps_dir), (directory[len - 1] == '/' || directory[len - 1] == '\\') ? "%s%s" : "%s/%s",
+			directory, maps_on_disk);
+	}
+	return posix_find_entry_case_insensitive(maps_dir, "ui.map", ui_on_disk, sizeof(ui_on_disk)) != 0;
+}
+
 static BOOL has_stubbs_or_halo_maps(const char *directory)
 {
 	char on_disk[256], sub[MAX_PATH];
@@ -267,13 +287,14 @@ const char *platform_data_root(void)
 		char gm_root[MAX_PATH];
 		char executable_directory[MAX_PATH] = "";
 		char grand[MAX_PATH] = "";
+		char root_grand[MAX_PATH] = "";
 		char executable[MAX_PATH];
 		char parent_maps[MAX_PATH];
 		ssize_t length = readlink("/proc/self/exe", executable, sizeof(executable) - 1);
 
 		if (length > 0)
 		{
-			char *slash, *s1, *s2;
+			char *slash, *s1, *s2, *s3, *s4;
 			executable[length] = '\0';
 			snprintf(executable_directory, sizeof(executable_directory), "%s", executable);
 			slash = strrchr(executable_directory, '/');
@@ -294,48 +315,56 @@ const char *platform_data_root(void)
 			{
 				grand[0] = '\0';
 			}
+			if (grand[0])
+			{
+				snprintf(root_grand, sizeof(root_grand), "%s", grand);
+				s3 = strrchr(root_grand, '/');
+				if (!s3) s3 = strrchr(root_grand, '\\');
+				if (s3)
+				{
+					*s3 = '\0';
+					s4 = strrchr(root_grand, '/');
+					if (!s4) s4 = strrchr(root_grand, '\\');
+					if (s4) *s4 = '\0';
+					else root_grand[0] = '\0';
+				}
+				else
+				{
+					root_grand[0] = '\0';
+				}
+			}
 		}
 
 		root[0] = '\0';
-		if (*environment && has_stubbs_or_halo_maps(environment))
+		/* Pass 1: Prefer a root with maps/ui.map */
+		if (*environment && has_xbox_ui_map(environment))
+			snprintf(root, sizeof(root), "%s", environment);
+		else if (has_game_maps(".", gm_root, sizeof(gm_root)) && has_xbox_ui_map(gm_root))
+			snprintf(root, sizeof(root), "%s", gm_root);
+		else if (has_xbox_ui_map("MAPS"))
+			snprintf(root, sizeof(root), "MAPS");
+		else if (grand[0] && has_game_maps(grand, gm_root, sizeof(gm_root)) && has_xbox_ui_map(gm_root))
+			snprintf(root, sizeof(root), "%s", gm_root);
+		else if (root_grand[0] && has_game_maps(root_grand, gm_root, sizeof(gm_root)) && has_xbox_ui_map(gm_root))
+			snprintf(root, sizeof(root), "%s", gm_root);
+		else if (grand[0] && snprintf(parent_maps, sizeof(parent_maps), "%s/MAPS", grand) > 0 && has_xbox_ui_map(parent_maps))
+			snprintf(root, sizeof(root), "%s", parent_maps);
+		else if (executable_directory[0] && snprintf(parent_maps, sizeof(parent_maps), "%s/MAPS", executable_directory) > 0 && has_xbox_ui_map(parent_maps))
+			snprintf(root, sizeof(root), "%s", parent_maps);
+		else if (has_xbox_ui_map("."))
+			snprintf(root, sizeof(root), ".");
+		else if (executable_directory[0] && has_xbox_ui_map(executable_directory))
+			snprintf(root, sizeof(root), "%s", executable_directory);
+		else if (grand[0] && has_xbox_ui_map(grand))
+			snprintf(root, sizeof(root), "%s", grand);
+		else if (has_xbox_ui_map("assets"))
+			snprintf(root, sizeof(root), "assets");
+		/* Pass 2: Fallback */
+		else if (*environment && has_stubbs_or_halo_maps(environment))
 		{
 			snprintf(root, sizeof(root), "%s", environment);
 			if (is_game_maps_root(root)) ensure_game_maps_subfolders(root);
 		}
-		else if (*environment && has_game_maps(environment, gm_root, sizeof(gm_root)) && has_stubbs_or_halo_maps(gm_root))
-		{
-			snprintf(root, sizeof(root), "%s", gm_root);
-			ensure_game_maps_subfolders(root);
-		}
-		else if (has_game_maps(".", gm_root, sizeof(gm_root)) && has_stubbs_or_halo_maps(gm_root))
-		{
-			snprintf(root, sizeof(root), "%s", gm_root);
-			ensure_game_maps_subfolders(root);
-		}
-		else if (has_stubbs_or_halo_maps("MAPS"))
-			snprintf(root, sizeof(root), "MAPS");
-		else if (grand[0] && has_game_maps(grand, gm_root, sizeof(gm_root)) && has_stubbs_or_halo_maps(gm_root))
-		{
-			snprintf(root, sizeof(root), "%s", gm_root);
-			ensure_game_maps_subfolders(root);
-		}
-		else if (grand[0] && snprintf(parent_maps, sizeof(parent_maps), "%s/MAPS", grand) > 0 && has_stubbs_or_halo_maps(parent_maps))
-			snprintf(root, sizeof(root), "%s", parent_maps);
-		else if (executable_directory[0] && snprintf(parent_maps, sizeof(parent_maps), "%s/MAPS", executable_directory) > 0 && has_stubbs_or_halo_maps(parent_maps))
-			snprintf(root, sizeof(root), "%s", parent_maps);
-		else if (executable_directory[0] && has_game_maps(executable_directory, gm_root, sizeof(gm_root)))
-		{
-			snprintf(root, sizeof(root), "%s", gm_root);
-			ensure_game_maps_subfolders(root);
-		}
-		else if (has_stubbs_or_halo_maps("."))
-			snprintf(root, sizeof(root), ".");
-		else if (executable_directory[0] && has_stubbs_or_halo_maps(executable_directory))
-			snprintf(root, sizeof(root), "%s", executable_directory);
-		else if (grand[0] && has_stubbs_or_halo_maps(grand))
-			snprintf(root, sizeof(root), "%s", grand);
-		else if (has_maps("assets"))
-			snprintf(root, sizeof(root), "assets");
 		else if (*environment)
 			snprintf(root, sizeof(root), "%s", environment);
 		else if (grand[0] && has_game_maps(grand, gm_root, sizeof(gm_root)))
@@ -343,11 +372,16 @@ const char *platform_data_root(void)
 			snprintf(root, sizeof(root), "%s", gm_root);
 			ensure_game_maps_subfolders(root);
 		}
+		else if (root_grand[0] && has_game_maps(root_grand, gm_root, sizeof(gm_root)))
+		{
+			snprintf(root, sizeof(root), "%s", gm_root);
+			ensure_game_maps_subfolders(root);
+		}
 		else
 			snprintf(root, sizeof(root), ".");
 
-		if (!has_stubbs_or_halo_maps(root))
-			platform_log("no maps/ or stubbs_maps/ folder found; import maps into GAME MAPS/ via FaberSuite Content Setup");
+		if (!has_xbox_ui_map(root))
+			platform_log("no maps/ui.map found; import maps into GAME MAPS/ via FaberSuite Content Setup");
 		trim_separators(root);
 		platform_log("data root: %s (the game's log: debug.txt there)", root);
 	}

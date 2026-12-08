@@ -315,3 +315,82 @@ int fs_import_stubbs_folder(
 	return 0;
 #endif
 }
+
+int fs_import_xbox_maps_folder(
+	const char *source_dir,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	char *msg_buf,
+	size_t msg_sz)
+{
+#ifdef _WIN32
+	char maps_root[600], dst_dir[600], cand[600], ui_probe[600], pat[600], gk[600];
+	WIN32_FIND_DATAA fd;
+	HANDLE h;
+	int copied = 0, has_ui = 0;
+
+	if (!source_dir || !source_dir[0]) return 0;
+	imp_maps_root(suite_root, cfg, maps_root, sizeof(maps_root));
+	snprintf(dst_dir, sizeof(dst_dir), "%s\\maps", maps_root);
+
+	/* Accept either a folder containing ui.map directly OR a root containing maps\ui.map */
+	snprintf(cand, sizeof(cand), "%s", source_dir);
+	snprintf(ui_probe, sizeof(ui_probe), "%s\\ui.map", cand);
+	if (GetFileAttributesA(ui_probe) == INVALID_FILE_ATTRIBUTES)
+	{
+		snprintf(cand, sizeof(cand), "%s\\maps", source_dir);
+		snprintf(ui_probe, sizeof(ui_probe), "%s\\ui.map", cand);
+		if (GetFileAttributesA(ui_probe) == INVALID_FILE_ATTRIBUTES)
+		{
+			if (msg_buf) snprintf(msg_buf, msg_sz, "No maps\\ui.map found in selected folder.");
+			return 0;
+		}
+	}
+
+	CreateDirectoryA(maps_root, NULL);
+	CreateDirectoryA(dst_dir, NULL);
+	snprintf(gk, sizeof(gk), "%s\\.gitkeep", dst_dir);
+	DeleteFileA(gk);
+
+	snprintf(pat, sizeof(pat), "%s\\*.map", cand);
+	h = FindFirstFileA(pat, &fd);
+	if (h != INVALID_HANDLE_VALUE)
+	{
+		do
+		{
+			if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+			{
+				char s[600], d[600];
+				snprintf(s, sizeof(s), "%s\\%s", cand, fd.cFileName);
+				snprintf(d, sizeof(d), "%s\\%s", dst_dir, fd.cFileName);
+				if (CopyFileA(s, d, FALSE))
+				{
+					copied++;
+					if (_stricmp(fd.cFileName, "ui.map") == 0) has_ui = 1;
+				}
+			}
+		} while (FindNextFileA(h, &fd));
+		FindClose(h);
+	}
+
+	{
+		char s_tga[600], d_tga[600];
+		snprintf(s_tga, sizeof(s_tga), "%s\\loading.tga", cand);
+		snprintf(d_tga, sizeof(d_tga), "%s\\loading.tga", dst_dir);
+		if (GetFileAttributesA(s_tga) != INVALID_FILE_ATTRIBUTES)
+			CopyFileA(s_tga, d_tga, FALSE);
+	}
+
+	if (!has_ui)
+	{
+		if (msg_buf) snprintf(msg_buf, msg_sz, "Failed copying ui.map from %s", cand);
+		return 0;
+	}
+	if (msg_buf) snprintf(msg_buf, msg_sz, "Imported %d Xbox map(s) (including ui.map) into %s", copied, dst_dir);
+	return copied > 0 ? 1 : 0;
+#else
+	(void)source_dir; (void)suite_root; (void)cfg;
+	if (msg_buf) snprintf(msg_buf, msg_sz, "Windows required");
+	return 0;
+#endif
+}

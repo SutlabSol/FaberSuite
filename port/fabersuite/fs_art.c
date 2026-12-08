@@ -319,8 +319,8 @@ static float sdf_rounded_box(float px, float py, float cx, float cy, float hx, f
 
 static SDL_Texture *build_sdf_round_fill(SDL_Renderer *ren)
 {
-	const int S = 64;
-	const float R = 20.0f;
+	const int S = 128;
+	const float R = 40.0f;
 	unsigned int *pix = (unsigned int *)malloc((size_t)S * (size_t)S * 4u);
 	SDL_Texture *tex;
 	int x, y;
@@ -329,7 +329,7 @@ static SDL_Texture *build_sdf_round_fill(SDL_Renderer *ren)
 	{
 		for (x = 0; x < S; x++)
 		{
-			float d = sdf_rounded_box((float)x + 0.5f, (float)y + 0.5f, S * 0.5f, S * 0.5f, S * 0.5f - 1.0f, S * 0.5f - 1.0f, R);
+			float d = sdf_rounded_box((float)x + 0.5f, (float)y + 0.5f, S * 0.5f, S * 0.5f, S * 0.5f - 2.0f, S * 0.5f - 2.0f, R);
 			float a = 0.75f - d;
 			unsigned char ua;
 			if (a < 0.0f) a = 0.0f;
@@ -351,8 +351,8 @@ static SDL_Texture *build_sdf_round_fill(SDL_Renderer *ren)
 
 static SDL_Texture *build_sdf_round_stroke(SDL_Renderer *ren)
 {
-	const int S = 64;
-	const float R = 20.0f;
+	const int S = 128;
+	const float R = 40.0f;
 	unsigned int *pix = (unsigned int *)malloc((size_t)S * (size_t)S * 4u);
 	SDL_Texture *tex;
 	int x, y;
@@ -361,8 +361,8 @@ static SDL_Texture *build_sdf_round_stroke(SDL_Renderer *ren)
 	{
 		for (x = 0; x < S; x++)
 		{
-			float d = sdf_rounded_box((float)x + 0.5f, (float)y + 0.5f, S * 0.5f, S * 0.5f, S * 0.5f - 1.5f, S * 0.5f - 1.5f, R);
-			float a = 1.15f - fabsf(d);
+			float d = sdf_rounded_box((float)x + 0.5f, (float)y + 0.5f, S * 0.5f, S * 0.5f, S * 0.5f - 2.5f, S * 0.5f - 2.5f, R);
+			float a = 1.25f - fabsf(d);
 			unsigned char ua;
 			if (a < 0.0f) a = 0.0f;
 			if (a > 1.0f) a = 1.0f;
@@ -383,9 +383,9 @@ static SDL_Texture *build_sdf_round_stroke(SDL_Renderer *ren)
 
 static SDL_Texture *build_sdf_round_shadow(SDL_Renderer *ren)
 {
-	const int S = 80;
-	const float MARGIN = 14.0f;
-	const float R = 16.0f;
+	const int S = 128;
+	const float MARGIN = 24.0f;
+	const float R = 26.0f;
 	unsigned int *pix = (unsigned int *)malloc((size_t)S * (size_t)S * 4u);
 	SDL_Texture *tex;
 	int x, y;
@@ -710,7 +710,7 @@ static struct fs_text_cache_entry *get_or_rasterize_text(struct fs_art_ctx *art,
 	{
 		SDL_UpdateTexture(tex, NULL, rgba, total_w * 4);
 		SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
-		SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
+		SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST);
 	}
 	free(alpha_buf);
 	free(rgba);
@@ -778,9 +778,9 @@ void fs_art_draw_text(
 	}
 
 	src.x = 0.0f; src.y = 0.0f;
-	src.w = (max_w > 0.0f && (float)e->w > max_w) ? max_w : (float)e->w;
+	src.w = (max_w > 0.0f && (float)e->w > max_w) ? floorf(max_w) : (float)e->w;
 	src.h = (float)e->h;
-	dst.x = x; dst.y = y;
+	dst.x = floorf(x + 0.5f); dst.y = floorf(y + 0.5f);
 	dst.w = src.w; dst.h = src.h;
 
 	SDL_SetTextureColorMod(e->tex, r, g, b);
@@ -842,10 +842,10 @@ void fs_art_draw_rounded_box(
 		return;
 	}
 	cr = clamp_radius(w, h, radius);
-	sc = cr / 20.0f;
+	sc = cr / 40.0f;
 	SDL_SetTextureColorMod(art->round_fill_tex, r, g, b);
 	SDL_SetTextureAlphaMod(art->round_fill_tex, a);
-	SDL_RenderTexture9Grid(art->renderer, art->round_fill_tex, NULL, 24.0f, 24.0f, 24.0f, 24.0f, sc, &dst);
+	SDL_RenderTexture9Grid(art->renderer, art->round_fill_tex, NULL, 48.0f, 48.0f, 48.0f, 48.0f, sc, &dst);
 }
 
 void fs_art_draw_rounded_outline(
@@ -862,10 +862,10 @@ void fs_art_draw_rounded_outline(
 		return;
 	}
 	cr = clamp_radius(w, h, radius);
-	sc = cr / 20.0f;
+	sc = cr / 40.0f;
 	SDL_SetTextureColorMod(art->round_stroke_tex, r, g, b);
 	SDL_SetTextureAlphaMod(art->round_stroke_tex, a);
-	SDL_RenderTexture9Grid(art->renderer, art->round_stroke_tex, NULL, 24.0f, 24.0f, 24.0f, 24.0f, sc, &dst);
+	SDL_RenderTexture9Grid(art->renderer, art->round_stroke_tex, NULL, 48.0f, 48.0f, 48.0f, 48.0f, sc, &dst);
 }
 
 void fs_art_draw_shadow(
@@ -881,11 +881,11 @@ void fs_art_draw_shadow(
 	dst.w = w + spread * 2.0f;
 	dst.h = h + spread * 2.0f;
 	cr = clamp_radius(w, h, radius);
-	sc = (cr + spread * 0.5f) / 30.0f;
+	sc = (cr + spread * 0.5f) / 50.0f;
 	if (sc < 0.35f) sc = 0.35f;
 	SDL_SetTextureColorMod(art->round_shadow_tex, 2, 4, 10);
 	SDL_SetTextureAlphaMod(art->round_shadow_tex, alpha);
-	SDL_RenderTexture9Grid(art->renderer, art->round_shadow_tex, NULL, 30.0f, 30.0f, 30.0f, 30.0f, sc, &dst);
+	SDL_RenderTexture9Grid(art->renderer, art->round_shadow_tex, NULL, 50.0f, 50.0f, 50.0f, 50.0f, sc, &dst);
 }
 
 void fs_art_draw_vgrad(

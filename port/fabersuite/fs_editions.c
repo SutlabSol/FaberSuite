@@ -228,39 +228,46 @@ int fs_edition_write_json(const char *install_dir, const struct fs_edition_desc 
 	return 1;
 }
 
+static void resolve_effective_maps_root(const char *suite_root, const struct fs_config *cfg, char *out, size_t cap)
+{
+	char cands[5][600];
+	char def_root[600];
+	int i;
+
+	join_suite_path(suite_root, (cfg && cfg->maps_dir[0]) ? cfg->maps_dir : "GAME MAPS", def_root, sizeof(def_root));
+	snprintf(cands[0], sizeof(cands[0]), "%s", def_root);
+	snprintf(cands[1], sizeof(cands[1]), "%s\\GAME MAPS", suite_root);
+	snprintf(cands[2], sizeof(cands[2]), "%s\\..\\..\\GAME MAPS", suite_root);
+	snprintf(cands[3], sizeof(cands[3]), "%s\\MAPS", suite_root);
+	snprintf(cands[4], sizeof(cands[4]), "%s", suite_root);
+	for (i = 0; i < 5; i++)
+	{
+		char ui[600];
+		snprintf(ui, sizeof(ui), "%s\\maps\\ui.map", cands[i]);
+		if (file_exists_a(ui))
+		{
+			snprintf(out, cap, "%s", cands[i]);
+			return;
+		}
+	}
+	snprintf(out, cap, "%s", def_root);
+}
+
 void fs_editions_refresh_status(
 	const char *suite_root,
 	const struct fs_config *cfg,
 	struct fs_edition_runtime out_rt[FS_EDITION_COUNT])
 {
-	char maps_root[600], maps_sub[600], custom_sub[600], mcc_sub[600], yelo_sub[600], spv3_sub[600], stubbs_sub[600];
+	char maps_root[600], ui_map[600], spv3_sub[600], stubbs_sub[600];
 	int has_xbox_maps, has_spv3_maps, has_stubbs_maps;
 	int i;
 
-	join_suite_path(suite_root, (cfg && cfg->maps_dir[0]) ? cfg->maps_dir : "GAME MAPS", maps_root, sizeof(maps_root));
-	snprintf(maps_sub, sizeof(maps_sub), "%s\\maps", maps_root);
-	snprintf(custom_sub, sizeof(custom_sub), "%s\\custom_maps", maps_root);
-	snprintf(mcc_sub, sizeof(mcc_sub), "%s\\mcc_maps", maps_root);
-	snprintf(yelo_sub, sizeof(yelo_sub), "%s\\yelo_maps", maps_root);
+	resolve_effective_maps_root(suite_root, cfg, maps_root, sizeof(maps_root));
+	snprintf(ui_map, sizeof(ui_map), "%s\\maps\\ui.map", maps_root);
 	snprintf(spv3_sub, sizeof(spv3_sub), "%s\\spv3_maps", maps_root);
 	snprintf(stubbs_sub, sizeof(stubbs_sub), "%s\\stubbs_maps", maps_root);
 
-	has_xbox_maps = has_any_file_pattern(maps_sub, "*.map")
-		|| has_any_file_pattern(custom_sub, "*.map")
-		|| has_any_file_pattern(mcc_sub, "*.map")
-		|| has_any_file_pattern(yelo_sub, "*.yelo")
-		|| has_any_file_pattern(yelo_sub, "*.map");
-	if (!has_xbox_maps)
-	{
-		char leg[600];
-		snprintf(leg, sizeof(leg), "%s\\maps", suite_root);
-		has_xbox_maps = has_any_file_pattern(leg, "*.map");
-		if (!has_xbox_maps)
-		{
-			snprintf(leg, sizeof(leg), "%s\\MAPS\\maps", suite_root);
-			has_xbox_maps = has_any_file_pattern(leg, "*.map");
-		}
-	}
+	has_xbox_maps = file_exists_a(ui_map);
 	has_spv3_maps = has_any_file_pattern(spv3_sub, "*.yelo") || has_any_file_pattern(spv3_sub, "*.map");
 	has_stubbs_maps = has_any_file_pattern(stubbs_sub, "*.map");
 
@@ -290,11 +297,11 @@ void fs_editions_refresh_status(
 		rt->visible = fs_edition_is_visible(i, cfg);
 
 		if (i == FS_ED_SPV3)
-			rt->data_ready = has_spv3_maps;
+			rt->data_ready = (has_xbox_maps && has_spv3_maps) ? 1 : 0;
 		else if (i == FS_ED_STUBBS)
-			rt->data_ready = has_stubbs_maps;
+			rt->data_ready = (has_xbox_maps && has_stubbs_maps) ? 1 : 0;
 		else
-			rt->data_ready = has_xbox_maps;
+			rt->data_ready = has_xbox_maps ? 1 : 0;
 
 		rt->installed = rt->exe_present ? 1 : 0;
 		if (!ed->is_external)
@@ -763,7 +770,7 @@ int fs_launch_and_supervise(
 			return 0;
 		}
 
-		join_suite_path(suite_root, (cfg && cfg->maps_dir[0]) ? cfg->maps_dir : "GAME MAPS", maps_abs, sizeof(maps_abs));
+		resolve_effective_maps_root(suite_root, cfg, maps_abs, sizeof(maps_abs));
 		join_suite_path(suite_root, (cfg && cfg->shared_forge_dir[0]) ? cfg->shared_forge_dir : "SharedForge", shared_abs, sizeof(shared_abs));
 		snprintf(id_abs, sizeof(id_abs), "%s\\FaberLive_data\\device_identity.txt", suite_root);
 		snprintf(logs_dir, sizeof(logs_dir), "%s\\logs", dir);
