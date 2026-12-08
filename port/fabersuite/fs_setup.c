@@ -342,7 +342,7 @@ void fs_setup_render(
 	fs_art_draw_glass_panel(art, x, y, w, h, 14.0f * L.s, T->chrome_r, T->chrome_g, T->chrome_b, 246, T->pri_r, T->pri_g, T->pri_b, 200, 1);
 	fs_art_draw_ce_brackets(art, x + 6.0f * L.s, y + 6.0f * L.s, w - 12.0f * L.s, h - 12.0f * L.s, 18.0f * L.s, 2.0f * L.s, T->sec_r, T->sec_g, T->sec_b, 180);
 	fs_art_draw_text(art, FS_FONT_HALO, "CONTENT SETUP & APPEARANCE",
-		x + L.pad, y + 14.0f * L.s, su_px(17.0f, L.s), T->pri_r, T->pri_g, T->pri_b, 255, w - 200.0f * L.s);
+		x + L.pad, y + 12.0f * L.s, su_px(22.0f, L.s), T->pri_r, T->pri_g, T->pri_b, 255, w - 200.0f * L.s);
 	fs_art_pill_button(art, x + w - L.pad - 116.0f * L.s, y + 13.0f * L.s, 116.0f * L.s, 28.0f * L.s, "CLOSE [ESC]",
 		pt_in(mx, my, x + w - L.pad - 116.0f * L.s, y + 13.0f * L.s, 116.0f * L.s, 28.0f * L.s), 0, T->pri_r, T->pri_g, T->pri_b, su_px(11.0f, L.s));
 

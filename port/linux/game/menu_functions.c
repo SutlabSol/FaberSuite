@@ -4032,7 +4032,7 @@ static boolean armor_hall_commit_and_exit(struct widget_instance *list)
 static short profile_list_rows(void)
 {
 	if (profile_list.step == PROFILE_STEP_EDIT_MENU)
-		return 4;
+		return 2;
 	if (profile_list.step == PROFILE_STEP_EMBLEM)
 		return 10;
 	if (profile_list.step == PROFILE_STEP_NAMEPLATE ||
@@ -4096,19 +4096,9 @@ static void profile_row_text(short row, wchar_t *text)
 				text[ROW_TEXT_LENGTH - 1] = 0;
 			}
 		}
-		else if (row == 1)
-		{
-			ustrncpy(text, L"Customise Emblem", ROW_TEXT_LENGTH - 1);
-			text[ROW_TEXT_LENGTH - 1] = 0;
-		}
-		else if (row == 2)
-		{
-			ustrncpy(text, L"Change Colour", ROW_TEXT_LENGTH - 1);
-			text[ROW_TEXT_LENGTH - 1] = 0;
-		}
 		else
 		{
-			ustrncpy(text, L"Armor Hall (Spartan / Elite)", ROW_TEXT_LENGTH - 1);
+			ustrncpy(text, L"Change Colour", ROW_TEXT_LENGTH - 1);
 			text[ROW_TEXT_LENGTH - 1] = 0;
 		}
 		return;
@@ -4224,7 +4214,7 @@ static void profile_list_update(struct widget_instance *list)
 	else if (profile_list.step == PROFILE_STEP_EDIT_MENU)
 	{
 		short r = focused_row(list);
-		if (r != NONE && r < 4)
+		if (r != NONE && r < 2)
 			profile_list.edit_row = r;
 		if (text_field_editing(NULL) && profile_list.edit_row != 0)
 			text_field_end(TRUE);
@@ -4690,20 +4680,6 @@ static boolean profile_choose(struct widget_instance *widget, short controller)
 		}
 		if (row == 1)
 		{
-			/* Customise Emblem */
-			firefight_stats_get_emblem(profile_list.indices[profile_list.chosen], &profile_list.emblem);
-			profile_list.emblem_saved = profile_list.emblem;
-			profile_list.step = PROFILE_STEP_EMBLEM;
-			profile_list.emblem_row = 0;
-			profile_list.prev_left = TRUE;
-			profile_list.prev_right = TRUE;
-			if (list)
-				focus_row(list, 0);
-			ui_play_audio_feedback_sound(SOUND_FORWARD);
-			return TRUE;
-		}
-		if (row == 2)
-		{
 			/* Change Colour */
 			struct player_profile *chosen = &profile_list.profiles[profile_list.chosen];
 			color_list.color = (short)PIN(chosen->primary_color_index, 0, COLOR_COUNT - 1);
@@ -4711,28 +4687,6 @@ static boolean profile_choose(struct widget_instance *widget, short controller)
 			profile_list.step = PROFILE_STEP_COLOR;
 			if (list)
 				focus_row(list, (short)(color_list.color - color_list.first));
-			ui_play_audio_feedback_sound(SOUND_FORWARD);
-			return TRUE;
-		}
-		if (row == 3)
-		{
-			/* Armor Hall */
-			long pid = (profile_list.chosen >= 0 && profile_list.chosen < profile_list.count)
-				? profile_list.indices[profile_list.chosen] : NONE;
-			faber_armor_get_loadout(pid, &profile_list.armor);
-			profile_list.armor_saved = profile_list.armor;
-			profile_list.armor_cursor = 0;
-			profile_list.armor_scroll = 0;
-			profile_list.prev_left = TRUE;
-			profile_list.prev_right = TRUE;
-			profile_list.np_prev_up = TRUE;
-			profile_list.np_prev_down = TRUE;
-			profile_list.np_prev_q = TRUE;
-			profile_list.np_prev_e = TRUE;
-			faber_armor_ensure_xbox_elites_extracted(FALSE);
-			profile_list.step = PROFILE_STEP_ARMOR;
-			if (list)
-				focus_row(list, 0);
 			ui_play_audio_feedback_sound(SOUND_FORWARD);
 			return TRUE;
 		}
@@ -17696,6 +17650,12 @@ void menu_functions_post_render(void *active_widget, boolean at_main_menu)
 
 			menu_draw_unicode_text(35, 14, 420, 48, large_font, 0, &hdr_col, hdr_text);
 			menu_draw_quad_rect(35, 38, 360, 40, 0xCC2896FF);
+			if (profile_list.step == PROFILE_STEP_EDIT_MENU)
+			{
+				real_argb_color tip_col = { 0.92f, 0.72f, 0.84f, 1.0f };
+				menu_draw_unicode_text(35, 290, 420, 330, small_font, 0, &tip_col,
+					L"Emblem, Nameplate & Armor: Customize in FaberSuite Live");
+			}
 		}
 
 		if (profile_list.chosen >= 0 && profile_list.chosen < profile_list.count)

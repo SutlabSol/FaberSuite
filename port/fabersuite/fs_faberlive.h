@@ -24,7 +24,32 @@ struct fs_chat_room_desc
 {
 	const char *slug;
 	const char *label;
+	const char *short_label;
 	const char *badge;
+};
+
+struct fs_faberce_cosmetics
+{
+	int fg;                /* 0..163 */
+	int bg;                /* 0..15 */
+	int secondary_layer;   /* 0 or 1 */
+	int primary_color;     /* 0..17 */
+	int secondary_color;   /* 0..17 */
+	int background_color;  /* 0..17 */
+	int nameplate;         /* 0..83 */
+	int nameplate_enabled; /* 0 or 1 */
+	int nameplate_corner;  /* 0=top_right, 1=top_left, 2=bottom_left, 3=bottom_right */
+	int country_idx;       /* 0..23 */
+	char clan_tag[8];
+	int armor_species;     /* 0=Spartan, 1=Elite */
+	int elite_preset;      /* 0..4 */
+	int spartan_preset;    /* 0..4 */
+	int armor_primary;     /* 0..17 */
+	int armor_secondary;   /* 0..17 */
+	int armor_visor;       /* 0..17 */
+	int armor_regions[8];  /* 0..15 */
+	int dirty_local;
+	int has_file;
 };
 
 struct fs_friend_entry
@@ -112,6 +137,23 @@ struct fs_faberlive_state
 	char status_banner[160];
 	struct fs_profile_stats stats;
 
+	/* HaloStats.cc Account Sign-In & Multi-Device Identity */
+	int account_signed_in;
+	char session_token[96];
+	char account_user_id[32];
+	char account_username[40];
+	char account_profile_name[40];
+	char account_primary_device_id[24];
+	int linked_device_count;
+	int this_pc_linked;
+	char active_link_code[12];
+	char auth_feedback[160];
+	int auth_feedback_ok;
+	int auth_busy;
+
+	/* FaberCE-only Emblem, Nameplate & Armor Customization */
+	struct fs_faberce_cosmetics cosmetics;
+
 	int guide_open;
 	int chat_dirty;
 
@@ -125,11 +167,18 @@ struct fs_faberlive_state
 	volatile long req_profile_stats;
 	volatile long req_friend_add;
 	volatile long req_friend_resp;
+	volatile long req_auth_login;
+	volatile long req_auth_register;
+	volatile long req_auth_link_pc;
+	volatile long req_auth_verify;
 	char pending_chat_room[32];
 	char pending_chat_text[200];
 	char pending_friend_target[64];
 	char pending_resp_from[32];
 	int pending_resp_accept;
+	char pending_auth_user[40];
+	char pending_auth_pass[64];
+	char pending_auth_prof[40];
 	unsigned long last_poll_ms;
 	unsigned long last_heartbeat_ms;
 };
@@ -137,6 +186,17 @@ struct fs_faberlive_state
 const struct fs_chat_room_desc *fs_faberlive_room_get(int index);
 int fs_faberlive_init(struct fs_faberlive_state *st, const char *suite_root, const char *api_base_url);
 void fs_faberlive_shutdown(struct fs_faberlive_state *st);
+
+const char *fs_faberlive_active_profile_id(const struct fs_faberlive_state *st);
+int fs_faberlive_derive_pc_hardware_identity(char *out_player_id, size_t id_sz, char *out_stats_key, size_t key_sz);
+int fs_faberlive_restore_pc_hardware_identity(struct fs_faberlive_state *st);
+void fs_faberlive_auth_login(struct fs_faberlive_state *st, const char *username, const char *password);
+void fs_faberlive_auth_register(struct fs_faberlive_state *st, const char *username, const char *profile_name, const char *password);
+void fs_faberlive_auth_link_this_pc(struct fs_faberlive_state *st);
+void fs_faberlive_auth_sign_out(struct fs_faberlive_state *st);
+void fs_faberlive_cosmetics_set_defaults(struct fs_faberce_cosmetics *c);
+int fs_faberlive_cosmetics_load(const char *suite_root, struct fs_faberce_cosmetics *c);
+int fs_faberlive_cosmetics_save(struct fs_faberlive_state *st);
 
 void fs_faberlive_set_presence(
 	struct fs_faberlive_state *st,

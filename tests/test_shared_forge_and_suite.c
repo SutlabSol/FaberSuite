@@ -16,6 +16,7 @@
 #include "fs_config.h"
 #include "fs_editions.h"
 #include "fs_updater.h"
+#include "fs_faberlive.h"
 
 static void w16(uint8_t *p, uint16_t v)
 {
@@ -288,11 +289,29 @@ int main(void)
 	printf("[PASS] Network version isolation constants distinct (OpenCE=44, SPV3=14, Forge=0x4631, Stubbs=12)\n");
 
 	/* Version comparisons */
-	assert(fs_version_compare("2.29.0", "2.28.0", FS_VER_SEMVER) > 0);
+	assert(fs_version_compare("2.30.0", "2.29.0", FS_VER_SEMVER) > 0);
 	assert(fs_version_compare("build-500", "build-499", FS_VER_BUILD_NUM) > 0);
 	assert(fs_version_compare("v0.9.2c", "v0.9.2b", FS_VER_SEMVER_LETTER) > 0);
 	assert(fs_version_compare("v0.9.2b", "v0.9.2b", FS_VER_SEMVER_LETTER) == 0);
 	printf("[PASS] Multi-scheme version comparator (SemVer, build-N, vX.Y.Z[a-z])\n");
+
+	/* Deterministic PC hardware identity + FaberLive rooms + FaberCE cosmetics */
+	{
+		char id1[24] = "", key1[40] = "", id2[24] = "", key2[40] = "";
+		struct fs_faberce_cosmetics cos_d;
+		assert(fs_faberlive_derive_pc_hardware_identity(id1, sizeof(id1), key1, sizeof(key1)) == 1);
+		assert(fs_faberlive_derive_pc_hardware_identity(id2, sizeof(id2), key2, sizeof(key2)) == 1);
+		assert(strlen(id1) == 16 && strlen(key1) == 32);
+		assert(strcmp(id1, id2) == 0 && strcmp(key1, key2) == 0);
+		fs_faberlive_cosmetics_set_defaults(&cos_d);
+		assert(cos_d.fg == 0 && cos_d.bg == 1 && cos_d.secondary_layer == 1);
+		for (int ri = 0; ri < FS_ROOM_COUNT; ri++)
+		{
+			const struct fs_chat_room_desc *rm = fs_faberlive_room_get(ri);
+			assert(rm && rm->short_label && rm->short_label[0] == '#');
+		}
+		printf("[PASS] Deterministic PC HW identity, chat room labels & FaberCE cosmetics defaults\n");
+	}
 
 	/* Config defaults: Halo CE theme, 4 suite editions visible by default, GAME MAPS default */
 	struct fs_config cfg;

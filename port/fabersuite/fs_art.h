@@ -44,7 +44,7 @@ struct fs_text_cache_entry
 	int w;
 	int h;
 	unsigned long last_used;
-	char text[160];
+	char text[256];
 };
 
 struct fs_art_ctx
@@ -77,11 +77,24 @@ void fs_art_shutdown(struct fs_art_ctx *art);
 void fs_art_begin_frame(struct fs_art_ctx *art);
 
 int fs_art_measure_text(struct fs_art_ctx *art, int font_id, int px_size, const char *text);
+unsigned char *fs_art_load_image_rgba(const char *path, int *out_w, int *out_h);
 void fs_art_draw_text(
 	struct fs_art_ctx *art,
 	int font_id,
 	const char *text,
 	float x,
+	float y,
+	int px_size,
+	unsigned char r,
+	unsigned char g,
+	unsigned char b,
+	unsigned char a,
+	float max_w);
+void fs_art_draw_text_right(
+	struct fs_art_ctx *art,
+	int font_id,
+	const char *text,
+	float right_x,
 	float y,
 	int px_size,
 	unsigned char r,

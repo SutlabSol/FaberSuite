@@ -514,7 +514,7 @@ static SDL_Texture *build_sdf_round_shadow(SDL_Renderer *ren)
 	return tex;
 }
 
-static SDL_Texture *load_wic_texture_file(SDL_Renderer *ren, const char *path)
+unsigned char *fs_art_load_image_rgba(const char *path, int *out_w, int *out_h)
 {
 #ifdef _WIN32
 	IWICImagingFactory *factory = NULL;
@@ -524,10 +524,11 @@ static SDL_Texture *load_wic_texture_file(SDL_Renderer *ren, const char *path)
 	WCHAR wpath[600];
 	UINT w = 0, h = 0;
 	unsigned char *rgba = NULL;
-	SDL_Texture *tex = NULL;
 	HRESULT hr;
 
-	if (!ren || !path || !path[0]) return NULL;
+	if (out_w) *out_w = 0;
+	if (out_h) *out_h = 0;
+	if (!path || !path[0]) return NULL;
 	if (GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES) return NULL;
 	if (MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, 600) <= 0) return NULL;
 
@@ -554,27 +555,48 @@ static SDL_Texture *load_wic_texture_file(SDL_Renderer *ren, const char *path)
 	if (!rgba) goto cleanup;
 
 	hr = IWICBitmapSource_CopyPixels((IWICBitmapSource *)conv, NULL, w * 4u, w * h * 4u, rgba);
-	if (FAILED(hr)) goto cleanup;
-
-	tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, (int)w, (int)h);
-	if (tex)
+	if (FAILED(hr))
 	{
-		SDL_UpdateTexture(tex, NULL, rgba, (int)(w * 4u));
-		SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
-		SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
+		free(rgba);
+		rgba = NULL;
+		goto cleanup;
 	}
+	if (out_w) *out_w = (int)w;
+	if (out_h) *out_h = (int)h;
 
 cleanup:
-	free(rgba);
 	if (conv) IWICFormatConverter_Release(conv);
 	if (frame) IWICBitmapFrameDecode_Release(frame);
 	if (decoder) IWICBitmapDecoder_Release(decoder);
 	if (factory) IWICImagingFactory_Release(factory);
-	return tex;
+	return rgba;
 #else
-	(void)ren; (void)path;
+	(void)path;
+	if (out_w) *out_w = 0;
+	if (out_h) *out_h = 0;
 	return NULL;
 #endif
+}
+
+static SDL_Texture *load_wic_texture_file(SDL_Renderer *ren, const char *path)
+{
+	int w = 0, h = 0;
+	unsigned char *rgba;
+	SDL_Texture *tex = NULL;
+
+	if (!ren || !path || !path[0]) return NULL;
+	rgba = fs_art_load_image_rgba(path, &w, &h);
+	if (!rgba || w <= 0 || h <= 0) { free(rgba); return NULL; }
+
+	tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, w, h);
+	if (tex)
+	{
+		SDL_UpdateTexture(tex, NULL, rgba, w * 4);
+		SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+		SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
+	}
+	free(rgba);
+	return tex;
 }
 
 static SDL_Texture *load_suite_art_asset(SDL_Renderer *ren, const char *suite_root, const char *filename)
@@ -727,7 +749,8 @@ static struct fs_text_cache_entry *get_or_rasterize_text(struct fs_art_ctx *art,
 	unsigned int *rgba;
 	SDL_Texture *tex;
 	const unsigned char *p;
-	int pen_x = 0, baseline;
+	int pen_x = 0, baseline, start_x = 1;
+	int min_x = 0, max_x = 0, min_y = 0, max_y = 0, min_h;
 
 	if (!art || !text || !text[0]) return NULL;
 	if (font_id < 0 || font_id > 2) font_id = FS_FONT_REGULAR;
@@ -749,22 +772,35 @@ static struct fs_text_cache_entry *get_or_rasterize_text(struct fs_art_ctx *art,
 		if (e->tex && e->last_used < oldest) { oldest = e->last_used; lru = i; }
 	}
 
-	scale = stbtt_ScaleForPixelHeight(fi, (float)px_size);
 	stbtt_GetFontVMetrics(fi, &ascent, &descent, &line_gap);
-	baseline = (int)(ascent * scale + 0.5f);
-	total_h = (int)((ascent - descent) * scale + 4.0f);
-	if (total_h < px_size + 2) total_h = px_size + 2;
+	/* Guard malformed positive descent (e.g. OpenCE-Regular.ttf hhea.descent = +190) */
+	if (descent > 0) descent = -(ascent / 5);
+	scale = (ascent - descent > 0)
+		? ((float)px_size / (float)(ascent - descent))
+		: stbtt_ScaleForPixelHeight(fi, (float)px_size);
 
 	p = (const unsigned char *)text;
 	while (*p)
 	{
-		int adv = 0, lsb = 0;
+		int adv = 0, lsb = 0, x0, y0, x1, y1;
 		stbtt_GetCodepointHMetrics(fi, *p, &adv, &lsb);
-		total_w += (int)(adv * scale + 0.5f);
-		if (p[1]) total_w += (int)(stbtt_GetCodepointKernAdvance(fi, p[0], p[1]) * scale);
+		stbtt_GetCodepointBitmapBox(fi, *p, scale, scale, &x0, &y0, &x1, &y1);
+		if (pen_x + x0 < min_x) min_x = pen_x + x0;
+		if (pen_x + x1 > max_x) max_x = pen_x + x1;
+		if (y0 < min_y) min_y = y0;
+		if (y1 > max_y) max_y = y1;
+		pen_x += (int)(adv * scale + 0.5f);
+		if (p[1]) pen_x += (int)(stbtt_GetCodepointKernAdvance(fi, p[0], p[1]) * scale);
 		p++;
 	}
-	total_w += 6;
+	start_x = (min_x < 0) ? (1 - min_x) : 1;
+	baseline = (int)(ascent * scale + 0.5f);
+	if (baseline + min_y < 1) baseline = 1 - min_y;
+	total_w = ((max_x > pen_x) ? max_x : pen_x) + start_x + 2;
+	total_h = baseline + max_y + 2;
+	min_h = (int)((ascent - descent) * scale + 3.0f);
+	if (total_h < min_h) total_h = min_h;
+	if (total_h < px_size + 2) total_h = px_size + 2;
 	if (total_w < 4) total_w = 4;
 	if (total_w > 2048) total_w = 2048;
 
@@ -773,7 +809,7 @@ static struct fs_text_cache_entry *get_or_rasterize_text(struct fs_art_ctx *art,
 	if (!alpha_buf || !rgba) { free(alpha_buf); free(rgba); return NULL; }
 
 	p = (const unsigned char *)text;
-	pen_x = 1;
+	pen_x = start_x;
 	while (*p)
 	{
 		int adv = 0, lsb = 0, x0, y0, x1, y1, gw, gh, gx, gy;
@@ -862,7 +898,7 @@ void fs_art_draw_text(
 {
 	struct fs_text_cache_entry *e;
 	SDL_FRect src, dst;
-	char clipped[160];
+	char clipped[256];
 	const char *use_text = text;
 
 	if (!art || !art->renderer || !text || !text[0]) return;
@@ -898,6 +934,27 @@ void fs_art_draw_text(
 	SDL_SetTextureColorMod(e->tex, r, g, b);
 	SDL_SetTextureAlphaMod(e->tex, a);
 	SDL_RenderTexture(art->renderer, e->tex, &src, &dst);
+}
+
+void fs_art_draw_text_right(
+	struct fs_art_ctx *art,
+	int font_id,
+	const char *text,
+	float right_x,
+	float y,
+	int px_size,
+	unsigned char r,
+	unsigned char g,
+	unsigned char b,
+	unsigned char a,
+	float max_w)
+{
+	int tw;
+	float draw_w;
+	if (!art || !text || !text[0]) return;
+	tw = fs_art_measure_text(art, font_id, px_size, text);
+	draw_w = (max_w > 0.0f && (float)tw > max_w) ? max_w : (float)tw;
+	fs_art_draw_text(art, font_id, text, right_x - draw_w, y, px_size, r, g, b, a, max_w);
 }
 
 void fs_art_fill_rect(SDL_Renderer *ren, float x, float y, float w, float h, unsigned char r, unsigned char g, unsigned char b, unsigned char a)
@@ -1240,18 +1297,23 @@ void fs_art_draw_pill(
 	unsigned char txt_r, unsigned char txt_g, unsigned char txt_b,
 	int bold, int px_size)
 {
-	int tw;
+	int tw, fit_px, fid = bold ? FS_FONT_BOLD : FS_FONT_REGULAR;
+	struct fs_text_cache_entry *e;
 	float tx, ty;
 	float rad = h * 0.5f;
 	fs_art_draw_rounded_box(art, x, y, w, h, rad, bg_r, bg_g, bg_b, bg_a);
 	fs_art_draw_rounded_outline(art, x, y, w, h, rad, br_r, br_g, br_b, br_a);
 	if (label && label[0])
 	{
-		tw = fs_art_measure_text(art, bold ? FS_FONT_BOLD : FS_FONT_REGULAR, px_size, label);
+		fit_px = px_size;
+		while (fit_px > 9 && fs_art_measure_text(art, fid, fit_px, label) > (int)(w - 12.0f))
+			fit_px--;
+		e = get_or_rasterize_text(art, fid, fit_px, label);
+		tw = e ? e->w : fs_art_measure_text(art, fid, fit_px, label);
 		tx = x + (w - (float)tw) * 0.5f;
 		if (tx < x + 6.0f) tx = x + 6.0f;
-		ty = y + (h - (float)px_size) * 0.5f - 2.0f;
-		fs_art_draw_text(art, bold ? FS_FONT_BOLD : FS_FONT_REGULAR, label, tx, ty, px_size, txt_r, txt_g, txt_b, 255, w - 10.0f);
+		ty = y + (h - (float)(e ? e->h : fit_px)) * 0.5f;
+		fs_art_draw_text(art, fid, label, tx, ty, fit_px, txt_r, txt_g, txt_b, 255, w - 10.0f);
 	}
 }
 
@@ -1298,7 +1360,8 @@ static int draw_styled_button(
 	unsigned char acc_r, unsigned char acc_g, unsigned char acc_b,
 	int px_size)
 {
-	int tw;
+	int tw, fit_px, fid = active ? FS_FONT_BOLD : FS_FONT_REGULAR;
+	struct fs_text_cache_entry *e;
 	float tx, ty;
 	unsigned char bg_r = active ? acc_r : (hovered ? art->theme.surf_r : art->theme.panel_r);
 	unsigned char bg_g = active ? acc_g : (hovered ? art->theme.surf_g : art->theme.panel_g);
@@ -1317,11 +1380,16 @@ static int draw_styled_button(
 		(hovered || active) ? 238 : 178,
 		hovered || active);
 
-	tw = fs_art_measure_text(art, active ? FS_FONT_BOLD : FS_FONT_REGULAR, px_size, label);
+	if (!label || !label[0]) return 1;
+	fit_px = px_size;
+	while (fit_px > 9 && fs_art_measure_text(art, fid, fit_px, label) > (int)(w - 12.0f))
+		fit_px--;
+	e = get_or_rasterize_text(art, fid, fit_px, label);
+	tw = e ? e->w : fs_art_measure_text(art, fid, fit_px, label);
 	tx = x + (w - (float)tw) * 0.5f;
-	if (tx < x + 8.0f) tx = x + 8.0f;
-	ty = y + (h - (float)px_size) * 0.5f - 2.0f;
-	fs_art_draw_text(art, active ? FS_FONT_BOLD : FS_FONT_REGULAR, label, tx, ty, px_size, txt_r, txt_g, txt_b, 255, w - 14.0f);
+	if (tx < x + 6.0f) tx = x + 6.0f;
+	ty = y + (h - (float)(e ? e->h : fit_px)) * 0.5f;
+	fs_art_draw_text(art, fid, label, tx, ty, fit_px, txt_r, txt_g, txt_b, 255, w - 12.0f);
 	return 1;
 }
 

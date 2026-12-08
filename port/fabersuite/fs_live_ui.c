@@ -1,5 +1,6 @@
 #include "fs_live_ui.h"
 
+#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -15,11 +16,12 @@ struct blade_desc
 };
 
 static const struct blade_desc k_blades[FS_LIVE_BLADE_COUNT] = {
-	{ "PROFILE", "PRO", "Spartan Identity, Ed25519 Key & 4,000G Card",       56, 189, 248 },
-	{ "FRIENDS", "FRN", "Friends List, Requests & Online Spartans",       34, 197,  94 },
-	{ "GAMES",   "GAM", "Unified Edition Library & Per-Game Scoring",    245, 166,  35 },
-	{ "STATS",   "STA", "Service Record KPIs & 4-Game Progress",          96, 165, 250 },
-	{ "CHAT",    "CHT", "Multi-Room Comms (#Global & Edition Rooms)",    167, 139, 250 }
+	{ "PROFILE",   "PRO", "Spartan Identity, Account Sign-In & 4,000G Card",       56, 189, 248 },
+	{ "CUSTOMIZE", "CUS", "FaberCE Exclusive Emblem, Nameplate & Armor Studio",   245, 166,  35 },
+	{ "FRIENDS",   "FRN", "Friends List, Requests & Online Spartans",              34, 197,  94 },
+	{ "GAMES",     "GAM", "Unified Edition Library & Per-Game Scoring",           249, 115,  22 },
+	{ "STATS",     "STA", "Service Record KPIs & 4-Game Progress",                 96, 165, 250 },
+	{ "CHAT",      "CHT", "Multi-Room Comms (#Global & Edition Channels)",        167, 139, 250 }
 };
 
 struct blade_layout
@@ -48,6 +50,11 @@ static int pt_in(float mx, float my, float x, float y, float w, float h)
 	return mx >= x && mx <= x + w && my >= y && my <= y + h;
 }
 
+static int pt_in_rc(float mx, float my, const SDL_FRect *rc)
+{
+	return pt_in(mx, my, rc->x, rc->y, rc->w, rc->h);
+}
+
 static int lu_px(float base, float s)
 {
 	int v = (int)(base * s + 0.5f);
@@ -63,20 +70,20 @@ static float clampf_lu(float v, float lo, float hi)
 
 static void compute_blade_layout(float x, float y, float w, float h, int active, struct blade_layout *L)
 {
-	float sx = w / 1200.0f;
-	float sy = h / 600.0f;
+	float sx = w / 1232.0f;
+	float sy = h / 612.0f;
 	float s = clampf_lu(sx < sy ? sx : sy, 0.85f, 1.85f);
 	int left_n, right_n, i;
 	float left_w, right_w;
-	float pad, tx, avail_tabs, tw;
+	float pad, tx, avail_tabs, tw, tgap;
 
 	if (active < 0) active = 0;
 	if (active >= FS_LIVE_BLADE_COUNT) active = FS_LIVE_BLADE_COUNT - 1;
 
 	memset(L, 0, sizeof(*L));
 	L->s = s;
-	L->tab_w = floorf(56.0f * s);
-	L->gap = floorf(6.0f * s);
+	L->tab_w = floorf(42.0f * s);
+	L->gap = floorf(5.0f * s);
 
 	left_n = active;
 	right_n = (FS_LIVE_BLADE_COUNT - 1) - active;
@@ -85,7 +92,7 @@ static void compute_blade_layout(float x, float y, float w, float h, int active,
 
 	for (i = 0; i < active; i++)
 	{
-		float step = (float)(active - i) * floorf(8.0f * s);
+		float step = (float)(active - i) * floorf(7.0f * s);
 		L->spine[i].x = x + (float)i * (L->tab_w + L->gap);
 		L->spine[i].y = y + step;
 		L->spine[i].w = L->tab_w;
@@ -94,7 +101,7 @@ static void compute_blade_layout(float x, float y, float w, float h, int active,
 	for (i = active + 1; i < FS_LIVE_BLADE_COUNT; i++)
 	{
 		int r_ord = i - (active + 1);
-		float step = (float)(i - active) * floorf(8.0f * s);
+		float step = (float)(i - active) * floorf(7.0f * s);
 		float r_start = x + w - right_w + L->gap;
 		L->spine[i].x = r_start + (float)r_ord * (L->tab_w + L->gap);
 		L->spine[i].y = y + step;
@@ -111,38 +118,280 @@ static void compute_blade_layout(float x, float y, float w, float h, int active,
 	L->spine[active].w = L->active_w;
 	L->spine[active].h = L->active_h;
 
-	L->top_h = floorf(92.0f * s);
-	pad = floorf(22.0f * s);
+	L->top_h = floorf(90.0f * s);
+	pad = floorf(18.0f * s);
 	L->cx = L->active_x + pad;
 	L->cy = L->active_y + L->top_h + floorf(12.0f * s);
 	L->cw = L->active_w - pad * 2.0f;
-	L->ch = L->active_h - L->top_h - floorf(30.0f * s);
+	L->ch = L->active_h - L->top_h - floorf(26.0f * s);
 
-	L->btn_close.w = floorf(104.0f * s);
-	L->btn_close.h = floorf(30.0f * s);
+	L->btn_close.w = floorf(108.0f * s);
+	L->btn_close.h = floorf(29.0f * s);
 	L->btn_close.x = L->active_x + L->active_w - pad - L->btn_close.w;
-	L->btn_close.y = L->active_y + floorf(14.0f * s);
+	L->btn_close.y = L->active_y + floorf(13.0f * s);
 
-	L->btn_guide.w = floorf(126.0f * s);
-	L->btn_guide.h = floorf(30.0f * s);
-	L->btn_guide.x = L->btn_close.x - floorf(8.0f * s) - L->btn_guide.w;
+	L->btn_guide.w = floorf(132.0f * s);
+	L->btn_guide.h = floorf(29.0f * s);
+	L->btn_guide.x = L->btn_close.x - floorf(7.0f * s) - L->btn_guide.w;
 	L->btn_guide.y = L->btn_close.y;
 
-	L->btn_sync.w = floorf(86.0f * s);
-	L->btn_sync.h = floorf(30.0f * s);
-	L->btn_sync.x = L->btn_guide.x - floorf(8.0f * s) - L->btn_sync.w;
+	L->btn_sync.w = floorf(84.0f * s);
+	L->btn_sync.h = floorf(29.0f * s);
+	L->btn_sync.x = L->btn_guide.x - floorf(7.0f * s) - L->btn_sync.w;
 	L->btn_sync.y = L->btn_close.y;
 
-	avail_tabs = L->active_w - pad * 2.0f;
-	tw = floorf((avail_tabs - (float)(FS_LIVE_BLADE_COUNT - 1) * floorf(8.0f * s)) / (float)FS_LIVE_BLADE_COUNT);
+	avail_tabs = L->cw;
+	tgap = floorf(6.0f * s);
+	tw = floorf((avail_tabs - (float)(FS_LIVE_BLADE_COUNT - 1) * tgap) / (float)FS_LIVE_BLADE_COUNT);
 	tx = L->cx;
 	for (i = 0; i < FS_LIVE_BLADE_COUNT; i++)
 	{
 		L->top_tab[i].x = tx;
-		L->top_tab[i].y = L->active_y + floorf(52.0f * s);
+		L->top_tab[i].y = L->active_y + floorf(50.0f * s);
 		L->top_tab[i].w = tw;
 		L->top_tab[i].h = floorf(30.0f * s);
-		tx += tw + floorf(8.0f * s);
+		tx += tw + tgap;
+	}
+}
+
+/* ---------- Profile Geometry ---------- */
+
+struct profile_boxes
+{
+	float left_w, right_x, right_w;
+	float hero_h, auth_y, auth_h;
+	float em_sz, em_x, em_y, info_x, info_w, bar_y;
+	SDL_FRect btn_edit_tag;
+	SDL_FRect pres_btn[3];
+	SDL_FRect btn_copy_code, btn_copy_key, btn_open_cust;
+	SDL_FRect btn_restore_hw;
+	SDL_FRect tog_signin, tog_create;
+	SDL_FRect in_user, in_pass, in_prof, btn_auth_submit, btn_link_pc, btn_sign_out;
+	SDL_FRect btn_jump_games, btn_full_prof;
+};
+
+static void compute_profile_boxes(const struct blade_layout *L, struct profile_boxes *P)
+{
+	float s = L->s;
+	int i;
+	memset(P, 0, sizeof(*P));
+	P->left_w = floorf(L->cw * 0.54f);
+	P->right_x = L->cx + P->left_w + floorf(14.0f * s);
+	P->right_w = L->cw - P->left_w - floorf(14.0f * s);
+	P->hero_h = floorf(226.0f * s);
+	P->auth_y = L->cy + P->hero_h + floorf(12.0f * s);
+	P->auth_h = L->ch - P->hero_h - floorf(12.0f * s);
+
+	P->em_sz = floorf(84.0f * s);
+	P->em_x = L->cx + floorf(16.0f * s);
+	P->em_y = L->cy + floorf(16.0f * s);
+	P->info_x = P->em_x + P->em_sz + floorf(16.0f * s);
+	P->info_w = P->left_w - P->em_sz - floorf(48.0f * s);
+	P->bar_y = P->em_y + P->em_sz + floorf(16.0f * s);
+
+	P->btn_edit_tag = (SDL_FRect){ P->info_x + P->info_w - floorf(88.0f * s), P->em_y, floorf(88.0f * s), floorf(28.0f * s) };
+	{
+		float pw = floorf(86.0f * s), py = P->em_y + floorf(58.0f * s);
+		for (i = 0; i < 3; i++)
+			P->pres_btn[i] = (SDL_FRect){ P->info_x + (float)i * (pw + floorf(7.0f * s)), py, pw, floorf(25.0f * s) };
+	}
+	{
+		float by = P->bar_y + floorf(46.0f * s);
+		float bw = floorf((P->left_w - floorf(32.0f * s) - floorf(16.0f * s)) / 3.0f);
+		P->btn_copy_code = (SDL_FRect){ P->em_x, by, bw, floorf(29.0f * s) };
+		P->btn_copy_key  = (SDL_FRect){ P->em_x + bw + floorf(8.0f * s), by, bw, floorf(29.0f * s) };
+		P->btn_open_cust = (SDL_FRect){ P->em_x + (bw + floorf(8.0f * s)) * 2.0f, by, bw, floorf(29.0f * s) };
+	}
+
+	/* Lower-Left HaloStats.cc Account & HW ID card */
+	{
+		float ax = L->cx + floorf(16.0f * s);
+		float aw = P->left_w - floorf(32.0f * s);
+		float ay = P->auth_y;
+		float half = floorf((aw - floorf(8.0f * s)) * 0.5f);
+		P->btn_restore_hw = (SDL_FRect){ ax + aw - floorf(128.0f * s), ay + floorf(10.0f * s), floorf(128.0f * s), floorf(24.0f * s) };
+		P->tog_signin = (SDL_FRect){ ax + aw - floorf(184.0f * s), ay + floorf(64.0f * s), floorf(84.0f * s), floorf(24.0f * s) };
+		P->tog_create = (SDL_FRect){ ax + aw - floorf(94.0f * s), ay + floorf(64.0f * s), floorf(94.0f * s), floorf(24.0f * s) };
+
+		P->in_user = (SDL_FRect){ ax, ay + floorf(94.0f * s), half, floorf(32.0f * s) };
+		P->in_pass = (SDL_FRect){ ax + half + floorf(8.0f * s), ay + floorf(94.0f * s), aw - half - floorf(8.0f * s), floorf(32.0f * s) };
+		P->in_prof = (SDL_FRect){ ax, ay + floorf(134.0f * s), floorf(aw * 0.45f), floorf(32.0f * s) };
+		P->btn_auth_submit = (SDL_FRect){ ax + floorf(aw * 0.45f) + floorf(8.0f * s), ay + floorf(134.0f * s), aw - floorf(aw * 0.45f) - floorf(8.0f * s), floorf(32.0f * s) };
+		/* Signed-in action buttons */
+		P->btn_link_pc = (SDL_FRect){ ax, ay + floorf(134.0f * s), floorf(aw * 0.60f), floorf(32.0f * s) };
+		P->btn_sign_out = (SDL_FRect){ ax + floorf(aw * 0.60f) + floorf(8.0f * s), ay + floorf(134.0f * s), aw - floorf(aw * 0.60f) - floorf(8.0f * s), floorf(32.0f * s) };
+	}
+
+	/* Right column bottom CTA buttons */
+	{
+		float qy = L->cy + L->ch - floorf(48.0f * s);
+		float qw = (P->right_w - floorf(44.0f * s)) * 0.5f;
+		P->btn_jump_games = (SDL_FRect){ P->right_x + floorf(16.0f * s), qy, qw, floorf(34.0f * s) };
+		P->btn_full_prof  = (SDL_FRect){ P->right_x + floorf(26.0f * s) + qw, qy, qw, floorf(34.0f * s) };
+	}
+}
+
+/* ---------- Customize Blade Helpers ---------- */
+
+static int collect_emblem_ids(int filter, int out_ids[FS_EMBLEM_FG_COUNT])
+{
+	int i, n = 0;
+	int start = (filter == 2) ? 47 : 0;
+	int end = (filter == 1) ? 47 : FS_EMBLEM_FG_COUNT;
+	for (i = start; i < end; i++) out_ids[n++] = i;
+	return n;
+}
+
+static int collect_np_ids(int filter, int out_ids[FS_NAMEPLATE_COUNT])
+{
+	int i, n = 0;
+	for (i = 0; i < FS_NAMEPLATE_COUNT; i++)
+	{
+		if (filter == 1 && i >= 16) continue;
+		if (filter == 2 && (i < 16 || i >= 56)) continue;
+		if (filter == 3 && i < 56) continue;
+		out_ids[n++] = i;
+	}
+	return n;
+}
+
+struct custom_boxes
+{
+	SDL_FRect subtab[3], btn_save;
+	float left_w, right_x, right_w, body_y, body_h;
+	SDL_FRect em_slot_btn[3], swatch[FS_HALO_COLOR_COUNT];
+	SDL_FRect bg_prev, bg_next, sec_tog;
+	SDL_FRect np_disp_tog, np_corner_btn, ctry_prev, ctry_next;
+	SDL_FRect sp_spartan, sp_elite, preset_prev, preset_next, clan_in;
+	SDL_FRect filt[4], page_prev, page_next;
+	float grid_x, grid_y, grid_w, grid_h;
+	SDL_FRect ar_slots[8];
+	SDL_FRect ar_col_btn[3];
+};
+
+static void compute_custom_boxes(const struct blade_layout *L, struct custom_boxes *C)
+{
+	float s = L->s;
+	int i;
+	memset(C, 0, sizeof(*C));
+	{
+		float gap = floorf(8.0f * s);
+		float save_w = floorf(216.0f * s);
+		float sw = floorf((L->cw - save_w - gap * 3.0f) / 3.0f);
+		for (i = 0; i < 3; i++)
+			C->subtab[i] = (SDL_FRect){ L->cx + (float)i * (sw + gap), L->cy, sw, floorf(30.0f * s) };
+		C->btn_save = (SDL_FRect){ L->cx + L->cw - save_w, L->cy, save_w, floorf(30.0f * s) };
+	}
+
+	C->body_y = L->cy + floorf(38.0f * s);
+	C->body_h = L->ch - floorf(38.0f * s);
+	C->left_w = floorf(L->cw * 0.34f);
+	C->right_x = L->cx + C->left_w + floorf(12.0f * s);
+	C->right_w = L->cw - C->left_w - floorf(12.0f * s);
+
+	/* Left panel controls (y anchored below 74*s preview card + summary) */
+	{
+		float lx = L->cx + floorf(12.0f * s), lw = C->left_w - floorf(24.0f * s);
+		float py = C->body_y + floorf(138.0f * s);
+		float cw = floorf((lw - floorf(8.0f * s)) / 3.0f);
+		for (i = 0; i < 3; i++)
+			C->em_slot_btn[i] = (SDL_FRect){ lx + (float)i * (cw + floorf(4.0f * s)), py, cw, floorf(26.0f * s) };
+
+		/* 9x2 Halo color swatch grid */
+		{
+			float sy = py + floorf(34.0f * s);
+			float sgap = floorf(4.0f * s);
+			float sw_cell = floorf((lw - sgap * 8.0f) / 9.0f);
+			float sh_cell = floorf(22.0f * s);
+			for (i = 0; i < FS_HALO_COLOR_COUNT; i++)
+			{
+				int col = i % 9, row = i / 9;
+				C->swatch[i] = (SDL_FRect){
+					lx + (float)col * (sw_cell + sgap),
+					sy + (float)row * (sh_cell + sgap),
+					sw_cell, sh_cell
+				};
+			}
+		}
+
+		/* Background & secondary controls near bottom of left panel */
+		{
+			float bgy = C->body_y + C->body_h - floorf(86.0f * s);
+			C->bg_prev = (SDL_FRect){ lx, bgy, floorf(36.0f * s), floorf(28.0f * s) };
+			C->bg_next = (SDL_FRect){ lx + lw - floorf(36.0f * s), bgy, floorf(36.0f * s), floorf(28.0f * s) };
+			C->sec_tog = (SDL_FRect){ lx, bgy + floorf(36.0f * s), lw, floorf(28.0f * s) };
+
+			/* Nameplate subtab left controls */
+			C->np_disp_tog   = (SDL_FRect){ lx, py, lw, floorf(30.0f * s) };
+			C->np_corner_btn = (SDL_FRect){ lx, py + floorf(38.0f * s), lw, floorf(30.0f * s) };
+			C->ctry_prev     = (SDL_FRect){ lx, py + floorf(82.0f * s), floorf(36.0f * s), floorf(28.0f * s) };
+			C->ctry_next     = (SDL_FRect){ lx + lw - floorf(36.0f * s), py + floorf(82.0f * s), floorf(36.0f * s), floorf(28.0f * s) };
+
+			/* Armor subtab left controls */
+			C->sp_spartan  = (SDL_FRect){ lx, py, floorf((lw - floorf(6.0f * s)) * 0.5f), floorf(28.0f * s) };
+			C->sp_elite    = (SDL_FRect){ lx + floorf((lw - floorf(6.0f * s)) * 0.5f) + floorf(6.0f * s), py, floorf((lw - floorf(6.0f * s)) * 0.5f), floorf(28.0f * s) };
+			C->preset_prev = (SDL_FRect){ lx, py + floorf(44.0f * s), floorf(36.0f * s), floorf(28.0f * s) };
+			C->preset_next = (SDL_FRect){ lx + lw - floorf(36.0f * s), py + floorf(44.0f * s), floorf(36.0f * s), floorf(28.0f * s) };
+			C->clan_in     = (SDL_FRect){ lx, py + floorf(96.0f * s), lw, floorf(32.0f * s) };
+		}
+	}
+
+	/* Right panel filter/pagination + grid */
+	{
+		float rx = C->right_x + floorf(12.0f * s), rw = C->right_w - floorf(24.0f * s);
+		float fy = C->body_y + floorf(10.0f * s);
+		float pw = floorf(74.0f * s), fw = floorf(94.0f * s);
+		for (i = 0; i < 4; i++)
+			C->filt[i] = (SDL_FRect){ rx + (float)i * (fw + floorf(5.0f * s)), fy, fw, floorf(26.0f * s) };
+		C->page_next = (SDL_FRect){ rx + rw - pw, fy, pw, floorf(26.0f * s) };
+		C->page_prev = (SDL_FRect){ C->page_next.x - floorf(66.0f * s) - pw, fy, pw, floorf(26.0f * s) };
+
+		C->grid_x = rx;
+		C->grid_y = C->body_y + floorf(44.0f * s);
+		C->grid_w = rw;
+		C->grid_h = C->body_h - floorf(56.0f * s);
+
+		/* Armor subtab right boxes */
+		{
+			float sw = floorf((rw - floorf(8.0f * s)) * 0.5f);
+			float sh = floorf(40.0f * s);
+			for (i = 0; i < 8; i++)
+			{
+				int col = i % 2, row = i / 2;
+				C->ar_slots[i] = (SDL_FRect){ rx + (float)col * (sw + floorf(8.0f * s)), C->grid_y + (float)row * (sh + floorf(8.0f * s)), sw, sh };
+			}
+			{
+				float cy2 = C->grid_y + (sh + floorf(8.0f * s)) * 4.0f + floorf(10.0f * s);
+				float acw = floorf((rw - floorf(10.0f * s)) / 3.0f);
+				for (i = 0; i < 3; i++)
+					C->ar_col_btn[i] = (SDL_FRect){ rx + (float)i * (acw + floorf(5.0f * s)), cy2, acw, floorf(28.0f * s) };
+			}
+		}
+	}
+}
+
+/* ---------- Proportional Chat Room Pills ---------- */
+
+static void compute_chat_room_pills(const struct blade_layout *L, SDL_FRect out_rc[FS_ROOM_COUNT])
+{
+	float s = L->s;
+	float gap = floorf(5.0f * s);
+	float avail = L->cw - gap * (float)(FS_ROOM_COUNT - 1);
+	int weights[FS_ROOM_COUNT], wsum = 0, i;
+	float x = L->cx;
+	for (i = 0; i < FS_ROOM_COUNT; i++)
+	{
+		const char *lbl = fs_faberlive_room_get(i)->short_label;
+		weights[i] = (int)strlen(lbl ? lbl : "room") + 4;
+		wsum += weights[i];
+	}
+	for (i = 0; i < FS_ROOM_COUNT; i++)
+	{
+		float rw = (i == FS_ROOM_COUNT - 1)
+			? (L->cx + L->cw - x)
+			: floorf(avail * (float)weights[i] / (float)wsum);
+		out_rc[i] = (SDL_FRect){ x, L->cy, rw, floorf(30.0f * s) };
+		x += rw + gap;
 	}
 }
 
@@ -153,151 +402,650 @@ void fs_live_ui_init(struct fs_live_ui_state *ui)
 	ui->active_blade = FS_LIVE_BLADE_PROFILE;
 }
 
+static void draw_text_wrapped_2(
+	struct fs_art_ctx *art,
+	int font_id,
+	const char *text,
+	float x, float y,
+	int px_size,
+	unsigned char r, unsigned char g, unsigned char b,
+	float max_w,
+	float line_h,
+	int *out_lines)
+{
+	char line1[220], line2[220];
+	size_t len, split;
+	int lines = 1;
+	if (!text || !text[0]) { if (out_lines) *out_lines = 1; return; }
+	if ((float)fs_art_measure_text(art, font_id, px_size, text) <= max_w)
+	{
+		fs_art_draw_text(art, font_id, text, x, y, px_size, r, g, b, 255, max_w);
+		if (out_lines) *out_lines = 1;
+		return;
+	}
+	len = strlen(text);
+	if (len >= sizeof(line1)) len = sizeof(line1) - 1;
+	memcpy(line1, text, len);
+	line1[len] = '\0';
+	split = len;
+	while (split > 8)
+	{
+		size_t cand = split - 1;
+		line1[cand] = '\0';
+		if ((float)fs_art_measure_text(art, font_id, px_size, line1) <= max_w)
+		{
+			size_t ws = cand;
+			while (ws > 6 && line1[ws - 1] != ' ') ws--;
+			split = (ws > 6) ? ws : cand;
+			break;
+		}
+		split = cand;
+	}
+	memcpy(line1, text, split);
+	line1[split] = '\0';
+	snprintf(line2, sizeof(line2), "%s", text + split + (text[split] == ' ' ? 1 : 0));
+	fs_art_draw_text(art, font_id, line1, x, y, px_size, r, g, b, 255, max_w);
+	if (line2[0])
+	{
+		fs_art_draw_text(art, font_id, line2, x + 10.0f, y + line_h, px_size, r, g, b, 255, max_w - 10.0f);
+		lines = 2;
+	}
+	if (out_lines) *out_lines = lines;
+}
+
 static void render_profile_blade(
 	struct fs_art_ctx *art,
+	struct fs_cosmetics_ctx *cos_ctx,
 	const struct fs_live_ui_state *ui,
 	const struct fs_faberlive_state *live,
 	const struct blade_layout *L,
 	float mx, float my)
 {
+	const struct fs_theme_palette *T = fs_art_get_theme(art);
+	struct profile_boxes P;
 	float s = L->s;
-	float left_w = floorf(L->cw * 0.55f);
-	float right_x = L->cx + left_w + floorf(16.0f * s);
-	float right_w = L->cw - left_w - floorf(16.0f * s);
-	float hero_h = floorf(236.0f * s);
-	float key_y = L->cy + hero_h + floorf(14.0f * s);
-	float key_h = L->ch - hero_h - floorf(14.0f * s);
-	float em_sz = floorf(92.0f * s);
-	float em_x = L->cx + floorf(18.0f * s);
-	float em_y = L->cy + floorf(18.0f * s);
-	float info_x = em_x + em_sz + floorf(18.0f * s);
-	float info_w = left_w - em_sz - floorf(54.0f * s);
 	int total_gs = live->stats.combined_gamerscore;
-	char line[256];
+	char line[256], short_pk[64];
+	const struct fs_faberce_cosmetics *c = &live->cosmetics;
 	int i;
 
-	/* Gamercard Hero Panel */
-	fs_art_draw_glass_panel(art, L->cx, L->cy, left_w, hero_h, 12.0f * s, 13, 20, 35, 240, 56, 189, 248, 210, 1);
+	compute_profile_boxes(L, &P);
 
-	/* Layered Xbox 360 Spartan Emblem Tile */
-	fs_art_draw_glass_panel(art, em_x, em_y, em_sz, em_sz, 14.0f * s, 16, 36, 62, 255, 56, 189, 248, 240, 1);
-	fs_art_draw_rounded_box(art, em_x + 14.0f * s, em_y + 14.0f * s, em_sz - 28.0f * s, em_sz - 28.0f * s,
-		10.0f * s, 30, 80, 128, 220);
-	fs_art_draw_text(art, FS_FONT_BOLD, "S", em_x + floorf(32.0f * s), em_y + floorf(20.0f * s),
-		lu_px(42.0f, s), 245, 166, 35, 255, em_sz);
+	/* Top-Left: Gamercard Hero Panel */
+	fs_art_draw_glass_panel(art, L->cx, L->cy, P.left_w, P.hero_h, 12.0f * s,
+		T->panel_r, T->panel_g, T->panel_b, 240, T->pri_r, T->pri_g, T->pri_b, 210, 1);
 
-	/* Gamertag / Editor */
+	/* Live FaberCE Emblem Tile + Nameplate Accent Strip */
+	if (cos_ctx)
+		fs_cosmetics_draw_nameplate(cos_ctx, c->nameplate, L->cx + 2.0f, L->cy + 2.0f, P.left_w - 4.0f, floorf(56.0f * s), 70);
+	fs_art_draw_glass_panel(art, P.em_x, P.em_y, P.em_sz, P.em_sz, 12.0f * s,
+		T->surf_r, T->surf_g, T->surf_b, 245, T->pri_r, T->pri_g, T->pri_b, 225, 1);
+	if (cos_ctx)
+	{
+		fs_cosmetics_draw_emblem(cos_ctx, c->fg, c->bg, c->secondary_layer,
+			c->primary_color, c->secondary_color, c->background_color,
+			P.em_x + 6.0f * s, P.em_y + 6.0f * s, P.em_sz - 12.0f * s, 255);
+	}
+	else
+	{
+		fs_art_draw_text(art, FS_FONT_HALO, "S", P.em_x + floorf(26.0f * s), P.em_y + floorf(20.0f * s),
+			lu_px(40.0f, s), T->sec_r, T->sec_g, T->sec_b, 255, P.em_sz);
+	}
+
+	/* Gamertag / Inline Editor */
 	if (ui->editing_tag)
 	{
-		fs_art_draw_glass_panel(art, info_x, em_y, info_w - 86.0f * s, 34.0f * s, 8.0f * s, 18, 28, 46, 250, 245, 166, 35, 230, 0);
+		fs_art_draw_glass_panel(art, P.info_x, P.em_y, P.info_w - 94.0f * s, 32.0f * s, 8.0f * s,
+			T->surf_r, T->surf_g, T->surf_b, 250, T->sec_r, T->sec_g, T->sec_b, 230, 0);
 		fs_art_draw_text(art, FS_FONT_BOLD, ui->tag_input[0] ? ui->tag_input : "Enter Gamertag...",
-			info_x + 10.0f * s, em_y + 7.0f * s, lu_px(16.0f, s), 255, 255, 255, 255, info_w - 102.0f * s);
-		fs_art_button(art, info_x + info_w - 78.0f * s, em_y, 78.0f * s, 34.0f * s, "SAVE",
-			pt_in(mx, my, info_x + info_w - 78.0f * s, em_y, 78.0f * s, 34.0f * s), 1, 34, 197, 94, lu_px(12.0f, s));
+			P.info_x + 10.0f * s, P.em_y + 7.0f * s, lu_px(15.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, P.info_w - 110.0f * s);
+		fs_art_button(art, P.btn_edit_tag.x, P.btn_edit_tag.y, P.btn_edit_tag.w, 32.0f * s, "SAVE",
+			pt_in(mx, my, P.btn_edit_tag.x, P.btn_edit_tag.y, P.btn_edit_tag.w, 32.0f * s), 1, 34, 197, 94, lu_px(11.5f, s));
 	}
 	else
 	{
 		fs_art_draw_text(art, FS_FONT_BOLD, live->gamertag[0] ? live->gamertag : "Spartan",
-			info_x, em_y + 2.0f * s, lu_px(24.0f, s), 248, 251, 255, 255, info_w - 92.0f * s);
-		fs_art_pill_button(art, info_x + info_w - 84.0f * s, em_y + 2.0f * s, 84.0f * s, 26.0f * s, "EDIT TAG",
-			pt_in(mx, my, info_x + info_w - 84.0f * s, em_y + 2.0f * s, 84.0f * s, 26.0f * s), 0, 56, 189, 248, lu_px(11.0f, s));
+			P.info_x, P.em_y + 1.0f * s, lu_px(22.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, P.info_w - 96.0f * s);
+		fs_art_pill_button(art, P.btn_edit_tag.x, P.btn_edit_tag.y, P.btn_edit_tag.w, P.btn_edit_tag.h, "EDIT TAG",
+			pt_in_rc(mx, my, &P.btn_edit_tag), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(11.0f, s));
 	}
 
-	snprintf(line, sizeof(line), "%s   |   MCC Tour %d  Rank %d   |   %s",
+	snprintf(line, sizeof(line), "%s  |  MCC Tour %d Rank %d  |  %s",
 		live->friend_code[0] ? live->friend_code : "FBR-0000",
 		live->stats.mcc_tour > 0 ? live->stats.mcc_tour : 1,
 		live->stats.mcc_rank > 0 ? live->stats.mcc_rank : 1,
 		live->game_detail[0] ? live->game_detail : "In FaberSuite Hub");
-	fs_art_draw_text(art, FS_FONT_REGULAR, line, info_x, em_y + 38.0f * s, lu_px(13.0f, s), 178, 194, 218, 255, info_w);
+	fs_art_draw_text(art, FS_FONT_REGULAR, line, P.info_x, P.em_y + floorf(32.0f * s), lu_px(12.0f, s),
+		T->mut_r, T->mut_g, T->mut_b, 255, P.info_w);
 
-	/* Presence Status Pills: ONLINE / AWAY / OFFLINE */
 	{
 		static const char *const k_pres[3] = { "ONLINE", "AWAY", "OFFLINE" };
 		static const unsigned char pr_c[3][3] = { {34, 197, 94}, {245, 166, 35}, {148, 163, 184} };
-		float pw = floorf(84.0f * s), py = em_y + 66.0f * s;
 		for (i = 0; i < 3; i++)
 		{
-			float px = info_x + (float)i * (pw + 8.0f * s);
-			fs_art_pill_button(art, px, py, pw, 26.0f * s, k_pres[i],
-				pt_in(mx, my, px, py, pw, 26.0f * s), live->presence_mode == i,
-				pr_c[i][0], pr_c[i][1], pr_c[i][2], lu_px(11.0f, s));
+			fs_art_pill_button(art, P.pres_btn[i].x, P.pres_btn[i].y, P.pres_btn[i].w, P.pres_btn[i].h,
+				k_pres[i], pt_in_rc(mx, my, &P.pres_btn[i]), live->presence_mode == i,
+				pr_c[i][0], pr_c[i][1], pr_c[i][2], lu_px(10.5f, s));
 		}
 	}
 
-	/* 4,000G Gamerscore Meter */
+	/* 4,000G Visor Bar */
 	{
-		float bar_x = em_x;
-		float bar_y = em_y + em_sz + floorf(22.0f * s);
-		float bar_w = left_w - floorf(36.0f * s);
+		float bar_w = P.left_w - floorf(32.0f * s);
 		float pct = (float)total_gs / 4000.0f;
 		if (pct < 0.0f) pct = 0.0f;
 		if (pct > 1.0f) pct = 1.0f;
 		snprintf(line, sizeof(line), "SUITE GAMERSCORE: %d / 4,000 G", total_gs);
-		fs_art_draw_text(art, FS_FONT_BOLD, line, bar_x, bar_y, lu_px(15.0f, s), 245, 166, 35, 255, bar_w * 0.72f);
+		fs_art_draw_text(art, FS_FONT_BOLD, line, P.em_x, P.bar_y, lu_px(14.0f, s), 245, 166, 35, 255, bar_w * 0.68f);
 		snprintf(line, sizeof(line), "%d Achievements", live->stats.achievements_unlocked);
-		fs_art_draw_text(art, FS_FONT_REGULAR, line, bar_x + bar_w - floorf(140.0f * s), bar_y + 2.0f * s,
-			lu_px(12.0f, s), 160, 178, 204, 255, floorf(140.0f * s));
-		fs_art_draw_rounded_box(art, bar_x, bar_y + 24.0f * s, bar_w, 12.0f * s, 6.0f * s, 20, 30, 48, 240);
+		fs_art_draw_text_right(art, FS_FONT_REGULAR, line, P.em_x + bar_w, P.bar_y + 2.0f * s,
+			lu_px(12.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, bar_w * 0.34f);
+		fs_art_draw_rounded_box(art, P.em_x, P.bar_y + 22.0f * s, bar_w, 12.0f * s, 6.0f * s, T->surf_r, T->surf_g, T->surf_b, 240);
 		if (total_gs > 0)
 		{
-			float fill_w = bar_w * pct;
-			if (fill_w < 12.0f * s) fill_w = 12.0f * s;
-			fs_art_draw_rounded_box(art, bar_x, bar_y + 24.0f * s, fill_w, 12.0f * s, 6.0f * s, 245, 166, 35, 255);
+			float fw = bar_w * pct;
+			if (fw < 12.0f * s) fw = 12.0f * s;
+			fs_art_draw_visor_bar(art, P.em_x + 2.0f, P.bar_y + 24.0f * s, fw - 4.0f, 8.0f * s, 245, 166, 35, 255);
 		}
-		fs_art_pill_button(art, bar_x, bar_y + 50.0f * s, 146.0f * s, 30.0f * s, "COPY FRIEND CODE",
-			pt_in(mx, my, bar_x, bar_y + 50.0f * s, 146.0f * s, 30.0f * s), 0, 56, 189, 248, lu_px(11.0f, s));
-		fs_art_pill_button(art, bar_x + 156.0f * s, bar_y + 50.0f * s, 152.0f * s, 30.0f * s, "COPY ED25519 KEY",
-			pt_in(mx, my, bar_x + 156.0f * s, bar_y + 50.0f * s, 152.0f * s, 30.0f * s), 0, 34, 197, 94, lu_px(11.0f, s));
+		fs_art_pill_button(art, P.btn_copy_code.x, P.btn_copy_code.y, P.btn_copy_code.w, P.btn_copy_code.h,
+			"COPY FRIEND CODE", pt_in_rc(mx, my, &P.btn_copy_code), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(10.5f, s));
+		fs_art_pill_button(art, P.btn_copy_key.x, P.btn_copy_key.y, P.btn_copy_key.w, P.btn_copy_key.h,
+			"COPY ED25519 KEY", pt_in_rc(mx, my, &P.btn_copy_key), 0, 34, 197, 94, lu_px(10.5f, s));
+		fs_art_pill_button(art, P.btn_open_cust.x, P.btn_open_cust.y, P.btn_open_cust.w, P.btn_open_cust.h,
+			"EDIT EMBLEM >>", pt_in_rc(mx, my, &P.btn_open_cust), 0, 245, 166, 35, lu_px(10.5f, s));
 	}
 
-	/* Lower Left: Ed25519 Identity & Security Card */
-	fs_art_draw_glass_panel(art, L->cx, key_y, left_w, key_h, 12.0f * s, 12, 18, 32, 232, 48, 66, 94, 190, 0);
-	fs_art_draw_text(art, FS_FONT_BOLD, "ED25519 HARDWARE PROFILE IDENTITY",
-		L->cx + floorf(18.0f * s), key_y + floorf(14.0f * s), lu_px(14.0f, s), 56, 189, 248, 255, left_w - floorf(36.0f * s));
-	snprintf(line, sizeof(line), "Player ID: %s   |   Status: %s", live->player_id, live->status_banner);
-	fs_art_draw_text(art, FS_FONT_REGULAR, line,
-		L->cx + floorf(18.0f * s), key_y + floorf(42.0f * s), lu_px(13.0f, s), 220, 230, 244, 255, left_w - floorf(36.0f * s));
-	snprintf(line, sizeof(line), "Public Key: %s", live->ed25519_pubkey[0] ? live->ed25519_pubkey : "(local preview)");
-	fs_art_draw_text(art, FS_FONT_REGULAR, line,
-		L->cx + floorf(18.0f * s), key_y + floorf(66.0f * s), lu_px(12.0f, s), 148, 163, 184, 255, left_w - floorf(36.0f * s));
-	fs_art_draw_text(art, FS_FONT_REGULAR, "Note: External clients & Original Xbox show Presence Only (0G / zero stats).",
-		L->cx + floorf(18.0f * s), key_y + key_h - floorf(30.0f * s), lu_px(12.0f, s), 245, 166, 35, 255, left_w - floorf(36.0f * s));
+	/* Lower-Left: HaloStats.cc Account Sign-In & Hardware Identity */
+	{
+		float ax = L->cx + floorf(16.0f * s), aw = P.left_w - floorf(32.0f * s), ay = P.auth_y;
+		size_t pk_len = strlen(live->ed25519_pubkey);
+		if (pk_len > 22)
+			snprintf(short_pk, sizeof(short_pk), "%.16s...%s", live->ed25519_pubkey, live->ed25519_pubkey + pk_len - 6);
+		else
+			snprintf(short_pk, sizeof(short_pk), "%s", live->ed25519_pubkey[0] ? live->ed25519_pubkey : "local-key");
 
-	/* Right Column: 4-Game Gamerscore Breakdown + Quick Actions */
-	fs_art_draw_glass_panel(art, right_x, L->cy, right_w, L->ch, 12.0f * s, 12, 18, 32, 236, 48, 66, 94, 190, 0);
+		fs_art_draw_glass_panel(art, L->cx, ay, P.left_w, P.auth_h, 12.0f * s,
+			T->panel_r, T->panel_g, T->panel_b, 236, T->border_r, T->border_g, T->border_b, 195, 0);
+		fs_art_draw_text(art, FS_FONT_BOLD, "PC DEVICE IDENTITY & HALOSTATS.CC ACCOUNT",
+			ax, ay + floorf(12.0f * s), lu_px(12.5f, s), T->pri_r, T->pri_g, T->pri_b, 255, aw - floorf(136.0f * s));
+		fs_art_pill_button(art, P.btn_restore_hw.x, P.btn_restore_hw.y, P.btn_restore_hw.w, P.btn_restore_hw.h,
+			"RESTORE HW ID", pt_in_rc(mx, my, &P.btn_restore_hw), 0, T->sec_r, T->sec_g, T->sec_b, lu_px(10.0f, s));
+
+		snprintf(line, sizeof(line), "PC ID: %s  |  Key: %s  |  %s",
+			live->player_id, short_pk, live->status_banner);
+		fs_art_draw_text(art, FS_FONT_REGULAR, line, ax, ay + floorf(37.0f * s), lu_px(11.5f, s),
+			T->mut_r, T->mut_g, T->mut_b, 255, aw);
+		fs_art_fill_rect(art->renderer, ax, ay + floorf(57.0f * s), aw, 1.0f, T->border_r, T->border_g, T->border_b, 120);
+
+		if (live->account_signed_in && live->account_username[0])
+		{
+			fs_art_draw_text(art, FS_FONT_BOLD, "HALOSTATS.CC ACCOUNT CONNECTED",
+				ax, ay + floorf(66.0f * s), lu_px(12.0f, s), 34, 197, 94, 255, aw);
+			snprintf(line, sizeof(line), "Handle: %s   |   Main Profile: %s   |   Linked PCs: %d",
+				live->account_username, fs_faberlive_active_profile_id(live),
+				live->linked_device_count > 0 ? live->linked_device_count : 1);
+			fs_art_draw_text(art, FS_FONT_REGULAR, line, ax, ay + floorf(94.0f * s), lu_px(12.5f, s),
+				T->txt_r, T->txt_g, T->txt_b, 255, aw);
+
+			fs_art_button(art, P.btn_link_pc.x, P.btn_link_pc.y, P.btn_link_pc.w, P.btn_link_pc.h,
+				live->this_pc_linked ? "THIS PC LINKED (RE-SYNC)" : "LINK THIS PC TO ACCOUNT",
+				pt_in_rc(mx, my, &P.btn_link_pc), !live->this_pc_linked,
+				live->this_pc_linked ? 34 : T->pri_r, live->this_pc_linked ? 197 : T->pri_g, live->this_pc_linked ? 94 : T->pri_b, lu_px(11.5f, s));
+			fs_art_pill_button(art, P.btn_sign_out.x, P.btn_sign_out.y, P.btn_sign_out.w, P.btn_sign_out.h,
+				"SIGN OUT", pt_in_rc(mx, my, &P.btn_sign_out), 0, 239, 68, 68, lu_px(11.0f, s));
+		}
+		else
+		{
+			char masked[68];
+			size_t plen = strlen(ui->auth_pass_input), k;
+			for (k = 0; k < plen && k < 28; k++) masked[k] = '*';
+			masked[k] = '\0';
+
+			fs_art_draw_text(art, FS_FONT_BOLD, "CONNECT EXISTING MAIN ACCOUNT",
+				ax, ay + floorf(66.0f * s), lu_px(12.0f, s), T->sec_r, T->sec_g, T->sec_b, 255, aw - floorf(192.0f * s));
+			fs_art_pill_button(art, P.tog_signin.x, P.tog_signin.y, P.tog_signin.w, P.tog_signin.h,
+				"SIGN IN", pt_in_rc(mx, my, &P.tog_signin), !ui->auth_register_mode, T->pri_r, T->pri_g, T->pri_b, lu_px(10.0f, s));
+			fs_art_pill_button(art, P.tog_create.x, P.tog_create.y, P.tog_create.w, P.tog_create.h,
+				"NEW ACC", pt_in_rc(mx, my, &P.tog_create), ui->auth_register_mode, 245, 166, 35, lu_px(10.0f, s));
+
+			/* Username & Password inputs */
+			fs_art_draw_glass_panel(art, P.in_user.x, P.in_user.y, P.in_user.w, P.in_user.h, 8.0f * s,
+				T->surf_r, T->surf_g, T->surf_b, 245,
+				ui->auth_focus == 1 ? T->pri_r : T->border_r, ui->auth_focus == 1 ? T->pri_g : T->border_g,
+				ui->auth_focus == 1 ? T->pri_b : T->border_b, 220, ui->auth_focus == 1);
+			fs_art_draw_text(art, FS_FONT_REGULAR,
+				ui->auth_user_input[0] ? ui->auth_user_input : "HaloStats Username...",
+				P.in_user.x + 10.0f * s, P.in_user.y + 8.0f * s, lu_px(12.0f, s),
+				ui->auth_user_input[0] ? T->txt_r : T->mut_r, ui->auth_user_input[0] ? T->txt_g : T->mut_g,
+				ui->auth_user_input[0] ? T->txt_b : T->mut_b, 255, P.in_user.w - 20.0f * s);
+
+			fs_art_draw_glass_panel(art, P.in_pass.x, P.in_pass.y, P.in_pass.w, P.in_pass.h, 8.0f * s,
+				T->surf_r, T->surf_g, T->surf_b, 245,
+				ui->auth_focus == 2 ? T->pri_r : T->border_r, ui->auth_focus == 2 ? T->pri_g : T->border_g,
+				ui->auth_focus == 2 ? T->pri_b : T->border_b, 220, ui->auth_focus == 2);
+			fs_art_draw_text(art, FS_FONT_REGULAR,
+				masked[0] ? masked : "Password...",
+				P.in_pass.x + 10.0f * s, P.in_pass.y + 8.0f * s, lu_px(12.0f, s),
+				masked[0] ? T->txt_r : T->mut_r, masked[0] ? T->txt_g : T->mut_g,
+				masked[0] ? T->txt_b : T->mut_b, 255, P.in_pass.w - 20.0f * s);
+
+			if (ui->auth_register_mode)
+			{
+				fs_art_draw_glass_panel(art, P.in_prof.x, P.in_prof.y, P.in_prof.w, P.in_prof.h, 8.0f * s,
+					T->surf_r, T->surf_g, T->surf_b, 245,
+					ui->auth_focus == 3 ? 245 : T->border_r, ui->auth_focus == 3 ? 166 : T->border_g,
+					ui->auth_focus == 3 ? 35 : T->border_b, 220, ui->auth_focus == 3);
+				fs_art_draw_text(art, FS_FONT_REGULAR,
+					ui->auth_prof_input[0] ? ui->auth_prof_input : "Display Tag...",
+					P.in_prof.x + 10.0f * s, P.in_prof.y + 8.0f * s, lu_px(12.0f, s),
+					ui->auth_prof_input[0] ? T->txt_r : T->mut_r, ui->auth_prof_input[0] ? T->txt_g : T->mut_g,
+					ui->auth_prof_input[0] ? T->txt_b : T->mut_b, 255, P.in_prof.w - 20.0f * s);
+				fs_art_button(art, P.btn_auth_submit.x, P.btn_auth_submit.y, P.btn_auth_submit.w, P.btn_auth_submit.h,
+					live->auth_busy ? "CONNECTING..." : "CREATE & LINK PC",
+					pt_in_rc(mx, my, &P.btn_auth_submit), 1, 245, 166, 35, lu_px(11.5f, s));
+			}
+			else
+			{
+				fs_art_button(art, ax, P.in_prof.y, aw, P.btn_auth_submit.h,
+					live->auth_busy ? "SIGNING IN & LINKING THIS PC..." : "SIGN IN & AUTO-LINK THIS PC",
+					pt_in(mx, my, ax, P.in_prof.y, aw, P.btn_auth_submit.h), 1, T->pri_r, T->pri_g, T->pri_b, lu_px(11.5f, s));
+			}
+		}
+
+		fs_art_draw_text(art, FS_FONT_REGULAR,
+			live->auth_feedback[0]
+				? live->auth_feedback
+				: "Tip: Same HaloStats.cc account links across PCs. Original PC stats also restore via HW ID.",
+			ax, ay + P.auth_h - floorf(26.0f * s), lu_px(11.0f, s),
+			live->auth_feedback[0] ? (live->auth_feedback_ok ? 52 : 251) : T->sec_r,
+			live->auth_feedback[0] ? (live->auth_feedback_ok ? 211 : 113) : T->sec_g,
+			live->auth_feedback[0] ? (live->auth_feedback_ok ? 153 : 133) : T->sec_b,
+			255, aw);
+	}
+
+	/* Right Column: Dynamic 4-Game Gamerscore Breakdown */
+	fs_art_draw_glass_panel(art, P.right_x, L->cy, P.right_w, L->ch, 12.0f * s,
+		T->panel_r, T->panel_g, T->panel_b, 236, T->border_r, T->border_g, T->border_b, 195, 0);
 	fs_art_draw_text(art, FS_FONT_BOLD, "FIRST-PARTY SUITE GAMERSCORE (4 x 1,000 G)",
-		right_x + floorf(18.0f * s), L->cy + floorf(14.0f * s), lu_px(14.0f, s), 245, 166, 35, 255, right_w - floorf(36.0f * s));
+		P.right_x + floorf(16.0f * s), L->cy + floorf(12.0f * s), lu_px(13.5f, s), 245, 166, 35, 255, P.right_w - floorf(32.0f * s));
 	{
 		static const char *const k_gnames[4] = { "FaberCE", "OpenForge Studio", "Halo SPV3", "Stubbs the Zombie" };
 		static const char *const k_gsub[4] = { "Multiplayer Forge & Firefight", "Map Studio & Campaigns", "SPV3 Campaign (Net v14)", "Confluence Engine (Net v12)" };
 		static const unsigned char g_c[4][3] = { {56, 189, 248}, {245, 166, 35}, {167, 139, 250}, {34, 197, 94} };
-		float row_y = L->cy + floorf(48.0f * s);
-		float row_h = floorf(74.0f * s);
+		float cards_top = L->cy + floorf(44.0f * s);
+		float cards_bot = P.btn_jump_games.y - floorf(12.0f * s);
+		float gap = floorf(8.0f * s);
+		float card_h = floorf((cards_bot - cards_top - gap * 3.0f) / 4.0f);
+		float bx = P.right_x + floorf(16.0f * s), bw = P.right_w - floorf(32.0f * s);
+
 		for (i = 0; i < 4; i++)
 		{
+			float ry = cards_top + (float)i * (card_h + gap);
 			int gs = live->stats.games[i].gamerscore;
 			float gp = (float)gs / 1000.0f;
-			float bx = right_x + floorf(18.0f * s), bw = right_w - floorf(36.0f * s);
 			if (gp < 0.0f) gp = 0.0f;
 			if (gp > 1.0f) gp = 1.0f;
-			fs_art_draw_glass_panel(art, bx, row_y, bw, row_h - 8.0f * s, 9.0f * s, 16, 24, 40, 232, g_c[i][0], g_c[i][1], g_c[i][2], 140, 0);
-			fs_art_draw_text(art, FS_FONT_BOLD, k_gnames[i], bx + 12.0f * s, row_y + 8.0f * s, lu_px(14.0f, s), 244, 248, 255, 255, bw - 110.0f * s);
+
+			fs_art_draw_glass_panel(art, bx, ry, bw, card_h, 9.0f * s,
+				T->surf_r, T->surf_g, T->surf_b, 232, g_c[i][0], g_c[i][1], g_c[i][2], 145, 0);
+			fs_art_draw_text(art, FS_FONT_BOLD, k_gnames[i], bx + 12.0f * s, ry + floorf(7.0f * s),
+				lu_px(13.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, bw - 128.0f * s);
 			snprintf(line, sizeof(line), "%d / 1,000 G", gs);
-			fs_art_draw_text(art, FS_FONT_BOLD, line, bx + bw - 98.0f * s, row_y + 8.0f * s, lu_px(13.0f, s), g_c[i][0], g_c[i][1], g_c[i][2], 255, 88.0f * s);
-			fs_art_draw_text(art, FS_FONT_REGULAR, k_gsub[i], bx + 12.0f * s, row_y + 28.0f * s, lu_px(11.0f, s), 160, 178, 204, 255, bw - 24.0f * s);
-			fs_art_draw_rounded_box(art, bx + 12.0f * s, row_y + 48.0f * s, bw - 24.0f * s, 7.0f * s, 3.5f * s, 22, 34, 54, 240);
+			fs_art_draw_text_right(art, FS_FONT_BOLD, line, bx + bw - 12.0f * s, ry + floorf(8.0f * s),
+				lu_px(12.5f, s), g_c[i][0], g_c[i][1], g_c[i][2], 255, 114.0f * s);
+			fs_art_draw_text(art, FS_FONT_REGULAR, k_gsub[i], bx + 12.0f * s, ry + floorf(26.0f * s),
+				lu_px(11.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, bw - 24.0f * s);
+			fs_art_draw_rounded_box(art, bx + 12.0f * s, ry + card_h - floorf(14.0f * s), bw - 24.0f * s, floorf(6.0f * s),
+				3.0f * s, T->chrome_r, T->chrome_g, T->chrome_b, 240);
 			if (gs > 0)
-				fs_art_draw_rounded_box(art, bx + 12.0f * s, row_y + 48.0f * s, (bw - 24.0f * s) * gp, 7.0f * s, 3.5f * s, g_c[i][0], g_c[i][1], g_c[i][2], 255);
-			row_y += row_h;
+			{
+				fs_art_draw_rounded_box(art, bx + 12.0f * s, ry + card_h - floorf(14.0f * s),
+					(bw - 24.0f * s) * gp, floorf(6.0f * s), 3.0f * s, g_c[i][0], g_c[i][1], g_c[i][2], 255);
+			}
 		}
 	}
+
+	fs_art_button(art, P.btn_jump_games.x, P.btn_jump_games.y, P.btn_jump_games.w, P.btn_jump_games.h,
+		"JUMP TO GAMES", pt_in_rc(mx, my, &P.btn_jump_games), 1, 245, 166, 35, lu_px(11.5f, s));
+	fs_art_button(art, P.btn_full_prof.x, P.btn_full_prof.y, P.btn_full_prof.w, P.btn_full_prof.h,
+		"FULL PROFILE [F1]", pt_in_rc(mx, my, &P.btn_full_prof), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(11.5f, s));
+}
+
+static void render_color_swatches(
+	struct fs_art_ctx *art,
+	const struct custom_boxes *C,
+	int selected_color,
+	float mx, float my)
+{
+	const struct fs_theme_palette *T = fs_art_get_theme(art);
+	int i;
+	for (i = 0; i < FS_HALO_COLOR_COUNT; i++)
 	{
-		float qy = L->cy + L->ch - floorf(52.0f * s);
-		float qw = (right_w - floorf(46.0f * s)) * 0.5f;
-		fs_art_button(art, right_x + floorf(18.0f * s), qy, qw, floorf(36.0f * s), "JUMP TO GAMES",
-			pt_in(mx, my, right_x + floorf(18.0f * s), qy, qw, floorf(36.0f * s)), 1, 245, 166, 35, lu_px(12.0f, s));
-		fs_art_button(art, right_x + floorf(28.0f * s) + qw, qy, qw, floorf(36.0f * s), "FULL PROFILE [F1]",
-			pt_in(mx, my, right_x + floorf(28.0f * s) + qw, qy, qw, floorf(36.0f * s)), 0, 56, 189, 248, lu_px(12.0f, s));
+		unsigned char cr, cg, cb;
+		int sel = (i == selected_color);
+		int hov = pt_in_rc(mx, my, &C->swatch[i]);
+		fs_cosmetics_color_rgb(i, &cr, &cg, &cb);
+		fs_art_draw_rounded_box(art, C->swatch[i].x, C->swatch[i].y, C->swatch[i].w, C->swatch[i].h, 4.0f, cr, cg, cb, 255);
+		fs_art_draw_rounded_outline(art, C->swatch[i].x, C->swatch[i].y, C->swatch[i].w, C->swatch[i].h, 4.0f,
+			sel ? 255 : (hov ? T->sec_r : T->border_r),
+			sel ? 255 : (hov ? T->sec_g : T->border_g),
+			sel ? 255 : (hov ? T->sec_b : T->border_b),
+			sel ? 255 : 190);
+	}
+}
+
+static void render_customize_blade(
+	struct fs_art_ctx *art,
+	struct fs_cosmetics_ctx *cos_ctx,
+	const struct fs_live_ui_state *ui,
+	const struct fs_faberlive_state *live,
+	const struct blade_layout *L,
+	float mx, float my)
+{
+	const struct fs_theme_palette *T = fs_art_get_theme(art);
+	struct custom_boxes C;
+	float s = L->s;
+	const struct fs_faberce_cosmetics *c = &live->cosmetics;
+	static const char *const k_tabs[3] = { "1. EMBLEM STUDIO", "2. NAMEPLATES (84)", "3. ARMOR & CLAN" };
+	char line[256];
+	int i;
+
+	compute_custom_boxes(L, &C);
+
+	for (i = 0; i < 3; i++)
+	{
+		fs_art_pill_button(art, C.subtab[i].x, C.subtab[i].y, C.subtab[i].w, C.subtab[i].h,
+			k_tabs[i], pt_in_rc(mx, my, &C.subtab[i]), ui->custom_subtab == i, 245, 166, 35, lu_px(11.0f, s));
+	}
+	fs_art_button(art, C.btn_save.x, C.btn_save.y, C.btn_save.w, C.btn_save.h,
+		c->dirty_local ? "SAVE TO FABERCE* & SYNC" : "SAVED TO FABERCE",
+		pt_in_rc(mx, my, &C.btn_save), c->dirty_local,
+		c->dirty_local ? 34 : 56, c->dirty_local ? 197 : 189, c->dirty_local ? 94 : 248, lu_px(11.0f, s));
+
+	/* Left Live Player Preview + Active Controls */
+	fs_art_draw_glass_panel(art, L->cx, C.body_y, C.left_w, C.body_h, 12.0f * s,
+		T->panel_r, T->panel_g, T->panel_b, 238, T->border_r, T->border_g, T->border_b, 195, 0);
+	{
+		float px = L->cx + floorf(12.0f * s), py = C.body_y + floorf(12.0f * s), pw = C.left_w - floorf(24.0f * s);
+		float ph = floorf(72.0f * s);
+		float ems = floorf(56.0f * s);
+		char disp_tag[64];
+
+		fs_art_draw_glass_panel(art, px, py, pw, ph, 10.0f * s, T->surf_r, T->surf_g, T->surf_b, 245, 245, 166, 35, 200, 1);
+		if (cos_ctx)
+			fs_cosmetics_draw_nameplate(cos_ctx, c->nameplate, px + 2.0f, py + 2.0f, pw - 4.0f, ph - 4.0f, 235);
+		fs_art_fill_rect(art->renderer, px + 2.0f, py + 2.0f, pw - 4.0f, ph - 4.0f, 6, 10, 18, 95);
+		if (cos_ctx)
+		{
+			fs_cosmetics_draw_emblem(cos_ctx, c->fg, c->bg, c->secondary_layer,
+				c->primary_color, c->secondary_color, c->background_color,
+				px + 8.0f * s, py + (ph - ems) * 0.5f, ems, 255);
+		}
+		if (c->clan_tag[0])
+			snprintf(disp_tag, sizeof(disp_tag), "[%s] %s", c->clan_tag, live->gamertag);
+		else
+			snprintf(disp_tag, sizeof(disp_tag), "%s", live->gamertag);
+		fs_art_draw_text(art, FS_FONT_BOLD, disp_tag, px + ems + 18.0f * s, py + 14.0f * s, lu_px(17.0f, s), 255, 255, 255, 255, pw - ems - 26.0f * s);
+		fs_art_draw_text(art, FS_FONT_REGULAR, "FABERCE EXCLUSIVE  |  LIVE PREVIEW",
+			px + ems + 18.0f * s, py + 39.0f * s, lu_px(10.5f, s), 245, 166, 35, 255, pw - ems - 26.0f * s);
+
+		snprintf(line, sizeof(line), "%s  |  BG: %s", fs_cosmetics_fg_name(c->fg), fs_cosmetics_bg_name(c->bg));
+		fs_art_draw_text(art, FS_FONT_BOLD, line, px, py + ph + floorf(8.0f * s), lu_px(12.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, pw);
+		snprintf(line, sizeof(line), "NP: %s", fs_cosmetics_nameplate_name(c->nameplate));
+		fs_art_draw_text(art, FS_FONT_REGULAR, line, px, py + ph + floorf(26.0f * s), lu_px(11.5f, s), T->mut_r, T->mut_g, T->mut_b, 255, pw);
+
+		if (ui->custom_subtab == 0)
+		{
+			static const char *const k_cslot[3] = { "PRIMARY", "SECOND", "BG COL" };
+			int active_col = (ui->emblem_color_slot == 0) ? c->primary_color
+				: (ui->emblem_color_slot == 1 ? c->secondary_color : c->background_color);
+			for (i = 0; i < 3; i++)
+			{
+				fs_art_pill_button(art, C.em_slot_btn[i].x, C.em_slot_btn[i].y, C.em_slot_btn[i].w, C.em_slot_btn[i].h,
+					k_cslot[i], pt_in_rc(mx, my, &C.em_slot_btn[i]), ui->emblem_color_slot == i, T->pri_r, T->pri_g, T->pri_b, lu_px(10.0f, s));
+			}
+			render_color_swatches(art, &C, active_col, mx, my);
+
+			/* Background & Secondary Detail */
+			fs_art_button(art, C.bg_prev.x, C.bg_prev.y, C.bg_prev.w, C.bg_prev.h, "<",
+				pt_in_rc(mx, my, &C.bg_prev), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(13.0f, s));
+			snprintf(line, sizeof(line), "BG: %s (%d/%d)", fs_cosmetics_bg_name(c->bg), c->bg + 1, FS_EMBLEM_BG_COUNT);
+			fs_art_draw_glass_panel(art, C.bg_prev.x + C.bg_prev.w + 6.0f * s, C.bg_prev.y,
+				pw - (C.bg_prev.w + 6.0f * s) * 2.0f, C.bg_prev.h, 7.0f * s, T->surf_r, T->surf_g, T->surf_b, 240, T->border_r, T->border_g, T->border_b, 180, 0);
+			fs_art_draw_text(art, FS_FONT_BOLD, line, C.bg_prev.x + C.bg_prev.w + 14.0f * s, C.bg_prev.y + 6.0f * s,
+				lu_px(11.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, pw - (C.bg_prev.w + 12.0f * s) * 2.0f);
+			fs_art_button(art, C.bg_next.x, C.bg_next.y, C.bg_next.w, C.bg_next.h, ">",
+				pt_in_rc(mx, my, &C.bg_next), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(13.0f, s));
+
+			fs_art_pill_button(art, C.sec_tog.x, C.sec_tog.y, C.sec_tog.w, C.sec_tog.h,
+				c->secondary_layer ? "DETAIL LAYER: ON" : "DETAIL LAYER: OFF",
+				pt_in_rc(mx, my, &C.sec_tog), c->secondary_layer, 34, 197, 94, lu_px(11.0f, s));
+		}
+		else if (ui->custom_subtab == 1)
+		{
+			snprintf(line, sizeof(line), "HUD NAMEPLATE DISPLAY: %s", c->nameplate_enabled ? "ON" : "OFF");
+			fs_art_pill_button(art, C.np_disp_tog.x, C.np_disp_tog.y, C.np_disp_tog.w, C.np_disp_tog.h,
+				line, pt_in_rc(mx, my, &C.np_disp_tog), c->nameplate_enabled, 34, 197, 94, lu_px(11.0f, s));
+			snprintf(line, sizeof(line), "HUD CORNER: %s", fs_cosmetics_corner_name(c->nameplate_corner));
+			fs_art_pill_button(art, C.np_corner_btn.x, C.np_corner_btn.y, C.np_corner_btn.w, C.np_corner_btn.h,
+				line, pt_in_rc(mx, my, &C.np_corner_btn), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(11.0f, s));
+
+			fs_art_button(art, C.ctry_prev.x, C.ctry_prev.y, C.ctry_prev.w, C.ctry_prev.h, "<",
+				pt_in_rc(mx, my, &C.ctry_prev), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(13.0f, s));
+			snprintf(line, sizeof(line), "Flag: %s", fs_cosmetics_country_name(c->country_idx));
+			fs_art_draw_glass_panel(art, C.ctry_prev.x + C.ctry_prev.w + 6.0f * s, C.ctry_prev.y,
+				pw - (C.ctry_prev.w + 6.0f * s) * 2.0f, C.ctry_prev.h, 7.0f * s, T->surf_r, T->surf_g, T->surf_b, 240, T->border_r, T->border_g, T->border_b, 180, 0);
+			fs_art_draw_text(art, FS_FONT_BOLD, line, C.ctry_prev.x + C.ctry_prev.w + 14.0f * s, C.ctry_prev.y + 6.0f * s,
+				lu_px(11.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, pw - (C.ctry_prev.w + 12.0f * s) * 2.0f);
+			fs_art_button(art, C.ctry_next.x, C.ctry_next.y, C.ctry_next.w, C.ctry_next.h, ">",
+				pt_in_rc(mx, my, &C.ctry_next), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(13.0f, s));
+
+			fs_art_draw_text(art, FS_FONT_REGULAR,
+				"Changes apply ONLY to FaberCE (syncs on launch and via Live presence).",
+				px, C.body_y + C.body_h - floorf(30.0f * s), lu_px(11.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, pw);
+		}
+		else
+		{
+			int preset = (c->armor_species == 1) ? c->elite_preset : c->spartan_preset;
+			const char *pname = (c->armor_species == 1)
+				? fs_cosmetics_elite_preset_name(preset)
+				: fs_cosmetics_spartan_preset_name(preset);
+
+			fs_art_pill_button(art, C.sp_spartan.x, C.sp_spartan.y, C.sp_spartan.w, C.sp_spartan.h,
+				"SPARTAN-II", pt_in_rc(mx, my, &C.sp_spartan), c->armor_species == 0, 56, 189, 248, lu_px(11.0f, s));
+			fs_art_pill_button(art, C.sp_elite.x, C.sp_elite.y, C.sp_elite.w, C.sp_elite.h,
+				"SANGHEILI ELITE", pt_in_rc(mx, my, &C.sp_elite), c->armor_species == 1, 167, 139, 250, lu_px(11.0f, s));
+
+			fs_art_button(art, C.preset_prev.x, C.preset_prev.y, C.preset_prev.w, C.preset_prev.h, "<",
+				pt_in_rc(mx, my, &C.preset_prev), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(13.0f, s));
+			fs_art_draw_glass_panel(art, C.preset_prev.x + C.preset_prev.w + 6.0f * s, C.preset_prev.y,
+				pw - (C.preset_prev.w + 6.0f * s) * 2.0f, C.preset_prev.h, 7.0f * s, T->surf_r, T->surf_g, T->surf_b, 240, T->border_r, T->border_g, T->border_b, 180, 0);
+			fs_art_draw_text(art, FS_FONT_BOLD, pname, C.preset_prev.x + C.preset_prev.w + 14.0f * s, C.preset_prev.y + 6.0f * s,
+				lu_px(11.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, pw - (C.preset_prev.w + 12.0f * s) * 2.0f);
+			fs_art_button(art, C.preset_next.x, C.preset_next.y, C.preset_next.w, C.preset_next.h, ">",
+				pt_in_rc(mx, my, &C.preset_next), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(13.0f, s));
+
+			fs_art_draw_text(art, FS_FONT_BOLD, "CLAN TAG (MAX 4 CHARS, CLICK TO EDIT):",
+				px, C.clan_in.y - floorf(18.0f * s), lu_px(10.5f, s), T->sec_r, T->sec_g, T->sec_b, 255, pw);
+			fs_art_draw_glass_panel(art, C.clan_in.x, C.clan_in.y, C.clan_in.w, C.clan_in.h, 8.0f * s,
+				T->surf_r, T->surf_g, T->surf_b, 245,
+				ui->editing_clan ? 245 : T->border_r, ui->editing_clan ? 166 : T->border_g, ui->editing_clan ? 35 : T->border_b, 220, ui->editing_clan);
+			{
+				const char *show = ui->editing_clan
+					? (ui->clan_input[0] ? ui->clan_input : "Type 1-4 chars + Enter...")
+					: (c->clan_tag[0] ? c->clan_tag : "(None - click to set clan tag)");
+				fs_art_draw_text(art, FS_FONT_BOLD, show, C.clan_in.x + 12.0f * s, C.clan_in.y + 8.0f * s,
+					lu_px(12.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, C.clan_in.w - 24.0f * s);
+			}
+			fs_art_draw_text(art, FS_FONT_REGULAR,
+				"Xbox Elite models auto-extract inside FaberCE from stock donor maps.",
+				px, C.body_y + C.body_h - floorf(30.0f * s), lu_px(11.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, pw);
+		}
+	}
+
+	/* Right Panel */
+	fs_art_draw_glass_panel(art, C.right_x, C.body_y, C.right_w, C.body_h, 12.0f * s,
+		T->panel_r, T->panel_g, T->panel_b, 238, T->border_r, T->border_g, T->border_b, 195, 0);
+
+	if (ui->custom_subtab == 0)
+	{
+		static const char *const k_efilt[3] = { "ALL (164)", "HALO 3 (47)", "HALO 4 (117)" };
+		int ids[FS_EMBLEM_FG_COUNT], total, per_page = 32, pages, pg, cols = 8, rows = 4;
+		float gap = floorf(7.0f * s);
+		float cw = floorf((C.grid_w - gap * (float)(cols - 1)) / (float)cols);
+		float ch = floorf((C.grid_h - gap * (float)(rows - 1)) / (float)rows);
+
+		total = collect_emblem_ids(ui->emblem_filter, ids);
+		pages = (total + per_page - 1) / per_page;
+		pg = ui->emblem_page;
+		if (pg >= pages) pg = pages - 1;
+		if (pg < 0) pg = 0;
+
+		for (i = 0; i < 3; i++)
+		{
+			fs_art_pill_button(art, C.filt[i].x, C.filt[i].y, C.filt[i].w, C.filt[i].h, k_efilt[i],
+				pt_in_rc(mx, my, &C.filt[i]), ui->emblem_filter == i, T->pri_r, T->pri_g, T->pri_b, lu_px(10.0f, s));
+		}
+		fs_art_button(art, C.page_prev.x, C.page_prev.y, C.page_prev.w, C.page_prev.h, "< PREV",
+			pt_in_rc(mx, my, &C.page_prev), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(10.5f, s));
+		snprintf(line, sizeof(line), "%d / %d", pg + 1, pages);
+		fs_art_draw_text(art, FS_FONT_BOLD, line, C.page_prev.x + C.page_prev.w + 14.0f * s, C.page_prev.y + 5.0f * s,
+			lu_px(11.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, 56.0f * s);
+		fs_art_button(art, C.page_next.x, C.page_next.y, C.page_next.w, C.page_next.h, "NEXT >",
+			pt_in_rc(mx, my, &C.page_next), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(10.5f, s));
+
+		for (i = 0; i < per_page; i++)
+		{
+			int idx = pg * per_page + i;
+			int col = i % cols, row = i / cols;
+			float gx = C.grid_x + (float)col * (cw + gap);
+			float gy = C.grid_y + (float)row * (ch + gap);
+			int fg_id, sel, hov;
+			float isz;
+			if (idx >= total) break;
+			fg_id = ids[idx];
+			sel = (fg_id == c->fg);
+			hov = pt_in(mx, my, gx, gy, cw, ch);
+			fs_art_draw_glass_panel(art, gx, gy, cw, ch, 8.0f * s,
+				sel ? T->surf_r : T->chrome_r, sel ? T->surf_g : T->chrome_g, sel ? T->surf_b : T->chrome_b, sel ? 245 : 225,
+				sel ? 245 : (hov ? T->pri_r : T->border_r), sel ? 166 : (hov ? T->pri_g : T->border_g),
+				sel ? 35 : (hov ? T->pri_b : T->border_b), sel ? 255 : 165, sel);
+			isz = floorf((cw < ch - 18.0f * s ? cw : ch - 18.0f * s) - 8.0f * s);
+			if (isz > 56.0f * s) isz = 56.0f * s;
+			if (cos_ctx)
+			{
+				fs_cosmetics_draw_emblem(cos_ctx, fg_id, c->bg, c->secondary_layer,
+					c->primary_color, c->secondary_color, c->background_color,
+					gx + (cw - isz) * 0.5f, gy + 4.0f * s, isz, 255);
+			}
+			fs_art_draw_text(art, FS_FONT_REGULAR, fs_cosmetics_fg_name(fg_id),
+				gx + 4.0f * s, gy + ch - floorf(16.0f * s), lu_px(9.5f, s),
+				sel ? 245 : T->mut_r, sel ? 166 : T->mut_g, sel ? 35 : T->mut_b, 255, cw - 8.0f * s);
+		}
+	}
+	else if (ui->custom_subtab == 1)
+	{
+		static const char *const k_nfilt[4] = { "ALL (84)", "CORE (16)", "WEAPONS", "FLAGS/EV" };
+		int ids[FS_NAMEPLATE_COUNT], total, per_page = 12, pages, pg, cols = 3, rows = 4;
+		float gap = floorf(8.0f * s);
+		float cw = floorf((C.grid_w - gap * (float)(cols - 1)) / (float)cols);
+		float ch = floorf((C.grid_h - gap * (float)(rows - 1)) / (float)rows);
+
+		total = collect_np_ids(ui->np_filter, ids);
+		pages = (total + per_page - 1) / per_page;
+		pg = ui->np_page;
+		if (pg >= pages) pg = pages - 1;
+		if (pg < 0) pg = 0;
+
+		for (i = 0; i < 4; i++)
+		{
+			fs_art_pill_button(art, C.filt[i].x, C.filt[i].y, C.filt[i].w, C.filt[i].h, k_nfilt[i],
+				pt_in_rc(mx, my, &C.filt[i]), ui->np_filter == i, T->pri_r, T->pri_g, T->pri_b, lu_px(10.0f, s));
+		}
+		fs_art_button(art, C.page_prev.x, C.page_prev.y, C.page_prev.w, C.page_prev.h, "< PREV",
+			pt_in_rc(mx, my, &C.page_prev), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(10.5f, s));
+		snprintf(line, sizeof(line), "%d / %d", pg + 1, pages);
+		fs_art_draw_text(art, FS_FONT_BOLD, line, C.page_prev.x + C.page_prev.w + 14.0f * s, C.page_prev.y + 5.0f * s,
+			lu_px(11.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, 56.0f * s);
+		fs_art_button(art, C.page_next.x, C.page_next.y, C.page_next.w, C.page_next.h, "NEXT >",
+			pt_in_rc(mx, my, &C.page_next), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(10.5f, s));
+
+		for (i = 0; i < per_page; i++)
+		{
+			int idx = pg * per_page + i;
+			int col = i % cols, row = i / cols;
+			float gx = C.grid_x + (float)col * (cw + gap);
+			float gy = C.grid_y + (float)row * (ch + gap);
+			int np_id, sel, hov;
+			float bh;
+			if (idx >= total) break;
+			np_id = ids[idx];
+			sel = (np_id == c->nameplate);
+			hov = pt_in(mx, my, gx, gy, cw, ch);
+			fs_art_draw_glass_panel(art, gx, gy, cw, ch, 8.0f * s,
+				sel ? T->surf_r : T->chrome_r, sel ? T->surf_g : T->chrome_g, sel ? T->surf_b : T->chrome_b, 232,
+				sel ? 245 : (hov ? T->pri_r : T->border_r), sel ? 166 : (hov ? T->pri_g : T->border_g),
+				sel ? 35 : (hov ? T->pri_b : T->border_b), sel ? 255 : 175, sel);
+			bh = ch - floorf(24.0f * s);
+			if (cos_ctx)
+				fs_cosmetics_draw_nameplate(cos_ctx, np_id, gx + 4.0f * s, gy + 4.0f * s, cw - 8.0f * s, bh, 255);
+			fs_art_draw_text(art, FS_FONT_BOLD, fs_cosmetics_nameplate_name(np_id),
+				gx + 6.0f * s, gy + ch - floorf(18.0f * s), lu_px(10.0f, s),
+				sel ? 245 : T->txt_r, sel ? 166 : T->txt_g, sel ? 35 : T->txt_b, 255, cw - 12.0f * s);
+		}
+	}
+	else
+	{
+		int slot_n = (c->armor_species == 1) ? 4 : 8;
+		int max_p = (c->armor_species == 1) ? 2 : 4;
+		static const char *const k_aclbl[3] = { "ARMOR PRIMARY", "ARMOR SECOND", "VISOR / PLASMA" };
+		int acol = (ui->armor_color_slot == 0) ? c->armor_primary
+			: (ui->armor_color_slot == 1 ? c->armor_secondary : c->armor_visor);
+
+		fs_art_draw_text(art, FS_FONT_BOLD, "MODULAR ARMOR REGION PERMUTATIONS (CLICK TO CYCLE):",
+			C.grid_x, C.body_y + floorf(14.0f * s), lu_px(12.5f, s), T->sec_r, T->sec_g, T->sec_b, 255, C.grid_w);
+
+		for (i = 0; i < slot_n; i++)
+		{
+			const SDL_FRect *rc = &C.ar_slots[i];
+			int hov = pt_in_rc(mx, my, rc);
+			int perm = c->armor_regions[i] % max_p;
+			fs_art_draw_glass_panel(art, rc->x, rc->y, rc->w, rc->h, 8.0f * s,
+				hov ? T->surf_r : T->chrome_r, hov ? T->surf_g : T->chrome_g, hov ? T->surf_b : T->chrome_b, 232,
+				hov ? T->pri_r : T->border_r, hov ? T->pri_g : T->border_g, hov ? T->pri_b : T->border_b, 190, hov);
+			fs_art_draw_text(art, FS_FONT_BOLD, fs_cosmetics_armor_slot_name(c->armor_species, i),
+				rc->x + 12.0f * s, rc->y + 11.0f * s, lu_px(11.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, rc->w - 94.0f * s);
+			snprintf(line, sizeof(line), "PERM %d/%d", perm + 1, max_p);
+			fs_art_draw_text_right(art, FS_FONT_BOLD, line, rc->x + rc->w - 12.0f * s, rc->y + 11.0f * s,
+				lu_px(11.5f, s), 245, 166, 35, 255, 76.0f * s);
+		}
+
+		for (i = 0; i < 3; i++)
+		{
+			fs_art_pill_button(art, C.ar_col_btn[i].x, C.ar_col_btn[i].y, C.ar_col_btn[i].w, C.ar_col_btn[i].h,
+				k_aclbl[i], pt_in_rc(mx, my, &C.ar_col_btn[i]), ui->armor_color_slot == i, 245, 166, 35, lu_px(10.5f, s));
+		}
+
+		/* Right-aligned 9x2 swatch grid for Armor colors */
+		{
+			float sy = C.ar_col_btn[0].y + floorf(38.0f * s);
+			float sgap = floorf(6.0f * s);
+			float sw_cell = floorf((C.grid_w - sgap * 8.0f) / 9.0f);
+			float sh_cell = floorf(32.0f * s);
+			for (i = 0; i < FS_HALO_COLOR_COUNT; i++)
+			{
+				int col = i % 9, row = i / 9;
+				SDL_FRect sr = { C.grid_x + (float)col * (sw_cell + sgap), sy + (float)row * (sh_cell + sgap), sw_cell, sh_cell };
+				unsigned char cr, cg, cb;
+				int sel = (i == acol), hov = pt_in_rc(mx, my, &sr);
+				fs_cosmetics_color_rgb(i, &cr, &cg, &cb);
+				fs_art_draw_rounded_box(art, sr.x, sr.y, sr.w, sr.h, 5.0f, cr, cg, cb, 255);
+				fs_art_draw_rounded_outline(art, sr.x, sr.y, sr.w, sr.h, 5.0f,
+					sel ? 255 : (hov ? T->sec_r : T->border_r),
+					sel ? 255 : (hov ? T->sec_g : T->border_g),
+					sel ? 255 : (hov ? T->sec_b : T->border_b), sel ? 255 : 190);
+			}
+		}
 	}
 }
 
@@ -308,69 +1056,75 @@ static void render_friends_blade(
 	const struct blade_layout *L,
 	float mx, float my)
 {
+	const struct fs_theme_palette *T = fs_art_get_theme(art);
 	float s = L->s;
-	float add_h = floorf(44.0f * s);
-	float add_btn_w = floorf(138.0f * s);
+	float add_h = floorf(42.0f * s);
+	float add_btn_w = floorf(146.0f * s);
 	float req_h = (live->request_count > 0) ? floorf(56.0f * s) : 0.0f;
 	float top_off = add_h + (req_h > 0.0f ? req_h + floorf(10.0f * s) : 0.0f) + floorf(12.0f * s);
 	float half_w = floorf((L->cw - floorf(14.0f * s)) * 0.5f);
 	float col_y = L->cy + top_off;
 	float col_h = L->ch - top_off;
 	int i;
-	char hdr[96], line[160];
+	char hdr[96], line[180];
 
-	/* Add Friend Input Bar */
 	fs_art_draw_glass_panel(art, L->cx, L->cy, L->cw - add_btn_w - 10.0f * s, add_h, 10.0f * s,
-		15, 22, 36, 242, ui->friend_input_focus ? 34 : 52, ui->friend_input_focus ? 197 : 74, ui->friend_input_focus ? 94 : 108, 220, ui->friend_input_focus);
+		T->surf_r, T->surf_g, T->surf_b, 242,
+		ui->friend_input_focus ? 34 : T->border_r, ui->friend_input_focus ? 197 : T->border_g,
+		ui->friend_input_focus ? 94 : T->border_b, 220, ui->friend_input_focus);
 	fs_art_draw_text(art, FS_FONT_REGULAR,
 		ui->friend_input[0] ? ui->friend_input : "Click here & enter Friend Code (FBR-XXXX) or Gamertag to add friend...",
-		L->cx + floorf(14.0f * s), L->cy + floorf(13.0f * s), lu_px(13.0f, s),
-		ui->friend_input[0] ? 245 : 136, ui->friend_input[0] ? 249 : 154, ui->friend_input[0] ? 255 : 178, 255,
-		L->cw - add_btn_w - floorf(38.0f * s));
+		L->cx + floorf(14.0f * s), L->cy + floorf(12.0f * s), lu_px(13.0f, s),
+		ui->friend_input[0] ? T->txt_r : T->mut_r, ui->friend_input[0] ? T->txt_g : T->mut_g,
+		ui->friend_input[0] ? T->txt_b : T->mut_b, 255, L->cw - add_btn_w - floorf(38.0f * s));
 	fs_art_button(art, L->cx + L->cw - add_btn_w, L->cy, add_btn_w, add_h, "ADD FRIEND",
 		pt_in(mx, my, L->cx + L->cw - add_btn_w, L->cy, add_btn_w, add_h), 1, 34, 197, 94, lu_px(12.0f, s));
 
-	/* Incoming Requests Bar (if any) */
 	if (live->request_count > 0)
 	{
 		float ry = L->cy + add_h + floorf(10.0f * s);
 		const struct fs_friend_request *rq = &live->requests[0];
-		fs_art_draw_glass_panel(art, L->cx, ry, L->cw, req_h, 10.0f * s, 20, 32, 26, 236, 34, 197, 94, 210, 0);
+		fs_art_draw_glass_panel(art, L->cx, ry, L->cw, req_h, 10.0f * s, T->surf_r, T->surf_g, T->surf_b, 236, 34, 197, 94, 210, 0);
 		snprintf(line, sizeof(line), "FRIEND REQUEST (%d): %s  [%s]", live->request_count, rq->gamertag, rq->friend_code);
-		fs_art_draw_text(art, FS_FONT_BOLD, line, L->cx + 14.0f * s, ry + 18.0f * s, lu_px(13.0f, s), 232, 248, 238, 255, L->cw - 240.0f * s);
-		fs_art_button(art, L->cx + L->cw - 210.0f * s, ry + 11.0f * s, 96.0f * s, 32.0f * s, "ACCEPT",
-			pt_in(mx, my, L->cx + L->cw - 210.0f * s, ry + 11.0f * s, 96.0f * s, 32.0f * s), 1, 34, 197, 94, lu_px(11.0f, s));
-		fs_art_pill_button(art, L->cx + L->cw - 106.0f * s, ry + 11.0f * s, 92.0f * s, 32.0f * s, "DECLINE",
-			pt_in(mx, my, L->cx + L->cw - 106.0f * s, ry + 11.0f * s, 92.0f * s, 32.0f * s), 0, 239, 68, 68, lu_px(11.0f, s));
+		fs_art_draw_text(art, FS_FONT_BOLD, line, L->cx + 14.0f * s, ry + 18.0f * s, lu_px(13.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, L->cw - 246.0f * s);
+		fs_art_button(art, L->cx + L->cw - 216.0f * s, ry + 11.0f * s, 98.0f * s, 32.0f * s, "ACCEPT",
+			pt_in(mx, my, L->cx + L->cw - 216.0f * s, ry + 11.0f * s, 98.0f * s, 32.0f * s), 1, 34, 197, 94, lu_px(11.0f, s));
+		fs_art_pill_button(art, L->cx + L->cw - 110.0f * s, ry + 11.0f * s, 96.0f * s, 32.0f * s, "DECLINE",
+			pt_in(mx, my, L->cx + L->cw - 110.0f * s, ry + 11.0f * s, 96.0f * s, 32.0f * s), 0, 239, 68, 68, lu_px(11.0f, s));
 	}
 
 	/* Left: Friends List */
-	fs_art_draw_glass_panel(art, L->cx, col_y, half_w, col_h, 12.0f * s, 12, 18, 32, 236, 34, 197, 94, 165, 0);
+	fs_art_draw_glass_panel(art, L->cx, col_y, half_w, col_h, 12.0f * s,
+		T->panel_r, T->panel_g, T->panel_b, 236, 34, 197, 94, 165, 0);
 	snprintf(hdr, sizeof(hdr), "MY FRIENDS (%d)", live->friend_count);
 	fs_art_draw_text(art, FS_FONT_BOLD, hdr, L->cx + 16.0f * s, col_y + 12.0f * s, lu_px(14.0f, s), 34, 197, 94, 255, half_w - 32.0f * s);
 	if (live->friend_count == 0)
 	{
-		fs_art_draw_text(art, FS_FONT_REGULAR, "No friends linked yet. Share your code or add someone above!",
-			L->cx + 16.0f * s, col_y + 48.0f * s, lu_px(13.0f, s), 148, 163, 184, 255, half_w - 32.0f * s);
+		snprintf(line, sizeof(line), "Your Friend Code: %s  -  Share it or add a Spartan above.", live->friend_code);
+		draw_text_wrapped_2(art, FS_FONT_REGULAR, line, L->cx + 16.0f * s, col_y + 46.0f * s,
+			lu_px(13.0f, s), T->mut_r, T->mut_g, T->mut_b, half_w - 32.0f * s, floorf(20.0f * s), NULL);
 	}
 	else
 	{
 		int max_r = (int)((col_h - 48.0f * s) / (54.0f * s));
-		if (max_r > live->friend_count) max_r = live->friend_count;
-		for (i = 0; i < max_r; i++)
+		int start = ui->friends_scroll;
+		if (start > live->friend_count - max_r) start = live->friend_count - max_r;
+		if (start < 0) start = 0;
+		for (i = 0; i < max_r && (start + i) < live->friend_count; i++)
 		{
-			const struct fs_friend_entry *fe = &live->friends[i];
+			const struct fs_friend_entry *fe = &live->friends[start + i];
 			float ry = col_y + 42.0f * s + (float)i * (54.0f * s);
 			float rw = half_w - 28.0f * s;
-			fs_art_draw_glass_panel(art, L->cx + 14.0f * s, ry, rw, 46.0f * s, 8.0f * s, 16, 24, 40, 232,
-				fe->online ? 34 : 52, fe->online ? 197 : 68, fe->online ? 94 : 96, 170, 0);
+			fs_art_draw_glass_panel(art, L->cx + 14.0f * s, ry, rw, 46.0f * s, 8.0f * s,
+				T->surf_r, T->surf_g, T->surf_b, 232,
+				fe->online ? 34 : T->border_r, fe->online ? 197 : T->border_g, fe->online ? 94 : T->border_b, 170, 0);
 			fs_art_draw_text(art, FS_FONT_BOLD, fe->gamertag[0] ? fe->gamertag : fe->player_id,
-				L->cx + 26.0f * s, ry + 7.0f * s, lu_px(13.0f, s), 244, 248, 255, 255, rw - 110.0f * s);
+				L->cx + 26.0f * s, ry + 7.0f * s, lu_px(13.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, rw - 114.0f * s);
 			snprintf(line, sizeof(line), "[%s] %s", fe->active_game[0] ? fe->active_game : (fe->online ? "fabersuite" : "offline"), fe->activity);
 			fs_art_draw_text(art, FS_FONT_REGULAR, line,
-				L->cx + 26.0f * s, ry + 25.0f * s, lu_px(11.0f, s), 156, 174, 198, 255, rw - 110.0f * s);
-			fs_art_pill_button(art, L->cx + 14.0f * s + rw - 84.0f * s, ry + 10.0f * s, 74.0f * s, 26.0f * s, "CHAT",
-				pt_in(mx, my, L->cx + 14.0f * s + rw - 84.0f * s, ry + 10.0f * s, 74.0f * s, 26.0f * s), 0, 167, 139, 250, lu_px(11.0f, s));
+				L->cx + 26.0f * s, ry + 25.0f * s, lu_px(11.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, rw - 114.0f * s);
+			fs_art_pill_button(art, L->cx + 14.0f * s + rw - 88.0f * s, ry + 10.0f * s, 78.0f * s, 26.0f * s, "CHAT",
+				pt_in(mx, my, L->cx + 14.0f * s + rw - 88.0f * s, ry + 10.0f * s, 78.0f * s, 26.0f * s), 0, 167, 139, 250, lu_px(11.0f, s));
 		}
 	}
 
@@ -378,30 +1132,34 @@ static void render_friends_blade(
 	{
 		float rx = L->cx + half_w + floorf(14.0f * s);
 		int max_r = (int)((col_h - 48.0f * s) / (54.0f * s));
-		fs_art_draw_glass_panel(art, rx, col_y, half_w, col_h, 12.0f * s, 12, 18, 32, 236, 56, 189, 248, 165, 0);
+		fs_art_draw_glass_panel(art, rx, col_y, half_w, col_h, 12.0f * s,
+			T->panel_r, T->panel_g, T->panel_b, 236, T->pri_r, T->pri_g, T->pri_b, 165, 0);
 		snprintf(hdr, sizeof(hdr), "ONLINE SPARTANS (%d)", live->online_count);
-		fs_art_draw_text(art, FS_FONT_BOLD, hdr, rx + 16.0f * s, col_y + 12.0f * s, lu_px(14.0f, s), 56, 189, 248, 255, half_w - 32.0f * s);
+		fs_art_draw_text(art, FS_FONT_BOLD, hdr, rx + 16.0f * s, col_y + 12.0f * s, lu_px(14.0f, s), T->pri_r, T->pri_g, T->pri_b, 255, half_w - 32.0f * s);
 		if (live->online_player_count == 0)
 		{
 			snprintf(line, sizeof(line), "%s  [FABERSUITE]  %s", live->gamertag, live->game_detail);
-			fs_art_draw_text(art, FS_FONT_REGULAR, line, rx + 16.0f * s, col_y + 48.0f * s, lu_px(13.0f, s), 220, 232, 246, 255, half_w - 32.0f * s);
+			fs_art_draw_text(art, FS_FONT_REGULAR, line, rx + 16.0f * s, col_y + 46.0f * s, lu_px(13.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, half_w - 32.0f * s);
 		}
 		else
 		{
-			if (max_r > live->online_player_count) max_r = live->online_player_count;
-			for (i = 0; i < max_r; i++)
+			int start = ui->online_scroll;
+			if (start > live->online_player_count - max_r) start = live->online_player_count - max_r;
+			if (start < 0) start = 0;
+			for (i = 0; i < max_r && (start + i) < live->online_player_count; i++)
 			{
-				const struct fs_friend_entry *fe = &live->online_players[i];
+				const struct fs_friend_entry *fe = &live->online_players[start + i];
 				float ry = col_y + 42.0f * s + (float)i * (54.0f * s);
 				float rw = half_w - 28.0f * s;
-				fs_art_draw_glass_panel(art, rx + 14.0f * s, ry, rw, 46.0f * s, 8.0f * s, 16, 24, 40, 232, 56, 189, 248, 145, 0);
+				fs_art_draw_glass_panel(art, rx + 14.0f * s, ry, rw, 46.0f * s, 8.0f * s,
+					T->surf_r, T->surf_g, T->surf_b, 232, T->pri_r, T->pri_g, T->pri_b, 145, 0);
 				fs_art_draw_text(art, FS_FONT_BOLD, fe->gamertag[0] ? fe->gamertag : fe->player_id,
-					rx + 26.0f * s, ry + 7.0f * s, lu_px(13.0f, s), 244, 248, 255, 255, rw - 92.0f * s);
+					rx + 26.0f * s, ry + 7.0f * s, lu_px(13.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, rw - 114.0f * s);
 				snprintf(line, sizeof(line), "[%s] %s", fe->active_game[0] ? fe->active_game : "faberce", fe->activity);
 				fs_art_draw_text(art, FS_FONT_REGULAR, line,
-					rx + 26.0f * s, ry + 25.0f * s, lu_px(11.0f, s), 156, 174, 198, 255, rw - 92.0f * s);
-				fs_art_pill_button(art, rx + 14.0f * s + rw - 66.0f * s, ry + 10.0f * s, 56.0f * s, 26.0f * s, "+ ADD",
-					pt_in(mx, my, rx + 14.0f * s + rw - 66.0f * s, ry + 10.0f * s, 56.0f * s, 26.0f * s), 0, 34, 197, 94, lu_px(11.0f, s));
+					rx + 26.0f * s, ry + 25.0f * s, lu_px(11.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, rw - 114.0f * s);
+				fs_art_pill_button(art, rx + 14.0f * s + rw - 88.0f * s, ry + 10.0f * s, 78.0f * s, 26.0f * s, "+ ADD",
+					pt_in(mx, my, rx + 14.0f * s + rw - 88.0f * s, ry + 10.0f * s, 78.0f * s, 26.0f * s), 0, 34, 197, 94, lu_px(11.0f, s));
 			}
 		}
 	}
@@ -414,6 +1172,7 @@ static void render_games_blade(
 	const struct blade_layout *L,
 	float mx, float my)
 {
+	const struct fs_theme_palette *T = fs_art_get_theme(art);
 	float s = L->s;
 	float gap = floorf(12.0f * s);
 	float foot_h = floorf(34.0f * s);
@@ -437,21 +1196,22 @@ static void render_games_blade(
 			: (i == FS_ED_XBOX ? "Display Only (0 G)" : "1,000 G Scored");
 
 		fs_art_edition_accent(i, &ar, &ag, &ab);
-		fs_art_draw_glass_panel(art, gx, gy, cw, ch, 11.0f * s, 12, 18, 30, 240,
-			hov ? ar : 52, hov ? ag : 72, hov ? ab : 102, hov ? 235 : 185, hov);
+		fs_art_draw_glass_panel(art, gx, gy, cw, ch, 11.0f * s,
+			T->panel_r, T->panel_g, T->panel_b, 240,
+			hov ? ar : T->border_r, hov ? ag : T->border_g, hov ? ab : T->border_b, hov ? 235 : 185, hov);
 		if (art->card_art[i])
 			fs_art_draw_cover_texture(art, art->card_art[i], gx + 2.0f, gy + 2.0f, cw - 4.0f, ch * 0.52f, 9.0f * s, 255, 255, 255, 240);
-		fs_art_draw_vgrad(art, gx + 2.0f, gy + ch * 0.25f, cw - 4.0f, ch * 0.35f, 10, 15, 26, 20, 245);
+		fs_art_draw_vgrad(art, gx + 2.0f, gy + ch * 0.24f, cw - 4.0f, ch * 0.36f, T->panel_r, T->panel_g, T->panel_b, 20, 245);
 
-		fs_art_draw_pill(art, gx + 10.0f * s, gy + 10.0f * s, floorf(108.0f * s), floorf(20.0f * s),
-			r->status_label, 12, 18, 30, 232,
+		fs_art_draw_pill(art, gx + 10.0f * s, gy + 10.0f * s, floorf(120.0f * s), floorf(21.0f * s),
+			r->status_label, T->chrome_r, T->chrome_g, T->chrome_b, 232,
 			can_play ? 34 : 245, can_play ? 197 : 166, can_play ? 94 : 35, 210,
 			can_play ? 134 : 253, can_play ? 239 : 224, can_play ? 172 : 120, 1, lu_px(9.5f, s));
 
 		fs_art_draw_text(art, FS_FONT_BOLD, ed->title,
-			gx + 12.0f * s, gy + ch * 0.54f, lu_px(15.0f, s), 248, 251, 255, 255, cw - 24.0f * s);
+			gx + 12.0f * s, gy + ch * 0.53f, lu_px(14.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, cw - 24.0f * s);
 		fs_art_draw_text(art, FS_FONT_REGULAR, score_lbl,
-			gx + 12.0f * s, gy + ch * 0.54f + 22.0f * s, lu_px(11.0f, s), ar, ag, ab, 255, cw - 24.0f * s);
+			gx + 12.0f * s, gy + ch * 0.53f + 22.0f * s, lu_px(11.0f, s), ar, ag, ab, 255, cw - 24.0f * s);
 		fs_art_button(art, gx + 12.0f * s, gy + ch - floorf(38.0f * s), cw - 24.0f * s, floorf(28.0f * s),
 			can_play ? "PLAY NOW" : "CONTENT SETUP",
 			pt_in(mx, my, gx + 12.0f * s, gy + ch - floorf(38.0f * s), cw - 24.0f * s, floorf(28.0f * s)),
@@ -459,12 +1219,13 @@ static void render_games_blade(
 	}
 
 	snprintf(foot, sizeof(foot),
-		"GAME MAPS INVENTORY:   maps: %d   |   custom_maps: %d   |   mcc_maps: %d   |   yelo_maps: %d   |   spv3_maps: %d   |   stubbs_maps: %d",
+		"GAME MAPS:  maps:%d  |  custom_maps:%d  |  mcc_maps:%d  |  yelo_maps:%d  |  spv3_maps:%d  |  stubbs_maps:%d",
 		setup->xbox_maps_count, setup->custom_maps_count, setup->mcc_maps_count,
 		setup->yelo_maps_count, setup->spv3_maps_count, setup->stubbs_maps_count);
-	fs_art_draw_glass_panel(art, L->cx, L->cy + L->ch - foot_h, L->cw, foot_h, 9.0f * s, 12, 18, 32, 232, 56, 189, 248, 140, 0);
+	fs_art_draw_glass_panel(art, L->cx, L->cy + L->ch - foot_h, L->cw, foot_h, 9.0f * s,
+		T->panel_r, T->panel_g, T->panel_b, 232, T->pri_r, T->pri_g, T->pri_b, 145, 0);
 	fs_art_draw_text(art, FS_FONT_REGULAR, foot,
-		L->cx + 14.0f * s, L->cy + L->ch - foot_h + floorf(9.0f * s), lu_px(11.5f, s), 186, 202, 224, 255, L->cw - 28.0f * s);
+		L->cx + 14.0f * s, L->cy + L->ch - foot_h + floorf(9.0f * s), lu_px(11.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, L->cw - 28.0f * s);
 }
 
 static void render_stats_blade(
@@ -473,13 +1234,14 @@ static void render_stats_blade(
 	const struct blade_layout *L,
 	float mx, float my)
 {
+	const struct fs_theme_palette *T = fs_art_get_theme(art);
 	float s = L->s;
 	float gap = floorf(12.0f * s);
-	float cw = floorf((L->cw - gap * 2.0f) / 3.0f);
-	float kh = floorf(108.0f * s);
-	float mid_y = L->cy + kh * 2.0f + gap + floorf(14.0f * s);
 	float bot_h = floorf(42.0f * s);
-	float mid_h = L->ch - (kh * 2.0f + gap + floorf(14.0f * s)) - bot_h - floorf(12.0f * s);
+	float kh = floorf((L->ch - bot_h - floorf(26.0f * s)) * 0.28f);
+	float mid_y = L->cy + kh * 2.0f + gap + floorf(12.0f * s);
+	float mid_h = L->ch - (kh * 2.0f + gap + floorf(12.0f * s)) - bot_h - floorf(12.0f * s);
+	float cw = floorf((L->cw - gap * 2.0f) / 3.0f);
 	char vals[6][48], subs[6][64];
 	static const char *const k_labels[6] = {
 		"COMBINED GAMERSCORE", "CAREER PROGRESSION", "MATCHES & TIME",
@@ -516,20 +1278,24 @@ static void render_stats_blade(
 		int col = i % 3, row = i / 3;
 		float kx = L->cx + (float)col * (cw + gap);
 		float ky = L->cy + (float)row * (kh + gap);
-		fs_art_draw_glass_panel(art, kx, ky, cw, kh, 11.0f * s, 12, 18, 32, 238, kc[i][0], kc[i][1], kc[i][2], 175, 0);
+		fs_art_draw_glass_panel(art, kx, ky, cw, kh, 11.0f * s,
+			T->panel_r, T->panel_g, T->panel_b, 238, kc[i][0], kc[i][1], kc[i][2], 185, 0);
+		fs_art_draw_visor_bar(art, kx + 14.0f * s, ky + 4.0f * s, cw - 28.0f * s, 2.5f * s, kc[i][0], kc[i][1], kc[i][2], 180);
 		fs_art_draw_text(art, FS_FONT_BOLD, k_labels[i], kx + 16.0f * s, ky + 12.0f * s, lu_px(11.5f, s), kc[i][0], kc[i][1], kc[i][2], 255, cw - 32.0f * s);
-		fs_art_draw_text(art, FS_FONT_BOLD, vals[i], kx + 16.0f * s, ky + 36.0f * s, lu_px(24.0f, s), 248, 251, 255, 255, cw - 32.0f * s);
-		fs_art_draw_text(art, FS_FONT_REGULAR, subs[i], kx + 16.0f * s, ky + 74.0f * s, lu_px(12.0f, s), 162, 178, 202, 255, cw - 32.0f * s);
+		fs_art_draw_text(art, FS_FONT_BOLD, vals[i], kx + 16.0f * s, ky + 34.0f * s, lu_px(23.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, cw - 32.0f * s);
+		fs_art_draw_text(art, FS_FONT_REGULAR, subs[i], kx + 16.0f * s, ky + kh - floorf(26.0f * s), lu_px(12.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, cw - 32.0f * s);
 	}
 
-	fs_art_draw_glass_panel(art, L->cx, mid_y, L->cw, mid_h, 12.0f * s, 12, 18, 32, 236, 96, 165, 250, 170, 0);
+	fs_art_draw_glass_panel(art, L->cx, mid_y, L->cw, mid_h, 12.0f * s,
+		T->panel_r, T->panel_g, T->panel_b, 236, T->pri_r, T->pri_g, T->pri_b, 170, 0);
 	fs_art_draw_text(art, FS_FONT_BOLD, "PER-TITLE GAMERSCORE BREAKDOWN",
-		L->cx + 16.0f * s, mid_y + 12.0f * s, lu_px(13.0f, s), 96, 165, 250, 255, L->cw - 32.0f * s);
+		L->cx + 16.0f * s, mid_y + 12.0f * s, lu_px(13.0f, s), T->pri_r, T->pri_g, T->pri_b, 255, L->cw - 32.0f * s);
 	{
 		static const char *const k_gn[4] = { "FABERCE", "OPENFORGE", "HALO SPV3", "STUBBS" };
+		static const char *const k_net[4] = { "Forge & Firefight", "Map Studio Tags", "SPV3 Net v14", "Confluence v12" };
 		float bw = (L->cw - 32.0f * s - gap * 3.0f) / 4.0f;
-		float by = mid_y + 42.0f * s;
-		float bh = mid_h - 54.0f * s;
+		float by = mid_y + 40.0f * s;
+		float bh = mid_h - 52.0f * s;
 		for (i = 0; i < 4; i++)
 		{
 			float bx = L->cx + 16.0f * s + (float)i * (bw + gap);
@@ -538,21 +1304,24 @@ static void render_stats_blade(
 			if (pct < 0.0f) pct = 0.0f;
 			if (pct > 1.0f) pct = 1.0f;
 			snprintf(gtxt, sizeof(gtxt), "%d / 1,000 G", live->stats.games[i].gamerscore);
-			fs_art_draw_glass_panel(art, bx, by, bw, bh, 9.0f * s, 16, 24, 40, 232, 52, 72, 104, 185, 0);
-			fs_art_draw_text(art, FS_FONT_BOLD, k_gn[i], bx + 12.0f * s, by + 10.0f * s, lu_px(13.0f, s), 244, 248, 255, 255, bw - 24.0f * s);
-			fs_art_draw_text(art, FS_FONT_BOLD, gtxt, bx + 12.0f * s, by + 32.0f * s, lu_px(15.0f, s), 245, 166, 35, 255, bw - 24.0f * s);
-			fs_art_draw_rounded_box(art, bx + 12.0f * s, by + bh - 18.0f * s, bw - 24.0f * s, 8.0f * s, 4.0f * s, 22, 34, 54, 240);
+			fs_art_draw_glass_panel(art, bx, by, bw, bh, 9.0f * s,
+				T->surf_r, T->surf_g, T->surf_b, 232, T->border_r, T->border_g, T->border_b, 185, 0);
+			fs_art_draw_text(art, FS_FONT_BOLD, k_gn[i], bx + 12.0f * s, by + 10.0f * s, lu_px(13.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, bw - 24.0f * s);
+			fs_art_draw_text(art, FS_FONT_BOLD, gtxt, bx + 12.0f * s, by + 31.0f * s, lu_px(15.0f, s), 245, 166, 35, 255, bw - 24.0f * s);
+			if (bh > 84.0f * s)
+				fs_art_draw_text(art, FS_FONT_REGULAR, k_net[i], bx + 12.0f * s, by + 54.0f * s, lu_px(11.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, bw - 24.0f * s);
+			fs_art_draw_rounded_box(art, bx + 12.0f * s, by + bh - 16.0f * s, bw - 24.0f * s, 8.0f * s, 4.0f * s, T->chrome_r, T->chrome_g, T->chrome_b, 240);
 			if (live->stats.games[i].gamerscore > 0)
-				fs_art_draw_rounded_box(art, bx + 12.0f * s, by + bh - 18.0f * s, (bw - 24.0f * s) * pct, 8.0f * s, 4.0f * s, 56, 189, 248, 255);
+				fs_art_draw_visor_bar(art, bx + 12.0f * s, by + bh - 16.0f * s, (bw - 24.0f * s) * pct, 8.0f * s, T->pri_r, T->pri_g, T->pri_b, 255);
 		}
 	}
 
 	{
 		float ay = L->cy + L->ch - bot_h + floorf(4.0f * s);
-		fs_art_button(art, L->cx, ay, floorf(190.0f * s), floorf(36.0f * s), "REFRESH LIVE STATS",
-			pt_in(mx, my, L->cx, ay, floorf(190.0f * s), floorf(36.0f * s)), 1, 96, 165, 250, lu_px(12.0f, s));
-		fs_art_button(art, L->cx + floorf(202.0f * s), ay, floorf(240.0f * s), floorf(36.0f * s), "OPEN HALOSTATS.CC LEADERBOARD [F1]",
-			pt_in(mx, my, L->cx + floorf(202.0f * s), ay, floorf(240.0f * s), floorf(36.0f * s)), 0, 245, 166, 35, lu_px(11.5f, s));
+		fs_art_button(art, L->cx, ay, floorf(196.0f * s), floorf(36.0f * s), "REFRESH LIVE STATS",
+			pt_in(mx, my, L->cx, ay, floorf(196.0f * s), floorf(36.0f * s)), 1, T->pri_r, T->pri_g, T->pri_b, lu_px(12.0f, s));
+		fs_art_button(art, L->cx + floorf(208.0f * s), ay, floorf(276.0f * s), floorf(36.0f * s), "OPEN HALOSTATS.CC LEADERBOARD [F1]",
+			pt_in(mx, my, L->cx + floorf(208.0f * s), ay, floorf(276.0f * s), floorf(36.0f * s)), 0, 245, 166, 35, lu_px(11.5f, s));
 	}
 }
 
@@ -563,8 +1332,9 @@ static void render_chat_blade(
 	const struct blade_layout *L,
 	float mx, float my)
 {
+	const struct fs_theme_palette *T = fs_art_get_theme(art);
 	float s = L->s;
-	float room_h = floorf(32.0f * s);
+	float room_h = floorf(30.0f * s);
 	float left_w = floorf(L->cw * 0.71f);
 	float right_x = L->cx + left_w + floorf(14.0f * s);
 	float right_w = L->cw - left_w - floorf(14.0f * s);
@@ -572,58 +1342,63 @@ static void render_chat_blade(
 	float input_h = floorf(38.0f * s);
 	float log_h = L->ch - room_h - floorf(12.0f * s) - input_h - floorf(10.0f * s);
 	float input_y = chat_y + log_h + floorf(10.0f * s);
-	float send_w = floorf(104.0f * s);
-	float rw = floorf((L->cw - (float)(FS_ROOM_COUNT - 1) * floorf(6.0f * s)) / (float)FS_ROOM_COUNT);
+	float send_w = floorf(108.0f * s);
+	SDL_FRect room_rc[FS_ROOM_COUNT];
 	int i;
-	char hdr[96], line[260];
+	char hdr[112], line[260];
 
-	/* 9 Multi-Room Pill Tabs across top */
+	compute_chat_room_pills(L, room_rc);
 	for (i = 0; i < FS_ROOM_COUNT; i++)
 	{
 		const struct fs_chat_room_desc *rm = fs_faberlive_room_get(i);
-		float rx = L->cx + (float)i * (rw + floorf(6.0f * s));
-		fs_art_pill_button(art, rx, L->cy, rw, room_h, rm->label,
-			pt_in(mx, my, rx, L->cy, rw, room_h), i == live->selected_room, 167, 139, 250, lu_px(10.5f, s));
+		fs_art_pill_button(art, room_rc[i].x, room_rc[i].y, room_rc[i].w, room_rc[i].h, rm->short_label,
+			pt_in_rc(mx, my, &room_rc[i]), i == live->selected_room, 167, 139, 250, lu_px(11.0f, s));
 	}
 
 	/* Left: Room Chat Log */
-	fs_art_draw_glass_panel(art, L->cx, chat_y, left_w, log_h, 11.0f * s, 12, 18, 32, 238, 167, 139, 250, 175, 0);
+	fs_art_draw_glass_panel(art, L->cx, chat_y, left_w, log_h, 11.0f * s,
+		T->panel_r, T->panel_g, T->panel_b, 238, 167, 139, 250, 175, 0);
 	{
 		const struct fs_chat_room_desc *rm = fs_faberlive_room_get(live->selected_room);
-		float line_step = floorf(23.0f * s);
-		int max_rows = (int)((log_h - floorf(48.0f * s)) / line_step);
-		int start = (max_rows > 0 && live->message_count > max_rows) ? live->message_count - max_rows : 0;
-		float y_off = floorf(38.0f * s);
+		float line_step = floorf(21.0f * s);
+		float y_cur = chat_y + floorf(38.0f * s);
+		float y_lim = chat_y + log_h - floorf(14.0f * s);
+		int start = ui->chat_scroll;
 		snprintf(hdr, sizeof(hdr), "ROOM %s   |   %d online", rm->label, live->online_count);
 		fs_art_draw_text(art, FS_FONT_BOLD, hdr, L->cx + 16.0f * s, chat_y + 12.0f * s, lu_px(13.0f, s), 167, 139, 250, 255, left_w - 32.0f * s);
 		if (live->message_count == 0)
 			fs_art_draw_text(art, FS_FONT_REGULAR, "No messages in this room yet. Type below and press Enter to send!",
-				L->cx + 16.0f * s, chat_y + 44.0f * s, lu_px(13.0f, s), 148, 163, 184, 255, left_w - 32.0f * s);
-		for (i = start; i < live->message_count; i++)
+				L->cx + 16.0f * s, chat_y + 44.0f * s, lu_px(13.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, left_w - 32.0f * s);
+		if (start < 0) start = 0;
+		for (i = start; i < live->message_count && y_cur + line_step <= y_lim; i++)
 		{
+			int used = 1;
 			snprintf(line, sizeof(line), "%s: %s", live->messages[i].sender_name, live->messages[i].body);
-			fs_art_draw_text(art, FS_FONT_REGULAR, line, L->cx + 16.0f * s, chat_y + y_off, lu_px(13.0f, s), 232, 238, 248, 255, left_w - 32.0f * s);
-			y_off += line_step;
+			draw_text_wrapped_2(art, FS_FONT_REGULAR, line, L->cx + 16.0f * s, y_cur, lu_px(13.0f, s),
+				T->txt_r, T->txt_g, T->txt_b, left_w - 32.0f * s, line_step, &used);
+			y_cur += (float)used * line_step + 3.0f * s;
 		}
 	}
 
 	/* Chat Input & SEND */
-	fs_art_draw_glass_panel(art, L->cx, input_y, left_w - send_w - 8.0f * s, input_h, 9.0f * s, 16, 24, 40, 246, 167, 139, 250, 195, 0);
+	fs_art_draw_glass_panel(art, L->cx, input_y, left_w - send_w - 8.0f * s, input_h, 9.0f * s,
+		T->surf_r, T->surf_g, T->surf_b, 246, 167, 139, 250, 195, 0);
 	fs_art_draw_text(art, FS_FONT_REGULAR,
 		ui->chat_input[0] ? ui->chat_input : "Type message into active room (Enter to send)...",
 		L->cx + 14.0f * s, input_y + 10.0f * s, lu_px(13.0f, s),
-		ui->chat_input[0] ? 245 : 132, ui->chat_input[0] ? 249 : 148, ui->chat_input[0] ? 255 : 172, 255,
-		left_w - send_w - 32.0f * s);
+		ui->chat_input[0] ? T->txt_r : T->mut_r, ui->chat_input[0] ? T->txt_g : T->mut_g,
+		ui->chat_input[0] ? T->txt_b : T->mut_b, 255, left_w - send_w - 32.0f * s);
 	fs_art_button(art, L->cx + left_w - send_w, input_y, send_w, input_h, "SEND",
 		pt_in(mx, my, L->cx + left_w - send_w, input_y, send_w, input_h), 1, 167, 139, 250, lu_px(12.0f, s));
 
-	/* Right: Room Online Roster */
-	fs_art_draw_glass_panel(art, right_x, chat_y, right_w, L->ch - room_h - floorf(12.0f * s), 11.0f * s, 12, 18, 32, 236, 56, 189, 248, 160, 0);
-	fs_art_draw_text(art, FS_FONT_BOLD, "SPARTANS IN CHANNEL", right_x + 14.0f * s, chat_y + 12.0f * s, lu_px(13.0f, s), 56, 189, 248, 255, right_w - 28.0f * s);
+	/* Right: Channel Roster */
+	fs_art_draw_glass_panel(art, right_x, chat_y, right_w, L->ch - room_h - floorf(12.0f * s), 11.0f * s,
+		T->panel_r, T->panel_g, T->panel_b, 236, T->pri_r, T->pri_g, T->pri_b, 160, 0);
+	fs_art_draw_text(art, FS_FONT_BOLD, "SPARTANS IN CHANNEL", right_x + 14.0f * s, chat_y + 12.0f * s, lu_px(13.0f, s), T->pri_r, T->pri_g, T->pri_b, 255, right_w - 28.0f * s);
 	if (live->online_player_count == 0)
 	{
 		snprintf(line, sizeof(line), "%s  [FABERSUITE]", live->gamertag);
-		fs_art_draw_text(art, FS_FONT_REGULAR, line, right_x + 14.0f * s, chat_y + 42.0f * s, lu_px(12.0f, s), 220, 232, 246, 255, right_w - 28.0f * s);
+		fs_art_draw_text(art, FS_FONT_REGULAR, line, right_x + 14.0f * s, chat_y + 42.0f * s, lu_px(12.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, right_w - 28.0f * s);
 	}
 	else
 	{
@@ -633,13 +1408,15 @@ static void render_chat_blade(
 			const struct fs_friend_entry *fe = &live->online_players[i];
 			snprintf(line, sizeof(line), "[%s] %s", fe->active_game[0] ? fe->active_game : "faberce", fe->gamertag);
 			fs_art_draw_text(art, FS_FONT_REGULAR, line,
-				right_x + 14.0f * s, chat_y + 42.0f * s + (float)i * floorf(24.0f * s), lu_px(12.0f, s), 224, 234, 248, 255, right_w - 28.0f * s);
+				right_x + 14.0f * s, chat_y + 42.0f * s + (float)i * floorf(24.0f * s), lu_px(12.0f, s),
+				T->txt_r, T->txt_g, T->txt_b, 255, right_w - 28.0f * s);
 		}
 	}
 }
 
 void fs_live_ui_render(
 	struct fs_art_ctx *art,
+	struct fs_cosmetics_ctx *cos_ctx,
 	const struct fs_live_ui_state *ui,
 	const struct fs_faberlive_state *live,
 	const struct fs_config *cfg,
@@ -658,7 +1435,7 @@ void fs_live_ui_render(
 	compute_blade_layout(x, y, w, h, ui->active_blade, &L);
 	act = &k_blades[ui->active_blade];
 
-	/* 1. Render Stacked Side Blades (classic Xbox 360 layered side tabs) */
+	/* 1. Stacked Xbox 360 Side Spines */
 	for (i = 0; i < FS_LIVE_BLADE_COUNT; i++)
 	{
 		const SDL_FRect *rc = &L.spine[i];
@@ -666,18 +1443,18 @@ void fs_live_ui_render(
 		int hov;
 		char num_str[4];
 		if (i == ui->active_blade) continue;
-		hov = pt_in(mx, my, rc->x, rc->y, rc->w, rc->h);
-		fs_art_draw_glass_panel(art, rc->x, rc->y, rc->w, rc->h, 12.0f * L.s,
+		hov = pt_in_rc(mx, my, rc);
+		fs_art_draw_glass_panel(art, rc->x, rc->y, rc->w, rc->h, 11.0f * L.s,
 			T->chrome_r, T->chrome_g, T->chrome_b, hov ? 244 : 228,
-			bd->r, bd->g, bd->b, hov ? 235 : 160, hov);
-		fs_art_draw_rounded_box(art, rc->x + floorf(4.0f * L.s), rc->y + floorf(14.0f * L.s),
-			floorf(4.0f * L.s), rc->h - floorf(28.0f * L.s), 2.0f * L.s, bd->r, bd->g, bd->b, 230);
+			bd->r, bd->g, bd->b, hov ? 235 : 165, hov);
+		fs_art_draw_rounded_box(art, rc->x + floorf(3.0f * L.s), rc->y + floorf(12.0f * L.s),
+			floorf(3.0f * L.s), rc->h - floorf(24.0f * L.s), 1.5f * L.s, bd->r, bd->g, bd->b, 230);
 		snprintf(num_str, sizeof(num_str), "%d", i + 1);
 		fs_art_draw_text(art, FS_FONT_HALO, num_str,
-			rc->x + floorf(19.0f * L.s), rc->y + floorf(18.0f * L.s), lu_px(15.0f, L.s), bd->r, bd->g, bd->b, 255, rc->w - 16.0f * L.s);
+			rc->x + floorf(14.0f * L.s), rc->y + floorf(16.0f * L.s), lu_px(19.0f, L.s), bd->r, bd->g, bd->b, 255, rc->w - 10.0f * L.s);
 		fs_art_draw_text(art, FS_FONT_BOLD, bd->tag3,
-			rc->x + floorf(12.0f * L.s), rc->y + rc->h * 0.5f - floorf(8.0f * L.s), lu_px(13.0f, L.s),
-			hov ? 255 : T->txt_r, hov ? 255 : T->txt_g, hov ? 255 : T->txt_b, 255, rc->w - 12.0f * L.s);
+			rc->x + floorf(8.0f * L.s), rc->y + rc->h * 0.5f - floorf(8.0f * L.s), lu_px(11.5f, L.s),
+			hov ? 255 : T->txt_r, hov ? 255 : T->txt_g, hov ? 255 : T->txt_b, 255, rc->w - 10.0f * L.s);
 	}
 
 	/* 2. Active Central Blade Frame */
@@ -690,42 +1467,45 @@ void fs_live_ui_render(
 	/* Active Blade Header */
 	{
 		char title[96];
-		int title_px = lu_px(16.0f, L.s);
+		int title_px = lu_px(21.0f, L.s);
 		float title_w, sub_x, sub_max;
 		snprintf(title, sizeof(title), "FABERLIVE // %s", act->name);
 		title_w = (float)fs_art_measure_text(art, FS_FONT_HALO, title_px, title);
-		if (title_w > L.active_w * 0.48f) title_w = L.active_w * 0.48f;
+		if (title_w > L.btn_sync.x - L.cx - floorf(14.0f * L.s))
+			title_w = L.btn_sync.x - L.cx - floorf(14.0f * L.s);
 		fs_art_draw_text(art, FS_FONT_HALO, title,
-			L.cx, L.active_y + floorf(14.0f * L.s), title_px, act->r, act->g, act->b, 255, title_w + floorf(8.0f * L.s));
-		sub_x = L.cx + floorf(title_w) + floorf(16.0f * L.s);
+			L.cx, L.active_y + floorf(12.0f * L.s), title_px, act->r, act->g, act->b, 255, title_w + floorf(8.0f * L.s));
+		sub_x = L.cx + floorf(title_w) + floorf(14.0f * L.s);
 		sub_max = L.btn_sync.x - floorf(14.0f * L.s) - sub_x;
-		if (sub_max > 40.0f * L.s)
+		if (sub_max >= 72.0f * L.s)
 		{
 			fs_art_draw_text(art, FS_FONT_REGULAR, act->sub,
-				sub_x, L.active_y + floorf(18.0f * L.s), lu_px(11.5f, L.s), T->mut_r, T->mut_g, T->mut_b, 255, sub_max);
+				sub_x, L.active_y + floorf(17.0f * L.s), lu_px(11.5f, L.s), T->mut_r, T->mut_g, T->mut_b, 255, sub_max);
 		}
 
 		fs_art_pill_button(art, L.btn_sync.x, L.btn_sync.y, L.btn_sync.w, L.btn_sync.h, "SYNC",
-			pt_in(mx, my, L.btn_sync.x, L.btn_sync.y, L.btn_sync.w, L.btn_sync.h), 0, act->r, act->g, act->b, lu_px(11.0f, L.s));
+			pt_in_rc(mx, my, &L.btn_sync), 0, act->r, act->g, act->b, lu_px(11.0f, L.s));
 		fs_art_pill_button(art, L.btn_guide.x, L.btn_guide.y, L.btn_guide.w, L.btn_guide.h, "WEB GUIDE [F1]",
-			pt_in(mx, my, L.btn_guide.x, L.btn_guide.y, L.btn_guide.w, L.btn_guide.h), 0, T->sec_r, T->sec_g, T->sec_b, lu_px(11.0f, L.s));
+			pt_in_rc(mx, my, &L.btn_guide), 0, T->sec_r, T->sec_g, T->sec_b, lu_px(11.0f, L.s));
 		fs_art_pill_button(art, L.btn_close.x, L.btn_close.y, L.btn_close.w, L.btn_close.h, "CLOSE [ESC]",
-			pt_in(mx, my, L.btn_close.x, L.btn_close.y, L.btn_close.w, L.btn_close.h), 0, 239, 68, 68, lu_px(11.0f, L.s));
+			pt_in_rc(mx, my, &L.btn_close), 0, 239, 68, 68, lu_px(11.0f, L.s));
 	}
 
-	/* 3. Horizontal Blade Switcher Tabs */
+	/* 3. Horizontal Blade Switcher Tabs + Visor Bar */
 	for (i = 0; i < FS_LIVE_BLADE_COUNT; i++)
 	{
 		const struct blade_desc *bd = &k_blades[i];
 		const SDL_FRect *tr = &L.top_tab[i];
 		fs_art_pill_button(art, tr->x, tr->y, tr->w, tr->h, bd->name,
-			pt_in(mx, my, tr->x, tr->y, tr->w, tr->h), i == ui->active_blade, bd->r, bd->g, bd->b, lu_px(12.0f, L.s));
+			pt_in_rc(mx, my, tr), i == ui->active_blade, bd->r, bd->g, bd->b, lu_px(11.5f, L.s));
 	}
-	fs_art_fill_rect(art->renderer, L.cx, L.active_y + L.top_h - 1.0f, L.cw, 1.5f, act->r, act->g, act->b, 145);
+	fs_art_draw_visor_bar(art, L.cx, L.active_y + L.top_h - 3.0f * L.s, L.cw, 2.5f * L.s, act->r, act->g, act->b, 175);
 
-	/* 4. Blade Body */
+	/* 4. Active Blade Body */
 	if (ui->active_blade == FS_LIVE_BLADE_PROFILE)
-		render_profile_blade(art, ui, live, &L, mx, my);
+		render_profile_blade(art, cos_ctx, ui, live, &L, mx, my);
+	else if (ui->active_blade == FS_LIVE_BLADE_CUSTOMIZE)
+		render_customize_blade(art, cos_ctx, ui, live, &L, mx, my);
 	else if (ui->active_blade == FS_LIVE_BLADE_FRIENDS)
 		render_friends_blade(art, ui, live, &L, mx, my);
 	else if (ui->active_blade == FS_LIVE_BLADE_GAMES)
@@ -757,26 +1537,26 @@ int fs_live_ui_handle_click(
 
 	compute_blade_layout(x, y, w, h, ui->active_blade, &L);
 
-	if (pt_in(mx, my, L.btn_close.x, L.btn_close.y, L.btn_close.w, L.btn_close.h))
+	if (pt_in_rc(mx, my, &L.btn_close))
 		return FS_LIVE_ACT_CLOSE;
-	if (pt_in(mx, my, L.btn_guide.x, L.btn_guide.y, L.btn_guide.w, L.btn_guide.h))
+	if (pt_in_rc(mx, my, &L.btn_guide))
 		return FS_LIVE_ACT_OPEN_GUIDE;
-	if (pt_in(mx, my, L.btn_sync.x, L.btn_sync.y, L.btn_sync.w, L.btn_sync.h))
+	if (pt_in_rc(mx, my, &L.btn_sync))
 	{
 		fs_faberlive_poll_async(live);
 		fs_faberlive_refresh_stats_async(live);
-		if (out_toast) snprintf(out_toast, toast_sz, "Syncing FaberLive profile & roster...");
+		if (out_toast) snprintf(out_toast, toast_sz, "Syncing FaberLive profile, roster & stats...");
 		return FS_LIVE_ACT_TOAST;
 	}
 
-	/* Top blade tabs OR stacked side blades */
 	for (i = 0; i < FS_LIVE_BLADE_COUNT; i++)
 	{
-		if (pt_in(mx, my, L.top_tab[i].x, L.top_tab[i].y, L.top_tab[i].w, L.top_tab[i].h) ||
-			(i != ui->active_blade && pt_in(mx, my, L.spine[i].x, L.spine[i].y, L.spine[i].w, L.spine[i].h)))
+		if (pt_in_rc(mx, my, &L.top_tab[i]) || (i != ui->active_blade && pt_in_rc(mx, my, &L.spine[i])))
 		{
 			ui->active_blade = i;
 			ui->editing_tag = 0;
+			ui->editing_clan = 0;
+			ui->auth_focus = 0;
 			ui->friend_input_focus = 0;
 			return FS_LIVE_ACT_NONE;
 		}
@@ -784,19 +1564,12 @@ int fs_live_ui_handle_click(
 
 	if (ui->active_blade == FS_LIVE_BLADE_PROFILE)
 	{
-		float s = L.s;
-		float left_w = floorf(L.cw * 0.55f);
-		float right_x = L.cx + left_w + floorf(16.0f * s);
-		float right_w = L.cw - left_w - floorf(16.0f * s);
-		float em_sz = floorf(92.0f * s), em_x = L.cx + floorf(18.0f * s), em_y = L.cy + floorf(18.0f * s);
-		float info_x = em_x + em_sz + floorf(18.0f * s), info_w = left_w - em_sz - floorf(54.0f * s);
-		float bar_y = em_y + em_sz + floorf(22.0f * s);
-		float pw = floorf(84.0f * s), py = em_y + 66.0f * s;
-		float qy = L.cy + L.ch - floorf(52.0f * s), qw = (right_w - floorf(46.0f * s)) * 0.5f;
+		struct profile_boxes P;
+		compute_profile_boxes(&L, &P);
 
 		if (ui->editing_tag)
 		{
-			if (pt_in(mx, my, info_x + info_w - 78.0f * s, em_y, 78.0f * s, 34.0f * s))
+			if (pt_in(mx, my, P.btn_edit_tag.x, P.btn_edit_tag.y, P.btn_edit_tag.w, 32.0f * L.s))
 			{
 				ui->editing_tag = 0;
 				if (ui->tag_input[0])
@@ -808,9 +1581,10 @@ int fs_live_ui_handle_click(
 				return FS_LIVE_ACT_NONE;
 			}
 		}
-		else if (pt_in(mx, my, info_x + info_w - 84.0f * s, em_y + 2.0f * s, 84.0f * s, 26.0f * s))
+		else if (pt_in_rc(mx, my, &P.btn_edit_tag))
 		{
 			ui->editing_tag = 1;
+			ui->auth_focus = 0;
 			snprintf(ui->tag_input, sizeof(ui->tag_input), "%s", live->gamertag);
 			ui->tag_cursor = (int)strlen(ui->tag_input);
 			return FS_LIVE_ACT_NONE;
@@ -818,36 +1592,272 @@ int fs_live_ui_handle_click(
 
 		for (i = 0; i < 3; i++)
 		{
-			if (pt_in(mx, my, info_x + (float)i * (pw + 8.0f * s), py, pw, 26.0f * s))
+			if (pt_in_rc(mx, my, &P.pres_btn[i]))
 			{
 				fs_faberlive_set_status_mode(live, i);
 				return FS_LIVE_ACT_NONE;
 			}
 		}
-		if (pt_in(mx, my, em_x, bar_y + 50.0f * s, 146.0f * s, 30.0f * s))
+		if (pt_in_rc(mx, my, &P.btn_copy_code))
 		{
 			SDL_SetClipboardText(live->friend_code);
 			if (out_toast) snprintf(out_toast, toast_sz, "Copied Friend Code: %s", live->friend_code);
 			return FS_LIVE_ACT_TOAST;
 		}
-		if (pt_in(mx, my, em_x + 156.0f * s, bar_y + 50.0f * s, 152.0f * s, 30.0f * s))
+		if (pt_in_rc(mx, my, &P.btn_copy_key))
 		{
 			SDL_SetClipboardText(live->ed25519_pubkey);
 			if (out_toast) snprintf(out_toast, toast_sz, "Copied Ed25519 public key.");
 			return FS_LIVE_ACT_TOAST;
 		}
-		if (pt_in(mx, my, right_x + floorf(18.0f * s), qy, qw, floorf(36.0f * s)))
+		if (pt_in_rc(mx, my, &P.btn_open_cust))
 		{
-			ui->active_blade = FS_LIVE_BLADE_GAMES;
+			ui->active_blade = FS_LIVE_BLADE_CUSTOMIZE;
 			return FS_LIVE_ACT_NONE;
 		}
-		if (pt_in(mx, my, right_x + floorf(28.0f * s) + qw, qy, qw, floorf(36.0f * s)))
-			return FS_LIVE_ACT_OPEN_GUIDE;
+		if (pt_in_rc(mx, my, &P.btn_restore_hw))
+		{
+			if (fs_faberlive_restore_pc_hardware_identity(live))
+			{
+				if (out_toast) snprintf(out_toast, toast_sz, "Restored PC Hardware Identity: %s", live->player_id);
+			}
+			else if (out_toast)
+			{
+				snprintf(out_toast, toast_sz, "Unable to read hardware SMBIOS/MachineGuid on this system.");
+			}
+			return FS_LIVE_ACT_TOAST;
+		}
+
+		if (live->account_signed_in && live->account_username[0])
+		{
+			if (pt_in_rc(mx, my, &P.btn_link_pc))
+			{
+				fs_faberlive_auth_link_this_pc(live);
+				if (out_toast) snprintf(out_toast, toast_sz, "Linking this PC (%s) to %s...", live->player_id, live->account_username);
+				return FS_LIVE_ACT_TOAST;
+			}
+			if (pt_in_rc(mx, my, &P.btn_sign_out))
+			{
+				fs_faberlive_auth_sign_out(live);
+				if (out_toast) snprintf(out_toast, toast_sz, "Signed out of HaloStats.cc.");
+				return FS_LIVE_ACT_TOAST;
+			}
+		}
+		else
+		{
+			if (pt_in_rc(mx, my, &P.tog_signin)) { ui->auth_register_mode = 0; return FS_LIVE_ACT_NONE; }
+			if (pt_in_rc(mx, my, &P.tog_create)) { ui->auth_register_mode = 1; return FS_LIVE_ACT_NONE; }
+			if (pt_in_rc(mx, my, &P.in_user)) { ui->auth_focus = 1; ui->editing_tag = 0; return FS_LIVE_ACT_NONE; }
+			if (pt_in_rc(mx, my, &P.in_pass)) { ui->auth_focus = 2; ui->editing_tag = 0; return FS_LIVE_ACT_NONE; }
+			if (ui->auth_register_mode && pt_in_rc(mx, my, &P.in_prof))
+			{
+				ui->auth_focus = 3; ui->editing_tag = 0; return FS_LIVE_ACT_NONE;
+			}
+			ui->auth_focus = 0;
+			if ((ui->auth_register_mode && pt_in_rc(mx, my, &P.btn_auth_submit)) ||
+				(!ui->auth_register_mode && pt_in(mx, my, L.cx + floorf(16.0f * L.s), P.in_prof.y, P.left_w - floorf(32.0f * L.s), P.btn_auth_submit.h)))
+			{
+				if (!ui->auth_user_input[0] || !ui->auth_pass_input[0])
+				{
+					if (out_toast) snprintf(out_toast, toast_sz, "Enter your HaloStats.cc Username and Password first.");
+					return FS_LIVE_ACT_TOAST;
+				}
+				if (ui->auth_register_mode)
+					fs_faberlive_auth_register(live, ui->auth_user_input, ui->auth_prof_input, ui->auth_pass_input);
+				else
+					fs_faberlive_auth_login(live, ui->auth_user_input, ui->auth_pass_input);
+				memset(ui->auth_pass_input, 0, sizeof(ui->auth_pass_input));
+				ui->auth_pass_cursor = 0;
+				return FS_LIVE_ACT_NONE;
+			}
+		}
+
+		if (pt_in_rc(mx, my, &P.btn_jump_games)) { ui->active_blade = FS_LIVE_BLADE_GAMES; return FS_LIVE_ACT_NONE; }
+		if (pt_in_rc(mx, my, &P.btn_full_prof)) return FS_LIVE_ACT_OPEN_GUIDE;
+	}
+	else if (ui->active_blade == FS_LIVE_BLADE_CUSTOMIZE)
+	{
+		struct custom_boxes C;
+		struct fs_faberce_cosmetics *c = &live->cosmetics;
+		float s = L.s;
+		compute_custom_boxes(&L, &C);
+
+		for (i = 0; i < 3; i++)
+		{
+			if (pt_in_rc(mx, my, &C.subtab[i]))
+			{
+				ui->custom_subtab = i;
+				ui->editing_clan = 0;
+				return FS_LIVE_ACT_NONE;
+			}
+		}
+		if (pt_in_rc(mx, my, &C.btn_save))
+		{
+			fs_faberlive_cosmetics_save(live);
+			if (out_toast) snprintf(out_toast, toast_sz, "Saved Emblem, Nameplate & Armor to FaberCE and synced Live.");
+			return FS_LIVE_ACT_TOAST;
+		}
+
+		if (ui->custom_subtab == 0)
+		{
+			int ids[FS_EMBLEM_FG_COUNT], total, per_page = 32, pages, pg, cols = 8, rows = 4;
+			float gap = floorf(7.0f * s);
+			float cw = floorf((C.grid_w - gap * (float)(cols - 1)) / (float)cols);
+			float ch = floorf((C.grid_h - gap * (float)(rows - 1)) / (float)rows);
+
+			for (i = 0; i < 3; i++)
+			{
+				if (pt_in_rc(mx, my, &C.em_slot_btn[i])) { ui->emblem_color_slot = i; return FS_LIVE_ACT_NONE; }
+			}
+			for (i = 0; i < FS_HALO_COLOR_COUNT; i++)
+			{
+				if (pt_in_rc(mx, my, &C.swatch[i]))
+				{
+					if (ui->emblem_color_slot == 0) c->primary_color = i;
+					else if (ui->emblem_color_slot == 1) c->secondary_color = i;
+					else c->background_color = i;
+					c->dirty_local = 1;
+					return FS_LIVE_ACT_NONE;
+				}
+			}
+			if (pt_in_rc(mx, my, &C.bg_prev)) { c->bg = (c->bg + FS_EMBLEM_BG_COUNT - 1) % FS_EMBLEM_BG_COUNT; c->dirty_local = 1; return FS_LIVE_ACT_NONE; }
+			if (pt_in_rc(mx, my, &C.bg_next)) { c->bg = (c->bg + 1) % FS_EMBLEM_BG_COUNT; c->dirty_local = 1; return FS_LIVE_ACT_NONE; }
+			if (pt_in_rc(mx, my, &C.sec_tog)) { c->secondary_layer = !c->secondary_layer; c->dirty_local = 1; return FS_LIVE_ACT_NONE; }
+
+			total = collect_emblem_ids(ui->emblem_filter, ids);
+			pages = (total + per_page - 1) / per_page;
+			pg = ui->emblem_page;
+			if (pg >= pages) pg = pages - 1;
+			if (pg < 0) pg = 0;
+
+			for (i = 0; i < 3; i++)
+			{
+				if (pt_in_rc(mx, my, &C.filt[i])) { ui->emblem_filter = i; ui->emblem_page = 0; return FS_LIVE_ACT_NONE; }
+			}
+			if (pt_in_rc(mx, my, &C.page_prev)) { ui->emblem_page = (pg > 0) ? (pg - 1) : (pages - 1); return FS_LIVE_ACT_NONE; }
+			if (pt_in_rc(mx, my, &C.page_next)) { ui->emblem_page = (pg + 1 < pages) ? (pg + 1) : 0; return FS_LIVE_ACT_NONE; }
+
+			for (i = 0; i < per_page; i++)
+			{
+				int idx = pg * per_page + i;
+				int col = i % cols, row = i / cols;
+				float gx = C.grid_x + (float)col * (cw + gap);
+				float gy = C.grid_y + (float)row * (ch + gap);
+				if (idx >= total) break;
+				if (pt_in(mx, my, gx, gy, cw, ch))
+				{
+					c->fg = ids[idx];
+					c->dirty_local = 1;
+					return FS_LIVE_ACT_NONE;
+				}
+			}
+		}
+		else if (ui->custom_subtab == 1)
+		{
+			int ids[FS_NAMEPLATE_COUNT], total, per_page = 12, pages, pg, cols = 3, rows = 4;
+			float gap = floorf(8.0f * s);
+			float cw = floorf((C.grid_w - gap * (float)(cols - 1)) / (float)cols);
+			float ch = floorf((C.grid_h - gap * (float)(rows - 1)) / (float)rows);
+
+			if (pt_in_rc(mx, my, &C.np_disp_tog)) { c->nameplate_enabled = !c->nameplate_enabled; c->dirty_local = 1; return FS_LIVE_ACT_NONE; }
+			if (pt_in_rc(mx, my, &C.np_corner_btn)) { c->nameplate_corner = (c->nameplate_corner + 1) % 4; c->dirty_local = 1; return FS_LIVE_ACT_NONE; }
+			if (pt_in_rc(mx, my, &C.ctry_prev)) { c->country_idx = (c->country_idx + FS_COUNTRY_COUNT - 1) % FS_COUNTRY_COUNT; c->dirty_local = 1; return FS_LIVE_ACT_NONE; }
+			if (pt_in_rc(mx, my, &C.ctry_next)) { c->country_idx = (c->country_idx + 1) % FS_COUNTRY_COUNT; c->dirty_local = 1; return FS_LIVE_ACT_NONE; }
+
+			total = collect_np_ids(ui->np_filter, ids);
+			pages = (total + per_page - 1) / per_page;
+			pg = ui->np_page;
+			if (pg >= pages) pg = pages - 1;
+			if (pg < 0) pg = 0;
+
+			for (i = 0; i < 4; i++)
+			{
+				if (pt_in_rc(mx, my, &C.filt[i])) { ui->np_filter = i; ui->np_page = 0; return FS_LIVE_ACT_NONE; }
+			}
+			if (pt_in_rc(mx, my, &C.page_prev)) { ui->np_page = (pg > 0) ? (pg - 1) : (pages - 1); return FS_LIVE_ACT_NONE; }
+			if (pt_in_rc(mx, my, &C.page_next)) { ui->np_page = (pg + 1 < pages) ? (pg + 1) : 0; return FS_LIVE_ACT_NONE; }
+
+			for (i = 0; i < per_page; i++)
+			{
+				int idx = pg * per_page + i;
+				int col = i % cols, row = i / cols;
+				float gx = C.grid_x + (float)col * (cw + gap);
+				float gy = C.grid_y + (float)row * (ch + gap);
+				if (idx >= total) break;
+				if (pt_in(mx, my, gx, gy, cw, ch))
+				{
+					c->nameplate = ids[idx];
+					c->dirty_local = 1;
+					return FS_LIVE_ACT_NONE;
+				}
+			}
+		}
+		else
+		{
+			int slot_n = (c->armor_species == 1) ? 4 : 8;
+			int max_p = (c->armor_species == 1) ? 2 : 4;
+			if (pt_in_rc(mx, my, &C.sp_spartan)) { fs_cosmetics_apply_spartan_preset(c, c->spartan_preset); c->dirty_local = 1; return FS_LIVE_ACT_NONE; }
+			if (pt_in_rc(mx, my, &C.sp_elite))   { fs_cosmetics_apply_elite_preset(c, c->elite_preset); c->dirty_local = 1; return FS_LIVE_ACT_NONE; }
+			if (pt_in_rc(mx, my, &C.preset_prev))
+			{
+				if (c->armor_species == 1) fs_cosmetics_apply_elite_preset(c, (c->elite_preset + 4) % 5);
+				else fs_cosmetics_apply_spartan_preset(c, (c->spartan_preset + 4) % 5);
+				c->dirty_local = 1;
+				return FS_LIVE_ACT_NONE;
+			}
+			if (pt_in_rc(mx, my, &C.preset_next))
+			{
+				if (c->armor_species == 1) fs_cosmetics_apply_elite_preset(c, (c->elite_preset + 1) % 5);
+				else fs_cosmetics_apply_spartan_preset(c, (c->spartan_preset + 1) % 5);
+				c->dirty_local = 1;
+				return FS_LIVE_ACT_NONE;
+			}
+			if (pt_in_rc(mx, my, &C.clan_in))
+			{
+				ui->editing_clan = 1;
+				snprintf(ui->clan_input, sizeof(ui->clan_input), "%s", c->clan_tag);
+				ui->clan_cursor = (int)strlen(ui->clan_input);
+				return FS_LIVE_ACT_NONE;
+			}
+			ui->editing_clan = 0;
+
+			for (i = 0; i < slot_n; i++)
+			{
+				if (pt_in_rc(mx, my, &C.ar_slots[i]))
+				{
+					c->armor_regions[i] = (c->armor_regions[i] + 1) % max_p;
+					c->dirty_local = 1;
+					return FS_LIVE_ACT_NONE;
+				}
+			}
+			for (i = 0; i < 3; i++)
+			{
+				if (pt_in_rc(mx, my, &C.ar_col_btn[i])) { ui->armor_color_slot = i; return FS_LIVE_ACT_NONE; }
+			}
+			{
+				float sy = C.ar_col_btn[0].y + floorf(38.0f * s);
+				float sgap = floorf(6.0f * s);
+				float sw_cell = floorf((C.grid_w - sgap * 8.0f) / 9.0f);
+				float sh_cell = floorf(32.0f * s);
+				for (i = 0; i < FS_HALO_COLOR_COUNT; i++)
+				{
+					int col = i % 9, row = i / 9;
+					if (pt_in(mx, my, C.grid_x + (float)col * (sw_cell + sgap), sy + (float)row * (sh_cell + sgap), sw_cell, sh_cell))
+					{
+						if (ui->armor_color_slot == 0) c->armor_primary = i;
+						else if (ui->armor_color_slot == 1) c->armor_secondary = i;
+						else c->armor_visor = i;
+						c->dirty_local = 1;
+						return FS_LIVE_ACT_NONE;
+					}
+				}
+			}
+		}
 	}
 	else if (ui->active_blade == FS_LIVE_BLADE_FRIENDS)
 	{
 		float s = L.s;
-		float add_h = floorf(44.0f * s), add_btn_w = floorf(138.0f * s);
+		float add_h = floorf(42.0f * s), add_btn_w = floorf(146.0f * s);
 		float req_h = (live->request_count > 0) ? floorf(56.0f * s) : 0.0f;
 		float top_off = add_h + (req_h > 0.0f ? req_h + floorf(10.0f * s) : 0.0f) + floorf(12.0f * s);
 		float half_w = floorf((L.cw - floorf(14.0f * s)) * 0.5f);
@@ -870,47 +1880,49 @@ int fs_live_ui_handle_click(
 		if (live->request_count > 0)
 		{
 			float ry = L.cy + add_h + floorf(10.0f * s);
-			if (pt_in(mx, my, L.cx + L.cw - 210.0f * s, ry + 11.0f * s, 96.0f * s, 32.0f * s))
+			if (pt_in(mx, my, L.cx + L.cw - 216.0f * s, ry + 11.0f * s, 98.0f * s, 32.0f * s))
 			{
 				fs_faberlive_friend_respond(live, live->requests[0].player_id, 1);
 				if (out_toast) snprintf(out_toast, toast_sz, "Accepted friend request from %s.", live->requests[0].gamertag);
 				return FS_LIVE_ACT_TOAST;
 			}
-			if (pt_in(mx, my, L.cx + L.cw - 106.0f * s, ry + 11.0f * s, 92.0f * s, 32.0f * s))
+			if (pt_in(mx, my, L.cx + L.cw - 110.0f * s, ry + 11.0f * s, 96.0f * s, 32.0f * s))
 			{
 				fs_faberlive_friend_respond(live, live->requests[0].player_id, 0);
 				if (out_toast) snprintf(out_toast, toast_sz, "Declined friend request.");
 				return FS_LIVE_ACT_TOAST;
 			}
 		}
-		/* Friend row CHAT button */
 		{
 			int max_r = (int)((col_h - 48.0f * s) / (54.0f * s));
-			if (max_r > live->friend_count) max_r = live->friend_count;
-			for (i = 0; i < max_r; i++)
+			int start = ui->friends_scroll;
+			if (start > live->friend_count - max_r) start = live->friend_count - max_r;
+			if (start < 0) start = 0;
+			for (i = 0; i < max_r && (start + i) < live->friend_count; i++)
 			{
 				float ry = col_y + 42.0f * s + (float)i * (54.0f * s);
 				float rw = half_w - 28.0f * s;
-				if (pt_in(mx, my, L.cx + 14.0f * s + rw - 84.0f * s, ry + 10.0f * s, 74.0f * s, 26.0f * s))
+				if (pt_in(mx, my, L.cx + 14.0f * s + rw - 88.0f * s, ry + 10.0f * s, 78.0f * s, 26.0f * s))
 				{
 					ui->active_blade = FS_LIVE_BLADE_CHAT;
 					return FS_LIVE_ACT_NONE;
 				}
 			}
 		}
-		/* Online Spartans + ADD button */
 		{
 			float rx = L.cx + half_w + floorf(14.0f * s);
 			int max_r = (int)((col_h - 48.0f * s) / (54.0f * s));
-			if (max_r > live->online_player_count) max_r = live->online_player_count;
-			for (i = 0; i < max_r; i++)
+			int start = ui->online_scroll;
+			if (start > live->online_player_count - max_r) start = live->online_player_count - max_r;
+			if (start < 0) start = 0;
+			for (i = 0; i < max_r && (start + i) < live->online_player_count; i++)
 			{
 				float ry = col_y + 42.0f * s + (float)i * (54.0f * s);
 				float rw = half_w - 28.0f * s;
-				if (pt_in(mx, my, rx + 14.0f * s + rw - 66.0f * s, ry + 10.0f * s, 56.0f * s, 26.0f * s))
+				if (pt_in(mx, my, rx + 14.0f * s + rw - 88.0f * s, ry + 10.0f * s, 78.0f * s, 26.0f * s))
 				{
-					fs_faberlive_friend_add(live, live->online_players[i].player_id);
-					if (out_toast) snprintf(out_toast, toast_sz, "Sent friend request to %s.", live->online_players[i].gamertag);
+					fs_faberlive_friend_add(live, live->online_players[start + i].player_id);
+					if (out_toast) snprintf(out_toast, toast_sz, "Sent friend request to %s.", live->online_players[start + i].gamertag);
 					return FS_LIVE_ACT_TOAST;
 				}
 			}
@@ -943,31 +1955,33 @@ int fs_live_ui_handle_click(
 	{
 		float s = L.s, bot_h = floorf(42.0f * s);
 		float ay = L.cy + L.ch - bot_h + floorf(4.0f * s);
-		if (pt_in(mx, my, L.cx, ay, floorf(190.0f * s), floorf(36.0f * s)))
+		if (pt_in(mx, my, L.cx, ay, floorf(196.0f * s), floorf(36.0f * s)))
 		{
 			fs_faberlive_refresh_stats_async(live);
 			if (out_toast) snprintf(out_toast, toast_sz, "Refreshing service record stats...");
 			return FS_LIVE_ACT_TOAST;
 		}
-		if (pt_in(mx, my, L.cx + floorf(202.0f * s), ay, floorf(240.0f * s), floorf(36.0f * s)))
+		if (pt_in(mx, my, L.cx + floorf(208.0f * s), ay, floorf(276.0f * s), floorf(36.0f * s)))
 			return FS_LIVE_ACT_OPEN_GUIDE;
 	}
 	else if (ui->active_blade == FS_LIVE_BLADE_CHAT)
 	{
-		float s = L.s, room_h = floorf(32.0f * s);
+		float s = L.s, room_h = floorf(30.0f * s);
 		float left_w = floorf(L.cw * 0.71f);
 		float chat_y = L.cy + room_h + floorf(12.0f * s);
 		float input_h = floorf(38.0f * s);
 		float log_h = L.ch - room_h - floorf(12.0f * s) - input_h - floorf(10.0f * s);
 		float input_y = chat_y + log_h + floorf(10.0f * s);
-		float send_w = floorf(104.0f * s);
-		float rw = floorf((L.cw - (float)(FS_ROOM_COUNT - 1) * floorf(6.0f * s)) / (float)FS_ROOM_COUNT);
+		float send_w = floorf(108.0f * s);
+		SDL_FRect room_rc[FS_ROOM_COUNT];
+
+		compute_chat_room_pills(&L, room_rc);
 		for (i = 0; i < FS_ROOM_COUNT; i++)
 		{
-			float rx = L.cx + (float)i * (rw + floorf(6.0f * s));
-			if (pt_in(mx, my, rx, L.cy, rw, room_h))
+			if (pt_in_rc(mx, my, &room_rc[i]))
 			{
 				live->selected_room = i;
+				ui->chat_scroll = 0;
 				fs_faberlive_poll_async(live);
 				return FS_LIVE_ACT_NONE;
 			}
@@ -987,54 +2001,150 @@ int fs_live_ui_handle_click(
 int fs_live_ui_text_active(const struct fs_live_ui_state *ui)
 {
 	if (!ui) return 0;
-	if (ui->active_blade == FS_LIVE_BLADE_PROFILE && ui->editing_tag) return 1;
+	if (ui->active_blade == FS_LIVE_BLADE_PROFILE && (ui->editing_tag || ui->auth_focus != 0)) return 1;
+	if (ui->active_blade == FS_LIVE_BLADE_CUSTOMIZE && ui->editing_clan) return 1;
 	if (ui->active_blade == FS_LIVE_BLADE_FRIENDS && ui->friend_input_focus) return 1;
 	if (ui->active_blade == FS_LIVE_BLADE_CHAT) return 1;
 	return 0;
 }
 
-void fs_live_ui_handle_text_input(struct fs_live_ui_state *ui, const char *text)
+static void append_chars(char *buf, int *cursor, int cap, const char *text, int alnum_upper_only)
 {
 	const char *t = text;
-	if (!ui || !t) return;
-	if (ui->active_blade == FS_LIVE_BLADE_PROFILE && ui->editing_tag)
+	while (*t && *cursor + 1 < cap)
 	{
-		while (*t && ui->tag_cursor + 1 < (int)sizeof(ui->tag_input))
-			ui->tag_input[ui->tag_cursor++] = *t++;
-		ui->tag_input[ui->tag_cursor] = '\0';
+		unsigned char ch = (unsigned char)*t++;
+		if (ch < 0x20 || ch >= 0x7F) continue;
+		if (alnum_upper_only)
+		{
+			if (!isalnum(ch)) continue;
+			ch = (unsigned char)toupper(ch);
+		}
+		buf[(*cursor)++] = (char)ch;
+	}
+	buf[*cursor] = '\0';
+}
+
+void fs_live_ui_handle_text_input(struct fs_live_ui_state *ui, const char *text)
+{
+	if (!ui || !text) return;
+	if (ui->active_blade == FS_LIVE_BLADE_PROFILE)
+	{
+		if (ui->editing_tag)
+			append_chars(ui->tag_input, &ui->tag_cursor, (int)sizeof(ui->tag_input), text, 0);
+		else if (ui->auth_focus == 1)
+			append_chars(ui->auth_user_input, &ui->auth_user_cursor, (int)sizeof(ui->auth_user_input), text, 0);
+		else if (ui->auth_focus == 2)
+			append_chars(ui->auth_pass_input, &ui->auth_pass_cursor, (int)sizeof(ui->auth_pass_input), text, 0);
+		else if (ui->auth_focus == 3)
+			append_chars(ui->auth_prof_input, &ui->auth_prof_cursor, (int)sizeof(ui->auth_prof_input), text, 0);
+	}
+	else if (ui->active_blade == FS_LIVE_BLADE_CUSTOMIZE && ui->editing_clan)
+	{
+		append_chars(ui->clan_input, &ui->clan_cursor, 5, text, 1);
 	}
 	else if (ui->active_blade == FS_LIVE_BLADE_FRIENDS && ui->friend_input_focus)
 	{
-		while (*t && ui->friend_cursor + 1 < (int)sizeof(ui->friend_input))
-			ui->friend_input[ui->friend_cursor++] = *t++;
-		ui->friend_input[ui->friend_cursor] = '\0';
+		append_chars(ui->friend_input, &ui->friend_cursor, (int)sizeof(ui->friend_input), text, 0);
 	}
 	else if (ui->active_blade == FS_LIVE_BLADE_CHAT)
 	{
-		while (*t && ui->chat_cursor + 1 < (int)sizeof(ui->chat_input))
-			ui->chat_input[ui->chat_cursor++] = *t++;
-		ui->chat_input[ui->chat_cursor] = '\0';
+		append_chars(ui->chat_input, &ui->chat_cursor, (int)sizeof(ui->chat_input), text, 0);
 	}
 }
 
 void fs_live_ui_handle_backspace(struct fs_live_ui_state *ui)
 {
 	if (!ui) return;
-	if (ui->active_blade == FS_LIVE_BLADE_PROFILE && ui->editing_tag && ui->tag_cursor > 0)
-		ui->tag_input[--ui->tag_cursor] = '\0';
+	if (ui->active_blade == FS_LIVE_BLADE_PROFILE)
+	{
+		if (ui->editing_tag && ui->tag_cursor > 0) ui->tag_input[--ui->tag_cursor] = '\0';
+		else if (ui->auth_focus == 1 && ui->auth_user_cursor > 0) ui->auth_user_input[--ui->auth_user_cursor] = '\0';
+		else if (ui->auth_focus == 2 && ui->auth_pass_cursor > 0) ui->auth_pass_input[--ui->auth_pass_cursor] = '\0';
+		else if (ui->auth_focus == 3 && ui->auth_prof_cursor > 0) ui->auth_prof_input[--ui->auth_prof_cursor] = '\0';
+	}
+	else if (ui->active_blade == FS_LIVE_BLADE_CUSTOMIZE && ui->editing_clan && ui->clan_cursor > 0)
+		ui->clan_input[--ui->clan_cursor] = '\0';
 	else if (ui->active_blade == FS_LIVE_BLADE_FRIENDS && ui->friend_input_focus && ui->friend_cursor > 0)
 		ui->friend_input[--ui->friend_cursor] = '\0';
 	else if (ui->active_blade == FS_LIVE_BLADE_CHAT && ui->chat_cursor > 0)
 		ui->chat_input[--ui->chat_cursor] = '\0';
 }
 
+void fs_live_ui_handle_tab(struct fs_live_ui_state *ui)
+{
+	if (!ui || ui->active_blade != FS_LIVE_BLADE_PROFILE || ui->auth_focus == 0) return;
+	if (ui->auth_register_mode)
+		ui->auth_focus = (ui->auth_focus % 3) + 1;
+	else
+		ui->auth_focus = (ui->auth_focus == 1) ? 2 : 1;
+}
+
+void fs_live_ui_handle_paste(struct fs_live_ui_state *ui, const char *clip)
+{
+	if (!ui || !clip || !clip[0]) return;
+	fs_live_ui_handle_text_input(ui, clip);
+}
+
+void fs_live_ui_handle_wheel(struct fs_live_ui_state *ui, int wheel_y)
+{
+	int d = (wheel_y > 0) ? -1 : (wheel_y < 0 ? 1 : 0);
+	if (!ui || d == 0) return;
+	if (ui->active_blade == FS_LIVE_BLADE_CUSTOMIZE)
+	{
+		if (ui->custom_subtab == 0)
+		{
+			ui->emblem_page += d;
+			if (ui->emblem_page < 0) ui->emblem_page = 0;
+			if (ui->emblem_page > 5) ui->emblem_page = 5;
+		}
+		else if (ui->custom_subtab == 1)
+		{
+			ui->np_page += d;
+			if (ui->np_page < 0) ui->np_page = 0;
+			if (ui->np_page > 6) ui->np_page = 6;
+		}
+	}
+	else if (ui->active_blade == FS_LIVE_BLADE_FRIENDS)
+	{
+		ui->friends_scroll += d;
+		if (ui->friends_scroll < 0) ui->friends_scroll = 0;
+	}
+	else if (ui->active_blade == FS_LIVE_BLADE_CHAT)
+	{
+		ui->chat_scroll += d;
+		if (ui->chat_scroll < 0) ui->chat_scroll = 0;
+	}
+}
+
 int fs_live_ui_handle_return(struct fs_live_ui_state *ui, struct fs_faberlive_state *live)
 {
 	if (!ui || !live) return 0;
-	if (ui->active_blade == FS_LIVE_BLADE_PROFILE && ui->editing_tag)
+	if (ui->active_blade == FS_LIVE_BLADE_PROFILE)
 	{
-		ui->editing_tag = 0;
-		if (ui->tag_input[0]) fs_faberlive_set_gamertag(live, ui->tag_input);
+		if (ui->editing_tag)
+		{
+			ui->editing_tag = 0;
+			if (ui->tag_input[0]) fs_faberlive_set_gamertag(live, ui->tag_input);
+			return 1;
+		}
+		if (ui->auth_focus != 0 && ui->auth_user_input[0] && ui->auth_pass_input[0])
+		{
+			if (ui->auth_register_mode)
+				fs_faberlive_auth_register(live, ui->auth_user_input, ui->auth_prof_input, ui->auth_pass_input);
+			else
+				fs_faberlive_auth_login(live, ui->auth_user_input, ui->auth_pass_input);
+			memset(ui->auth_pass_input, 0, sizeof(ui->auth_pass_input));
+			ui->auth_pass_cursor = 0;
+			ui->auth_focus = 0;
+			return 1;
+		}
+	}
+	if (ui->active_blade == FS_LIVE_BLADE_CUSTOMIZE && ui->editing_clan)
+	{
+		ui->editing_clan = 0;
+		snprintf(live->cosmetics.clan_tag, sizeof(live->cosmetics.clan_tag), "%s", ui->clan_input);
+		live->cosmetics.dirty_local = 1;
 		return 1;
 	}
 	if (ui->active_blade == FS_LIVE_BLADE_FRIENDS && ui->friend_input_focus && ui->friend_input[0])

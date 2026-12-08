@@ -3,6 +3,7 @@
 
 #include "fs_art.h"
 #include "fs_config.h"
+#include "fs_cosmetics.h"
 #include "fs_editions.h"
 #include "fs_faberlive.h"
 #include "fs_setup.h"
@@ -11,15 +12,16 @@
 extern "C" {
 #endif
 
-#define FS_LIVE_BLADE_COUNT 5
+#define FS_LIVE_BLADE_COUNT 6
 
 enum fs_live_blade
 {
-	FS_LIVE_BLADE_PROFILE = 0,
-	FS_LIVE_BLADE_FRIENDS = 1,
-	FS_LIVE_BLADE_GAMES   = 2,
-	FS_LIVE_BLADE_STATS   = 3,
-	FS_LIVE_BLADE_CHAT    = 4
+	FS_LIVE_BLADE_PROFILE   = 0,
+	FS_LIVE_BLADE_CUSTOMIZE = 1,
+	FS_LIVE_BLADE_FRIENDS   = 2,
+	FS_LIVE_BLADE_GAMES     = 3,
+	FS_LIVE_BLADE_STATS     = 4,
+	FS_LIVE_BLADE_CHAT      = 5
 };
 
 enum fs_live_ui_action
@@ -35,20 +37,48 @@ enum fs_live_ui_action
 struct fs_live_ui_state
 {
 	int active_blade;
+
+	/* FaberCE Cosmetics Studio state */
+	int custom_subtab;      /* 0=Emblem, 1=Nameplate, 2=Armor & Clan */
+	int emblem_filter;      /* 0=All, 1=Halo 3, 2=Halo 4 */
+	int emblem_page;
+	int emblem_color_slot;  /* 0=Primary, 1=Secondary, 2=Background */
+	int np_filter;          /* 0=All, 1=Core/Prestige, 2=Weapons, 3=Flags/Events */
+	int np_page;
+	int armor_color_slot;   /* 0=Primary, 1=Secondary, 2=Visor */
+	int editing_clan;
+	char clan_input[8];
+	int clan_cursor;
+
+	/* Profile Gamertag + HaloStats.cc Account Sign-In inputs */
 	int editing_tag;
 	char tag_input[40];
 	int tag_cursor;
+	int auth_focus;         /* 0=none, 1=user, 2=pass, 3=profile */
+	int auth_register_mode; /* 0=sign in, 1=create account */
+	char auth_user_input[40];
+	int auth_user_cursor;
+	char auth_pass_input[64];
+	int auth_pass_cursor;
+	char auth_prof_input[40];
+	int auth_prof_cursor;
+
+	/* Friends & Chat state */
 	int friend_input_focus;
 	char friend_input[64];
 	int friend_cursor;
+	int friends_scroll;
+	int online_scroll;
 	char chat_input[180];
 	int chat_cursor;
+	int chat_scroll;
 };
 
 void fs_live_ui_init(struct fs_live_ui_state *ui);
 
 void fs_live_ui_render(
 	struct fs_art_ctx *art,
+	struct fs_cosmetics_ctx *cos_ctx,
 	const struct fs_live_ui_state *ui,
 	const struct fs_faberlive_state *live,
 	const struct fs_config *cfg,
@@ -71,6 +101,9 @@ int fs_live_ui_handle_click(
 int fs_live_ui_text_active(const struct fs_live_ui_state *ui);
 void fs_live_ui_handle_text_input(struct fs_live_ui_state *ui, const char *text);
 void fs_live_ui_handle_backspace(struct fs_live_ui_state *ui);
+void fs_live_ui_handle_tab(struct fs_live_ui_state *ui);
+void fs_live_ui_handle_paste(struct fs_live_ui_state *ui, const char *clip);
+void fs_live_ui_handle_wheel(struct fs_live_ui_state *ui, int wheel_y);
 int fs_live_ui_handle_return(struct fs_live_ui_state *ui, struct fs_faberlive_state *live);
 
 #ifdef __cplusplus

@@ -1047,6 +1047,12 @@ def stage_windows_release_faber_data(target_dir: Path, root: Path = Path(".")) -
         for item in sorted(np_src.glob("np_*.fnp")):
             if item.is_file():
                 shutil.copy2(item, np_dst / item.name)
+    cos_dst = faber_data / "cosmetics"
+    cos_dst.mkdir(parents=True, exist_ok=True)
+    for atlas_name in ("emblems_fg_atlas.png", "emblems_bg_atlas.png"):
+        src_atlas = root / "web/faberlive" / atlas_name
+        if src_atlas.is_file():
+            shutil.copy2(src_atlas, cos_dst / atlas_name)
     armor_readme = root / "Faber_data/cosmetics/armor_packs/README.txt"
     if armor_readme.is_file():
         armor_dst = faber_data / "cosmetics/armor_packs"

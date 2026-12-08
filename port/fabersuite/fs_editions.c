@@ -804,6 +804,37 @@ int fs_launch_and_supervise(
 		SetEnvironmentVariableA("HALO_SUITE_HANDOFF_FILE", ed->is_external ? NULL : handoff_path);
 		SetEnvironmentVariableA("HALO_OPENFORGE_STUDIO", (cur_idx == FS_ED_OPENFORGE && strstr(use_args, "--studio")) ? "1" : NULL);
 		SetEnvironmentVariableA("HALO_FORGE_MENU", strstr(use_args, "--forge-menu") ? "1" : NULL);
+		if (cur_idx == FS_ED_FABERCE)
+		{
+			char cos_abs[600];
+			FILE *cfp;
+			snprintf(cos_abs, sizeof(cos_abs), "%s\\Suite\\FaberLive_data\\faberce_cosmetics.txt", suite_root);
+			ensure_dirs_recursive(cos_abs, 1);
+			SetEnvironmentVariableA("HALO_FABER_COSMETICS_FILE", cos_abs);
+			SetEnvironmentVariableA("HALO_NAMEPLATE_ENABLED", NULL);
+			SetEnvironmentVariableA("HALO_NAMEPLATE_CORNER", NULL);
+			cfp = fopen(cos_abs, "r");
+			if (cfp)
+			{
+				char cline[160];
+				static const char *const k_corners[4] = { "top_right", "top_left", "bottom_left", "bottom_right" };
+				while (fgets(cline, sizeof(cline), cfp))
+				{
+					int iv = 0;
+					if (sscanf(cline, "NAMEPLATE_DISPLAY:%d", &iv) == 1)
+						SetEnvironmentVariableA("HALO_NAMEPLATE_ENABLED", iv ? "true" : "false");
+					else if (sscanf(cline, "NAMEPLATE_CORNER:%d", &iv) == 1 && iv >= 0 && iv < 4)
+						SetEnvironmentVariableA("HALO_NAMEPLATE_CORNER", k_corners[iv]);
+				}
+				fclose(cfp);
+			}
+		}
+		else
+		{
+			SetEnvironmentVariableA("HALO_FABER_COSMETICS_FILE", NULL);
+			SetEnvironmentVariableA("HALO_NAMEPLATE_ENABLED", NULL);
+			SetEnvironmentVariableA("HALO_NAMEPLATE_CORNER", NULL);
+		}
 		if (cur_idx == FS_ED_XBOX) SetEnvironmentVariableA("HALO_SUITE_MODE", "xbox");
 		else if (cur_idx == FS_ED_FABERCE) SetEnvironmentVariableA("HALO_SUITE_MODE", "faberce");
 		else if (cur_idx == FS_ED_SPV3) SetEnvironmentVariableA("HALO_SUITE_MODE", "spv3");

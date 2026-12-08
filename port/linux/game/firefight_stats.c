@@ -65,6 +65,7 @@ boolean multiplayer_gamemode_is_ranked(void);
 boolean player_profile_get_enclosing_directory_path(long profile, char *full_path);
 int config_boolean(const char *name);
 const char *config_string(const char *name);
+int config_write(const char *name, const char *value);
 int platform_open_url(const char *url);
 int platform_open_web_overlay(const char *url);
 void platform_clipboard_set(const char *text);
@@ -1514,6 +1515,7 @@ static void advance_challenge_metric(short category, short metric, long delta)
 }
 
 static void save_profile_records(long profile_index);
+static boolean sync_suite_cosmetics_file(void);
 static void fill_sync_telemetry_session(long profile_index, char const *category, struct firefight_telemetry_session *out_session);
 static void dispatch_telemetry_post_async(long profile_index, struct firefight_telemetry_session const *session);
 static boolean s_initial_web_sync_done = FALSE;
@@ -1591,7 +1593,7 @@ static boolean set_ach_bit_internal(short ach_id, boolean announce_hud)
 			ach_id == _ach_skull_elite_hunter || ach_id == _ach_lvl_legendary ||
 			ach_id == _ach_camp_legendary)
 		{
-			print_hud_notice_to_all_local_players("NEW EMBLEM / NAMEPLATE UNLOCKED IN EDIT PROFILE!");
+			print_hud_notice_to_all_local_players("NEW EMBLEM / NAMEPLATE UNLOCKED IN FABERSUITE LIVE!");
 		}
 	}
 	return TRUE;
@@ -2256,6 +2258,9 @@ static void load_profile_records(long profile_index)
 	if (sync_retroactive_achievements(FALSE))
 		needs_identity_save = TRUE;
 
+	if (sync_suite_cosmetics_file())
+		needs_identity_save = TRUE;
+
 	if (needs_identity_save)
 		save_profile_records(profile_index);
 
@@ -2266,6 +2271,143 @@ static void load_profile_records(long profile_index)
 		fill_sync_telemetry_session(profile_index, "auto_sync", &sync_session);
 		dispatch_telemetry_post_async(profile_index, &sync_session);
 	}
+}
+
+static void resolve_suite_cosmetics_path(char *out_path, size_t out_sz)
+{
+	char const *mode = getenv("HALO_SUITE_MODE");
+	char const *env_cos = getenv("HALO_FABER_COSMETICS_FILE");
+	if (!out_path || !out_sz) return;
+	out_path[0] = '\0';
+	/* Only sync FaberCE customization when running in FaberCE (not Xbox/SPV3/Stubbs) */
+	if (mode && mode[0] && strcmp(mode, "faberce") != 0)
+		return;
+	if (env_cos && env_cos[0])
+	{
+		snprintf(out_path, out_sz, "%s", env_cos);
+		return;
+	}
+#ifdef _WIN32
+	if (GetFileAttributesA("../FaberLive_data") != 0xFFFFFFFFUL ||
+		GetFileAttributesA("../../FaberSuite.exe") != 0xFFFFFFFFUL)
+	{
+		snprintf(out_path, out_sz, "../FaberLive_data/faberce_cosmetics.txt");
+		return;
+	}
+#endif
+}
+
+static boolean sync_suite_cosmetics_file(void)
+{
+	char cpath[512];
+	FILE *fp;
+	char cline[256];
+	struct faber_armor_loadout lo;
+	int corner = 0, np_disp = 1;
+	static char const *const k_corners[4] = { "top_right", "top_left", "bottom_left", "bottom_right" };
+
+	resolve_suite_cosmetics_path(cpath, sizeof(cpath));
+	if (!cpath[0])
+		return FALSE;
+
+	fp = fopen(cpath, "r");
+	if (!fp)
+	{
+		/* One-time seed export so existing players keep their emblem & armor in FaberSuite Live */
+		fp = fopen(cpath, "w");
+		if (!fp) return FALSE;
+		faber_armor_get_loadout(NONE, &lo);
+		fprintf(fp, "EMBLEM:%d:%d:%d:%d:%d:%d:%d\n",
+			(int)g_profile_emblem.foreground,
+			(int)g_profile_emblem.background,
+			g_profile_emblem.secondary_layer ? 1 : 0,
+			(int)g_profile_emblem.primary_color,
+			(int)g_profile_emblem.secondary_color,
+			(int)g_profile_emblem.background_color,
+			(int)g_profile_emblem.nameplate);
+		fprintf(fp, "ARMOR:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d\n",
+			(int)lo.species, (int)lo.elite_preset, (int)lo.spartan_preset,
+			(int)lo.primary_color, (int)lo.secondary_color, (int)lo.visor_color,
+			(int)lo.region_perms[0], (int)lo.region_perms[1],
+			(int)lo.region_perms[2], (int)lo.region_perms[3],
+			(int)lo.region_perms[4], (int)lo.region_perms[5],
+			(int)lo.region_perms[6], (int)lo.region_perms[7]);
+		fprintf(fp, "COUNTRY:%d\n", (int)PIN(g_country_code_idx, 0, FIREFIGHT_NAMEPLATE_FLAG_COUNT - 1));
+		fprintf(fp, "CLAN:%s\n", g_clan_tag);
+		{
+			char const *corner_str = config_string("display.nameplate_corner");
+			int seed_corner = 0;
+			if (corner_str)
+			{
+				if (strcmp(corner_str, "top_left") == 0) seed_corner = 1;
+				else if (strcmp(corner_str, "bottom_left") == 0) seed_corner = 2;
+				else if (strcmp(corner_str, "bottom_right") == 0) seed_corner = 3;
+			}
+			fprintf(fp, "NAMEPLATE_DISPLAY:%d\n", config_boolean("display.nameplate_enabled") ? 1 : 0);
+			fprintf(fp, "NAMEPLATE_CORNER:%d\n", seed_corner);
+		}
+		fclose(fp);
+		return FALSE;
+	}
+
+	while (fgets(cline, sizeof(cline), fp))
+	{
+		size_t ln = strlen(cline);
+		while (ln > 0 && (cline[ln - 1] == '\r' || cline[ln - 1] == '\n')) cline[--ln] = '\0';
+		if (strncmp(cline, "EMBLEM:", 7) == 0)
+		{
+			int fg = 0, bg = 1, sec = 1, c1 = 11, c2 = 0, c3 = 3, np = 0;
+			if (sscanf(cline + 7, "%d:%d:%d:%d:%d:%d:%d", &fg, &bg, &sec, &c1, &c2, &c3, &np) >= 6)
+			{
+				g_profile_emblem.foreground = (short)PIN(fg, 0, FIREFIGHT_EMBLEM_FOREGROUND_COUNT - 1);
+				g_profile_emblem.background = (short)PIN(bg, 0, FIREFIGHT_EMBLEM_BACKGROUND_COUNT - 1);
+				g_profile_emblem.secondary_layer = (sec != 0) ? TRUE : FALSE;
+				g_profile_emblem.primary_color = (short)PIN(c1, 0, FIREFIGHT_EMBLEM_COLOR_COUNT - 1);
+				g_profile_emblem.secondary_color = (short)PIN(c2, 0, FIREFIGHT_EMBLEM_COLOR_COUNT - 1);
+				g_profile_emblem.background_color = (short)PIN(c3, 0, FIREFIGHT_EMBLEM_COLOR_COUNT - 1);
+				g_profile_emblem.nameplate = (short)PIN(np, 0, FIREFIGHT_NAMEPLATE_COUNT - 1);
+			}
+		}
+		else if (strncmp(cline, "ARMOR:", 6) == 0)
+		{
+			faber_armor_load_profile_line(cline);
+		}
+		else if (strncmp(cline, "COUNTRY:", 8) == 0)
+		{
+			int ci = 0;
+			if (sscanf(cline + 8, "%d", &ci) == 1)
+				g_country_code_idx = (short)PIN(ci, 0, FIREFIGHT_NAMEPLATE_FLAG_COUNT - 1);
+		}
+		else if (strncmp(cline, "CLAN:", 5) == 0)
+		{
+			char const *raw_tag = cline + 5;
+			char clean[8];
+			size_t n = 0;
+			size_t i;
+			for (i = 0; raw_tag[i] && n < 6; i++)
+			{
+				unsigned char ch = (unsigned char)raw_tag[i];
+				if (ch >= 'a' && ch <= 'z')
+					ch = (unsigned char)(ch - 'a' + 'A');
+				if ((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-')
+					clean[n++] = (char)ch;
+			}
+			clean[n] = '\0';
+			snprintf(g_clan_tag, sizeof(g_clan_tag), "%s", clean);
+		}
+		else if (strncmp(cline, "NAMEPLATE_DISPLAY:", 18) == 0)
+		{
+			np_disp = atoi(cline + 18) ? 1 : 0;
+			config_write("display.nameplate_enabled", np_disp ? "true" : "false");
+		}
+		else if (strncmp(cline, "NAMEPLATE_CORNER:", 17) == 0)
+		{
+			corner = PIN(atoi(cline + 17), 0, 3);
+			config_write("display.nameplate_corner", k_corners[corner]);
+		}
+	}
+	fclose(fp);
+	return TRUE;
 }
 
 static void save_profile_records(long profile_index)

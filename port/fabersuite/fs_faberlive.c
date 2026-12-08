@@ -37,15 +37,15 @@ int win32_webview_is_open(void);
 int win32_webview_poll_close_requested(void);
 
 static const struct fs_chat_room_desc k_chat_rooms[FS_ROOM_COUNT] = {
-	{ "global",          "#Global",          "ALL" },
-	{ "faberce",         "#FaberCE",         "FABERCE" },
-	{ "openforge",       "#OpenForge",       "FORGE" },
-	{ "spv3",            "#SPV3",            "SPV3" },
-	{ "stubbs",          "#Stubbs",          "STUBBS" },
-	{ "xbox",            "#Original-Xbox",   "XBOX" },
-	{ "opence",          "#OpenCE",          "OPENCE" },
-	{ "content_evolved", "#Content-Evolved", "CEVOLVED" },
-	{ "chupathingy",     "#ChupathingyCE",   "CHUPA" }
+	{ "global",          "#Global",          "#Global",  "ALL" },
+	{ "faberce",         "#FaberCE",         "#FaberCE", "FABERCE" },
+	{ "openforge",       "#OpenForge",       "#Forge",   "FORGE" },
+	{ "spv3",            "#SPV3",            "#SPV3",    "SPV3" },
+	{ "stubbs",          "#Stubbs",          "#Stubbs",  "STUBBS" },
+	{ "xbox",            "#Original-Xbox",   "#Xbox",    "XBOX" },
+	{ "opence",          "#OpenCE",          "#OpenCE",  "OPENCE" },
+	{ "content_evolved", "#Content-Evolved", "#Evolved", "CEVOLVED" },
+	{ "chupathingy",     "#ChupathingyCE",   "#Chupa",   "CHUPA" }
 };
 
 const struct fs_chat_room_desc *fs_faberlive_room_get(int index)
@@ -141,15 +141,253 @@ static void derive_ed25519_keypair(
 	memset(sk, 0, sizeof(sk));
 }
 
-static void init_default_stats(struct fs_faberlive_state *st)
+static int pin_int(int v, int lo, int hi)
 {
-	static const char *const k_game_ids[4] = { "faberce", "openforge", "spv3", "stubbs" };
+	if (v < lo) return lo;
+	if (v > hi) return hi;
+	return v;
+}
+
+void fs_faberlive_cosmetics_set_defaults(struct fs_faberce_cosmetics *c)
+{
 	int i;
-	memset(&st->stats, 0, sizeof(st->stats));
-	st->stats.mcc_tour = 1;
-	st->stats.mcc_rank = 1;
-	for (i = 0; i < 4; i++)
-		snprintf(st->stats.games[i].game_id, sizeof(st->stats.games[i].game_id), "%s", k_game_ids[i]);
+	if (!c) return;
+	memset(c, 0, sizeof(*c));
+	c->fg = 0;
+	c->bg = 1;
+	c->secondary_layer = 1;
+	c->primary_color = 11;
+	c->secondary_color = 0;
+	c->background_color = 3;
+	c->nameplate = 0;
+	c->nameplate_enabled = 1;
+	c->nameplate_corner = 0;
+	c->country_idx = 0;
+	c->clan_tag[0] = '\0';
+	c->armor_species = 0;
+	c->elite_preset = 0;
+	c->spartan_preset = 0;
+	c->armor_primary = 11;
+	c->armor_secondary = 0;
+	c->armor_visor = 4;
+	for (i = 0; i < 8; i++) c->armor_regions[i] = 0;
+}
+
+int fs_faberlive_cosmetics_load(const char *suite_root, struct fs_faberce_cosmetics *c)
+{
+	char path[600], line[256];
+	FILE *fp;
+	if (!c) return 0;
+	fs_faberlive_cosmetics_set_defaults(c);
+	if (!suite_root || !suite_root[0]) return 0;
+	snprintf(path, sizeof(path), "%s\\Suite\\FaberLive_data\\faberce_cosmetics.txt", suite_root);
+	fp = fopen(path, "r");
+	if (!fp) return 0;
+	c->has_file = 1;
+	while (fgets(line, sizeof(line), fp))
+	{
+		size_t ln = strlen(line);
+		while (ln > 0 && (line[ln - 1] == '\r' || line[ln - 1] == '\n')) line[--ln] = '\0';
+		if (strncmp(line, "EMBLEM:", 7) == 0)
+		{
+			int fg = 0, bg = 1, sec = 1, c1 = 11, c2 = 0, c3 = 3, np = 0;
+			if (sscanf(line + 7, "%d:%d:%d:%d:%d:%d:%d", &fg, &bg, &sec, &c1, &c2, &c3, &np) >= 6)
+			{
+				c->fg = pin_int(fg, 0, 163);
+				c->bg = pin_int(bg, 0, 15);
+				c->secondary_layer = sec ? 1 : 0;
+				c->primary_color = pin_int(c1, 0, 17);
+				c->secondary_color = pin_int(c2, 0, 17);
+				c->background_color = pin_int(c3, 0, 17);
+				c->nameplate = pin_int(np, 0, 83);
+			}
+		}
+		else if (strncmp(line, "ARMOR:", 6) == 0)
+		{
+			int sp = 0, ep = 0, spp = 0, ac1 = 11, ac2 = 0, av = 4, r[8] = { 0 };
+			int got = sscanf(line + 6, "%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d",
+				&sp, &ep, &spp, &ac1, &ac2, &av, &r[0], &r[1], &r[2], &r[3], &r[4], &r[5], &r[6], &r[7]);
+			if (got >= 6)
+			{
+				int k;
+				c->armor_species = pin_int(sp, 0, 1);
+				c->elite_preset = pin_int(ep, 0, 4);
+				c->spartan_preset = pin_int(spp, 0, 4);
+				c->armor_primary = pin_int(ac1, 0, 17);
+				c->armor_secondary = pin_int(ac2, 0, 17);
+				c->armor_visor = pin_int(av, 0, 17);
+				for (k = 0; k < 8; k++) c->armor_regions[k] = pin_int(r[k], 0, 15);
+			}
+		}
+		else if (strncmp(line, "COUNTRY:", 8) == 0)
+		{
+			int ci = 0;
+			if (sscanf(line + 8, "%d", &ci) == 1) c->country_idx = pin_int(ci, 0, 23);
+		}
+		else if (strncmp(line, "CLAN:", 5) == 0)
+		{
+			snprintf(c->clan_tag, sizeof(c->clan_tag), "%s", line + 5);
+		}
+		else if (strncmp(line, "NAMEPLATE_DISPLAY:", 18) == 0)
+		{
+			c->nameplate_enabled = atoi(line + 18) ? 1 : 0;
+		}
+		else if (strncmp(line, "NAMEPLATE_CORNER:", 17) == 0)
+		{
+			c->nameplate_corner = pin_int(atoi(line + 17), 0, 3);
+		}
+	}
+	fclose(fp);
+	return 1;
+}
+
+int fs_faberlive_cosmetics_save(struct fs_faberlive_state *st)
+{
+	char suite_dir[600], id_dir[600], path[600];
+	FILE *fp;
+	struct fs_faberce_cosmetics *c;
+	if (!st || !st->suite_root[0]) return 0;
+	c = &st->cosmetics;
+	snprintf(suite_dir, sizeof(suite_dir), "%s\\Suite", st->suite_root);
+	snprintf(id_dir, sizeof(id_dir), "%s\\Suite\\FaberLive_data", st->suite_root);
+#ifdef _WIN32
+	CreateDirectoryA(suite_dir, NULL);
+	CreateDirectoryA(id_dir, NULL);
+#endif
+	snprintf(path, sizeof(path), "%s\\faberce_cosmetics.txt", id_dir);
+	fp = fopen(path, "w");
+	if (!fp) return 0;
+	fprintf(fp, "EMBLEM:%d:%d:%d:%d:%d:%d:%d\n",
+		pin_int(c->fg, 0, 163), pin_int(c->bg, 0, 15), c->secondary_layer ? 1 : 0,
+		pin_int(c->primary_color, 0, 17), pin_int(c->secondary_color, 0, 17),
+		pin_int(c->background_color, 0, 17), pin_int(c->nameplate, 0, 83));
+	fprintf(fp, "ARMOR:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d\n",
+		pin_int(c->armor_species, 0, 1), pin_int(c->elite_preset, 0, 4), pin_int(c->spartan_preset, 0, 4),
+		pin_int(c->armor_primary, 0, 17), pin_int(c->armor_secondary, 0, 17), pin_int(c->armor_visor, 0, 17),
+		c->armor_regions[0], c->armor_regions[1], c->armor_regions[2], c->armor_regions[3],
+		c->armor_regions[4], c->armor_regions[5], c->armor_regions[6], c->armor_regions[7]);
+	fprintf(fp, "COUNTRY:%d\n", pin_int(c->country_idx, 0, 23));
+	fprintf(fp, "CLAN:%s\n", c->clan_tag);
+	fprintf(fp, "NAMEPLATE_DISPLAY:%d\n", c->nameplate_enabled ? 1 : 0);
+	fprintf(fp, "NAMEPLATE_CORNER:%d\n", pin_int(c->nameplate_corner, 0, 3));
+	fclose(fp);
+	c->dirty_local = 0;
+	c->has_file = 1;
+#ifdef _WIN32
+	InterlockedExchange(&st->req_heartbeat, 1);
+	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
+#endif
+	return 1;
+}
+
+static unsigned long fnv1a_step_u32(unsigned long hash, const void *data, size_t len)
+{
+	const unsigned char *bytes = (const unsigned char *)data;
+	size_t i;
+	for (i = 0; i < len; i++)
+	{
+		hash ^= (unsigned long)bytes[i];
+		hash *= 16777619UL;
+	}
+	return hash;
+}
+
+static int read_win_hardware_id_source(char *text, size_t size)
+{
+#ifdef _WIN32
+	DWORD table_size = GetSystemFirmwareTable('RSMB', 0, NULL, 0);
+	HKEY key;
+	if (!text || size < 33) return 0;
+	text[0] = '\0';
+	if (table_size > 8 && table_size < 1024 * 1024)
+	{
+		BYTE *table = (BYTE *)malloc(table_size);
+		if (table && GetSystemFirmwareTable('RSMB', 0, table, table_size) == table_size)
+		{
+			DWORD length = *(DWORD *)(table + 4);
+			BYTE *structure = table + 8;
+			BYTE *end = table + 8 + (length < table_size - 8 ? length : table_size - 8);
+			while (structure + 4 <= end && structure[1] >= 4 && structure[1] <= end - structure)
+			{
+				BYTE *strings = structure + structure[1];
+				if (structure[0] == 1 && structure[1] >= 0x18)
+				{
+					BYTE *uuid = structure + 8;
+					int zeros = 1, ones = 1, idx;
+					for (idx = 0; idx < 16; idx++)
+					{
+						zeros &= (uuid[idx] == 0x00);
+						ones &= (uuid[idx] == 0xFF);
+					}
+					if (!zeros && !ones)
+					{
+						for (idx = 0; idx < 16; idx++)
+							snprintf(text + 2 * idx, 3, "%02x", uuid[idx]);
+						free(table);
+						return 1;
+					}
+					break;
+				}
+				if (structure[0] == 127) break;
+				while (strings + 1 < end && (strings[0] || strings[1])) strings++;
+				structure = strings + 2;
+			}
+		}
+		free(table);
+	}
+	if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Cryptography", 0, KEY_READ | KEY_WOW64_64KEY, &key) == ERROR_SUCCESS)
+	{
+		DWORD type = 0, value_size = (DWORD)(size - 1);
+		LONG rc = RegQueryValueExA(key, "MachineGuid", NULL, &type, (BYTE *)text, &value_size);
+		RegCloseKey(key);
+		if (rc == ERROR_SUCCESS && type == REG_SZ && value_size > 0)
+		{
+			text[size - 1] = '\0';
+			return text[0] ? 1 : 0;
+		}
+	}
+#else
+	(void)text; (void)size;
+#endif
+	return 0;
+}
+
+int fs_faberlive_derive_pc_hardware_identity(char *out_player_id, size_t id_sz, char *out_stats_key, size_t key_sz)
+{
+	char source[256], dig_hex[65], hw_hex[33];
+	unsigned long h1 = 2166136261UL ^ 0xA5A5A5A5UL;
+	unsigned long h2 = 2166136261UL ^ 0x9E3779B9UL;
+	unsigned long h3 = 2166136261UL ^ 0x85EBCA6BUL;
+	unsigned long h4 = 2166136261UL ^ 0xC2B2AE35UL;
+	size_t len;
+
+	if (!out_player_id || id_sz < 17 || !out_stats_key || key_sz < 33) return 0;
+	if (!read_win_hardware_id_source(source, sizeof(source))) return 0;
+
+	/* Exact match with p2p_hardware_id() ("halo-ce-universal hardware id v1", 16 bytes -> 32 lowercase hex) */
+	hmac_sha256_hex("halo-ce-universal hardware id v1", 32, (const unsigned char *)source, strlen(source), dig_hex);
+	memcpy(hw_hex, dig_hex, 32);
+	hw_hex[32] = '\0';
+	len = 32;
+
+	/* Exact match with firefight_stats.c derive_device_linked_identity() */
+	h1 = fnv1a_step_u32(h1, hw_hex, len);
+	h2 = fnv1a_step_u32(h2, hw_hex, len / 2);
+	h3 = fnv1a_step_u32(h3, hw_hex + (len / 2), len - (len / 2));
+	h4 = fnv1a_step_u32(h4, &h1, sizeof(h1));
+	h4 = fnv1a_step_u32(h4, &h2, sizeof(h2));
+
+	snprintf(out_stats_key, key_sz, "%08lX%08lX%08lX%08lX", h1, h2, h3, h4);
+	snprintf(out_player_id, id_sz, "%08lX%08lX", h1 ^ h3, h2 ^ h4);
+	return 1;
+}
+
+const char *fs_faberlive_active_profile_id(const struct fs_faberlive_state *st)
+{
+	if (!st) return "";
+	if (st->account_signed_in && st->account_primary_device_id[0])
+		return st->account_primary_device_id;
+	return st->player_id;
 }
 
 static void save_local_profile_prefs(const struct fs_faberlive_state *st)
@@ -172,6 +410,69 @@ static void save_local_profile_prefs(const struct fs_faberlive_state *st)
 	}
 }
 
+static void save_account_session(const struct fs_faberlive_state *st)
+{
+	char suite_dir[600], id_dir[600], sess_path[600];
+	FILE *fp;
+	if (!st || !st->suite_root[0]) return;
+	snprintf(suite_dir, sizeof(suite_dir), "%s\\Suite", st->suite_root);
+	snprintf(id_dir, sizeof(id_dir), "%s\\Suite\\FaberLive_data", st->suite_root);
+#ifdef _WIN32
+	CreateDirectoryA(suite_dir, NULL);
+	CreateDirectoryA(id_dir, NULL);
+#endif
+	snprintf(sess_path, sizeof(sess_path), "%s\\account_session.txt", id_dir);
+	if (!st->account_signed_in || !st->session_token[0])
+	{
+		remove(sess_path);
+		return;
+	}
+	fp = fopen(sess_path, "w");
+	if (fp)
+	{
+		fprintf(fp, "token=%s\nuser_id=%s\nusername=%s\nprofile_name=%s\nprimary_device_id=%s\nlinked_count=%d\nthis_pc_linked=%d\n",
+			st->session_token, st->account_user_id, st->account_username,
+			st->account_profile_name, st->account_primary_device_id,
+			st->linked_device_count, st->this_pc_linked);
+		fclose(fp);
+	}
+}
+
+static void load_account_session(struct fs_faberlive_state *st)
+{
+	char sess_path[600], line[256];
+	FILE *fp;
+	if (!st || !st->suite_root[0]) return;
+	snprintf(sess_path, sizeof(sess_path), "%s\\Suite\\FaberLive_data\\account_session.txt", st->suite_root);
+	fp = fopen(sess_path, "r");
+	if (!fp) return;
+	while (fgets(line, sizeof(line), fp))
+	{
+		size_t ln = strlen(line);
+		while (ln > 0 && (line[ln - 1] == '\r' || line[ln - 1] == '\n')) line[--ln] = '\0';
+		if (strncmp(line, "token=", 6) == 0) snprintf(st->session_token, sizeof(st->session_token), "%s", line + 6);
+		else if (strncmp(line, "user_id=", 8) == 0) snprintf(st->account_user_id, sizeof(st->account_user_id), "%s", line + 8);
+		else if (strncmp(line, "username=", 9) == 0) snprintf(st->account_username, sizeof(st->account_username), "%s", line + 9);
+		else if (strncmp(line, "profile_name=", 13) == 0) snprintf(st->account_profile_name, sizeof(st->account_profile_name), "%s", line + 13);
+		else if (strncmp(line, "primary_device_id=", 18) == 0) snprintf(st->account_primary_device_id, sizeof(st->account_primary_device_id), "%s", line + 18);
+		else if (strncmp(line, "linked_count=", 13) == 0) st->linked_device_count = atoi(line + 13);
+		else if (strncmp(line, "this_pc_linked=", 15) == 0) st->this_pc_linked = atoi(line + 15) ? 1 : 0;
+	}
+	fclose(fp);
+	if (st->session_token[0]) st->account_signed_in = 1;
+}
+
+static void init_default_stats(struct fs_faberlive_state *st)
+{
+	static const char *const k_game_ids[4] = { "faberce", "openforge", "spv3", "stubbs" };
+	int i;
+	memset(&st->stats, 0, sizeof(st->stats));
+	st->stats.mcc_tour = 1;
+	st->stats.mcc_rank = 1;
+	for (i = 0; i < 4; i++)
+		snprintf(st->stats.games[i].game_id, sizeof(st->stats.games[i].game_id), "%s", k_game_ids[i]);
+}
+
 static void load_or_create_identity(struct fs_faberlive_state *st)
 {
 	char suite_dir[600], id_dir[600], id_path[600], legacy_path[600], pref_path[600];
@@ -186,10 +487,7 @@ static void load_or_create_identity(struct fs_faberlive_state *st)
 	snprintf(id_path, sizeof(id_path), "%s\\device_identity.txt", id_dir);
 	snprintf(legacy_path, sizeof(legacy_path), "%s\\FaberLive_data\\device_identity.txt", st->suite_root);
 	fp = fopen(id_path, "r");
-	if (!fp)
-	{
-		fp = fopen(legacy_path, "r");
-	}
+	if (!fp) fp = fopen(legacy_path, "r");
 	if (fp)
 	{
 		char saved_id[24] = "", saved_key[40] = "";
@@ -199,46 +497,38 @@ static void load_or_create_identity(struct fs_faberlive_state *st)
 			fclose(fp);
 			snprintf(st->player_id, sizeof(st->player_id), "%s", saved_id);
 			snprintf(st->stats_key, sizeof(st->stats_key), "%s", saved_key);
-			/* Ensure canonical copy exists inside Suite\FaberLive_data */
 			fp = fopen(id_path, "r");
 			if (!fp)
 			{
 				fp = fopen(id_path, "w");
-				if (fp)
-				{
-					fprintf(fp, "%s:%s\n", st->player_id, st->stats_key);
-					fclose(fp);
-				}
+				if (fp) { fprintf(fp, "%s:%s\n", st->player_id, st->stats_key); fclose(fp); }
 			}
-			else
-			{
-				fclose(fp);
-			}
+			else fclose(fp);
 		}
-		else
-		{
-			fclose(fp);
-		}
+		else fclose(fp);
 	}
 
 	if (!st->player_id[0])
 	{
-		unsigned char rnd[24];
-		memset(rnd, 0, sizeof(rnd));
-#ifdef _WIN32
-		if (BCryptGenRandom(NULL, rnd, sizeof(rnd), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0)
-#endif
+		if (!fs_faberlive_derive_pc_hardware_identity(st->player_id, sizeof(st->player_id), st->stats_key, sizeof(st->stats_key)))
 		{
-			size_t i;
-			unsigned int seed = (unsigned int)time(NULL);
-			for (i = 0; i < sizeof(rnd); i++)
+			unsigned char rnd[24];
+			memset(rnd, 0, sizeof(rnd));
+#ifdef _WIN32
+			if (BCryptGenRandom(NULL, rnd, sizeof(rnd), BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0)
+#endif
 			{
-				seed = seed * 1664525U + 1013904223U;
-				rnd[i] = (unsigned char)(seed >> 16);
+				size_t i;
+				unsigned int seed = (unsigned int)time(NULL);
+				for (i = 0; i < sizeof(rnd); i++)
+				{
+					seed = seed * 1664525U + 1013904223U;
+					rnd[i] = (unsigned char)(seed >> 16);
+				}
 			}
+			bytes_to_hex(rnd, 8, st->player_id, 1);
+			bytes_to_hex(rnd + 8, 16, st->stats_key, 1);
 		}
-		bytes_to_hex(rnd, 8, st->player_id, 1);
-		bytes_to_hex(rnd + 8, 16, st->stats_key, 1);
 		fp = fopen(id_path, "w");
 		if (fp)
 		{
@@ -350,7 +640,7 @@ static int faberlive_http_request(
 	if (extra_headers && extra_headers[0])
 		MultiByteToWideChar(CP_UTF8, 0, extra_headers, -1, whdrs, 1024);
 
-	ses = WinHttpOpen(L"FaberSuite/2.29.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+	ses = WinHttpOpen(L"FaberSuite/2.30.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
 	if (!ses) return 0;
 	WinHttpSetTimeouts(ses, 4000, 4000, 6000, 8000);
 	con = WinHttpConnect(ses, whost, port, 0);
@@ -388,7 +678,12 @@ static int faberlive_http_request(
 	return ok ? 1 : 0;
 }
 
-static void build_signed_social_headers(const struct fs_faberlive_state *st, const char *body, char *out_hdrs, size_t cap)
+static void build_signed_api_headers(
+	const struct fs_faberlive_state *st,
+	const char *api_path,
+	const char *body,
+	char *out_hdrs,
+	size_t cap)
 {
 	unsigned char body_dig[32], sk[64], pk[32], ed_sig[64];
 	char enroll_hex[65], body_hash_hex[65], sig_hex[65], pub_str[80], ed_sig_hex[129], canonical[512];
@@ -399,7 +694,8 @@ static void build_signed_social_headers(const struct fs_faberlive_state *st, con
 	derive_ed25519_keypair(st->stats_key, sk, pk, pub_str);
 	sha256_bytes(b, strlen(b), body_dig);
 	bytes_to_hex(body_dig, 32, body_hash_hex, 0);
-	snprintf(canonical, sizeof(canonical), "POST\n/api/social\n%ld\n%s\n%s", ts, st->player_id, body_hash_hex);
+	snprintf(canonical, sizeof(canonical), "POST\n%s\n%ld\n%s\n%s",
+		api_path ? api_path : "/api/social", ts, st->player_id, body_hash_hex);
 	hmac_sha256_hex(enroll_hex, strlen(enroll_hex), (const unsigned char *)canonical, strlen(canonical), sig_hex);
 	crypto_ed25519_sign(ed_sig, sk, (const unsigned char *)canonical, strlen(canonical));
 	memset(sk, 0, sizeof(sk));
@@ -414,6 +710,34 @@ static void build_signed_social_headers(const struct fs_faberlive_state *st, con
 		"X-Faber-PubKey: %s\r\n"
 		"X-Faber-EdSig: %s\r\n",
 		st->player_id, ts, enroll_hex, sig_hex, pub_str, ed_sig_hex);
+}
+
+static void build_social_auth_headers(const struct fs_faberlive_state *st, const char *body, char *out_hdrs, size_t cap)
+{
+	if (st && st->account_signed_in && st->session_token[0] && st->this_pc_linked)
+	{
+		snprintf(out_hdrs, cap,
+			"Content-Type: application/json; charset=utf-8\r\n"
+			"Authorization: Bearer %s\r\n",
+			st->session_token);
+		return;
+	}
+	build_signed_api_headers(st, "/api/social", body, out_hdrs, cap);
+}
+
+static void build_bearer_headers(const struct fs_faberlive_state *st, char *out_hdrs, size_t cap)
+{
+	if (st && st->session_token[0])
+	{
+		snprintf(out_hdrs, cap,
+			"Content-Type: application/json; charset=utf-8\r\n"
+			"Authorization: Bearer %s\r\n",
+			st->session_token);
+	}
+	else
+	{
+		snprintf(out_hdrs, cap, "Content-Type: application/json; charset=utf-8\r\n");
+	}
 }
 
 static int jsmn_eq(const char *js, const jsmntok_t *tok, const char *s)
@@ -459,6 +783,211 @@ static long jsmn_tolong(const char *js, const jsmntok_t *tok)
 	char tmp[32];
 	jsmn_copy_str(js, tok, tmp, sizeof(tmp));
 	return atol(tmp);
+}
+
+static int jsmn_is_true(const char *js, const jsmntok_t *tok)
+{
+	return tok->type == JSMN_PRIMITIVE && (tok->end - tok->start) == 4 &&
+		strncmp(js + tok->start, "true", 4) == 0;
+}
+
+static void parse_emblem_json_obj(const char *js, const jsmntok_t *toks, int obj_idx, struct fs_faberce_cosmetics *c)
+{
+	int f = obj_idx + 1, p;
+	if (!c || obj_idx < 0 || toks[obj_idx].type != JSMN_OBJECT) return;
+	for (p = 0; p < toks[obj_idx].size; p++)
+	{
+		int v = f + 1;
+		if (jsmn_eq(js, &toks[f], "fg")) c->fg = pin_int((int)jsmn_tolong(js, &toks[v]), 0, 163);
+		else if (jsmn_eq(js, &toks[f], "bg")) c->bg = pin_int((int)jsmn_tolong(js, &toks[v]), 0, 15);
+		else if (jsmn_eq(js, &toks[f], "toggle")) c->secondary_layer = jsmn_tolong(js, &toks[v]) ? 1 : 0;
+		else if (jsmn_eq(js, &toks[f], "c1")) c->primary_color = pin_int((int)jsmn_tolong(js, &toks[v]), 0, 17);
+		else if (jsmn_eq(js, &toks[f], "c2")) c->secondary_color = pin_int((int)jsmn_tolong(js, &toks[v]), 0, 17);
+		else if (jsmn_eq(js, &toks[f], "c3")) c->background_color = pin_int((int)jsmn_tolong(js, &toks[v]), 0, 17);
+		else if (jsmn_eq(js, &toks[f], "nameplate")) c->nameplate = pin_int((int)jsmn_tolong(js, &toks[v]), 0, 83);
+		f = jsmn_skip(toks, v);
+	}
+}
+
+static void parse_armor_json_obj(const char *js, const jsmntok_t *toks, int obj_idx, struct fs_faberce_cosmetics *c)
+{
+	int f = obj_idx + 1, p;
+	if (!c || obj_idx < 0 || toks[obj_idx].type != JSMN_OBJECT) return;
+	for (p = 0; p < toks[obj_idx].size; p++)
+	{
+		int v = f + 1;
+		if (jsmn_eq(js, &toks[f], "species")) c->armor_species = pin_int((int)jsmn_tolong(js, &toks[v]), 0, 1);
+		else if (jsmn_eq(js, &toks[f], "elite_preset")) c->elite_preset = pin_int((int)jsmn_tolong(js, &toks[v]), 0, 4);
+		else if (jsmn_eq(js, &toks[f], "spartan_preset")) c->spartan_preset = pin_int((int)jsmn_tolong(js, &toks[v]), 0, 4);
+		else if (jsmn_eq(js, &toks[f], "primary_color")) c->armor_primary = pin_int((int)jsmn_tolong(js, &toks[v]), 0, 17);
+		else if (jsmn_eq(js, &toks[f], "secondary_color")) c->armor_secondary = pin_int((int)jsmn_tolong(js, &toks[v]), 0, 17);
+		else if (jsmn_eq(js, &toks[f], "visor_color")) c->armor_visor = pin_int((int)jsmn_tolong(js, &toks[v]), 0, 17);
+		else if (jsmn_eq(js, &toks[f], "regions") && toks[v].type == JSMN_ARRAY)
+		{
+			int k, cur = v + 1;
+			for (k = 0; k < toks[v].size; k++)
+			{
+				if (k < 8) c->armor_regions[k] = pin_int((int)jsmn_tolong(js, &toks[cur]), 0, 15);
+				cur = jsmn_skip(toks, cur);
+			}
+		}
+		f = jsmn_skip(toks, v);
+	}
+}
+
+static int apply_auth_account_obj(struct fs_faberlive_state *st, const char *js, const jsmntok_t *toks, int obj_idx)
+{
+	int f = obj_idx + 1, p;
+	char uid[32] = "", uname[40] = "", pname[40] = "", first_dev[24] = "";
+	int dev_cnt = 0, pc_linked = 0;
+
+	if (!st || obj_idx < 0 || toks[obj_idx].type != JSMN_OBJECT) return 0;
+	for (p = 0; p < toks[obj_idx].size; p++)
+	{
+		int v = f + 1;
+		if (jsmn_eq(js, &toks[f], "user_id")) jsmn_copy_str(js, &toks[v], uid, sizeof(uid));
+		else if (jsmn_eq(js, &toks[f], "username")) jsmn_copy_str(js, &toks[v], uname, sizeof(uname));
+		else if (jsmn_eq(js, &toks[f], "profile_name")) jsmn_copy_str(js, &toks[v], pname, sizeof(pname));
+		else if (jsmn_eq(js, &toks[f], "linked_devices") && toks[v].type == JSMN_ARRAY)
+		{
+			int cur = v + 1, k;
+			for (k = 0; k < toks[v].size; k++)
+			{
+				int dobj = cur;
+				cur = jsmn_skip(toks, dobj);
+				if (toks[dobj].type == JSMN_OBJECT)
+				{
+					int df = dobj + 1, dp;
+					char dev_id[24] = "";
+					for (dp = 0; dp < toks[dobj].size; dp++)
+					{
+						int dv = df + 1;
+						if (jsmn_eq(js, &toks[df], "device_id")) jsmn_copy_str(js, &toks[dv], dev_id, sizeof(dev_id));
+						df = jsmn_skip(toks, dv);
+					}
+					if (dev_id[0])
+					{
+						if (!first_dev[0]) snprintf(first_dev, sizeof(first_dev), "%s", dev_id);
+						if (_stricmp(dev_id, st->player_id) == 0) pc_linked = 1;
+						dev_cnt++;
+					}
+				}
+			}
+		}
+		f = jsmn_skip(toks, v);
+	}
+
+	snprintf(st->account_user_id, sizeof(st->account_user_id), "%s", uid);
+	snprintf(st->account_username, sizeof(st->account_username), "%s", uname);
+	snprintf(st->account_profile_name, sizeof(st->account_profile_name), "%s", pname[0] ? pname : uname);
+	st->linked_device_count = dev_cnt;
+	st->this_pc_linked = pc_linked;
+	if (first_dev[0])
+		snprintf(st->account_primary_device_id, sizeof(st->account_primary_device_id), "%s", first_dev);
+	else
+		snprintf(st->account_primary_device_id, sizeof(st->account_primary_device_id), "%s", st->player_id);
+	if (st->account_profile_name[0])
+	{
+		snprintf(st->gamertag, sizeof(st->gamertag), "%s", st->account_profile_name);
+		save_local_profile_prefs(st);
+	}
+	return pc_linked;
+}
+
+static void apply_auth_response_json(struct fs_faberlive_state *st, const char *json, int is_verify_me, int is_link_action)
+{
+	jsmn_parser p;
+	jsmntok_t *toks;
+	int r, i, pairs;
+	int ok_flag = 0, acc_idx = -1, dev_pc_linked = 0;
+	char tok[96] = "", err[160] = "", dev_id[24] = "";
+
+	if (!st || !json || !json[0])
+	{
+		if (st && !is_verify_me)
+		{
+			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			st->auth_busy = 0;
+			st->auth_feedback_ok = 0;
+			snprintf(st->auth_feedback, sizeof(st->auth_feedback), "Unable to reach halostats.cc right now.");
+			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+		}
+		return;
+	}
+
+	toks = (jsmntok_t *)calloc(1024, sizeof(jsmntok_t));
+	if (!toks) return;
+	jsmn_init(&p);
+	r = jsmn_parse(&p, json, strlen(json), toks, 1024);
+	if (r < 1 || toks[0].type != JSMN_OBJECT)
+	{
+		free(toks);
+		if (!is_verify_me)
+		{
+			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			st->auth_busy = 0;
+			st->auth_feedback_ok = 0;
+			snprintf(st->auth_feedback, sizeof(st->auth_feedback), "Unexpected server response from halostats.cc.");
+			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+		}
+		return;
+	}
+
+	i = 1;
+	for (pairs = 0; pairs < toks[0].size && i < r; pairs++)
+	{
+		int v = i + 1;
+		if (jsmn_eq(json, &toks[i], "ok")) ok_flag = jsmn_is_true(json, &toks[v]);
+		else if (jsmn_eq(json, &toks[i], "token")) jsmn_copy_str(json, &toks[v], tok, sizeof(tok));
+		else if (jsmn_eq(json, &toks[i], "error")) jsmn_copy_str(json, &toks[v], err, sizeof(err));
+		else if (jsmn_eq(json, &toks[i], "device_id")) jsmn_copy_str(json, &toks[v], dev_id, sizeof(dev_id));
+		else if (jsmn_eq(json, &toks[i], "account") && toks[v].type == JSMN_OBJECT) acc_idx = v;
+		i = jsmn_skip(toks, v);
+	}
+
+	EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	st->auth_busy = 0;
+	if (ok_flag && acc_idx >= 0)
+	{
+		st->account_signed_in = 1;
+		if (tok[0]) snprintf(st->session_token, sizeof(st->session_token), "%s", tok);
+		dev_pc_linked = apply_auth_account_obj(st, json, toks, acc_idx);
+		save_account_session(st);
+		st->auth_feedback_ok = 1;
+		if (is_link_action)
+			snprintf(st->auth_feedback, sizeof(st->auth_feedback), "PC linked (%s) -> %s", dev_id[0] ? dev_id : st->player_id, st->account_username);
+		else if (!is_verify_me)
+			snprintf(st->auth_feedback, sizeof(st->auth_feedback),
+				dev_pc_linked ? "Signed in as %s (this PC is linked)." : "Signed in as %s. Linking this PC...",
+				st->account_username);
+		if (!is_link_action && !dev_pc_linked && !is_verify_me)
+			InterlockedExchange(&st->req_auth_link_pc, 1);
+		InterlockedExchange(&st->req_heartbeat, 1);
+		InterlockedExchange(&st->req_poll, 1);
+		InterlockedExchange(&st->req_profile_stats, 1);
+	}
+	else if (is_verify_me)
+	{
+		if (err[0])
+		{
+			/* Server explicitly rejected stale token */
+			st->account_signed_in = 0;
+			st->session_token[0] = '\0';
+			st->account_user_id[0] = '\0';
+			st->account_username[0] = '\0';
+			st->account_profile_name[0] = '\0';
+			st->account_primary_device_id[0] = '\0';
+			st->this_pc_linked = 0;
+			save_account_session(st);
+		}
+	}
+	else
+	{
+		st->auth_feedback_ok = 0;
+		snprintf(st->auth_feedback, sizeof(st->auth_feedback), "%s", err[0] ? err : "Authentication failed.");
+	}
+	LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	free(toks);
 }
 
 static void parse_friend_array(const char *js, const jsmntok_t *t, int arr_idx, struct fs_friend_entry *dst, int *out_cnt, int cap)
@@ -560,6 +1089,10 @@ static void apply_profile_json(struct fs_faberlive_state *st, const char *json)
 					if (sc > st->stats.combined_gamerscore) st->stats.combined_gamerscore = sc;
 					st->stats.games[0].gamerscore = sc;
 				}
+				else if (jsmn_eq(json, &toks[f], "emblem") && toks[v].type == JSMN_OBJECT && !st->cosmetics.has_file && !st->cosmetics.dirty_local)
+					parse_emblem_json_obj(json, toks, v, &st->cosmetics);
+				else if (jsmn_eq(json, &toks[f], "armor_loadout") && toks[v].type == JSMN_OBJECT && !st->cosmetics.has_file && !st->cosmetics.dirty_local)
+					parse_armor_json_obj(json, toks, v, &st->cosmetics);
 				else if (jsmn_eq(json, &toks[f], "total_seconds")) st->stats.total_seconds = jsmn_tolong(json, &toks[v]);
 				f = jsmn_skip(toks, v);
 			}
@@ -604,6 +1137,12 @@ static void apply_stats_json(struct fs_faberlive_state *st, const char *json)
 					st->stats.combined_gamerscore = (int)jsmn_tolong(json, &toks[v]);
 				else if (jsmn_eq(json, &toks[f], "achievement_score") && st->stats.combined_gamerscore == 0)
 					st->stats.combined_gamerscore = (int)jsmn_tolong(json, &toks[v]);
+				else if (jsmn_eq(json, &toks[f], "career_xp") && st->stats.career_xp == 0)
+					st->stats.career_xp = (int)jsmn_tolong(json, &toks[v]);
+				else if (jsmn_eq(json, &toks[f], "emblem") && toks[v].type == JSMN_OBJECT && !st->cosmetics.has_file && !st->cosmetics.dirty_local)
+					parse_emblem_json_obj(json, toks, v, &st->cosmetics);
+				else if (jsmn_eq(json, &toks[f], "armor_loadout") && toks[v].type == JSMN_OBJECT && !st->cosmetics.has_file && !st->cosmetics.dirty_local)
+					parse_armor_json_obj(json, toks, v, &st->cosmetics);
 				else if (jsmn_eq(json, &toks[f], "game_profiles") && toks[v].type == JSMN_OBJECT)
 				{
 					int g = v + 1, gp;
@@ -728,6 +1267,16 @@ static void apply_poll_json(struct fs_faberlive_state *st, const char *json)
 	free(toks);
 }
 
+static void copy_active_social_pid(struct fs_faberlive_state *st, char *out, size_t cap)
+{
+	EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	snprintf(out, cap, "%s",
+		(st->account_signed_in && st->this_pc_linked && st->account_primary_device_id[0])
+			? st->account_primary_device_id
+			: st->player_id);
+	LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+}
+
 static DWORD WINAPI worker_proc(LPVOID param)
 {
 	struct fs_faberlive_state *st = (struct fs_faberlive_state *)param;
@@ -738,17 +1287,133 @@ static DWORD WINAPI worker_proc(LPVOID param)
 		if (InterlockedCompareExchange(&st->stop_flag, 0, 0))
 			break;
 
+		if (InterlockedExchange(&st->req_auth_verify, 0))
+		{
+			char hdrs[256];
+			int has_tok = 0;
+			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			has_tok = (st->account_signed_in && st->session_token[0]);
+			if (has_tok) build_bearer_headers(st, hdrs, sizeof(hdrs));
+			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			if (has_tok && resp)
+			{
+				if (faberlive_http_request(st->api_base_url, "GET", "/api/stats?action=me", hdrs, NULL, resp, 65536))
+					apply_auth_response_json(st, resp, 1, 0);
+			}
+		}
+
+		if (InterlockedExchange(&st->req_auth_login, 0))
+		{
+			char u[40], pw[64], ue[96], pe[128], body[320];
+			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			snprintf(u, sizeof(u), "%s", st->pending_auth_user);
+			snprintf(pw, sizeof(pw), "%s", st->pending_auth_pass);
+			memset(st->pending_auth_pass, 0, sizeof(st->pending_auth_pass));
+			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			if (u[0] && pw[0] && resp)
+			{
+				json_escape(u, ue, sizeof(ue));
+				json_escape(pw, pe, sizeof(pe));
+				memset(pw, 0, sizeof(pw));
+				snprintf(body, sizeof(body), "{\"action\":\"login\",\"username\":\"%s\",\"password\":\"%s\"}", ue, pe);
+				memset(pe, 0, sizeof(pe));
+				if (faberlive_http_request(st->api_base_url, "POST", "/api/stats",
+					"Content-Type: application/json; charset=utf-8\r\n", body, resp, 65536))
+					apply_auth_response_json(st, resp, 0, 0);
+				else
+					apply_auth_response_json(st, "", 0, 0);
+				memset(body, 0, sizeof(body));
+			}
+		}
+
+		if (InterlockedExchange(&st->req_auth_register, 0))
+		{
+			char u[40], pw[64], pr[40], ue[96], pe[128], pre[96], body[420];
+			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			snprintf(u, sizeof(u), "%s", st->pending_auth_user);
+			snprintf(pw, sizeof(pw), "%s", st->pending_auth_pass);
+			snprintf(pr, sizeof(pr), "%s", st->pending_auth_prof[0] ? st->pending_auth_prof : u);
+			memset(st->pending_auth_pass, 0, sizeof(st->pending_auth_pass));
+			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			if (u[0] && pw[0] && resp)
+			{
+				json_escape(u, ue, sizeof(ue));
+				json_escape(pw, pe, sizeof(pe));
+				json_escape(pr, pre, sizeof(pre));
+				memset(pw, 0, sizeof(pw));
+				snprintf(body, sizeof(body),
+					"{\"action\":\"register\",\"username\":\"%s\",\"profile_name\":\"%s\",\"password\":\"%s\"}",
+					ue, pre, pe);
+				memset(pe, 0, sizeof(pe));
+				if (faberlive_http_request(st->api_base_url, "POST", "/api/stats",
+					"Content-Type: application/json; charset=utf-8\r\n", body, resp, 65536))
+					apply_auth_response_json(st, resp, 0, 0);
+				else
+					apply_auth_response_json(st, "", 0, 0);
+				memset(body, 0, sizeof(body));
+			}
+		}
+
+		if (InterlockedExchange(&st->req_auth_link_pc, 0))
+		{
+			char code_str[8], pid[24], pub[80], gt[64], body[768], hdrs[1024];
+			int signed_in = 0, code_num = 100000;
+			unsigned char rnd_b[4];
+#ifdef _WIN32
+			if (BCryptGenRandom(NULL, rnd_b, sizeof(rnd_b), BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0)
+			{
+				unsigned int v = ((unsigned int)rnd_b[0] << 24) | ((unsigned int)rnd_b[1] << 16) |
+					((unsigned int)rnd_b[2] << 8) | (unsigned int)rnd_b[3];
+				code_num = (int)(100000U + (v % 900000U));
+			}
+			else
+#endif
+				code_num = 100000 + (rand() % 900000);
+			snprintf(code_str, sizeof(code_str), "%06d", code_num);
+
+			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			snprintf(st->active_link_code, sizeof(st->active_link_code), "%s", code_str);
+			snprintf(pid, sizeof(pid), "%s", st->player_id);
+			snprintf(pub, sizeof(pub), "%s", st->ed25519_pubkey);
+			json_escape(st->gamertag, gt, sizeof(gt));
+			signed_in = (st->account_signed_in && st->session_token[0]);
+			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+
+			snprintf(body, sizeof(body),
+				"{\"game_id\":\"faberce\",\"player_id\":\"%s\",\"device_id\":\"%s\","
+				"\"gamertag\":\"%s\",\"ed25519_pubkey\":\"%s\",\"link_code\":\"%s\"}",
+				pid, pid, gt, pub, code_str);
+			build_signed_api_headers(st, "/api/stats", body, hdrs, sizeof(hdrs));
+			faberlive_http_request(st->api_base_url, "POST", "/api/stats", hdrs, body, resp, resp ? 4096 : 0);
+
+			if (signed_in && resp)
+			{
+				EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+				build_bearer_headers(st, hdrs, sizeof(hdrs));
+				LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+				snprintf(body, sizeof(body),
+					"{\"action\":\"link_device\",\"code\":\"%s\",\"device_label\":\"FaberSuite PC\"}", code_str);
+				if (faberlive_http_request(st->api_base_url, "POST", "/api/stats", hdrs, body, resp, 65536))
+					apply_auth_response_json(st, resp, 0, 1);
+			}
+		}
+
 		if (InterlockedExchange(&st->req_heartbeat, 0))
 		{
-			char ag[32], gd[64], gt[64], act[128], body[512], hdrs[1024];
+			char ag[32], gd[64], gt[64], pid[24], act[128], body[1024], hdrs[1024];
 			int is_ext, pmode;
 			const char *pstr;
+			struct fs_faberce_cosmetics cos_snap;
 			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 			json_escape(st->active_game[0] ? st->active_game : "fabersuite", ag, sizeof(ag));
 			json_escape(st->game_detail[0] ? st->game_detail : "In FaberSuite Hub", gd, sizeof(gd));
 			json_escape(st->gamertag, gt, sizeof(gt));
+			snprintf(pid, sizeof(pid), "%s",
+				(st->account_signed_in && st->this_pc_linked && st->account_primary_device_id[0])
+					? st->account_primary_device_id : st->player_id);
 			is_ext = st->is_external;
 			pmode = st->presence_mode;
+			cos_snap = st->cosmetics;
 			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 
 			pstr = (pmode == FS_PRES_AWAY) ? "away" : (pmode == FS_PRES_OFFLINE ? "offline" : "online");
@@ -760,20 +1425,35 @@ static DWORD WINAPI worker_proc(LPVOID param)
 			snprintf(body, sizeof(body),
 				"{\"action\":\"heartbeat\",\"player_id\":\"%s\",\"gamertag\":\"%s\","
 				"\"friend_code\":\"%s\",\"activity\":\"%s\",\"active_game\":\"%s\","
-				"\"game_detail\":\"%s\",\"status\":\"%s\"}",
-				st->player_id, gt, st->friend_code, act, ag, gd, pstr);
-			build_signed_social_headers(st, body, hdrs, sizeof(hdrs));
+				"\"game_detail\":\"%s\",\"status\":\"%s\","
+				"\"emblem\":{\"fg\":%d,\"bg\":%d,\"toggle\":%d,\"c1\":%d,\"c2\":%d,\"c3\":%d,\"nameplate\":%d},"
+				"\"armor_loadout\":{\"species\":%d,\"elite_preset\":%d,\"spartan_preset\":%d,"
+				"\"primary_color\":%d,\"secondary_color\":%d,\"visor_color\":%d,"
+				"\"regions\":[%d,%d,%d,%d,%d,%d,%d,%d]}}",
+				pid, gt, st->friend_code, act, ag, gd, pstr,
+				cos_snap.fg, cos_snap.bg, cos_snap.secondary_layer,
+				cos_snap.primary_color, cos_snap.secondary_color, cos_snap.background_color, cos_snap.nameplate,
+				cos_snap.armor_species, cos_snap.elite_preset, cos_snap.spartan_preset,
+				cos_snap.armor_primary, cos_snap.armor_secondary, cos_snap.armor_visor,
+				cos_snap.armor_regions[0], cos_snap.armor_regions[1], cos_snap.armor_regions[2], cos_snap.armor_regions[3],
+				cos_snap.armor_regions[4], cos_snap.armor_regions[5], cos_snap.armor_regions[6], cos_snap.armor_regions[7]);
+			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			build_social_auth_headers(st, body, hdrs, sizeof(hdrs));
+			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 			faberlive_http_request(st->api_base_url, "POST", "/api/social", hdrs, body, resp, resp ? 4096 : 0);
 		}
 
 		if (InterlockedExchange(&st->req_send_chat, 0))
 		{
-			char rslug[32], gt[64], msg_raw[200], msg_esc[384], body[768], hdrs[1024];
+			char rslug[32], gt[64], pid[24], msg_raw[200], msg_esc[384], body[768], hdrs[1024];
 			int ch;
 			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 			snprintf(rslug, sizeof(rslug), "%s", st->pending_chat_room[0] ? st->pending_chat_room : "global");
 			snprintf(msg_raw, sizeof(msg_raw), "%s", st->pending_chat_text);
 			json_escape(st->gamertag, gt, sizeof(gt));
+			snprintf(pid, sizeof(pid), "%s",
+				(st->account_signed_in && st->this_pc_linked && st->account_primary_device_id[0])
+					? st->account_primary_device_id : st->player_id);
 			st->pending_chat_text[0] = '\0';
 			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 
@@ -784,8 +1464,10 @@ static DWORD WINAPI worker_proc(LPVOID param)
 				snprintf(body, sizeof(body),
 					"{\"action\":\"chat_send\",\"player_id\":\"%s\",\"gamertag\":\"%s\","
 					"\"channel\":%d,\"room\":\"%s\",\"body\":\"%s\"}",
-					st->player_id, gt, ch, rslug, msg_esc);
-				build_signed_social_headers(st, body, hdrs, sizeof(hdrs));
+					pid, gt, ch, rslug, msg_esc);
+				EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+				build_social_auth_headers(st, body, hdrs, sizeof(hdrs));
+				LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 				if (faberlive_http_request(st->api_base_url, "POST", "/api/social", hdrs, body, resp, resp ? 4096 : 0))
 					InterlockedExchange(&st->req_poll, 1);
 			}
@@ -793,10 +1475,13 @@ static DWORD WINAPI worker_proc(LPVOID param)
 
 		if (InterlockedExchange(&st->req_friend_add, 0))
 		{
-			char tgt[64], tgt_esc[128], gt[64], body[384], hdrs[1024];
+			char tgt[64], tgt_esc[128], gt[64], pid[24], body[384], hdrs[1024];
 			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 			snprintf(tgt, sizeof(tgt), "%s", st->pending_friend_target);
 			json_escape(st->gamertag, gt, sizeof(gt));
+			snprintf(pid, sizeof(pid), "%s",
+				(st->account_signed_in && st->this_pc_linked && st->account_primary_device_id[0])
+					? st->account_primary_device_id : st->player_id);
 			st->pending_friend_target[0] = '\0';
 			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 
@@ -805,8 +1490,10 @@ static DWORD WINAPI worker_proc(LPVOID param)
 				json_escape(tgt, tgt_esc, sizeof(tgt_esc));
 				snprintf(body, sizeof(body),
 					"{\"action\":\"friend_request\",\"player_id\":\"%s\",\"gamertag\":\"%s\",\"target\":\"%s\"}",
-					st->player_id, gt, tgt_esc);
-				build_signed_social_headers(st, body, hdrs, sizeof(hdrs));
+					pid, gt, tgt_esc);
+				EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+				build_social_auth_headers(st, body, hdrs, sizeof(hdrs));
+				LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 				if (faberlive_http_request(st->api_base_url, "POST", "/api/social", hdrs, body, resp, resp ? 4096 : 0))
 					InterlockedExchange(&st->req_poll, 1);
 			}
@@ -814,12 +1501,15 @@ static DWORD WINAPI worker_proc(LPVOID param)
 
 		if (InterlockedExchange(&st->req_friend_resp, 0))
 		{
-			char fid[32], gt[64], body[320], hdrs[1024];
+			char fid[32], gt[64], pid[24], body[320], hdrs[1024];
 			int acc;
 			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 			snprintf(fid, sizeof(fid), "%s", st->pending_resp_from);
 			acc = st->pending_resp_accept;
 			json_escape(st->gamertag, gt, sizeof(gt));
+			snprintf(pid, sizeof(pid), "%s",
+				(st->account_signed_in && st->this_pc_linked && st->account_primary_device_id[0])
+					? st->account_primary_device_id : st->player_id);
 			st->pending_resp_from[0] = '\0';
 			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 
@@ -827,8 +1517,10 @@ static DWORD WINAPI worker_proc(LPVOID param)
 			{
 				snprintf(body, sizeof(body),
 					"{\"action\":\"friend_respond\",\"player_id\":\"%s\",\"gamertag\":\"%s\",\"from_id\":\"%s\",\"accept\":%s}",
-					st->player_id, gt, fid, acc ? "true" : "false");
-				build_signed_social_headers(st, body, hdrs, sizeof(hdrs));
+					pid, gt, fid, acc ? "true" : "false");
+				EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+				build_social_auth_headers(st, body, hdrs, sizeof(hdrs));
+				LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 				if (faberlive_http_request(st->api_base_url, "POST", "/api/social", hdrs, body, resp, resp ? 4096 : 0))
 					InterlockedExchange(&st->req_poll, 1);
 			}
@@ -836,25 +1528,33 @@ static DWORD WINAPI worker_proc(LPVOID param)
 
 		if (InterlockedExchange(&st->req_poll, 0))
 		{
-			char q[256], room_slug[32];
+			char q[256], room_slug[32], pid[24];
 			int rm;
 			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 			rm = st->selected_room;
+			snprintf(pid, sizeof(pid), "%s", fs_faberlive_active_profile_id(st));
 			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 			snprintf(room_slug, sizeof(room_slug), "%s", fs_faberlive_room_get(rm)->slug);
-			snprintf(q, sizeof(q), "/api/social?action=poll&player_id=%s&room=%s&since=0", st->player_id, room_slug);
+			snprintf(q, sizeof(q), "/api/social?action=poll&player_id=%s&room=%s&since=0", pid, room_slug);
 			if (resp && faberlive_http_request(st->api_base_url, "GET", q, NULL, NULL, resp, 131072))
 				apply_poll_json(st, resp);
 		}
 
 		if (InterlockedExchange(&st->req_profile_stats, 0))
 		{
-			char q[256];
-			snprintf(q, sizeof(q), "/api/social?action=profile&target_id=%s", st->player_id);
+			char q[256], pid[24], hdrs[256];
+			int signed_in = 0;
+			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			snprintf(pid, sizeof(pid), "%s", fs_faberlive_active_profile_id(st));
+			signed_in = (st->account_signed_in && st->session_token[0]);
+			if (signed_in) build_bearer_headers(st, hdrs, sizeof(hdrs));
+			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+
+			snprintf(q, sizeof(q), "/api/social?action=profile&target_id=%s", pid);
 			if (resp && faberlive_http_request(st->api_base_url, "GET", q, NULL, NULL, resp, 131072))
 				apply_profile_json(st, resp);
-			snprintf(q, sizeof(q), "/api/stats?player=%s", st->player_id);
-			if (resp && faberlive_http_request(st->api_base_url, "GET", q, NULL, NULL, resp, 131072))
+			snprintf(q, sizeof(q), "/api/stats?player=%s", pid);
+			if (resp && faberlive_http_request(st->api_base_url, "GET", q, signed_in ? hdrs : NULL, NULL, resp, 131072))
 				apply_stats_json(st, resp);
 		}
 	}
@@ -874,7 +1574,9 @@ int fs_faberlive_init(struct fs_faberlive_state *st, const char *suite_root, con
 	snprintf(st->game_detail, sizeof(st->game_detail), "In FaberSuite Hub");
 	snprintf(st->status_banner, sizeof(st->status_banner), "FaberLive connecting...");
 	init_default_stats(st);
+	fs_faberlive_cosmetics_load(st->suite_root, &st->cosmetics);
 	load_or_create_identity(st);
+	load_account_session(st);
 #ifdef _WIN32
 	{
 		CRITICAL_SECTION *cs = (CRITICAL_SECTION *)malloc(sizeof(CRITICAL_SECTION));
@@ -884,10 +1586,128 @@ int fs_faberlive_init(struct fs_faberlive_state *st, const char *suite_root, con
 		st->req_heartbeat = 1;
 		st->req_poll = 1;
 		st->req_profile_stats = 1;
+		if (st->account_signed_in && st->session_token[0])
+			st->req_auth_verify = 1;
 		st->worker_thread = (void *)CreateThread(NULL, 0, worker_proc, st, 0, NULL);
 	}
 #endif
 	return 1;
+}
+
+int fs_faberlive_restore_pc_hardware_identity(struct fs_faberlive_state *st)
+{
+	char new_id[24], new_key[40], id_dir[600], id_path[600];
+	FILE *fp;
+	if (!st) return 0;
+	if (!fs_faberlive_derive_pc_hardware_identity(new_id, sizeof(new_id), new_key, sizeof(new_key)))
+		return 0;
+
+	snprintf(id_dir, sizeof(id_dir), "%s\\Suite\\FaberLive_data", st->suite_root);
+	snprintf(id_path, sizeof(id_path), "%s\\device_identity.txt", id_dir);
+#ifdef _WIN32
+	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	CreateDirectoryA(id_dir, NULL);
+#endif
+	snprintf(st->player_id, sizeof(st->player_id), "%s", new_id);
+	snprintf(st->stats_key, sizeof(st->stats_key), "%s", new_key);
+	{
+		size_t plen = strlen(st->player_id);
+		const char *tail = plen >= 4 ? (st->player_id + plen - 4) : st->player_id;
+		snprintf(st->friend_code, sizeof(st->friend_code), "FBR-%s", tail);
+	}
+	derive_ed25519_keypair(st->stats_key, NULL, NULL, st->ed25519_pubkey);
+	fp = fopen(id_path, "w");
+	if (fp)
+	{
+		fprintf(fp, "%s:%s\n", st->player_id, st->stats_key);
+		fclose(fp);
+	}
+#ifdef _WIN32
+	if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	InterlockedExchange(&st->req_heartbeat, 1);
+	InterlockedExchange(&st->req_poll, 1);
+	InterlockedExchange(&st->req_profile_stats, 1);
+	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
+#endif
+	return 1;
+}
+
+void fs_faberlive_auth_login(struct fs_faberlive_state *st, const char *username, const char *password)
+{
+	if (!st || !username || !username[0] || !password || !password[0]) return;
+#ifdef _WIN32
+	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	snprintf(st->pending_auth_user, sizeof(st->pending_auth_user), "%s", username);
+	snprintf(st->pending_auth_pass, sizeof(st->pending_auth_pass), "%s", password);
+	st->auth_busy = 1;
+	st->auth_feedback_ok = 1;
+	snprintf(st->auth_feedback, sizeof(st->auth_feedback), "Signing in to halostats.cc...");
+	if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	InterlockedExchange(&st->req_auth_login, 1);
+	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
+#else
+	(void)username; (void)password;
+#endif
+}
+
+void fs_faberlive_auth_register(struct fs_faberlive_state *st, const char *username, const char *profile_name, const char *password)
+{
+	if (!st || !username || !username[0] || !password || !password[0]) return;
+#ifdef _WIN32
+	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	snprintf(st->pending_auth_user, sizeof(st->pending_auth_user), "%s", username);
+	snprintf(st->pending_auth_prof, sizeof(st->pending_auth_prof), "%s", (profile_name && profile_name[0]) ? profile_name : username);
+	snprintf(st->pending_auth_pass, sizeof(st->pending_auth_pass), "%s", password);
+	st->auth_busy = 1;
+	st->auth_feedback_ok = 1;
+	snprintf(st->auth_feedback, sizeof(st->auth_feedback), "Creating HaloStats.cc account...");
+	if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	InterlockedExchange(&st->req_auth_register, 1);
+	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
+#else
+	(void)username; (void)profile_name; (void)password;
+#endif
+}
+
+void fs_faberlive_auth_link_this_pc(struct fs_faberlive_state *st)
+{
+	if (!st) return;
+#ifdef _WIN32
+	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	st->auth_busy = 1;
+	st->auth_feedback_ok = 1;
+	snprintf(st->auth_feedback, sizeof(st->auth_feedback), "Linking this PC (%s) to account...", st->player_id);
+	if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	InterlockedExchange(&st->req_auth_link_pc, 1);
+	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
+#endif
+}
+
+void fs_faberlive_auth_sign_out(struct fs_faberlive_state *st)
+{
+	if (!st) return;
+#ifdef _WIN32
+	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+#endif
+	st->account_signed_in = 0;
+	st->session_token[0] = '\0';
+	st->account_user_id[0] = '\0';
+	st->account_username[0] = '\0';
+	st->account_profile_name[0] = '\0';
+	st->account_primary_device_id[0] = '\0';
+	st->linked_device_count = 0;
+	st->this_pc_linked = 0;
+	st->active_link_code[0] = '\0';
+	st->auth_busy = 0;
+	st->auth_feedback_ok = 1;
+	snprintf(st->auth_feedback, sizeof(st->auth_feedback), "Signed out (using local PC device ID).");
+	save_account_session(st);
+#ifdef _WIN32
+	if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	InterlockedExchange(&st->req_poll, 1);
+	InterlockedExchange(&st->req_profile_stats, 1);
+	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
+#endif
 }
 
 void fs_faberlive_shutdown(struct fs_faberlive_state *st)
@@ -1055,8 +1875,10 @@ void fs_faberlive_tick(struct fs_faberlive_state *st)
 int fs_faberlive_guide_open(struct fs_faberlive_state *st, SDL_Window *win, int x, int y, int w, int h)
 {
 	char url[512], data_root[600];
+	const char *pid;
 	if (!st) return 0;
-	snprintf(url, sizeof(url), "%s/?player=%s&suite=1", st->api_base_url, st->player_id);
+	pid = fs_faberlive_active_profile_id(st);
+	snprintf(url, sizeof(url), "%s/?player=%s&suite=1", st->api_base_url, pid);
 	snprintf(data_root, sizeof(data_root), "%s\\Suite\\FaberLive_data", st->suite_root);
 	if (win32_webview_available() &&
 		win32_webview_open(win, data_root, url, x, y, w, h, 0xFFF5A623UL, 0xFF0A101CUL, 0xFF070B12UL))

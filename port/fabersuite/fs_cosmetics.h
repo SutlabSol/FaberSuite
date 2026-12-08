@@ -1,0 +1,83 @@
+#ifndef FS_COSMETICS_H
+#define FS_COSMETICS_H
+
+#include <SDL3/SDL.h>
+#include "fs_faberlive.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define FS_EMBLEM_FG_COUNT 164
+#define FS_EMBLEM_BG_COUNT 16
+#define FS_HALO_COLOR_COUNT 18
+#define FS_NAMEPLATE_COUNT 84
+#define FS_COUNTRY_COUNT 24
+
+#define FS_EM_CACHE_CAP 64
+#define FS_NP_CACHE_CAP 24
+
+struct fs_em_cache_slot
+{
+	unsigned long long key;
+	SDL_Texture *tex;
+	unsigned long last_used;
+};
+
+struct fs_np_cache_slot
+{
+	int id;
+	SDL_Texture *tex;
+	unsigned long last_used;
+};
+
+struct fs_cosmetics_ctx
+{
+	SDL_Renderer *renderer;
+	char suite_root[600];
+	unsigned char *fg_atlas;
+	int fg_w;
+	int fg_h;
+	unsigned char *bg_atlas;
+	int bg_w;
+	int bg_h;
+	unsigned long frame_tick;
+	struct fs_em_cache_slot em_cache[FS_EM_CACHE_CAP];
+	struct fs_np_cache_slot np_cache[FS_NP_CACHE_CAP];
+};
+
+int fs_cosmetics_init(struct fs_cosmetics_ctx *ctx, SDL_Renderer *renderer, const char *suite_root);
+void fs_cosmetics_shutdown(struct fs_cosmetics_ctx *ctx);
+void fs_cosmetics_begin_frame(struct fs_cosmetics_ctx *ctx);
+
+void fs_cosmetics_draw_emblem(
+	struct fs_cosmetics_ctx *ctx,
+	int fg, int bg, int sec,
+	int c1, int c2, int c3,
+	float x, float y, float size,
+	unsigned char alpha);
+
+void fs_cosmetics_draw_nameplate(
+	struct fs_cosmetics_ctx *ctx,
+	int np_id,
+	float x, float y, float w, float h,
+	unsigned char alpha);
+
+void fs_cosmetics_color_rgb(int color_idx, unsigned char *r, unsigned char *g, unsigned char *b);
+const char *fs_cosmetics_color_name(int color_idx);
+const char *fs_cosmetics_fg_name(int fg);
+const char *fs_cosmetics_bg_name(int bg);
+const char *fs_cosmetics_nameplate_name(int np_id);
+const char *fs_cosmetics_country_name(int country_idx);
+const char *fs_cosmetics_corner_name(int corner_idx);
+const char *fs_cosmetics_spartan_preset_name(int preset_idx);
+const char *fs_cosmetics_elite_preset_name(int preset_idx);
+const char *fs_cosmetics_armor_slot_name(int species, int slot_idx);
+void fs_cosmetics_apply_spartan_preset(struct fs_faberce_cosmetics *c, int preset);
+void fs_cosmetics_apply_elite_preset(struct fs_faberce_cosmetics *c, int preset);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* FS_COSMETICS_H */

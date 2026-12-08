@@ -4,6 +4,7 @@
 #include "fs_credits.h"
 #include "fs_credits_generated.h"
 #include "fs_faberlive.h"
+#include "fs_cosmetics.h"
 #include "fs_live_ui.h"
 #include "fs_art.h"
 #include "fs_setup.h"
@@ -75,6 +76,7 @@ struct fs_app
 	int screen;
 
 	struct fs_faberlive_state live;
+	struct fs_cosmetics_ctx cosmetics;
 	struct fs_live_ui_state live_ui;
 	struct fs_art_ctx art;
 	struct fs_setup_state setup;
@@ -306,10 +308,10 @@ static void compute_chrome_metrics(float w, float h, struct fs_chrome_metrics *M
 		M->credits_modal.w = w - floorf(144.0f * s);
 		M->credits_modal.h = M->body_h - floorf(36.0f * s);
 
-		M->live_modal.x = floorf(34.0f * s);
-		M->live_modal.y = M->top_h + floorf(12.0f * s);
-		M->live_modal.w = w - floorf(68.0f * s);
-		M->live_modal.h = M->body_h - floorf(24.0f * s);
+		M->live_modal.x = floorf(24.0f * s);
+		M->live_modal.y = M->top_h + floorf(10.0f * s);
+		M->live_modal.w = w - floorf(48.0f * s);
+		M->live_modal.h = M->body_h - floorf(20.0f * s);
 	}
 }
 
@@ -493,7 +495,7 @@ static void render_edition_card(struct fs_app *app, int vis_pos, float x, float 
 		T->sec_r, T->sec_g, T->sec_b, 1, sc_px(9.5f, cs));
 
 	fs_art_draw_text(&app->art, FS_FONT_HALO, ed->title,
-		x + 16.0f * cs, title_y, sc_px(compact ? 12.5f : 15.5f, cs), T->txt_r, T->txt_g, T->txt_b, 255, w - 32.0f * cs);
+		x + 16.0f * cs, title_y, sc_px(compact ? 18.5f : 22.0f, cs), T->txt_r, T->txt_g, T->txt_b, 255, w - 32.0f * cs);
 	fs_art_draw_text(&app->art, FS_FONT_REGULAR, ed->subtitle,
 		x + 16.0f * cs, sub_y, sc_px(compact ? 11.0f : 13.0f, cs), T->mut_r, T->mut_g, T->mut_b, 255, w - 32.0f * cs);
 
@@ -578,7 +580,7 @@ static void render_main_vertical(struct fs_app *app, float ax, float ay, float a
 				list_x + 17.0f * s, ry + 8.0f * s, 92.0f * s, 52.0f * s, 6.0f * s, 255, 255, 255, 255);
 		}
 		fs_art_draw_text(&app->art, FS_FONT_HALO, ed->title,
-			list_x + 120.0f * s, ry + 11.0f * s, sc_px(12.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, list_w - 168.0f * s);
+			list_x + 120.0f * s, ry + 11.0f * s, sc_px(18.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, list_w - 168.0f * s);
 		fs_art_draw_text(&app->art, FS_FONT_REGULAR, r->status_label,
 			list_x + 120.0f * s, ry + 35.0f * s, sc_px(12.0f, s), ar, ag, ab, 255, list_w - 168.0f * s);
 	}
@@ -608,7 +610,7 @@ static void render_main_vertical(struct fs_app *app, float ax, float ay, float a
 		}
 		render_card_status_pill(app, ed_idx, det_x + 30.0f * s, det_y + 30.0f * s, s, ar, ag, ab);
 		fs_art_draw_text(&app->art, FS_FONT_HALO, ed->title,
-			det_x + 20.0f * s, hero_rc.y + hero_rc.h + 14.0f * s, sc_px(20.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, det_w - 40.0f * s);
+			det_x + 20.0f * s, hero_rc.y + hero_rc.h + 14.0f * s, sc_px(24.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, det_w - 40.0f * s);
 		fs_art_draw_text(&app->art, FS_FONT_REGULAR, ed->subtitle,
 			det_x + 20.0f * s, hero_rc.y + hero_rc.h + 46.0f * s, sc_px(15.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, det_w - 40.0f * s);
 		snprintf(meta, sizeof(meta), "Directory: %s\\%s   |   Version: %s   |   %s",
@@ -686,7 +688,7 @@ static void render_credits_modal(struct fs_app *app, float x, float y, float w, 
 	fs_art_draw_glass_panel(&app->art, x, y, w, h, 14.0f * s, T->chrome_r, T->chrome_g, T->chrome_b, 246, T->pri_r, T->pri_g, T->pri_b, 205, 1);
 	fs_art_draw_ce_brackets(&app->art, x + 6.0f * s, y + 6.0f * s, w - 12.0f * s, h - 12.0f * s, 18.0f * s, 2.0f * s, T->sec_r, T->sec_g, T->sec_b, 180);
 	fs_art_draw_text(&app->art, FS_FONT_HALO, "FABERSUITE CREDITS & ATTRIBUTION",
-		x + pad, y + 14.0f * s, sc_px(17.5f, s), T->pri_r, T->pri_g, T->pri_b, 255, w - 220.0f * s);
+		x + pad, y + 12.0f * s, sc_px(22.0f, s), T->pri_r, T->pri_g, T->pri_b, 255, w - 220.0f * s);
 	fs_art_pill_button(&app->art, x + w - pad - 116.0f * s, y + 13.0f * s, 116.0f * s, 28.0f * s, "CLOSE [ESC]",
 		pt_in(app->mx, app->my, x + w - pad - 116.0f * s, y + 13.0f * s, 116.0f * s, 28.0f * s), 0, T->pri_r, T->pri_g, T->pri_b, sc_px(11.0f, s));
 
@@ -746,6 +748,7 @@ static void render_frame(struct fs_app *app)
 
 	compute_chrome_metrics(w, h, &M);
 	fs_art_begin_frame(&app->art);
+	fs_cosmetics_begin_frame(&app->cosmetics);
 	SDL_SetRenderDrawColor(app->renderer, T->bg_r, T->bg_g, T->bg_b, 255);
 	SDL_RenderClear(app->renderer);
 
@@ -775,11 +778,11 @@ static void render_frame(struct fs_app *app)
 	fs_art_draw_ring_emblem(&app->art, 30.0f * M.s, M.top_h * 0.5f, 15.0f * M.s,
 		T->pri_r, T->pri_g, T->pri_b, T->sec_r, T->sec_g, T->sec_b);
 	{
-		int brand_px = sc_px(16.5f, M.s);
+		int brand_px = sc_px(23.0f, M.s);
 		float brand_w = (float)fs_art_measure_text(&app->art, FS_FONT_HALO, brand_px, "FABERSUITE");
 		float ver_x = 54.0f * M.s + brand_w + 12.0f * M.s;
 		fs_art_draw_text(&app->art, FS_FONT_HALO, "FABERSUITE",
-			54.0f * M.s, 12.0f * M.s, brand_px, T->txt_r, T->txt_g, T->txt_b, 255, brand_w + 16.0f * M.s);
+			54.0f * M.s, 11.0f * M.s, brand_px, T->txt_r, T->txt_g, T->txt_b, 255, brand_w + 16.0f * M.s);
 		fs_art_draw_pill(&app->art, ver_x, 14.0f * M.s, 64.0f * M.s, 20.0f * M.s, "v" FABERSUITE_VERSION_STRING,
 			T->panel_r, T->panel_g, T->panel_b, 235, T->pri_r, T->pri_g, T->pri_b, 220, T->sec_r, T->sec_g, T->sec_b, 1, sc_px(10.0f, M.s));
 	}
@@ -830,7 +833,7 @@ static void render_frame(struct fs_app *app)
 	if (app->screen == FS_SCREEN_LIVE)
 	{
 		fs_art_fill_rect(app->renderer, 0.0f, M.top_h, w, M.body_h, T->bg_r, T->bg_g, T->bg_b, 178);
-		fs_live_ui_render(&app->art, &app->live_ui, &app->live, &app->cfg, app->rt, &app->setup,
+		fs_live_ui_render(&app->art, &app->cosmetics, &app->live_ui, &app->live, &app->cfg, app->rt, &app->setup,
 			M.live_modal.x, M.live_modal.y, M.live_modal.w, M.live_modal.h, app->mx, app->my);
 	}
 	if (app->screen == FS_SCREEN_SETUP)
@@ -1127,7 +1130,7 @@ int main(int argc, char **argv)
 {
 	struct fs_app *app;
 	const char *dump_path = NULL;
-	int cli_layout = -1, cli_theme = -1, cli_screen = -1, cli_show_all = 0, cli_open_social = 0, cli_live_blade = 0;
+	int cli_layout = -1, cli_theme = -1, cli_screen = -1, cli_show_all = 0, cli_open_social = 0, cli_live_blade = 0, cli_live_subtab = 0;
 	int init_w = 1280, init_h = 720;
 	int i, running = 1;
 	SDL_Event ev;
@@ -1180,6 +1183,10 @@ int main(int argc, char **argv)
 			cli_open_social = 1;
 			cli_live_blade = atoi(argv[++i]);
 		}
+		else if (strcmp(argv[i], "--live-subtab") == 0 && i + 1 < argc)
+		{
+			cli_live_subtab = atoi(argv[++i]);
+		}
 	}
 
 	if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD))
@@ -1211,6 +1218,8 @@ int main(int argc, char **argv)
 		app->screen = FS_SCREEN_LIVE;
 		if (cli_live_blade >= 0 && cli_live_blade < FS_LIVE_BLADE_COUNT)
 			app->live_ui.active_blade = cli_live_blade;
+		if (cli_live_subtab >= 0 && cli_live_subtab < 3)
+			app->live_ui.custom_subtab = cli_live_subtab;
 	}
 	if (cli_show_all)
 	{
@@ -1241,6 +1250,7 @@ int main(int argc, char **argv)
 	}
 
 	fs_art_init(&app->art, app->renderer, app->suite_root);
+	fs_cosmetics_init(&app->cosmetics, app->renderer, app->suite_root);
 	fs_art_set_theme(&app->art, app->cfg.theme);
 	fs_editions_refresh_status(app->suite_root, &app->cfg, app->rt);
 	fs_setup_refresh_counts(&app->setup, app->suite_root, &app->cfg);
@@ -1249,6 +1259,7 @@ int main(int argc, char **argv)
 		fs_faberlive_init(&app->live, app->suite_root, app->cfg.api_base_url);
 	else
 	{
+		fs_faberlive_cosmetics_set_defaults(&app->live.cosmetics);
 		snprintf(app->live.suite_root, sizeof(app->live.suite_root), "%s", app->suite_root);
 		snprintf(app->live.player_id, sizeof(app->live.player_id), "0123456789ABCDEF");
 		snprintf(app->live.friend_code, sizeof(app->live.friend_code), "FBR-CDEF");
@@ -1275,6 +1286,7 @@ int main(int argc, char **argv)
 			SDL_SaveBMP(surf, dump_path);
 			SDL_DestroySurface(surf);
 		}
+		fs_cosmetics_shutdown(&app->cosmetics);
 		fs_art_shutdown(&app->art);
 		SDL_DestroyRenderer(app->renderer);
 		SDL_DestroyWindow(app->window);
@@ -1325,6 +1337,10 @@ int main(int argc, char **argv)
 					app->credits.scroll -= (int)ev.wheel.y;
 					if (app->credits.scroll < 0) app->credits.scroll = 0;
 				}
+				else if (app->screen == FS_SCREEN_LIVE)
+				{
+					fs_live_ui_handle_wheel(&app->live_ui, (int)ev.wheel.y);
+				}
 				else if (app->cfg.layout == FS_LAYOUT_VERTICAL)
 				{
 					app->selected_vis -= (int)ev.wheel.y;
@@ -1366,6 +1382,20 @@ int main(int argc, char **argv)
 					if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
 					else fs_faberlive_guide_open(&app->live, app->window, 80, 74, app->win_w - 160, app->win_h - 114);
 				}
+				else if (k == SDLK_TAB && app->screen == FS_SCREEN_LIVE)
+				{
+					fs_live_ui_handle_tab(&app->live_ui);
+				}
+				else if (k == SDLK_V && (ev.key.mod & SDL_KMOD_CTRL) && app->screen == FS_SCREEN_LIVE &&
+						 fs_live_ui_text_active(&app->live_ui))
+				{
+					char *clip = SDL_GetClipboardText();
+					if (clip)
+					{
+						fs_live_ui_handle_paste(&app->live_ui, clip);
+						SDL_free(clip);
+					}
+				}
 				else if (k == SDLK_TAB && app->screen == FS_SCREEN_MAIN)
 				{
 					app->cfg.layout = (app->cfg.layout + 1) % 3;
@@ -1388,11 +1418,11 @@ int main(int argc, char **argv)
 				}
 				else if (app->screen == FS_SCREEN_LIVE)
 				{
-					if (k == SDLK_LEFT || (!fs_live_ui_text_active(&app->live_ui) && k == SDLK_Q))
+					if (!fs_live_ui_text_active(&app->live_ui) && (k == SDLK_LEFT || k == SDLK_Q))
 					{
 						if (app->live_ui.active_blade > 0) app->live_ui.active_blade--;
 					}
-					else if (k == SDLK_RIGHT || (!fs_live_ui_text_active(&app->live_ui) && k == SDLK_E))
+					else if (!fs_live_ui_text_active(&app->live_ui) && (k == SDLK_RIGHT || k == SDLK_E))
 					{
 						if (app->live_ui.active_blade + 1 < FS_LIVE_BLADE_COUNT) app->live_ui.active_blade++;
 					}
@@ -1414,6 +1444,7 @@ int main(int argc, char **argv)
 	}
 
 	fs_faberlive_shutdown(&app->live);
+	fs_cosmetics_shutdown(&app->cosmetics);
 	fs_art_shutdown(&app->art);
 	SDL_DestroyRenderer(app->renderer);
 	SDL_DestroyWindow(app->window);
