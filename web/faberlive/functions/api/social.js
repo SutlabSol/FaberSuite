@@ -17,7 +17,10 @@ import {
   nowSec,
   ensureSecuritySchema,
   resolveAccountByToken,
-  verifyGameClientRequest
+  verifyGameClientRequest,
+  normalizePresenceGame,
+  normalizeChatRoom,
+  normalizeGameId
 } from "../_lib/security.js";
 
 const MEM_SOCIAL = {
@@ -94,6 +97,8 @@ async function ensureSocialTables(db) {
          players_max INTEGER DEFAULT 1,
          country_idx INTEGER DEFAULT 0,
          clan_tag TEXT DEFAULT '',
+         active_game TEXT DEFAULT 'faberce',
+         game_detail TEXT DEFAULT '',
          emblem_json TEXT DEFAULT '{}',
          armor_json TEXT DEFAULT '{}',
          last_seen_ts INTEGER DEFAULT 0
@@ -118,6 +123,7 @@ async function ensureSocialTables(db) {
          target_id TEXT DEFAULT '',
          country_idx INTEGER DEFAULT 0,
          clan_tag TEXT DEFAULT '',
+         room TEXT DEFAULT 'global',
          body TEXT NOT NULL,
          join_code TEXT DEFAULT '',
          ts INTEGER NOT NULL
@@ -129,6 +135,7 @@ async function ensureSocialTables(db) {
          from_id TEXT NOT NULL,
          from_name TEXT DEFAULT '',
          to_id TEXT NOT NULL,
+         game_id TEXT DEFAULT 'faberce',
          map_mode TEXT DEFAULT '',
          join_address TEXT DEFAULT '',
          acked INTEGER DEFAULT 0,
@@ -139,7 +146,11 @@ async function ensureSocialTables(db) {
   for (const stmt of [
     "ALTER TABLE social_presence ADD COLUMN clan_tag TEXT DEFAULT ''",
     "ALTER TABLE social_presence ADD COLUMN presence_status TEXT DEFAULT 'online'",
-    "ALTER TABLE social_messages ADD COLUMN clan_tag TEXT DEFAULT ''"
+    "ALTER TABLE social_presence ADD COLUMN active_game TEXT DEFAULT 'faberce'",
+    "ALTER TABLE social_presence ADD COLUMN game_detail TEXT DEFAULT ''",
+    "ALTER TABLE social_messages ADD COLUMN clan_tag TEXT DEFAULT ''",
+    "ALTER TABLE social_messages ADD COLUMN room TEXT DEFAULT 'global'",
+    "ALTER TABLE social_invites ADD COLUMN game_id TEXT DEFAULT 'faberce'"
   ]) {
     try {
       await db.prepare(stmt).run();
@@ -229,6 +240,8 @@ function buildRemoteProfile(playerId, spartanPayload, presRow) {
     gamertag: String((presRow && presRow.gamertag) || p.gamertag || "Spartan"),
     friend_code: String((presRow && presRow.friend_code) || p.friend_code || `FBR-${playerId.slice(-4)}`),
     activity: online ? String((presRow && presRow.activity) || (status === "away" ? "Away" : "Online")) : "Offline",
+    active_game: online ? normalizePresenceGame((presRow && presRow.active_game) || "faberce") : "",
+    game_detail: online ? String((presRow && presRow.game_detail) || "") : "",
     online,
     status,
     private: 0,
@@ -328,6 +341,8 @@ export async function onRequestGet(context) {
 
     const playerId = String(url.searchParams.get("player_id") || "").trim().toUpperCase();
     const clanTag = String(url.searchParams.get("clan_tag") || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 6);
+    const reqRoomRaw = String(url.searchParams.get("room") || "all").trim().toLowerCase();
+    const reqRoom = (reqRoomRaw === "all" || !reqRoomRaw) ? "all" : normalizeChatRoom(reqRoomRaw);
     const since = Math.max(0, Number(url.searchParams.get("since") || 0));
     const lobbyCsv = String(url.searchParams.get("lobby_names") || "").trim();
     const t = nowSec();
@@ -355,6 +370,8 @@ export async function onRequestGet(context) {
         gamertag: (pr && pr.gamertag) ? String(pr.gamertag) : peerId,
         friend_code: (pr && pr.friend_code) ? String(pr.friend_code) : `FBR-${peerId.slice(-4)}`,
         activity: isOnline ? String((pr && pr.activity) || (rawStatus === "away" ? "Away" : "Online")) : "Offline",
+        active_game: isOnline ? normalizePresenceGame((pr && pr.active_game) || "faberce") : "",
+        game_detail: isOnline ? String((pr && pr.game_detail) || "") : "",
         status: statusStr,
         status_code: statusCode,
         clan_tag: pr ? String(pr.clan_tag || "") : "",
@@ -413,30 +430,37 @@ export async function onRequestGet(context) {
         const effectiveClan = clanTag || String((await db.prepare("SELECT clan_tag FROM social_presence WHERE player_id = ?1").bind(playerId).first())?.clan_tag || "").toUpperCase();
 
         const msgRes = await db.prepare(
-          `SELECT id, channel, sender_id, sender_name, target_id, country_idx, clan_tag, body, join_code, ts
+          `SELECT id, channel, room, sender_id, sender_name, target_id, country_idx, clan_tag, body, join_code, ts
            FROM social_messages
            WHERE id > ?1 AND (
              channel = 0 OR
              (channel = 1 AND (?2 != '' AND join_code = ?2)) OR
              (channel = 2 AND (sender_id = ?3 OR target_id = ?3)) OR
              (channel = 3 AND (?4 != '' AND upper(clan_tag) = ?4)) OR
-             channel = 4
+             channel = 4 OR
+             (channel = 5 AND (?5 = 'all' OR COALESCE(room, 'global') = ?5))
            )
            ORDER BY id DESC LIMIT 96`
-        ).bind(since, myJoinAddr, playerId, effectiveClan).all();
+        ).bind(since, myJoinAddr, playerId, effectiveClan, reqRoom).all();
         messages = (msgRes.results || [])
           .filter((m) => Number(m.channel) !== 4 || m.sender_id === playerId || friendIds.has(String(m.sender_id || "").toUpperCase()))
           .slice(0, 48)
           .reverse();
 
         const invRes = await db.prepare(
-          "SELECT id, from_id, from_name, map_mode, join_address FROM social_invites WHERE to_id = ?1 AND acked = 0 ORDER BY id DESC LIMIT 5"
+          "SELECT id, from_id, from_name, game_id, map_mode, join_address FROM social_invites WHERE to_id = ?1 AND acked = 0 ORDER BY id DESC LIMIT 5"
         ).bind(playerId).all();
         invites = invRes.results || [];
       } else {
         const msgRes = await db.prepare(
-          "SELECT id, channel, sender_id, sender_name, target_id, country_idx, clan_tag, body, join_code, ts FROM social_messages WHERE id > ?1 AND channel = 0 ORDER BY id DESC LIMIT 48"
-        ).bind(since).all();
+          `SELECT id, channel, room, sender_id, sender_name, target_id, country_idx, clan_tag, body, join_code, ts
+           FROM social_messages
+           WHERE id > ?1 AND (
+             channel = 0 OR
+             (channel = 5 AND (?2 = 'all' OR COALESCE(room, 'global') = ?2))
+           )
+           ORDER BY id DESC LIMIT 48`
+        ).bind(since, reqRoom).all();
         messages = (msgRes.results || []).reverse();
       }
 
@@ -507,7 +531,8 @@ export async function onRequestGet(context) {
             m.channel === 0 ||
             (playerId && m.channel === 2 && (m.sender_id === playerId || m.target_id === playerId)) ||
             (effectiveClan && m.channel === 3 && String(m.clan_tag || "").toUpperCase() === effectiveClan) ||
-            (playerId && m.channel === 4 && (m.sender_id === playerId || friendIds.has(String(m.sender_id || "").toUpperCase())))
+            (playerId && m.channel === 4 && (m.sender_id === playerId || friendIds.has(String(m.sender_id || "").toUpperCase()))) ||
+            (m.channel === 5 && (reqRoom === "all" || normalizeChatRoom(m.room || "global") === reqRoom))
           )
         )
         .slice(-48)
@@ -580,13 +605,15 @@ export async function onRequestPost(context) {
       const pMax = Number(body.players_max || 1);
       const cIdx = Number(body.country_idx || 0);
       const clanTag = String(body.clan_tag || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 6);
+      const activeGame = (presStatus === "offline") ? "" : normalizePresenceGame(body.active_game || "faberce");
+      const gameDetail = (presStatus === "offline") ? "" : String(body.game_detail || "").trim().slice(0, 96);
       const emblemJson = JSON.stringify(sanitizeEmblem(body.emblem));
       const armorJson = JSON.stringify(sanitizeArmor(body.armor_loadout));
 
       if (db) {
         await db.prepare(
-          `INSERT INTO social_presence (player_id, gamertag, friend_code, activity, presence_status, join_address, players_cur, players_max, country_idx, clan_tag, emblem_json, armor_json, last_seen_ts)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+          `INSERT INTO social_presence (player_id, gamertag, friend_code, activity, presence_status, join_address, players_cur, players_max, country_idx, clan_tag, active_game, game_detail, emblem_json, armor_json, last_seen_ts)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
            ON CONFLICT(player_id) DO UPDATE SET
              gamertag = excluded.gamertag,
              friend_code = excluded.friend_code,
@@ -597,25 +624,29 @@ export async function onRequestPost(context) {
              players_max = excluded.players_max,
              country_idx = excluded.country_idx,
              clan_tag = excluded.clan_tag,
+             active_game = excluded.active_game,
+             game_detail = excluded.game_detail,
              emblem_json = excluded.emblem_json,
              armor_json = excluded.armor_json,
              last_seen_ts = excluded.last_seen_ts`
         )
-          .bind(playerId, gamertag, friendCode, activity, presStatus, joinAddr, pCur, pMax, cIdx, clanTag, emblemJson, armorJson, t)
+          .bind(playerId, gamertag, friendCode, activity, presStatus, joinAddr, pCur, pMax, cIdx, clanTag, activeGame, gameDetail, emblemJson, armorJson, t)
           .run();
       } else {
         MEM_SOCIAL.presence.set(playerId, {
           player_id: playerId, gamertag, friend_code: friendCode, activity, presence_status: presStatus, join_address: joinAddr,
-          players_cur: pCur, players_max: pMax, country_idx: cIdx, clan_tag: clanTag, emblem_json: emblemJson, armor_json: armorJson, last_seen_ts: t
+          players_cur: pCur, players_max: pMax, country_idx: cIdx, clan_tag: clanTag, active_game: activeGame, game_detail: gameDetail,
+          emblem_json: emblemJson, armor_json: armorJson, last_seen_ts: t
         });
       }
-      return jsonResponse({ ok: true, status: presStatus });
+      return jsonResponse({ ok: true, status: presStatus, active_game: activeGame });
     }
 
     if (action === "chat_send") {
       const msgText = String(body.body || "").trim().slice(0, 180);
       if (!playerId || !msgText) return jsonResponse({ ok: false, error: "player_id and body required" }, 400);
-      const ch = Math.max(0, Math.min(4, Number(body.channel || 0)));
+      const ch = Math.max(0, Math.min(5, Number(body.channel || 0)));
+      const roomSlug = ch === 5 ? normalizeChatRoom(body.room || "global") : "global";
       let targetId = String(body.target_id || "").trim().slice(0, 32);
       const cIdx = Number(body.country_idx || 0);
       const clanTag = String(body.clan_tag || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 6);
@@ -635,17 +666,17 @@ export async function onRequestPost(context) {
           if (match) targetId = String(match.player_id);
         }
         await db.prepare(
-          `INSERT INTO social_messages (channel, sender_id, sender_name, target_id, country_idx, clan_tag, body, join_code, ts)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`
-        ).bind(ch, playerId, gamertag, targetId.toUpperCase(), cIdx, clanTag, msgText, joinCode, t).run();
+          `INSERT INTO social_messages (channel, room, sender_id, sender_name, target_id, country_idx, clan_tag, body, join_code, ts)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`
+        ).bind(ch, roomSlug, playerId, gamertag, targetId.toUpperCase(), cIdx, clanTag, msgText, joinCode, t).run();
       } else {
         MEM_SOCIAL.messages.push({
-          id: MEM_SOCIAL.nextMsgId++, channel: ch, sender_id: playerId, sender_name: gamertag,
+          id: MEM_SOCIAL.nextMsgId++, channel: ch, room: roomSlug, sender_id: playerId, sender_name: gamertag,
           target_id: targetId.toUpperCase(), country_idx: cIdx, clan_tag: clanTag, body: msgText, join_code: joinCode, ts: t
         });
         if (MEM_SOCIAL.messages.length > 200) MEM_SOCIAL.messages.shift();
       }
-      return jsonResponse({ ok: true });
+      return jsonResponse({ ok: true, channel: ch, room: roomSlug });
     }
 
     if (action === "friend_request") {
@@ -731,17 +762,18 @@ export async function onRequestPost(context) {
 
     if (action === "invite_send") {
       const toId = String(body.to_id || "").trim().toUpperCase();
+      const gameId = normalizeGameId(body.game_id || "faberce");
       const mapMode = String(body.map_mode || "FaberCE Lobby").trim().slice(0, 80);
       const joinAddr = String(body.join_address || "").trim().slice(0, 64);
       if (!playerId || !toId) return jsonResponse({ ok: false, error: "to_id required" }, 400);
       if (db) {
         await db.prepare(
-          "INSERT INTO social_invites (from_id, from_name, to_id, map_mode, join_address, acked, created_at) VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6)"
-        ).bind(playerId, gamertag, toId, mapMode, joinAddr, t).run();
+          "INSERT INTO social_invites (from_id, from_name, to_id, game_id, map_mode, join_address, acked, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7)"
+        ).bind(playerId, gamertag, toId, gameId, mapMode, joinAddr, t).run();
       } else {
         MEM_SOCIAL.invites.push({
           id: MEM_SOCIAL.nextInvId++, from_id: playerId, from_name: gamertag, to_id: toId,
-          map_mode: mapMode, join_address: joinAddr, acked: 0, created_at: t
+          game_id: gameId, map_mode: mapMode, join_address: joinAddr, acked: 0, created_at: t
         });
       }
       return jsonResponse({ ok: true });

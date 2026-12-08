@@ -1321,6 +1321,9 @@ static enum opence_ui_mode main_pending_ui_mode = _opence_ui_mode_launchpad;
 void main_request_ui_mode(
 	enum opence_ui_mode mode)
 {
+	char const *ext = getenv("HALO_EXTERNAL_LAUNCHPAD");
+	if (mode == _opence_ui_mode_launchpad && ext && strcmp(ext, "1") == 0)
+		exit(0);
 	if (mode == _opence_ui_mode_spv3 && !custom_edition_spv3_ui_present())
 		return;
 	if (mode == _opence_ui_mode_stubbs && !custom_edition_stubbs_ui_present())

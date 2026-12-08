@@ -64,6 +64,7 @@ extern void custom_edition_injected_models_dispose(void);
 #include "openforge_env_studio.h"
 #include "openforge_mission.h"
 #include "openforge_ai_routes.h"
+#include "openforge_faberlive.h"
 #include "openforge_packs.h"
 #include "openforge_mcc_hud_fix.h"
 #include "openforge_mcc_bitm.h"
@@ -2172,18 +2173,27 @@ static int ensure_xbox_map_decompressed_cache(
 		return 0;
 	}
 
-	/* 1. Check if OpenCE's Xbox hard-drive cache (z:\cache000.map .. z:\cache005.map or z:\cache_donor.map)
-	 * already holds this decompressed Xbox map; if so, use it directly without duplicating! */
-	for (slot = 0; slot <= 6; slot++)
+	/* 1. Check SharedForge/xbox_cache/<map>.map or OpenCE's Xbox hard-drive cache (z:\cache000.map .. z:\cache005.map or z:\cache_donor.map)
+	 * to reuse existing decompressed Xbox maps without duplicating! */
+	for (slot = -1; slot <= 6; slot++)
 	{
 		char z_xbox[64];
 		char z_path[512];
 		FILE *zf;
-		if (slot < 6)
-			snprintf(z_xbox, sizeof(z_xbox), "z:\\cache00%d.map", slot);
+		if (slot == -1)
+		{
+			if (!map_internal_name[0])
+				continue;
+			snprintf(z_path, sizeof(z_path), "%s/xbox_cache/%s.map", openforge_shared_root(), map_internal_name);
+		}
 		else
-			snprintf(z_xbox, sizeof(z_xbox), "z:\\cache_donor.map");
-		platform_translate_path(z_xbox, z_path, sizeof(z_path));
+		{
+			if (slot < 6)
+				snprintf(z_xbox, sizeof(z_xbox), "z:\\cache00%d.map", slot);
+			else
+				snprintf(z_xbox, sizeof(z_xbox), "z:\\cache_donor.map");
+			platform_translate_path(z_xbox, z_path, sizeof(z_path));
+		}
 		zf = fopen(z_path, "rb");
 		if (zf)
 		{
@@ -2230,8 +2240,19 @@ static int ensure_xbox_map_decompressed_cache(
 		fseek(in_fp, 2048L, SEEK_SET);
 	}
 
-	/* 3. Stream-decompress the Xbox v5 map into the scratch file z:\cache_donor.map, which goes with the level */
-	platform_translate_path("z:\\cache_donor.map", out_cache_path, out_cache_sz);
+	/* 3. Stream-decompress the Xbox v5 map into SharedForge/xbox_cache/<stem>.map (shared 1:1 with FaberCE) */
+	if (map_internal_name[0])
+	{
+		char xc_dir[512];
+		CreateDirectoryA(openforge_shared_root(), NULL);
+		snprintf(xc_dir, sizeof(xc_dir), "%s/xbox_cache", openforge_shared_root());
+		CreateDirectoryA(xc_dir, NULL);
+		snprintf(out_cache_path, out_cache_sz, "%s/%s.map", xc_dir, map_internal_name);
+	}
+	else
+	{
+		platform_translate_path("z:\\cache_donor.map", out_cache_path, out_cache_sz);
+	}
 	{
 		FILE *tmp_out = fopen(out_cache_path, "wb");
 		z_stream strm;
@@ -7917,6 +7938,7 @@ int forge_ui_save_copy_as(char const *new_map_name)
 		g_forge.save_map_name_len = (int)strlen(g_forge.save_map_name);
 		g_forge.has_saved_map_once = 1;
 		openforge_autosave_unlock_clean();
+		openforge_faberlive_record_event("map_saved", clean_name, (int)g_forge.edit_state.placed_object_count);
 
 		if (was_already_saved)
 		{

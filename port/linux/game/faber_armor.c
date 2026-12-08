@@ -29,6 +29,7 @@
 #include "units/units.h"
 
 #include "faber_armor.h"
+#include "launchpad_mode.h"
 #include "halo_firefight.h"
 #include "../../forge/include/forge_engine.h"
 
@@ -302,6 +303,8 @@ boolean faber_armor_ensure_xbox_elites_extracted(boolean force_retry)
 
 void faber_armor_initialize(void)
 {
+	if (launchpad_active_title() == _launchpad_title_xbox)
+		return;
 	if (!s_armor_initialized)
 	{
 		s_armor_initialized = TRUE;
@@ -760,6 +763,8 @@ void faber_armor_render_override(
 	short i;
 
 	if (!in_out_model_index || !in_out_colors || !out_color_scratch || !in_out_region_perms || !out_region_scratch)
+		return;
+	if (launchpad_active_title() == _launchpad_title_xbox)
 		return;
 
 	faber_armor_initialize();

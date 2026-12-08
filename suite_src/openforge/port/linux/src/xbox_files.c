@@ -67,6 +67,10 @@ const char *platform_data_root(void)
 		{
 			snprintf(root, sizeof(root), "%s", environment);
 		}
+		else if (has_maps("MAPS"))
+		{
+			snprintf(root, sizeof(root), "MAPS");
+		}
 		else if (has_maps("."))
 		{
 			snprintf(root, sizeof(root), ".");
@@ -75,6 +79,7 @@ const char *platform_data_root(void)
 		{
 			char executable[MAX_PATH];
 			char executable_directory[MAX_PATH] = "";
+			char parent_maps[MAX_PATH];
 			ssize_t length = readlink("/proc/self/exe", executable, sizeof(executable) - 1);
 
 			if (length > 0)
@@ -84,11 +89,24 @@ const char *platform_data_root(void)
 				executable[length] = '\0';
 				snprintf(executable_directory, sizeof(executable_directory), "%s", executable);
 				slash = strrchr(executable_directory, '/');
+				if (!slash) slash = strrchr(executable_directory, '\\');
 				if (slash)
 					*slash = '\0';
 			}
 			snprintf(root, sizeof(root), ".");
-			if (executable_directory[0] && has_maps(executable_directory))
+			if (executable_directory[0] &&
+				snprintf(parent_maps, sizeof(parent_maps), "%s/MAPS", executable_directory) > 0 &&
+				has_maps(parent_maps))
+			{
+				snprintf(root, sizeof(root), "%s", parent_maps);
+			}
+			else if (executable_directory[0] &&
+				snprintf(parent_maps, sizeof(parent_maps), "%s/../../MAPS", executable_directory) > 0 &&
+				has_maps(parent_maps))
+			{
+				snprintf(root, sizeof(root), "%s", parent_maps);
+			}
+			else if (executable_directory[0] && has_maps(executable_directory))
 			{
 				/* next to the executable, where the desktop ports' first start
 				extracts it (platform_offer_game_data) */

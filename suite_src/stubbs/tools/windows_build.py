@@ -301,7 +301,7 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
 
     tags_header = BUILD / "halo_msvc_tags.h"
     obj_dir = BUILD / "obj"
-    output = BUILD / "OpenConfluence.exe"
+    output = BUILD / "Stubbs.exe"
     sdl_dll = BUILD / "SDL3.dll"
     cc = getattr(sln, "windows_cc", None) or "clang"
     prefix_header = PORT_DIR / "include" / "halo_windows_prefix.h"
@@ -565,7 +565,7 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
         n.build(outputs=obj, rule="windows_cc", inputs=PORT_DIR / "pgo" / "halo_profile_runtime.c",
                 variables={"cflags": runtime_cflags})
         runtime_objects.append(obj)
-        instrumented = generate_dir / "OpenConfluence.exe"
+        instrumented = generate_dir / "Stubbs.exe"
         instrumented_dll = generate_dir / "SDL3.dll"
         # instrumented objects ask for LLVM's own runtime library, which
         # these objects replace

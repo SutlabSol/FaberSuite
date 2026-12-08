@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HaloStats.cc — FaberCE Service Record &amp; Community Network</title>
-  <meta name="description" content="Global FaberCE Service Records, Positive-Progression Telemetry, Ed25519 Profile Keys, Per-Gametype Playlists, 96-Challenge Rotation, 1,000G Achievements, and Live In-Game Comms." />
+  <title>FaberLive — HaloStats.cc FaberSuite Service Records &amp; Comms Network</title>
+  <meta name="description" content="FaberLive Multi-Game Service Records for FaberSuite (FaberCE, OpenForge Studio, Halo SPV3, Stubbs the Zombie), Ed25519 Profile Keys, Combined 4,000G Achievements, and Multi-Room Comms." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=2.22.0" />
+  <link rel="stylesheet" href="styles.css?v=2.27.0" />
 </head>
 <body>
   <div class="bg-grid"></div>
@@ -17,11 +17,11 @@
   <!-- Single-Row Sticky Header -->
   <header class="site-header">
     <div class="container header-inner">
-      <a href="#directory" class="brand" id="brandLink" title="Return to HaloStats.cc Directory">
-        <img src="faber_logo.png" alt="FaberCE" class="brand-logo" />
+      <a href="#directory" class="brand" id="brandLink" title="Return to FaberLive Directory">
+        <img src="faber_logo.png" alt="FaberLive" class="brand-logo" />
         <div class="brand-stack">
-          <div class="brand-title">HALOSTATS<span class="cc">.CC</span> <span class="brand-pill">CE</span></div>
-          <div class="brand-sub">FABERCE SERVICE RECORD NETWORK &bull; v2.22.0</div>
+          <div class="brand-title">FABERLIVE <span class="cc">HALOSTATS.CC</span> <span class="brand-pill">SUITE</span></div>
+          <div class="brand-sub">FABERSUITE SERVICE RECORD NETWORK &bull; v2.27.0</div>
         </div>
       </a>
 
@@ -88,6 +88,23 @@
           <strong>Positive-Progression Design:</strong> Public leaderboards emphasize time played, objectives, assists, and medals. Sign in with your Ed25519 profile key or 6-digit code to view your own private Firefight / Social / Ranked K/D split or reset stats anytime.
         </div>
         <button class="btn-ghost" id="learnPhilosophyBtn" type="button">How Privacy &amp; Keys Work</button>
+      </div>
+
+      <!-- FaberSuite Multi-Game Switcher Bar -->
+      <div class="suite-game-bar" id="suiteGameBar">
+        <span class="gt-label">SUITE EDITION:</span>
+        <button class="game-pill active" data-suitegame="all" type="button">All Suite Games</button>
+        <button class="game-pill" data-suitegame="faberce" type="button">FaberCE</button>
+        <button class="game-pill" data-suitegame="openforge" type="button">OpenForge Studio</button>
+        <button class="game-pill" data-suitegame="spv3" type="button">Halo SPV3</button>
+        <button class="game-pill" data-suitegame="stubbs" type="button">Stubbs the Zombie</button>
+        <button class="game-pill" data-suitegame="xbox" type="button">Original Xbox</button>
+      </div>
+
+      <div class="callout-banner amber hidden" id="nonScoringNotice">
+        <div>
+          <strong>Display-Only Client Mode:</strong> Original Xbox mode and External Community Clients (<em>OpenCE</em>, <em>Content Evolved</em>, <em>ChupathingyCE</em>) broadcast live FaberLive presence &amp; chat rooms, but never score ranked stats or suite achievements.
+        </div>
       </div>
 
       <div class="controls-row">
@@ -327,10 +344,29 @@
 
         <div class="panel">
           <div class="panel-head">
-            <h3>GLOBAL &amp; DIRECT COMMS ([F10] IN-GAME SYNC)</h3>
+            <h3>MULTI-ROOM COMMS ([F10] FABERSUITE SYNC)</h3>
             <select id="commsChatChannel" style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:5px 10px;font-size:0.82rem;">
-              <option value="global">Global Network Channel</option>
+              <option value="global">#Global (All)</option>
+              <option value="faberce">#FaberCE</option>
+              <option value="openforge">#OpenForge</option>
+              <option value="spv3">#SPV3</option>
+              <option value="stubbs">#Stubbs</option>
+              <option value="xbox">#Original-Xbox</option>
+              <option value="opence">#OpenCE (Ext)</option>
+              <option value="content_evolved">#Content-Evolved (Ext)</option>
+              <option value="chupathingy">#ChupathingyCE (Ext)</option>
             </select>
+          </div>
+          <div class="suite-room-pills" id="commsRoomPills">
+            <button class="pill active" data-room="global" type="button">#Global</button>
+            <button class="pill" data-room="faberce" type="button">#FaberCE</button>
+            <button class="pill" data-room="openforge" type="button">#OpenForge</button>
+            <button class="pill" data-room="spv3" type="button">#SPV3</button>
+            <button class="pill" data-room="stubbs" type="button">#Stubbs</button>
+            <button class="pill" data-room="xbox" type="button">#Original-Xbox</button>
+            <button class="pill" data-room="opence" type="button">#OpenCE</button>
+            <button class="pill" data-room="content_evolved" type="button">#Content-Evolved</button>
+            <button class="pill" data-room="chupathingy" type="button">#ChupathingyCE</button>
           </div>
           <div class="panel-body" style="display:flex;flex-direction:column;gap:12px;">
             <div class="chat-box" id="commsChatBox"></div>
@@ -384,10 +420,10 @@
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <div><strong>HALOSTATS.CC</strong> — Positive-progression telemetry for FaberCE v2.22.0 (Ed25519 Profile Keys &bull; Zero Accounts).</div>
+      <div><strong>FABERLIVE (HALOSTATS.CC)</strong> — Positive-progression telemetry for FaberSuite v2.27.0 (Ed25519 Profile Keys &bull; 4,000G Suite Gamerscore).</div>
       <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;">
         <span>In-Game Menu: <strong>Service Record &rarr; Copy Key / Pair Code / Reset Stats</strong></span>
-        <a href="https://github.com/SutlabSol/OpenCE-Faber/releases/latest" target="_blank" rel="noopener" style="color:var(--cyan-bright);text-decoration:none;font-weight:600;">Download FaberCE v2.22.0 &rarr;</a>
+        <a href="https://github.com/SutlabSol/OpenCE-Faber/releases/latest" target="_blank" rel="noopener" style="color:var(--cyan-bright);text-decoration:none;font-weight:600;">Download FaberSuite v2.27.0 &rarr;</a>
       </div>
     </div>
   </footer>

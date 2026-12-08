@@ -24,6 +24,11 @@ import {
   verifyEd25519Hex,
   stripPublicCombatStats,
   recomputeAchievements,
+  recomputeAchievementsForGame,
+  FIRST_PARTY_GAME_IDS,
+  normalizeGameId,
+  normalizePresenceGame,
+  isExternalGameId,
   validateTelemetryPlausibility
 } from "../_lib/security.js";
 
@@ -92,6 +97,116 @@ function normalizePresenceStatus(raw) {
   return "online";
 }
 
+async function loadGameProfilesByPlayer(db, playerIdOpt = null) {
+  const byPlayer = new Map();
+  const ensureSlot = (pid) => {
+    const u = String(pid || "").toUpperCase();
+    if (!byPlayer.has(u)) byPlayer.set(u, {});
+    return byPlayer.get(u);
+  };
+  if (db) {
+    try {
+      const res = playerIdOpt
+        ? await db.prepare("SELECT player_id, game_id, stats_json, gamerscore, unlocked_json, pinned_json, updated_at FROM game_profiles WHERE player_id = ?1")
+            .bind(String(playerIdOpt).toUpperCase()).all()
+        : await db.prepare("SELECT player_id, game_id, stats_json, gamerscore, unlocked_json, pinned_json, updated_at FROM game_profiles LIMIT 1000").all();
+      for (const r of res.results || []) {
+        const map = ensureSlot(r.player_id);
+        map[r.game_id] = {
+          game_id: r.game_id,
+          stats: safeJsonParse(r.stats_json, {}),
+          gamerscore: Number(r.gamerscore || 0),
+          achievements: safeJsonParse(r.unlocked_json, {}),
+          pinned: safeJsonParse(r.pinned_json, []),
+          updated_at: r.updated_at || ""
+        };
+      }
+      return byPlayer;
+    } catch (_) {}
+  }
+  for (const row of MEM_STORE.gameProfiles.values()) {
+    const pid = String(row.player_id || "").toUpperCase();
+    if (playerIdOpt && pid !== String(playerIdOpt).toUpperCase()) continue;
+    const map = ensureSlot(pid);
+    map[row.game_id] = {
+      game_id: row.game_id,
+      stats: safeJsonParse(row.stats_json, {}),
+      gamerscore: Number(row.gamerscore || 0),
+      achievements: safeJsonParse(row.unlocked_json, {}),
+      pinned: safeJsonParse(row.pinned_json, []),
+      updated_at: row.updated_at || ""
+    };
+  }
+  return byPlayer;
+}
+
+function attachMultiGameMetadata(profileOut, gameMap) {
+  const gp = {};
+  const map = gameMap || {};
+  let combinedGs = 0;
+  const crossPinned = [];
+
+  for (const gid of FIRST_PARTY_GAME_IDS) {
+    if (gid === "faberce") {
+      const fgs = Number(profileOut.achievement_score || (map.faberce && map.faberce.gamerscore) || 0);
+      gp.faberce = {
+        game_id: "faberce",
+        gamerscore: fgs,
+        stats: (map.faberce && map.faberce.stats) || {
+          career_xp: Number(profileOut.career_xp || 0),
+          matches: Number((profileOut.career && profileOut.career.total_matches) || 0)
+        },
+        achievements: profileOut.achievements || {},
+        updated_at: profileOut.updated_at || ""
+      };
+      combinedGs += fgs;
+    } else if (map[gid]) {
+      gp[gid] = map[gid];
+      combinedGs += Number(map[gid].gamerscore || 0);
+      for (const k of (Array.isArray(map[gid].pinned) ? map[gid].pinned : [])) {
+        crossPinned.push({ game_id: gid, key: k });
+      }
+    } else {
+      gp[gid] = { game_id: gid, gamerscore: 0, stats: {}, achievements: {}, updated_at: "" };
+    }
+  }
+  profileOut.game_profiles = gp;
+  profileOut.combined_gamerscore = combinedGs;
+  profileOut.cross_game_pinned = crossPinned.slice(0, 8);
+  return profileOut;
+}
+
+async function upsertGameProfileRow(db, playerId, gameId, statsObj, gamerscore, unlockedObj, pinnedArr) {
+  const pid = String(playerId || "").toUpperCase();
+  const gid = normalizeGameId(gameId);
+  const sJson = JSON.stringify(statsObj || {});
+  const uJson = JSON.stringify(unlockedObj || {});
+  const pJson = JSON.stringify(Array.isArray(pinnedArr) ? pinnedArr.slice(0, 4) : []);
+  const nowIso = new Date().toISOString();
+  const rowObj = {
+    player_id: pid,
+    game_id: gid,
+    stats_json: sJson,
+    gamerscore: Number(gamerscore || 0),
+    unlocked_json: uJson,
+    pinned_json: pJson,
+    updated_at: nowIso
+  };
+  MEM_STORE.gameProfiles.set(`${pid}|${gid}`, rowObj);
+  if (db) {
+    await db.prepare(
+      `INSERT INTO game_profiles (player_id, game_id, stats_json, gamerscore, unlocked_json, pinned_json, updated_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, datetime('now'))
+       ON CONFLICT(player_id, game_id) DO UPDATE SET
+         stats_json = excluded.stats_json,
+         gamerscore = MAX(game_profiles.gamerscore, excluded.gamerscore),
+         unlocked_json = excluded.unlocked_json,
+         pinned_json = excluded.pinned_json,
+         updated_at = datetime('now')`
+    ).bind(pid, gid, sJson, Number(gamerscore || 0), uJson, pJson).run();
+  }
+}
+
 async function loadPresenceMap(db) {
   const out = {};
   const t = nowSec();
@@ -103,7 +218,7 @@ async function loadPresenceMap(db) {
       try {
         const res = await db
           .prepare(
-            "SELECT player_id, gamertag, friend_code, activity, presence_status, country_idx, emblem_json, last_seen_ts FROM social_presence ORDER BY last_seen_ts DESC LIMIT 400"
+            "SELECT player_id, gamertag, friend_code, activity, presence_status, active_game, game_detail, country_idx, emblem_json, last_seen_ts FROM social_presence ORDER BY last_seen_ts DESC LIMIT 400"
           )
           .all();
         results = res.results;
@@ -125,6 +240,8 @@ async function loadPresenceMap(db) {
           online: isVisibleOnline ? 1 : 0,
           status: isVisibleOnline ? rawStatus : "offline",
           activity: isVisibleOnline ? String(r.activity || (rawStatus === "away" ? "Away" : "Online")) : "Offline",
+          active_game: isVisibleOnline ? normalizePresenceGame(r.active_game || "faberce") : "",
+          game_detail: isVisibleOnline ? String(r.game_detail || "") : "",
           friend_code: String(r.friend_code || `FBR-${pid.slice(-4)}`),
           gamertag: String(r.gamertag || "Spartan"),
           country_idx: Number(r.country_idx || 0),
@@ -144,6 +261,8 @@ async function loadPresenceMap(db) {
       online: isVisibleOnline ? 1 : 0,
       status: isVisibleOnline ? rawStatus : "offline",
       activity: isVisibleOnline ? String(r.activity || (rawStatus === "away" ? "Away" : "Online")) : "Offline",
+      active_game: isVisibleOnline ? normalizePresenceGame(r.active_game || "faberce") : "",
+      game_detail: isVisibleOnline ? String(r.game_detail || "") : "",
       friend_code: String(r.friend_code || `FBR-${pid.slice(-4)}`),
       gamertag: String(r.gamertag || "Spartan"),
       country_idx: Number(r.country_idx || 0),
@@ -387,6 +506,8 @@ export async function onRequestGet(context) {
   const url = new URL(request.url);
   const action = url.searchParams.get("action") || "";
   const playerId = url.searchParams.get("player") || url.searchParams.get("player_id");
+  const gameParam = String(url.searchParams.get("game") || "all").trim().toLowerCase();
+  const activeGameFilter = gameParam === "all" ? "all" : normalizeGameId(gameParam);
 
   try {
     if (env.DB) await ensureSecuritySchema(env.DB);
@@ -411,6 +532,7 @@ export async function onRequestGet(context) {
     }
 
     const presence = await loadPresenceMap(env.DB || null);
+    const gameProfilesByPlayer = await loadGameProfilesByPlayer(env.DB || null, playerId || null);
 
     if (env.DB) {
       if (playerId) {
@@ -433,8 +555,9 @@ export async function onRequestGet(context) {
         if (row.ed25519_pubkey && !parsed.ed25519_pubkey) parsed.ed25519_pubkey = row.ed25519_pubkey;
         if (row.reset_epoch !== undefined && parsed.reset_epoch === undefined) parsed.reset_epoch = Number(row.reset_epoch || 0);
         return jsonResponse({
-          player: stripPublicCombatStats(parsed, isOwner),
-          presence: (vis === "private" && !isOwner) ? null : (presence[pidUpper] || null)
+          player: attachMultiGameMetadata(stripPublicCombatStats(parsed, isOwner), gameProfilesByPlayer.get(pidUpper)),
+          presence: (vis === "private" && !isOwner) ? null : (presence[pidUpper] || null),
+          active_game_filter: activeGameFilter
         });
       }
 
@@ -451,7 +574,7 @@ export async function onRequestGet(context) {
         p.visibility = vis;
         if (r.ed25519_pubkey && !p.ed25519_pubkey) p.ed25519_pubkey = r.ed25519_pubkey;
         if (r.reset_epoch !== undefined && p.reset_epoch === undefined) p.reset_epoch = Number(r.reset_epoch || 0);
-        players.push(stripPublicCombatStats(p, isOwner));
+        players.push(attachMultiGameMetadata(stripPublicCombatStats(p, isOwner), gameProfilesByPlayer.get(pidUpper)));
       }
       const d1Accounts = await loadAllPublicAccountsFromD1(env.DB);
       const memAccounts = Array.from(MEM_STORE.accountsByUser.values()).map(sanitizeAccountPublic);
@@ -461,7 +584,7 @@ export async function onRequestGet(context) {
           mergedAccounts.push(ma);
         }
       }
-      return jsonResponse({ players, accounts: mergedAccounts, presence });
+      return jsonResponse({ players, accounts: mergedAccounts, presence, active_game_filter: activeGameFilter });
     }
 
     if (playerId) {
@@ -476,8 +599,9 @@ export async function onRequestGet(context) {
         return jsonResponse({ ok: false, error: "Profile is private.", player: null, presence: null }, 404);
       }
       return jsonResponse({
-        player: stripPublicCombatStats(cached, isOwner),
-        presence: (vis === "private" && !isOwner) ? null : (presence[pidUpper] || null)
+        player: attachMultiGameMetadata(stripPublicCombatStats(cached, isOwner), gameProfilesByPlayer.get(pidUpper)),
+        presence: (vis === "private" && !isOwner) ? null : (presence[pidUpper] || null),
+        active_game_filter: activeGameFilter
       });
     }
 
@@ -487,9 +611,12 @@ export async function onRequestGet(context) {
         const vis = String(p.visibility || "public").toLowerCase();
         return ownedIds.has(pidUpper) || vis === "public";
       })
-      .map((p) => stripPublicCombatStats(p, ownedIds.has(String(p.player_id || "").toUpperCase())));
+      .map((p) => attachMultiGameMetadata(
+        stripPublicCombatStats(p, ownedIds.has(String(p.player_id || "").toUpperCase())),
+        gameProfilesByPlayer.get(String(p.player_id || "").toUpperCase())
+      ));
     const accounts = Array.from(MEM_STORE.accountsByUser.values()).map(sanitizeAccountPublic);
-    return jsonResponse({ players, accounts, presence });
+    return jsonResponse({ players, accounts, presence, active_game_filter: activeGameFilter });
   } catch (err) {
     return jsonResponse({ error: err.message, players: [] }, 500);
   }
@@ -1058,12 +1185,14 @@ export async function onRequestPost(context) {
       MEMORY_CACHE.delete(pid);
       MEM_STORE.presence.delete(pid);
       MEM_STORE.signingKeys.delete(pid);
+      for (const gid of FIRST_PARTY_GAME_IDS) MEM_STORE.gameProfiles.delete(`${pid}|${gid}`);
       for (const acc of MEM_STORE.accountsByUser.values()) {
         acc.linked_devices = (acc.linked_devices || []).filter((d) => String(d.device_id || "").toUpperCase() !== pid);
       }
       if (env.DB) {
         await env.DB.batch([
           env.DB.prepare("DELETE FROM spartan_profiles WHERE player_id = ?1").bind(pid),
+          env.DB.prepare("DELETE FROM game_profiles WHERE player_id = ?1").bind(pid),
           env.DB.prepare("DELETE FROM social_presence WHERE player_id = ?1").bind(pid),
           env.DB.prepare("DELETE FROM player_signing_keys WHERE player_id = ?1").bind(pid),
           env.DB.prepare("DELETE FROM social_friends WHERE user_a = ?1 OR user_b = ?1").bind(pid),
@@ -1073,7 +1202,18 @@ export async function onRequestPost(context) {
       return jsonResponse({ ok: true, deleted: pid });
     }
 
-    // --- Standard Telemetry / Link-Code POST from FaberCE Game Client ---
+    // --- Standard Telemetry / Link-Code POST from FaberSuite First-Party Game Clients ---
+    const rawGameId = normalizeGameId(body.game_id || body.game || "faberce");
+    if (isExternalGameId(rawGameId)) {
+      return jsonResponse(
+        {
+          ok: false,
+          error: "External clients and Original Xbox mode do not record FaberLive stats or achievements."
+        },
+        403
+      );
+    }
+
     const playerId = String(body.device_id || body.player_id || body.player_name || "")
       .trim()
       .toUpperCase()
@@ -1085,6 +1225,72 @@ export async function onRequestPost(context) {
     const verifyRes = await verifyGameClientRequest(request, env, "/api/stats", rawBody, playerId);
     if (!verifyRes.ok) {
       return jsonResponse({ ok: false, error: verifyRes.error }, verifyRes.status || 401);
+    }
+
+    if (rawGameId !== "faberce") {
+      if (!FIRST_PARTY_GAME_IDS.includes(rawGameId)) {
+        return jsonResponse({ ok: false, error: `Unsupported game_id '${rawGameId}'` }, 400);
+      }
+      const existingMaps = await loadGameProfilesByPlayer(env.DB || null, playerId);
+      const prevRow = (existingMaps.get(playerId) && existingMaps.get(playerId)[rawGameId]) || {
+        stats: {}, gamerscore: 0, achievements: {}, pinned: []
+      };
+      const nextStatsSrc = (body.stats && typeof body.stats === "object") ? body.stats : body;
+      const mergedStats = { ...(prevRow.stats || {}) };
+      for (const [k, v] of Object.entries(nextStatsSrc)) {
+        if (k === "achievements" || k === "pinned_achievements" || k === "action" || k === "player_id" || k === "device_id") continue;
+        if (typeof v === "number" && Number.isFinite(v)) {
+          mergedStats[k] = Math.max(Number(mergedStats[k] || 0), Math.max(0, v));
+        } else if (typeof v === "string" || typeof v === "boolean") {
+          mergedStats[k] = v;
+        }
+      }
+      const mergedAchRaw = { ...(prevRow.achievements || {}) };
+      if (body.achievements && typeof body.achievements === "object") {
+        for (const [k, v] of Object.entries(body.achievements)) {
+          mergedAchRaw[k] = Math.max(Number(mergedAchRaw[k] || 0), Number(v || 0));
+        }
+      }
+      const verifiedGameAch = recomputeAchievementsForGame(rawGameId, mergedAchRaw);
+      const nextPinned = Array.isArray(body.pinned_achievements) ? body.pinned_achievements.slice(0, 4) : (prevRow.pinned || []);
+      await upsertGameProfileRow(
+        env.DB || null, playerId, rawGameId,
+        mergedStats, verifiedGameAch.achievement_score, verifiedGameAch.achievements, nextPinned
+      );
+
+      const hasBase = env.DB
+        ? Boolean(await env.DB.prepare("SELECT player_id FROM spartan_profiles WHERE player_id = ?1").bind(playerId).first())
+        : MEMORY_CACHE.has(playerId);
+      if (!hasBase) {
+        const shell = {
+          game: "FaberCE",
+          player_id: playerId,
+          device_id: playerId,
+          gamertag: String(body.gamertag || "Spartan"),
+          ed25519_pubkey: verifyRes.ed25519PubKey || "",
+          visibility: "public",
+          career: {},
+          achievements: {},
+          achievement_score: 0,
+          updated_at: new Date().toISOString()
+        };
+        MEMORY_CACHE.set(playerId, shell);
+        if (env.DB) {
+          await env.DB.prepare(
+            `INSERT OR IGNORE INTO spartan_profiles (player_id, gamertag, firefight_score, total_kills, achievement_score, ed25519_pubkey, visibility, payload_json, updated_at)
+             VALUES (?1, ?2, 0, 0, 0, ?3, 'public', ?4, datetime('now'))`
+          ).bind(playerId, shell.gamertag, shell.ed25519_pubkey, JSON.stringify(shell)).run();
+        }
+      }
+
+      return jsonResponse({
+        ok: true,
+        player_id: playerId,
+        game_id: rawGameId,
+        gamerscore: verifiedGameAch.achievement_score,
+        stats: mergedStats,
+        trust_tier: verifyRes.trustTier
+      });
     }
 
     const linkCode = String(body.link_code || "").trim();
@@ -1344,6 +1550,20 @@ export async function onRequestPost(context) {
     };
 
     await saveProfileRecord(playerId, enriched, /^\d{6}$/.test(linkCode) ? linkCode : "", linkExpiresAt);
+    await upsertGameProfileRow(
+      env.DB || null,
+      playerId,
+      "faberce",
+      {
+        career_xp: careerXp,
+        matches: Number(mergedCareer.total_matches || 0),
+        firefight_score: ffScore,
+        ranked_points: rankedPoints
+      },
+      achScore,
+      verifiedAchResult.achievements,
+      enriched.pinned_achievements
+    );
 
     // Ranked Peer Match Attestation (>= 2 signed clients promote trust_tier -> "attested")
     const att = body.match_attestation;

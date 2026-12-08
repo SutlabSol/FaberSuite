@@ -1,0 +1,101 @@
+#ifndef FS_EDITIONS_H
+#define FS_EDITIONS_H
+
+#include <stddef.h>
+#include "fs_config.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+enum fs_edition_id
+{
+	FS_ED_XBOX = 0,
+	FS_ED_FABERCE = 1,
+	FS_ED_OPENFORGE = 2,
+	FS_ED_SPV3 = 3,
+	FS_ED_STUBBS = 4,
+	FS_ED_OPENCE = 5,
+	FS_ED_CONTENT_EVOLVED = 6,
+	FS_ED_CHUPATHINGY = 7,
+	FS_EDITION_COUNT = 8
+};
+
+enum fs_version_scheme
+{
+	FS_VER_SEMVER = 0,      /* vX.Y.Z (FaberSuite / Suite EXEs) */
+	FS_VER_BUILD_NUM = 1,   /* build-<N> (OpenCE, Content Evolved) */
+	FS_VER_SEMVER_LETTER = 2/* vX.Y.Z[a-z] (ChupathingyCE) */
+};
+
+struct fs_edition_desc
+{
+	int id;
+	const char *slug;           /* e.g. "faberce", "content_evolved" */
+	const char *title;
+	const char *subtitle;
+	const char *room_slug;      /* Chat room slug for FaberLive */
+	const char *install_subdir; /* Relative to SuiteRoot, e.g. "Suite\\FaberCE" or "External\\OpenCE" */
+	const char *exe_name;       /* e.g. "FaberCE.exe", "halo.exe", "chupathingy.exe" */
+	const char *default_args;   /* e.g. "--mode faberce" */
+	const char *github_repo;    /* NULL for first-party suite EXEs (updated with FaberSuite) */
+	const char *release_asset;  /* Primary ZIP asset filename */
+	const char *fallback_asset; /* Secondary ZIP asset filename */
+	int ver_scheme;
+	int is_external;            /* 1 = External/ (zero stat/achievement scoring) */
+	int always_visible;         /* 1 = xbox & faberce */
+};
+
+struct fs_edition_runtime
+{
+	int installed;
+	int exe_present;
+	int data_ready;
+	int visible;
+	char installed_version[64];
+	char latest_version[64];
+	int update_available;
+	char status_label[96];
+};
+
+const struct fs_edition_desc *fs_editions_get(int index);
+int fs_editions_find_by_slug(const char *slug);
+int fs_edition_is_visible(int index, const struct fs_config *cfg);
+void fs_edition_set_visible(int index, struct fs_config *cfg, int visible);
+
+void fs_editions_refresh_status(
+	const char *suite_root,
+	const struct fs_config *cfg,
+	struct fs_edition_runtime out_rt[FS_EDITION_COUNT]);
+
+int fs_edition_read_json_version(const char *install_dir, char *out_ver, size_t cap);
+int fs_edition_write_json(const char *install_dir, const struct fs_edition_desc *ed, const char *version);
+
+/* Inspects a ZIP for safe relative paths (rejecting '..' / drive prefixes) and matching EXE,
+ * extracts atomically via .partial, preserves config.toml & saves/, and writes edition.json. */
+int fs_zip_validate_and_install_edition(
+	int edition_idx,
+	const char *zip_path,
+	const char *suite_root,
+	const char *version_opt,
+	char *err_buf,
+	size_t err_sz);
+
+int fs_edition_uninstall_external(int edition_idx, const char *suite_root);
+
+/* Launches target process under isolated env vars, updating heartbeat periodically while child runs,
+ * and seamlessly executing FaberLive_data/handoff.txt round-trips (exit code 42 -> OpenForge --studio -> FaberCE --forge-menu). */
+int fs_launch_and_supervise(
+	int edition_idx,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	void (*idle_tick_fn)(const char *active_game, const char *detail, int is_external, void *user),
+	void *idle_user,
+	char *err_buf,
+	size_t err_sz);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* FS_EDITIONS_H */

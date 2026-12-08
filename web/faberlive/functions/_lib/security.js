@@ -17,8 +17,50 @@ export const MEM_STORE = {
   accountsByUser: new Map(),   // username_lower -> account obj
   accountsByToken: new Map(),  // session_token -> account obj
   presence: new Map(),         // player_id -> presence row
+  gameProfiles: new Map(),     // "PID|game_id" -> { player_id, game_id, stats_json, gamerscore, unlocked_json, pinned_json, updated_at }
   ed25519Challenges: new Map() // nonce -> { nonce, expires_at }
 };
+
+export const FIRST_PARTY_GAME_IDS = ["faberce", "openforge", "spv3", "stubbs"];
+export const EXTERNAL_GAME_IDS = ["opence", "content_evolved", "chupathingy"];
+export const NON_SCORING_GAME_IDS = [...EXTERNAL_GAME_IDS, "xbox", "original_xbox"];
+export const VALID_PRESENCE_GAMES = [
+  "fabersuite", "xbox", "faberce", "openforge", "spv3", "stubbs",
+  "opence", "content_evolved", "chupathingy"
+];
+export const VALID_CHAT_ROOMS = [
+  "global", "faberce", "openforge", "spv3", "stubbs", "xbox",
+  "opence", "content_evolved", "chupathingy"
+];
+
+export function normalizeGameId(raw) {
+  const s = String(raw || "faberce").trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
+  if (s === "faberce" || s === "halo" || s === "ce") return "faberce";
+  if (s === "openforge" || s === "forge_studio") return "openforge";
+  if (s === "spv3") return "spv3";
+  if (s === "stubbs" || s === "confluence_stubbs") return "stubbs";
+  if (s === "opence") return "opence";
+  if (s === "content_evolved" || s === "contentevolved") return "content_evolved";
+  if (s === "chupathingy" || s === "chupathingyce") return "chupathingy";
+  if (s === "xbox" || s === "original_xbox" || s === "originalxbox") return "xbox";
+  return s || "faberce";
+}
+
+export function isExternalGameId(raw) {
+  const norm = normalizeGameId(raw);
+  return NON_SCORING_GAME_IDS.includes(norm);
+}
+
+export function normalizePresenceGame(raw) {
+  const norm = normalizeGameId(raw);
+  if (norm === "fabersuite") return "fabersuite";
+  return VALID_PRESENCE_GAMES.includes(norm) ? norm : "faberce";
+}
+
+export function normalizeChatRoom(raw) {
+  const norm = normalizeGameId(raw);
+  return VALID_CHAT_ROOMS.includes(norm) ? norm : "global";
+}
 
 export function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: CORS_HEADERS });
@@ -209,13 +251,29 @@ export async function ensureSecuritySchema(db) {
          nonce TEXT PRIMARY KEY,
          expires_at INTEGER DEFAULT 0
        )`
+    ),
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS game_profiles (
+         player_id TEXT NOT NULL,
+         game_id TEXT NOT NULL,
+         stats_json TEXT NOT NULL DEFAULT '{}',
+         gamerscore INTEGER DEFAULT 0,
+         unlocked_json TEXT NOT NULL DEFAULT '{}',
+         pinned_json TEXT NOT NULL DEFAULT '[]',
+         updated_at TEXT DEFAULT (datetime('now')),
+         PRIMARY KEY (player_id, game_id)
+       )`
     )
   ]);
   const alterStatements = [
     "ALTER TABLE player_signing_keys ADD COLUMN ed25519_pubkey TEXT DEFAULT ''",
     "ALTER TABLE spartan_profiles ADD COLUMN ed25519_pubkey TEXT DEFAULT ''",
     "ALTER TABLE spartan_profiles ADD COLUMN reset_epoch INTEGER DEFAULT 0",
-    "ALTER TABLE spartan_profiles ADD COLUMN visibility TEXT DEFAULT 'public'"
+    "ALTER TABLE spartan_profiles ADD COLUMN visibility TEXT DEFAULT 'public'",
+    "ALTER TABLE social_presence ADD COLUMN active_game TEXT DEFAULT 'faberce'",
+    "ALTER TABLE social_presence ADD COLUMN game_detail TEXT DEFAULT ''",
+    "ALTER TABLE social_messages ADD COLUMN room TEXT DEFAULT 'global'",
+    "ALTER TABLE social_invites ADD COLUMN game_id TEXT DEFAULT 'faberce'"
   ];
   for (const stmt of alterStatements) {
     try {
@@ -558,10 +616,39 @@ export const ACHIEVEMENT_POINTS = {
 };
 
 export function recomputeAchievements(achMap) {
+  return recomputeAchievementsForGame("faberce", achMap);
+}
+
+// Phase 6 ready 1,000G catalogs for every first-party FaberSuite edition
+export const ACHIEVEMENT_CATALOGS = {
+  faberce: ACHIEVEMENT_POINTS,
+  openforge: {
+    of_first_canvas: 25, of_first_ofpack: 50, of_logic_wire: 50, of_trigger_gate: 50,
+    of_campaign_remix: 75, of_script_ai: 75, of_tag_inject: 50, of_shared_cache: 50,
+    of_terrain_sculpt: 75, of_vehicle_factory: 75, of_lighting_bake: 75, of_prefab_export: 75,
+    of_studio_10h: 100, of_studio_25_maps: 100, of_architect_1000: 125
+  },
+  spv3: {
+    spv3_poa: 50, spv3_halo: 50, spv3_tar: 50, spv3_sc: 50, spv3_aotcr: 50,
+    spv3_343: 50, spv3_lib: 50, spv3_tb: 50, spv3_keyes: 50, spv3_maw: 50,
+    spv3_none_left: 75, spv3_commander: 75, spv3_normal: 75, spv3_heroic: 100,
+    spv3_noble: 175
+  },
+  stubbs: {
+    st_punchbowl: 40, st_mall: 40, st_farm: 40, st_manor: 40, st_dam: 40,
+    st_lab: 40, st_police: 40, st_militia: 40, st_depot: 40, st_rodeo: 40,
+    st_cityhall: 60, st_brains_500: 100, st_possess_50: 100, st_normal: 140,
+    st_insane: 200
+  }
+};
+
+export function recomputeAchievementsForGame(gameId, achMap) {
+  const norm = normalizeGameId(gameId);
+  const catalog = ACHIEVEMENT_CATALOGS[norm] || {};
   const sanitized = {};
   let score = 0;
   const src = (achMap && typeof achMap === "object" && !Array.isArray(achMap)) ? achMap : {};
-  for (const [key, pts] of Object.entries(ACHIEVEMENT_POINTS)) {
+  for (const [key, pts] of Object.entries(catalog)) {
     const unlocked = Number(src[key] || 0) > 0 ? 1 : 0;
     sanitized[key] = unlocked;
     if (unlocked) score += pts;

@@ -706,8 +706,11 @@ static boolean stubbs_unit_has_nonlimb_weapon(long unit_index)
 
 static void stubbs_recharge_powers_from_brain(long slot)
 {
+	extern void stubbs_faberlive_record_brain(void);
 	static short const brain_gain[4] = { 100, 50, 34, 25 };
 	short k;
+
+	stubbs_faberlive_record_brain();
 
 	if (!VALID_INDEX(slot, HALO_PORT_MAXIMUM_NETWORK_PLAYERS))
 		return;

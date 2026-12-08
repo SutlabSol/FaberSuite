@@ -1,70 +1,56 @@
-# Source Code & Asset Credits (`CREDITS.MD`)
+# Source Code, Transitive Lineage & Asset Credits (`CREDITS.MD` — FaberSuite v2.27.0)
 
-This document lists **only** source code, data tables, fonts, and third-party assets in **OpenCE : Faber (`FaberCE`)** that were copied verbatim (1:1) or directly adapted from upstream codebases — including **transitive upstream sources** inherited through **OpenCE** and the original **Halo: Combat Evolved** engine decompilation.
+This document is generated automatically from `port/fabersuite/credits_manifest.json`.
+It tracks both direct dependencies and full transitive upstream ancestry across every first-party engine and optional external client supported by **FaberSuite**.
 
-Original FaberCE systems and format loaders written from scratch using public schemas or documentation (such as Halo CE / Halo PC / MCC format readers, runtime tag injectors, Forge 3D mode, Firefight, bots, and UI overlays) are not listed here.
+## 1. Suite & Core
 
-> Notice: If any direct GitHub profile link for individual community artists below is marked *Link TBD*, maintainers can populate it prior to a public source tag.
-
----
-
-## 1. Direct Base Project & Transitive Engine Ancestry
-
-| Component / Path | Origin & Transitive Chain | Author(s) | License | Upstream Link |
+| Component | Origin & Transitive Chain | Author(s) | License | Upstream Link |
 | --- | --- | --- | --- | --- |
-| Base fork (`source/`, `port/`, `tools/`) | Direct upstream fork base of FaberCE | OpenCE Contributors | AGPL-3.0-or-later | <https://github.com/OpenCommunityEdition/OpenCE> |
-| Core Halo Xbox Engine (`source/`) | Transitive via OpenCE (`hcex` Xbox decompilation base) | Halo / OpenCE Contributors | AGPL-3.0-or-later | <https://github.com/OpenCommunityEdition/OpenCE> |
-| `libtiff` (`source/bitmaps/libtiff/`) | Transitive: embedded in original Halo Xbox codebase (`hcex`) via OpenCE | Sam Leffler / Silicon Graphics | libtiff License | <https://gitlab.com/libtiff/libtiff> |
-| `zlib 1.1.3` (`source/memory/zlib/`) | Transitive: embedded in original Halo Xbox codebase (`hcex`) via OpenCE | Jean-loup Gailly, Mark Adler | zlib License | <https://zlib.net/> |
-| Xbox Audio Mixer & DSP (`port/linux/src/dsound_sdl.c`, `dsound_xbox_types.h`, `dsound_xbox_hrtf.inl`, `dsound_xbox_reverb.inl`, `dsound_xbox_lfe.inl`, `tools/harness/tests/` audio fixtures) | Directly adapted from `OpenH1/OpenH1` commit `6750db5a6c9716857bd1e63d9ec188a20c49f1d3` (transitive via OpenCE) | OpenH1 Contributors (incl. `g0atbutt`) | AGPL-3.0-or-later | <https://github.com/OpenH1/OpenH1> |
-| CE Map Hacks Table (`port/linux/game/custom_edition_behaviours.inc`) | Generated from Chimera `src/chimera/fix/map_hacks/map_hacks_config.json` (transitive via OpenCE) | SnowyMouse / Chimera Contributors | GPL-3.0-only | <https://github.com/SnowyMouse/chimera> |
+| FaberSuite Hub Launcher (port/fabersuite/) | FaberSuite Monorepo (v2.27.0) built over SDL3 + WebView2 | LeviB / FaberSuite Contributors | AGPL-3.0-or-later | <https://github.com/LeviB/FaberSuite> |
+| FaberCE (Suite/FaberCE/FaberCE.exe) | FaberSuite <- OpenCE (OpenCommunityEdition/OpenCE) | LeviB / FaberCE Contributors | AGPL-3.0-or-later | <https://github.com/OpenCommunityEdition/OpenCE> |
+| OpenForge Map Studio (Suite/OpenForge/OpenForge.exe) | FaberSuite <- OpenForge <- OpenCE | LeviB / OpenForge Contributors | AGPL-3.0-or-later | <https://github.com/OpenCommunityEdition/OpenCE> |
+| Stubbs the Zombie Mode (Suite/Stubbs/Stubbs.exe) | FaberSuite <- OpenCE Confluence <- Aspyr / Wideload Halo Engine | LeviB (Confluence), Wideload Games / Aspyr | AGPL-3.0-or-later | <https://github.com/OpenCommunityEdition/OpenCE> |
+| FaberLive Ecosystem (halostats.cc) | FaberSuite <- HaloStats Web + D1 Security Architecture | LeviB / FaberLive | AGPL-3.0-or-later | <https://halostats.cc> |
 
----
+## 2. Upstream Lineage
 
-## 2. Vendored Third-Party Libraries (`port/third_party/`, 1:1 Copies via OpenCE)
-
-| Library / Directory | Description | Author(s) | License | Upstream Link |
+| Component | Origin & Transitive Chain | Author(s) | License | Upstream Link |
 | --- | --- | --- | --- | --- |
-| `bcdec` (`port/third_party/bcdec/`) | Block Compression texture decoder (`bcdec.h`, commit `80859ed`) | iOrange | MIT / Unlicense | <https://github.com/iOrange/bcdec> |
-| `english-words` (`port/third_party/english-words/`) | 370,105 English word list | dwyl & Contributors | Unlicense | <https://github.com/dwyl/english-words> |
-| `expat` (`port/third_party/expat/`) | Streaming XML parser (`xmlparse.c`, `xmlrole.c`, `xmltok.c`) | James Clark, Sebastian Pipping & Contributors | MIT | <https://github.com/libexpat/libexpat> |
-| `gt7_tone_mapping` (`port/third_party/gt7_tone_mapping/`) | Gran Turismo 7 tone mapping operator sample (`gt7_tone_mapping.cpp`) | Polyphony Digital | MIT | <https://blog.selfshadow.com/publications/s2025-shading-course/pdi/supplemental/gt7_tone_mapping.cpp> |
-| `jsmn` (`port/third_party/jsmn/`) | Minimal C JSON tokenizer (`jsmn.h`) | Serge Zaitsev | MIT | <https://github.com/zserge/jsmn> |
-| `kcp` (`port/third_party/kcp/`) | Reliable ARQ protocol (`ikcp.c`, `ikcp.h`) | Lin Wei (`skywind3000`) | MIT | <https://github.com/skywind3000/kcp> |
-| `lzma` (`port/third_party/lzma/`) | 7-Zip LZMA decoder (`LzmaDec.c` & headers) | Igor Pavlov | Public Domain | <https://github.com/ip7z/7zip> |
-| `mbedtls` (`port/third_party/mbedtls/`) | TLS / DTLS library in C | Mbed TLS Contributors | Apache-2.0 OR GPL-2.0-or-later | <https://github.com/Mbed-TLS/mbedtls> |
-| `miniupnpc` (`port/third_party/miniupnpc/`) | UPnP IGD client library | Thomas Bernard | BSD-3-Clause | <https://github.com/miniupnp/miniupnp> |
-| `monocypher` (`port/third_party/monocypher/`) | Cryptographic signatures library | Loup Vaillant, Michael Savage, Fabio Scotoni | CC0-1.0 OR BSD-2-Clause | <https://github.com/LoupVaillant/Monocypher> |
-| `musl-math` (`port/third_party/musl-math/`) | Deterministic floating-point math routines (from musl libc) | musl libc Contributors | MIT | <https://musl.libc.org/> |
-| `nanosvg` (`port/third_party/nanosvg/`) | Single-header SVG parser/rasterizer (`commit 239e102`) | Mikko Mononen | zlib License | <https://github.com/memononen/nanosvg> |
-| `opus` (`port/third_party/opus/`) | Interactive speech & audio codec | Xiph.Org, Jean-Marc Valin, Timothy B. Terriberry, Gregory Maxwell & Contributors | BSD-3-Clause | <https://github.com/xiph/opus> |
-| `qrcodegen` (`port/third_party/qrcodegen/`) | QR Code generator in C | Project Nayuki | MIT | <https://github.com/nayuki/QR-Code-generator> |
-| `smaa` (`port/third_party/smaa/`) | Enhanced Subpixel Morphological Antialiasing (`SMAA.hlsl` & LUTs) | Jorge Jimenez, Jose I. Echevarria, Belen Masia, Fernando Navarro, Diego Gutierrez | MIT | <https://github.com/iryoku/smaa> |
-| `stb` (`port/third_party/stb/`) | `stb_truetype.h` TrueType font rasterizer | Sean Barrett (RAD Game Tools) | Public Domain OR MIT | <https://github.com/nothings/stb> |
-| `stb_vorbis` (`port/third_party/stb_vorbis/`) | `stb_vorbis.c` Ogg Vorbis audio decoder | Sean Barrett & Contributors | Public Domain OR MIT | <https://github.com/nothings/stb> |
-| `tomlc17` (`port/third_party/tomlc17/`) | TOML v1.1 parser (`R260821`, commit `e0e8868`) | CK Tan | MIT | <https://github.com/cktan/tomlc17> |
-| `zlib` (`port/third_party/zlib/`) | `zlib 1.3.2` compression library | Jean-loup Gailly, Mark Adler | zlib License | <https://github.com/madler/zlib> |
-| `zstd` (`port/third_party/zstd/`) | `Zstandard 1.5.7` decompressor (`lib/common`, `lib/decompress`) | Meta Platforms, Inc. | BSD-3-Clause | <https://github.com/facebook/zstd> |
+| Halo: Combat Evolved Xbox Decomp / Native Engine (source/) | Xbox Build 2342 (Bungie) -> punpckhdq/halo -> bnunu/halo-1 -> OpenCommunityEdition/OpenCE -> FaberSuite | Bungie, punpckhdq, bnunu, OpenCE Contributors | AGPL-3.0-or-later | <https://github.com/OpenCommunityEdition/OpenCE> |
+| OpenCE Base Port & Netcode (port/, tools/) | bnunu/halo-1 -> OpenCommunityEdition/OpenCE -> FaberSuite | OpenCE Contributors | AGPL-3.0-or-later | <https://github.com/OpenCommunityEdition/OpenCE> |
+| OpenH1 Xbox Audio Mixer & DSP (dsound_sdl.c, dsound_xbox_*.inl) | OpenH1/OpenH1 (commit 6750db5a) -> OpenCE -> FaberSuite | OpenH1 Contributors (incl. g0atbutt) | AGPL-3.0-or-later | <https://github.com/OpenH1/OpenH1> |
+| Chimera CE Map Hacks Table (custom_edition_behaviours.inc) | SnowyMouse/chimera -> OpenCE -> FaberSuite | SnowyMouse & Chimera Contributors | GPL-3.0-only | <https://github.com/SnowyMouse/chimera> |
+| Halo SPV3 Mode Support | CMT SPV3 Distribution -> OpenCE Launchpad -> FaberSuite | Custom Mapping Team (Masterz1337 & SPV3 Contributors) | Community Mod (Bring Your Own Assets) | <https://github.com/HaloSPV3/SPV3> |
 
----
+## 3. External Clients
 
-## 3. Vendored Build Tooling & Runtime Libraries (Transitive via OpenCE)
-
-| Component / Path | Origin | Author(s) | License | Upstream Link |
+| Component | Origin & Transitive Chain | Author(s) | License | Upstream Link |
 | --- | --- | --- | --- | --- |
-| SDL3 runtime & SDK (`SDL3.dll` / `tools/windows_build.py`, `tools/linux_sysroot.py`) | Downloaded/vendored unmodified upstream SDL3 binaries & source | Sam Lantinga & SDL Contributors | zlib License | <https://github.com/libsdl-org/SDL> |
-| `tools/ninja_syntax.py` | Copied 1:1 from upstream Ninja build system | Google Inc. | Apache-2.0 | <https://github.com/ninja-build/ninja> |
-| `port/web/halo_sdl3.py` | Copied/derived from Emscripten ports script | The Emscripten Authors | MIT / NCSA | <https://github.com/emscripten-core/emscripten> |
+| OpenCE (Upstream Edition) | Xbox 2342 -> punpckhdq/halo -> bnunu/halo-1 -> OpenCommunityEdition/OpenCE | OpenCE Contributors | AGPL-3.0-or-later | <https://github.com/OpenCommunityEdition/OpenCE> |
+| Halo: Content Evolved | OpenCE -> thelinkin3000 -> Watanoge/halo-content-evolved | Watanoge, thelinkin3000 & OpenCE Contributors | AGPL-3.0-or-later | <https://github.com/Watanoge/halo-content-evolved> |
+| ChupathingyCE | OpenCE -> ChupathingyCE/chupathingyce | ChupathingyCE Contributors | AGPL-3.0-or-later | <https://github.com/ChupathingyCE/chupathingyce> |
 
----
+## 4. Community & Art
 
-## 4. Vendored Fonts, Icons, Wordlists & Community Art (Transitive via OpenCE)
-
-| Component / Path | Origin & Transitive Chain | Author(s) | License | Upstream Link |
+| Component | Origin & Transitive Chain | Author(s) | License | Upstream Link |
 | --- | --- | --- | --- | --- |
-| `Overpass` (`port/assets/fonts/Overpass-*.ttf`) | Red Hat Highway Gothic typeface | Red Hat, Delve Withrington | SIL OFL 1.1 | <https://github.com/RedHatOfficial/Overpass> |
-| `Newtown` (`port/assets/fonts/Newtown-Regular.ttf`, outlines of `OpenCE-Regular.ttf`) | Original 1994 typeface (`NEWTOW__.TTF` v1.00) | Roger White | Public Domain | *(Original site archived; see `port/assets/fonts/Newtown-LICENSE.txt`)* |
-| `Lucide` Icons (`port/assets/icons/lucide/`) | `volume-2`, `volume-x`, `triangle-alert`, `circle-x` (v1.53.0) | Lucide Icons & Contributors | ISC | <https://github.com/lucide-icons/lucide> |
-| `Gamepad Asset Pack` (`port/assets/menus/controllers/`) | Prompt/controller glyph artwork | Al. Lopez | MIT | *(See `Gamepad-Asset-Pack-LICENSE.txt` — Link TBD)* |
-| Surge AI Profanity List (`port/assets/text_filter/`, source for `text_filter_terms.inc`) | Originally published by Surge AI; mirrored dataset | Surge AI | MIT | <https://huggingface.co/datasets/mmathys/profanity> |
-| Community Menu/HUD/Icon/Shader Assets (`AUTHORS.md`) | Contributed to OpenCE (`port/assets/icon`, `buttons`, `hud`, `cursor`, `keys.dkk`) | ORION, saulob, MrBruh (ref. photos: Aerocatia), pugzysixtyfour, puginatux | OpenCE Project | <https://github.com/OpenCommunityEdition/OpenCE/blob/main/AUTHORS.md> |
+| App & Window Icons (port/assets/icon) | AUTHORS.md -> OpenCE -> FaberSuite | ORION | OpenCE Project | <https://github.com/OpenCommunityEdition/OpenCE/blob/main/AUTHORS.md> |
+| Controller A/B/X/Y Button Art (port/assets/buttons) | AUTHORS.md -> OpenCE -> FaberSuite | saulob | OpenCE Project | <https://github.com/OpenCommunityEdition/OpenCE/blob/main/AUTHORS.md> |
+| High-Res HUD & Reticles (port/assets/hud) | AUTHORS.md -> OpenCE -> FaberSuite | MrBruh (reference photos: Aerocatia) | OpenCE Project | <https://github.com/OpenCommunityEdition/OpenCE/blob/main/AUTHORS.md> |
+| Menu Mouse Cursor (port/assets/cursor) | AUTHORS.md -> OpenCE -> FaberSuite | pugzysixtyfour | OpenCE Project | <https://github.com/OpenCommunityEdition/OpenCE/blob/main/AUTHORS.md> |
+| Main Menu Halo Vector Logo (port/assets/menus/svg) | AUTHORS.md -> OpenCE -> FaberSuite | NinjaMilez | OpenCE Project | <https://github.com/OpenCommunityEdition/OpenCE/blob/main/AUTHORS.md> |
+| Switch Shared Shader Keys & Gamepad Pack | AUTHORS.md & Third-Party Art -> OpenCE -> FaberSuite | puginatux (keys.dkk), Al. Lopez (Gamepad Asset Pack) | OpenCE Project / MIT | <https://github.com/OpenCommunityEdition/OpenCE/blob/main/AUTHORS.md> |
+| Surge AI Profanity Wordlist & English Words | Surge AI / dwyl -> OpenCE -> FaberSuite | Surge AI, dwyl & Contributors | MIT / Unlicense | <https://huggingface.co/datasets/mmathys/profanity> |
+
+## 5. 3Rd-Party Libs
+
+| Component | Origin & Transitive Chain | Author(s) | License | Upstream Link |
+| --- | --- | --- | --- | --- |
+| SDL3 3.4.16 | libsdl-org/SDL -> OpenCE -> FaberSuite | Sam Lantinga & SDL Contributors | zlib License | <https://github.com/libsdl-org/SDL> |
+| Microsoft Edge WebView2 SDK (1.0.4370.26) | Microsoft -> OpenCE -> FaberSuite | Microsoft Corporation | Microsoft WebView2 License | <https://developer.microsoft.com/microsoft-edge/webview2/> |
+| Zstandard 1.5.7 & zlib 1.3.2 & LZMA SDK | Meta / madler / ip7z -> OpenCE -> FaberSuite | Meta Platforms, Jean-loup Gailly, Mark Adler, Igor Pavlov | BSD-3-Clause / zlib / Public Domain | <https://github.com/facebook/zstd> |
+| Monocypher 4.0.3, Mbed TLS & KCP | LoupVaillant / Mbed-TLS / skywind3000 -> OpenCE -> FaberSuite | Loup Vaillant, Mbed TLS Contributors, Lin Wei | BSD-2-Clause / CC0-1.0 / Apache-2.0 / MIT | <https://github.com/LoupVaillant/Monocypher> |
+| Expat, Tomlc17, jsmn, Lua 5.4, Opus, MiniUPnPc | Vendored via OpenCE -> FaberSuite | James Clark, CK Tan, Serge Zaitsev, PUC-Rio, Xiph.Org, Thomas Bernard | MIT / BSD-3-Clause | <https://github.com/cktan/tomlc17> |
+| stb_truetype, stb_vorbis, bcdec, nanosvg, qrcodegen, libtiff, musl-math | nothings / iOrange / memononen / nayuki / musl -> OpenCE -> FaberSuite | Sean Barrett, iOrange, Mikko Mononen, Project Nayuki, Sam Leffler, musl Contributors | MIT / Public Domain / zlib / libtiff | <https://github.com/nothings/stb> |
+| Fonts & Icons (Overpass, Newtown/OpenCE, Lucide) | Red Hat / Roger White / Lucide -> OpenCE -> FaberSuite | Red Hat & Delve Withrington, Roger White, Lucide Contributors | SIL OFL 1.1 / Public Domain / ISC | <https://github.com/RedHatOfficial/Overpass> |

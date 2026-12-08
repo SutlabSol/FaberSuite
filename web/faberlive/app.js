@@ -1134,6 +1134,8 @@ const STORAGE_DEVICE_RECORDS_KEY = "halostats_genesis_devices_v2";
 
 let state = {
   view: "directory",
+  suiteGame: "all",
+  commsRoom: "global",
   mode: "firefight",
   mapFilter: "all",
   mpGametypeFilter: "all",
@@ -1398,6 +1400,14 @@ function normalizePlayerPayload(raw) {
     mcc_xp: careerXp,
     career_xp: careerXp,
     total_seconds: totalSeconds,
+    game_profiles: (raw.game_profiles && typeof raw.game_profiles === "object") ? raw.game_profiles : {
+      faberce: { game_id: "faberce", gamerscore: Number(achData.achievement_score || 0), stats: {} },
+      openforge: { game_id: "openforge", gamerscore: 0, stats: {} },
+      spv3: { game_id: "spv3", gamerscore: 0, stats: {} },
+      stubbs: { game_id: "stubbs", gamerscore: 0, stats: {} }
+    },
+    combined_gamerscore: Number(raw.combined_gamerscore ?? achData.achievement_score ?? 0),
+    cross_game_pinned: Array.isArray(raw.cross_game_pinned) ? raw.cross_game_pinned : [],
     ...achData,
     firefight: {
       matches: ffMatches,
@@ -1633,7 +1643,14 @@ function renderDirectory() {
     custom: "CUSTOM, ZOMBIES & FORGE SANDBOX",
     ranked: "PEER-ATTESTED RANKED STANDINGS (1-100)"
   };
-  if (tableTitle) tableTitle.textContent = modeTitles[state.mode] || "COMMUNITY DIRECTORY";
+  if (tableTitle) {
+    const suitePrefix = {
+      all: "", faberce: "FABERCE // ", openforge: "OPENFORGE STUDIO // ",
+      spv3: "HALO SPV3 // ", stubbs: "STUBBS THE ZOMBIE // ", xbox: "ORIGINAL XBOX (DISPLAY-ONLY) // "
+    }[state.suiteGame] || "";
+    tableTitle.textContent = suitePrefix + (modeTitles[state.mode] || "COMMUNITY DIRECTORY");
+  }
+  document.getElementById("nonScoringNotice")?.classList.toggle("hidden", state.suiteGame !== "xbox");
 
   const players = getDisplayPlayers();
   if (tableCountTag) tableCountTag.textContent = `${players.length} SPARTANS • ZERO PUBLIC K/D`;
@@ -1879,10 +1896,10 @@ function renderServiceRecord() {
       <div class="sr-kpi-sub">${formatNumber(getTotalCampFfMedals(p))} PvE • ${formatNumber(getTotalMpMedals(p))} MP</div>
     </div>
     <div class="sr-kpi">
-      <div class="sr-kpi-label">Gamerscore (1,000G)</div>
-      <div class="sr-kpi-val" style="color:var(--gold);">${formatNumber(p.achievement_score)}G</div>
-      <div class="sr-kpi-sub">${p.achievements_unlocked} / ${ACHIEVEMENT_DEFINITIONS.length} achievements</div>
-      <div class="bar-track"><div class="bar-fill gold" style="width:${Math.round((p.achievement_score / 1000) * 100)}%;"></div></div>
+      <div class="sr-kpi-label">Suite Gamerscore (4,000G)</div>
+      <div class="sr-kpi-val" style="color:var(--gold);">${formatNumber(p.combined_gamerscore || p.achievement_score)}G</div>
+      <div class="sr-kpi-sub">FaberCE ${formatNumber(p.achievement_score)}G (${p.achievements_unlocked}/${ACHIEVEMENT_DEFINITIONS.length})</div>
+      <div class="bar-track"><div class="bar-fill gold" style="width:${Math.min(100, Math.round(((p.combined_gamerscore || p.achievement_score) / 4000) * 100))}%;"></div></div>
     </div>
   `;
 
@@ -2020,6 +2037,29 @@ function renderSrOverviewTab(p, isOwner) {
         <div class="panel-body" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
           ${pinnedHtml}
         </div>
+      </div>
+    </div>
+    <div class="panel" style="margin-top:16px;">
+      <div class="panel-head"><h3>FABERSUITE MULTI-GAME SUMMARY</h3><span class="panel-tag">COMBINED ${formatNumber(p.combined_gamerscore || p.achievement_score)}G / 4,000G</span></div>
+      <div class="panel-body card-grid-4">
+        ${["faberce", "openforge", "spv3", "stubbs"].map((gid) => {
+          const gp = (p.game_profiles && p.game_profiles[gid]) || { gamerscore: 0, stats: {} };
+          const titles = { faberce: "FaberCE", openforge: "OpenForge Studio", spv3: "Halo SPV3", stubbs: "Stubbs the Zombie" };
+          const statLine = gid === "openforge"
+            ? `${formatNumber(gp.stats?.maps_built || 0)} Maps • ${formatNumber(gp.stats?.ofpacks_published || 0)} .ofpacks`
+            : gid === "spv3"
+            ? `${formatNumber(gp.stats?.missions_completed || 0)} Missions • ${formatNumber(gp.stats?.score || 0)} Score`
+            : gid === "stubbs"
+            ? `${formatNumber(gp.stats?.brains_eaten || 0)} Brains • ${formatNumber(gp.stats?.missions_completed || 0)} Levels`
+            : `${formatNumber(p.career_xp || 0)} Career XP • ${formatNumber(p.firefight.matches + p.multiplayer.matches)} Matches`;
+          return `
+            <div class="sub-card">
+              <div class="kpi-lbl">${titles[gid]}</div>
+              <div class="val-gold" style="font-size:1.35rem;">${formatNumber(gp.gamerscore || 0)}G <span style="font-size:0.75rem;color:var(--text-dim);">/ 1,000G</span></div>
+              <div style="font-size:0.76rem;color:var(--text-dim);margin-top:4px;">${statLine}</div>
+            </div>
+          `;
+        }).join("")}
       </div>
     </div>
     ${privateHtml}
@@ -2484,6 +2524,17 @@ function renderEventsView() {
     : `<div class="sub-card">Loading seasonal Halo CE event schedule...</div>`;
 }
 
+function formatGameBadge(activeGame) {
+  const g = String(activeGame || "").trim().toLowerCase();
+  if (!g) return "";
+  const isExt = g === "opence" || g === "content_evolved" || g === "chupathingy";
+  const label = {
+    fabersuite: "HUB", xbox: "XBOX", faberce: "FABERCE", openforge: "OPENFORGE",
+    spv3: "SPV3", stubbs: "STUBBS", opence: "OPENCE", content_evolved: "CEVOLVED", chupathingy: "CHUPA"
+  }[g] || g.toUpperCase();
+  return `<span class="game-presence-badge ${isExt ? "ext" : ""}">[${label}]</span>`;
+}
+
 function renderCommsView() {
   const onlineList = state.socialData.online_players || [];
   const onlineTag = document.getElementById("commsOnlineTag");
@@ -2524,6 +2575,7 @@ function renderCommsView() {
               <div style="display:flex;align-items:center;gap:6px;">
                 <span class="dot-live ${fDot}" title="${fAway ? "Away" : f.online ? "Online" : "Offline"}"></span>
                 <strong>${escapeHtml(f.gamertag || f.player_id)}</strong>
+                ${formatGameBadge(f.active_game)}
                 ${fAway ? `<span class="panel-tag" style="font-size:0.65rem;padding:1px 5px;color:var(--amber);border-color:rgba(245,158,11,0.45);">AWAY</span>` : ""}
               </div>
               <div style="font-size:0.74rem;color:var(--text-dim);">${escapeHtml(f.activity || f.map_name || (fAway ? "Away" : f.online ? "Online" : "Offline"))}</div>
@@ -2559,6 +2611,7 @@ function renderCommsView() {
             <div>
               <span class="dot-live ${oDot}" title="${oAway ? "Away" : "Online"}"></span>
               <strong>${escapeHtml(o.gamertag || o.player_id)}</strong>
+              ${formatGameBadge(o.active_game)}
               ${oAway ? `<span class="panel-tag" style="font-size:0.65rem;padding:1px 5px;margin-left:4px;color:var(--amber);border-color:rgba(245,158,11,0.45);">AWAY</span>` : ""}
               <span style="font-size:0.74rem;color:var(--text-dim);margin-left:6px;">${escapeHtml(o.activity || o.map_name || (oAway ? "Away" : "In Game"))}</span>
             </div>
@@ -2579,6 +2632,7 @@ function renderCommsView() {
     chatBox.innerHTML = msgs.length
       ? msgs.map((m) => `
           <div class="chat-line">
+            <span style="font-size:0.7rem;color:var(--gold);margin-right:4px;">[#${escapeHtml(m.room || "global")}]</span>
             <strong style="color:var(--cyan-bright);">${escapeHtml(m.sender_name || m.sender_id)}:</strong>
             <span>${escapeHtml(m.body ?? m.message ?? "")}</span>
           </div>
@@ -2627,7 +2681,8 @@ async function handleSocialAction(action, payload = {}) {
 
 async function fetchLiveStats() {
   try {
-    const res = await fetch(`/api/stats?t=${Date.now()}`, {
+    const gq = state.suiteGame && state.suiteGame !== "all" ? `&game=${encodeURIComponent(state.suiteGame)}` : "";
+    const res = await fetch(`/api/stats?t=${Date.now()}${gq}`, {
       cache: "no-store",
       headers: authHeaders()
     });
@@ -2660,9 +2715,10 @@ async function fetchLiveStats() {
 async function pollSocialHub() {
   try {
     const pid = getActiveOwnedPlayerId();
+    const roomQ = `&room=${encodeURIComponent(state.commsRoom || "global")}`;
     const qs = pid
-      ? `?action=poll&player_id=${encodeURIComponent(pid)}&since=0&t=${Date.now()}`
-      : `?action=poll&since=0&t=${Date.now()}`;
+      ? `?action=poll&player_id=${encodeURIComponent(pid)}${roomQ}&since=0&t=${Date.now()}`
+      : `?action=poll${roomQ}&since=0&t=${Date.now()}`;
     const res = await fetch(`/api/social${qs}`, { cache: "no-store", headers: authHeaders() });
     if (!res.ok) return;
     const data = await res.json();
@@ -2886,6 +2942,34 @@ function bindEvents() {
     renderChallengesView();
   });
 
+  // Suite Game Switcher Bar & Multi-Room Comms Handlers
+  document.querySelectorAll(".game-pill[data-suitegame]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.suiteGame = btn.getAttribute("data-suitegame") || "all";
+      document.querySelectorAll(".game-pill[data-suitegame]").forEach((b) =>
+        b.classList.toggle("active", b.getAttribute("data-suitegame") === state.suiteGame)
+      );
+      fetchLiveStats();
+      renderDirectory();
+    });
+  });
+
+  const setCommsRoom = (room) => {
+    state.commsRoom = room || "global";
+    const sel = document.getElementById("commsChatChannel");
+    if (sel) sel.value = state.commsRoom;
+    document.querySelectorAll("#commsRoomPills .pill[data-room]").forEach((b) =>
+      b.classList.toggle("active", b.getAttribute("data-room") === state.commsRoom)
+    );
+    pollSocialHub();
+  };
+  document.querySelectorAll("#commsRoomPills .pill[data-room]").forEach((btn) => {
+    btn.addEventListener("click", () => setCommsRoom(btn.getAttribute("data-room") || "global"));
+  });
+  document.getElementById("commsChatChannel")?.addEventListener("change", (e) => {
+    setCommsRoom(e.target.value || "global");
+  });
+
   // Comms Handlers
   document.getElementById("addFriendForm")?.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -2898,13 +2982,13 @@ function bindEvents() {
     e.preventDefault();
     const msg = document.getElementById("commsChatInput")?.value.trim();
     if (!msg) return;
-    const ch = document.getElementById("commsChatChannel")?.value || "global";
+    const chRoom = document.getElementById("commsChatChannel")?.value || state.commsRoom || "global";
     const pid = getActiveOwnedPlayerId();
     const owned = state.rawPlayers.find((p) => p.player_id === pid);
     handleSocialAction("chat_send", {
       gamertag: owned?.gamertag || state.currentAccount?.profile_name || "Spartan",
-      channel: ch === "global" ? 0 : 2,
-      target_id: ch === "global" ? "" : ch,
+      channel: chRoom === "global" ? 0 : 5,
+      room: chRoom,
       country_idx: Number(owned?.country_code_idx || 0),
       body: msg
     });

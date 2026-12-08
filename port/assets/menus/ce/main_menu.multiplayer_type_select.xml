@@ -148,27 +148,22 @@
 		<child widget="main_menu/multiplayer_type_select/gamemode/gamemode_select_list"/>
 		<child widget="main_menu/blueline" x="64" y="349"/>
 	</widget>
-	<widget name="main_menu/forge_select/forge_item_single_player" type="text" left="51" width="232" height="32" bitmap="bitmaps/list_item_bkd_top" text="SINGLE PLAYER" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="5">
-		<on event="a" open="main_menu/solo_level_select/solo_level_select_screen"/>
-		<on event="start" open="main_menu/solo_level_select/solo_level_select_screen"/>
-		<on event="left_mouse" run="mouse emit accept event"/>
-	</widget>
-	<widget name="main_menu/forge_select/forge_item_multiplayer" type="text" left="51" width="232" height="32" bitmap="bitmaps/list_item_bkd" text="MULTIPLAYER" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="5">
+	<widget name="main_menu/forge_select/forge_item_multiplayer" type="text" left="51" width="232" height="32" bitmap="bitmaps/list_item_bkd_top" text="MULTIPLAYER FORGE" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="5">
 		<on event="a" open="main_menu/forge_select/forge_mp_type_select_screen"/>
 		<on event="start" open="main_menu/forge_select/forge_mp_type_select_screen"/>
 		<on event="left_mouse" run="mouse emit accept event"/>
 	</widget>
-	<widget name="main_menu/forge_select/forge_item_edit_maps" type="text" left="51" width="232" height="32" bitmap="bitmaps/list_item_bkd" text="EDIT MAPS" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="5">
-		<on event="a" open="main_menu/forge_select/forge_edit_maps_screen"/>
-		<on event="start" open="main_menu/forge_select/forge_edit_maps_screen"/>
+	<widget name="main_menu/forge_select/forge_item_map_studio" type="text" left="51" width="232" height="32" bitmap="bitmaps/list_item_bkd" text="MAP STUDIO (OPENFORGE)" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="5">
+		<on event="a" run="port mods accept"/>
+		<on event="start" run="port mods accept"/>
 		<on event="left_mouse" run="mouse emit accept event"/>
 	</widget>
-	<widget name="main_menu/forge_select/forge_item_tag_options" type="text" left="51" width="232" height="32" bitmap="bitmaps/list_item_bkd" text="TAG OPTIONS" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="5">
+	<widget name="main_menu/forge_select/forge_item_tag_options" type="text" left="51" width="232" height="32" bitmap="bitmaps/list_item_bkd" text="ASSET PACKS &amp; TAG CACHE" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="5">
 		<on event="a" open="main_menu/forge_select/forge_tag_options_menu"/>
 		<on event="start" open="main_menu/forge_select/forge_tag_options_menu"/>
 		<on event="left_mouse" run="mouse emit accept event"/>
 	</widget>
-	<widget name="main_menu/forge_select/forge_item_settings" type="text" left="51" width="232" height="32" bitmap="bitmaps/list_item_bkd" text="SETTINGS" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="5">
+	<widget name="main_menu/forge_select/forge_item_settings" type="text" left="51" width="232" height="32" bitmap="bitmaps/list_item_bkd" text="FORGE SETTINGS" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="5">
 		<on event="a" open="main_menu/settings_select/player_setup/player_profile_edit/forge_settings/forge_settings_screen"/>
 		<on event="start" open="main_menu/settings_select/player_setup/player_profile_edit/forge_settings/forge_settings_screen"/>
 		<on event="left_mouse" run="mouse emit accept event"/>
@@ -176,11 +171,10 @@
 	<widget name="main_menu/forge_select/forge_menu_select_list" type="column_list" width="640" height="480" flags="pass_unhandled_to_focused_child up_down_tabs_items" description="main_menu/multiplayer_type_select/gamemode/gamemode_ext_desc">
 		<data input="gamemode menu update"/>
 		<on event="created" run="gamemode menu init"/>
-		<child widget="main_menu/forge_select/forge_item_single_player" y="78"/>
-		<child widget="main_menu/forge_select/forge_item_multiplayer" y="111"/>
-		<child widget="main_menu/forge_select/forge_item_edit_maps" y="144"/>
-		<child widget="main_menu/forge_select/forge_item_tag_options" y="177"/>
-		<child widget="main_menu/forge_select/forge_item_settings" y="210"/>
+		<child widget="main_menu/forge_select/forge_item_multiplayer" y="78"/>
+		<child widget="main_menu/forge_select/forge_item_map_studio" y="111"/>
+		<child widget="main_menu/forge_select/forge_item_tag_options" y="144"/>
+		<child widget="main_menu/forge_select/forge_item_settings" y="177"/>
 		<child widget="main_menu/multiplayer_type_select/gamemode/gamemode_button_bar" y="414"/>
 	</widget>
 	<widget name="main_menu/forge_select/forge_menu" width="640" height="480" flags="pass_unhandled_to_focused_child" bitmap="bitmaps/gradient">
@@ -225,6 +219,11 @@
 		<on event="start" open="main_menu/forge_select/forge_snap_points_screen"/>
 		<on event="left_mouse" run="mouse emit accept event"/>
 	</widget>
+	<widget name="main_menu/forge_select/forge_item_rescan_ofpacks" type="text" left="51" width="232" height="32" bitmap="bitmaps/list_item_bkd" text="RESCAN .OFPACK PACKS" font="ui\large_ui" color="#FF2896FF" text_x="13" text_y="5">
+		<on event="a" run="port mods accept"/>
+		<on event="start" run="port mods accept"/>
+		<on event="left_mouse" run="mouse emit accept event"/>
+	</widget>
 	<widget name="main_menu/forge_select/forge_tag_options_select_list" type="column_list" width="640" height="480" flags="pass_unhandled_to_focused_child up_down_tabs_items" description="main_menu/multiplayer_type_select/gamemode/gamemode_ext_desc">
 		<data input="gamemode menu update"/>
 		<on event="created" run="gamemode menu init"/>
@@ -235,6 +234,7 @@
 		<child widget="main_menu/forge_select/forge_item_reset_stock_tags" y="210"/>
 		<child widget="main_menu/forge_select/forge_item_reset_custom_tags" y="243"/>
 		<child widget="main_menu/forge_select/forge_item_snap_points" y="276"/>
+		<child widget="main_menu/forge_select/forge_item_rescan_ofpacks" y="309"/>
 		<child widget="main_menu/multiplayer_type_select/gamemode/gamemode_button_bar" y="414"/>
 	</widget>
 	<widget name="main_menu/forge_select/forge_tag_options_menu" width="640" height="480" flags="pass_unhandled_to_focused_child" bitmap="bitmaps/gradient">

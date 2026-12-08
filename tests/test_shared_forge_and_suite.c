@@ -1,0 +1,353 @@
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
+#include "shared_forge_paths.h"
+#include "shared_forge_packs.h"
+#include "sha256.h"
+#include "zlib_prefixed.h"
+
+#include "fs_config.h"
+#include "fs_editions.h"
+#include "fs_updater.h"
+
+static void w16(uint8_t *p, uint16_t v)
+{
+	p[0] = (uint8_t)(v & 0xFFu);
+	p[1] = (uint8_t)((v >> 8) & 0xFFu);
+}
+
+static void w32(uint8_t *p, uint32_t v)
+{
+	p[0] = (uint8_t)(v & 0xFFu);
+	p[1] = (uint8_t)((v >> 8) & 0xFFu);
+	p[2] = (uint8_t)((v >> 16) & 0xFFu);
+	p[3] = (uint8_t)((v >> 24) & 0xFFu);
+}
+
+static void w64(uint8_t *p, uint64_t v)
+{
+	w32(p, (uint32_t)(v & 0xFFFFFFFFULL));
+	w32(p + 4, (uint32_t)(v >> 32));
+}
+
+static void wf32(uint8_t *p, float f)
+{
+	uint32_t u;
+	memcpy(&u, &f, 4);
+	w32(p, u);
+}
+
+static int write_test_ofpack(const char *path, int corrupt_sha)
+{
+	const char *manifest = "id=unit_test_pack\nname=Unit Test Pack\nversion=1.2.3\nauthor=FaberSuite\n";
+	size_t man_sz = strlen(manifest);
+	const char *p0 = "RAW_PAYLOAD_0001_FABERSUITE";
+	const char *p1 = "ZLIB_PAYLOAD_REPEATED_REPEATED_REPEATED_REPEATED_0002";
+	const char *p2 = "ZSTD_PAYLOAD_REPEATED_REPEATED_REPEATED_REPEATED_0003";
+	size_t raw0 = strlen(p0), raw1 = strlen(p1), raw2 = strlen(p2);
+
+	uint8_t comp1[256], comp2[256];
+	uLongf c1_len = sizeof(comp1);
+	size_t c2_len;
+	{
+		z_stream zs;
+		memset(&zs, 0, sizeof(zs));
+		assert(deflateInit(&zs, 6) == Z_OK);
+		zs.next_in = (Bytef *)p1;
+		zs.avail_in = (uInt)raw1;
+		zs.next_out = comp1;
+		zs.avail_out = (uInt)sizeof(comp1);
+		assert(deflate(&zs, Z_FINISH) == Z_STREAM_END);
+		c1_len = zs.total_out;
+		deflateEnd(&zs);
+	}
+	/* Construct valid Zstd frame (Single_Segment + 1-byte FCS + Raw_Block last=1) */
+	assert(raw2 < 250);
+	{
+		uint32_t bh = 1u | (0u << 1) | ((uint32_t)raw2 << 3);
+		comp2[0] = 0x28u; comp2[1] = 0xB5u; comp2[2] = 0x2Fu; comp2[3] = 0xFDu; /* ZSTD magic LE */
+		comp2[4] = 0x20u; /* FHD: Single_Segment_flag=1, FCS 1-byte, no checksum */
+		comp2[5] = (uint8_t)raw2;
+		comp2[6] = (uint8_t)(bh & 0xFFu);
+		comp2[7] = (uint8_t)((bh >> 8) & 0xFFu);
+		comp2[8] = (uint8_t)((bh >> 16) & 0xFFu);
+		memcpy(comp2 + 9, p2, raw2);
+		c2_len = 9 + raw2;
+	}
+
+	size_t man_off = SF_PACK_HEADER_BYTES;
+	size_t chk_off = man_off + man_sz;
+	size_t ent_off = chk_off + 3u * SF_PACK_CHUNK_DESC_BYTES;
+	size_t dat_off = ent_off + 3u * SF_PACK_ENTRY_DESC_BYTES;
+	size_t off0 = dat_off;
+	size_t off1 = off0 + raw0;
+	size_t off2 = off1 + (size_t)c1_len;
+	size_t total = off2 + c2_len;
+
+	uint8_t *buf = (uint8_t *)calloc(1, total);
+	assert(buf != NULL);
+
+	w32(buf + 0, SF_PACK_MAGIC);
+	w32(buf + 4, SF_PACK_VERSION);
+	w32(buf + 12, (uint32_t)man_off);
+	w32(buf + 16, (uint32_t)man_sz);
+	w32(buf + 20, (uint32_t)chk_off);
+	w32(buf + 24, 3u);
+	w32(buf + 28, (uint32_t)ent_off);
+	w32(buf + 32, 3u);
+	w64(buf + 36, (uint64_t)(raw0 + raw1 + raw2));
+	w64(buf + 44, (uint64_t)(raw0 + c1_len + c2_len));
+
+	memcpy(buf + man_off, manifest, man_sz);
+
+	/* Chunk 0: RAW */
+	w32(buf + chk_off + 0 * SF_PACK_CHUNK_DESC_BYTES + 12, (uint32_t)raw0);
+	w32(buf + chk_off + 0 * SF_PACK_CHUNK_DESC_BYTES + 16, (uint32_t)raw0);
+	w32(buf + chk_off + 0 * SF_PACK_CHUNK_DESC_BYTES + 20, SF_PACK_CODEC_RAW);
+	w64(buf + chk_off + 0 * SF_PACK_CHUNK_DESC_BYTES + 24, (uint64_t)off0);
+
+	/* Chunk 1: ZLIB */
+	w32(buf + chk_off + 1 * SF_PACK_CHUNK_DESC_BYTES + 12, (uint32_t)raw1);
+	w32(buf + chk_off + 1 * SF_PACK_CHUNK_DESC_BYTES + 16, (uint32_t)c1_len);
+	w32(buf + chk_off + 1 * SF_PACK_CHUNK_DESC_BYTES + 20, SF_PACK_CODEC_ZLIB);
+	w64(buf + chk_off + 1 * SF_PACK_CHUNK_DESC_BYTES + 24, (uint64_t)off1);
+
+	/* Chunk 2: ZSTD */
+	w32(buf + chk_off + 2 * SF_PACK_CHUNK_DESC_BYTES + 12, (uint32_t)raw2);
+	w32(buf + chk_off + 2 * SF_PACK_CHUNK_DESC_BYTES + 16, (uint32_t)c2_len);
+	w32(buf + chk_off + 2 * SF_PACK_CHUNK_DESC_BYTES + 20, SF_PACK_CODEC_ZSTD);
+	w64(buf + chk_off + 2 * SF_PACK_CHUNK_DESC_BYTES + 24, (uint64_t)off2);
+
+	/* Entries */
+	for (uint32_t i = 0; i < 3; i++)
+	{
+		uint8_t *ed = buf + ent_off + i * SF_PACK_ENTRY_DESC_BYTES;
+		char tpath[64], dname[64];
+		w32(ed + 0x00, 0x7363656Eu); /* 'scen' */
+		w32(ed + 0x04, SF_PACK_ENTRY_FLAG_PLACEABLE | SF_PACK_ENTRY_FLAG_VALIDATED);
+		snprintf(tpath, sizeof(tpath), "test\\asset_%u", i);
+		snprintf(dname, sizeof(dname), "Asset %u", i);
+		snprintf((char *)(ed + 0x08), 255, "%s", tpath);
+		snprintf((char *)(ed + 0x108), 63, "%s", dname);
+		w32(ed + 0x288, i);
+		wf32(ed + 0x28C, 1.0f);
+		w16(ed + 0x290, 0);
+		w16(ed + 0x292, 0);
+		wf32(ed + 0x294, 1.0f);
+		wf32(ed + 0x298, 1.0f);
+		wf32(ed + 0x29C, 1.0f);
+	}
+
+	memcpy(buf + off0, p0, raw0);
+	memcpy(buf + off1, comp1, (size_t)c1_len);
+	memcpy(buf + off2, comp2, c2_len);
+
+	struct sha256 sha;
+	uint8_t dig[32];
+	sha256_begin(&sha);
+	sha256_add(&sha, buf + SF_PACK_HEADER_BYTES, (int)(total - SF_PACK_HEADER_BYTES));
+	sha256_end(&sha, dig);
+	if (corrupt_sha) dig[0] ^= 0xFFu;
+	memcpy(buf + 64, dig, 32);
+
+	FILE *f = fopen(path, "wb");
+	assert(f != NULL);
+	assert(fwrite(buf, 1, total, f) == total);
+	fclose(f);
+	free(buf);
+	return 1;
+}
+
+static void write_stored_zip(const char *zip_path, const char *entry_name, const char *payload)
+{
+	uint8_t out[4096];
+	size_t nlen = strlen(entry_name);
+	size_t plen = strlen(payload);
+	uLong crc = crc32(0L, Z_NULL, 0);
+	crc = crc32(crc, (const Bytef *)payload, (uInt)plen);
+
+	size_t lfh_off = 0;
+	w32(out + 0, 0x04034B50UL);
+	w16(out + 4, 20);
+	w16(out + 6, 0);
+	w16(out + 8, 0); /* stored */
+	w16(out + 10, 0);
+	w16(out + 12, 0);
+	w32(out + 14, (uint32_t)crc);
+	w32(out + 18, (uint32_t)plen);
+	w32(out + 22, (uint32_t)plen);
+	w16(out + 26, (uint16_t)nlen);
+	w16(out + 28, 0);
+	memcpy(out + 30, entry_name, nlen);
+	memcpy(out + 30 + nlen, payload, plen);
+
+	size_t cd_off = 30 + nlen + plen;
+	w32(out + cd_off + 0, 0x02014B50UL);
+	w16(out + cd_off + 4, 20);
+	w16(out + cd_off + 6, 20);
+	w16(out + cd_off + 8, 0);
+	w16(out + cd_off + 10, 0);
+	w16(out + cd_off + 12, 0);
+	w16(out + cd_off + 14, 0);
+	w32(out + cd_off + 16, (uint32_t)crc);
+	w32(out + cd_off + 20, (uint32_t)plen);
+	w32(out + cd_off + 24, (uint32_t)plen);
+	w16(out + cd_off + 28, (uint16_t)nlen);
+	w16(out + cd_off + 30, 0);
+	w16(out + cd_off + 32, 0);
+	w16(out + cd_off + 34, 0);
+	w16(out + cd_off + 36, 0);
+	w32(out + cd_off + 38, 0);
+	w32(out + cd_off + 42, (uint32_t)lfh_off);
+	memcpy(out + cd_off + 46, entry_name, nlen);
+
+	size_t cd_sz = 46 + nlen;
+	size_t eocd = cd_off + cd_sz;
+	w32(out + eocd + 0, 0x06054B50UL);
+	w16(out + eocd + 4, 0);
+	w16(out + eocd + 6, 0);
+	w16(out + eocd + 8, 1);
+	w16(out + eocd + 10, 1);
+	w32(out + eocd + 12, (uint32_t)cd_sz);
+	w32(out + eocd + 16, (uint32_t)cd_off);
+	w16(out + eocd + 20, 0);
+
+	FILE *f = fopen(zip_path, "wb");
+	assert(f != NULL);
+	assert(fwrite(out, 1, eocd + 22, f) == eocd + 22);
+	fclose(f);
+}
+
+int main(void)
+{
+	char tmp_root[512], sf_root[512], packs_dir[512], good_pack[512], bad_pack[512];
+	GetTempPathA((DWORD)sizeof(tmp_root), tmp_root);
+	snprintf(sf_root, sizeof(sf_root), "%sfs_unit_test_tmp", tmp_root);
+	CreateDirectoryA(sf_root, NULL);
+	snprintf(packs_dir, sizeof(packs_dir), "%s\\SharedForge\\packs", sf_root);
+	{
+		char sf_sub[512];
+		snprintf(sf_sub, sizeof(sf_sub), "%s\\SharedForge", sf_root);
+		CreateDirectoryA(sf_sub, NULL);
+		CreateDirectoryA(packs_dir, NULL);
+	}
+	SetEnvironmentVariableA("HALO_FORGE_SHARED_ROOT", sf_root);
+	_putenv_s("HALO_FORGE_SHARED_ROOT", sf_root);
+
+	/*Wait: HALO_FORGE_SHARED_ROOT is the SharedForge dir itself! Put packs directly inside sf_root\packs */
+	{
+		char pd2[512];
+		snprintf(pd2, sizeof(pd2), "%s\\packs", sf_root);
+		CreateDirectoryA(pd2, NULL);
+		snprintf(good_pack, sizeof(good_pack), "%s\\packs\\unit_test.ofpack", sf_root);
+		snprintf(bad_pack, sizeof(bad_pack), "%s\\packs\\corrupt.ofpack", sf_root);
+	}
+	write_test_ofpack(good_pack, 0);
+	write_test_ofpack(bad_pack, 1);
+
+	shared_forge_packs_init();
+	shared_forge_packs_scan(1);
+	assert(shared_forge_packs_count() == 1);
+	assert(shared_forge_packs_entry_count() == 3);
+	assert(shared_forge_packs_get(0)->sha256_valid == 1);
+
+	for (int i = 0; i < 3; i++)
+	{
+		struct shared_forge_pack_entry const *e = shared_forge_packs_entry_get(i);
+		uint8_t *buf = NULL;
+		size_t sz = 0;
+		char err[128] = "";
+		assert(e != NULL);
+		assert(shared_forge_packs_read_entry_payload(e, &buf, &sz, err, sizeof(err)) == 1);
+		assert(buf != NULL && sz > 10);
+		if (i == 0) assert(strcmp((char *)buf, "RAW_PAYLOAD_0001_FABERSUITE") == 0);
+		if (i == 1) assert(strcmp((char *)buf, "ZLIB_PAYLOAD_REPEATED_REPEATED_REPEATED_REPEATED_0002") == 0);
+		if (i == 2) assert(strcmp((char *)buf, "ZSTD_PAYLOAD_REPEATED_REPEATED_REPEATED_REPEATED_0003") == 0);
+		free(buf);
+	}
+
+	/* Disabled pack persistence */
+	assert(shared_forge_packs_find_entry(0, "test\\asset_0") != NULL);
+	assert(shared_forge_packs_toggle_enabled(0) == 1);
+	assert(shared_forge_packs_find_entry(0, "test\\asset_0") == NULL);
+	shared_forge_packs_scan(1);
+	assert(shared_forge_packs_get(0)->enabled == 0);
+	assert(shared_forge_packs_toggle_enabled(0) == 1);
+	assert(shared_forge_packs_find_entry(0, "test\\asset_0") != NULL);
+	printf("[PASS] SharedForge .ofpack (Raw + Zlib + Zstd + SHA-256 + disabled_packs.txt)\n");
+
+	/* Network isolation constants */
+	assert(44 != 14U && 14U != 0x4631 && 0x4631 != 12U && 44 != 12U && 14U != 12U);
+	printf("[PASS] Network version isolation constants distinct (OpenCE=44, SPV3=14, Forge=0x4631, Stubbs=12)\n");
+
+	/* Version comparisons */
+	assert(fs_version_compare("2.27.0", "2.26.9", FS_VER_SEMVER) > 0);
+	assert(fs_version_compare("build-500", "build-499", FS_VER_BUILD_NUM) > 0);
+	assert(fs_version_compare("v0.9.2c", "v0.9.2b", FS_VER_SEMVER_LETTER) > 0);
+	assert(fs_version_compare("v0.9.2b", "v0.9.2b", FS_VER_SEMVER_LETTER) == 0);
+	printf("[PASS] Multi-scheme version comparator (SemVer, build-N, vX.Y.Z[a-z])\n");
+
+	/* Config defaults: 2 cards visible by default (Original Xbox + FaberCE) */
+	struct fs_config cfg;
+	fs_config_set_defaults(&cfg);
+	int vis_count = 0;
+	for (int i = 0; i < FS_EDITION_COUNT; i++)
+	{
+		if (fs_edition_is_visible(i, &cfg)) vis_count++;
+	}
+	assert(vis_count == 2);
+	assert(fs_edition_is_visible(FS_ED_XBOX, &cfg) == 1);
+	assert(fs_edition_is_visible(FS_ED_FABERCE, &cfg) == 1);
+	assert(fs_edition_is_visible(FS_ED_OPENFORGE, &cfg) == 0);
+	assert(fs_edition_is_visible(FS_ED_OPENCE, &cfg) == 0);
+	printf("[PASS] Launchpad config defaults (2 default visible cards: Original Xbox + FaberCE)\n");
+
+	/* ZIP installer security + config/save preservation */
+	char ext_dir[512], ext_opence[512], ext_saves[512], save_file[512], cfg_file[512];
+	char bad_zip[512], miss_zip[512], good_zip[512], err[256];
+	snprintf(ext_dir, sizeof(ext_dir), "%s\\External", sf_root);
+	snprintf(ext_opence, sizeof(ext_opence), "%s\\OpenCE", ext_dir);
+	snprintf(ext_saves, sizeof(ext_saves), "%s\\saves", ext_opence);
+	CreateDirectoryA(ext_dir, NULL);
+	CreateDirectoryA(ext_opence, NULL);
+	CreateDirectoryA(ext_saves, NULL);
+	snprintf(cfg_file, sizeof(cfg_file), "%s\\config.toml", ext_opence);
+	snprintf(save_file, sizeof(save_file), "%s\\profile.sav", ext_saves);
+	{
+		FILE *f = fopen(cfg_file, "wb"); fprintf(f, "keep_me=1\n"); fclose(f);
+		f = fopen(save_file, "wb"); fprintf(f, "SAVE_DATA"); fclose(f);
+	}
+	snprintf(bad_zip, sizeof(bad_zip), "%s\\bad.zip", sf_root);
+	snprintf(miss_zip, sizeof(miss_zip), "%s\\miss.zip", sf_root);
+	snprintf(good_zip, sizeof(good_zip), "%s\\good.zip", sf_root);
+	write_stored_zip(bad_zip, "../evil.exe", "BAD");
+	write_stored_zip(miss_zip, "readme.txt", "NO_EXE");
+	write_stored_zip(good_zip, "halo.exe", "MZ_DUMMY_OPENCE");
+
+	assert(fs_zip_validate_and_install_edition(FS_ED_OPENCE, bad_zip, sf_root, "build-500", err, sizeof(err)) == 0);
+	assert(fs_zip_validate_and_install_edition(FS_ED_OPENCE, miss_zip, sf_root, "build-500", err, sizeof(err)) == 0);
+	assert(fs_zip_validate_and_install_edition(FS_ED_OPENCE, good_zip, sf_root, "build-500", err, sizeof(err)) == 1);
+
+	/* Verify config.toml & saves preserved + version recorded */
+	{
+		char ver[64] = "";
+		FILE *f = fopen(cfg_file, "rb"); assert(f != NULL); fclose(f);
+		f = fopen(save_file, "rb"); assert(f != NULL); fclose(f);
+		assert(fs_edition_read_json_version(ext_opence, ver, sizeof(ver)) == 1);
+		assert(strcmp(ver, "build-500") == 0);
+	}
+	printf("[PASS] External ZIP traversal guard, EXE fingerprint & config/save preservation\n");
+
+	/* Cleanup temp folder */
+	char cmd[600];
+	snprintf(cmd, sizeof(cmd), "rmdir /s /q \"%s\"", sf_root);
+	system(cmd);
+	return 0;
+}

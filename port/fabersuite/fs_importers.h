@@ -1,0 +1,51 @@
+#ifndef FS_IMPORTERS_H
+#define FS_IMPORTERS_H
+
+#include <stddef.h>
+#include "fs_config.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+int fs_pick_file_dialog(const char *filter, const char *title, char *out_path, size_t cap);
+int fs_pick_folder_dialog(const char *title, char *out_path, size_t cap);
+
+/* Zero-copy NTFS migration of legacy maps/, custom_maps/, spv3_maps/, stubbs_maps/, mcc_maps/ -> MAPS/ */
+int fs_migrate_legacy_maps_to_root(
+	const char *suite_root,
+	const struct fs_config *cfg,
+	int *out_moved,
+	int *out_skipped,
+	char *msg_buf,
+	size_t msg_sz);
+
+/* Extract Halo: CE Xbox .iso into <MAPS> using port/linux/src/xiso.c */
+int fs_import_xbox_iso(
+	const char *iso_path,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	char *msg_buf,
+	size_t msg_sz);
+
+/* Import SPV3 (.zip or extracted SPV3 folder) into <MAPS>/spv3_maps using spv3_extractor.c */
+int fs_import_spv3(
+	const char *source_path,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	char *msg_buf,
+	size_t msg_sz);
+
+/* Import Stubbs PC maps/ folder into <MAPS>/stubbs_maps */
+int fs_import_stubbs_folder(
+	const char *source_dir,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	char *msg_buf,
+	size_t msg_sz);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* FS_IMPORTERS_H */

@@ -35,6 +35,8 @@
 #include "halo_firefight.h"
 #include "halo_ui_theme.h"
 #include "hud_theme_bridge.h"
+#include "launchpad_mode.h"
+#include "spv3_coop.h"
 #include "text_filter.h"
 #include "../src/community_net.h"
 #include "../src/p2p.h"
@@ -83,7 +85,22 @@ static boolean s_add_friend_active = FALSE;
 static boolean s_clan_edit_active = FALSE;
 static short s_drawer_tab = _social_tab_friends;
 static short s_chat_channel = _faber_chat_global;
-static unsigned char s_channel_filter_mask = 0x1F;
+static unsigned char s_channel_filter_mask = 0x3F;
+static char s_active_chat_room[24] = "";
+
+static char const *faber_social_active_game_id(void)
+{
+	if (launchpad_active_title() == _launchpad_title_spv3 || spv3_coop_is_spv3_map(NULL))
+		return "spv3";
+	return "faberce";
+}
+
+static char const *faber_social_current_room(void)
+{
+	if (!s_active_chat_room[0])
+		return faber_social_active_game_id();
+	return s_active_chat_room;
+}
 static boolean s_chat_filter_all = TRUE;
 static boolean s_live_feed_enabled = TRUE;
 static short s_drawer_scroll = 0;
@@ -758,9 +775,11 @@ static void parse_poll_json(char const *json)
 				j_str(os, oe, "body", msg.body, sizeof(msg.body));
 				j_str(os, oe, "join_code", msg.join_code, sizeof(msg.join_code));
 				j_str(os, oe, "clan_tag", msg.clan_tag, sizeof(msg.clan_tag));
+				j_str(os, oe, "room", msg.room, sizeof(msg.room));
 				msg.id = mid;
-				/* Map wire channels: 0=Global, 1=Party->InGame, 2=DM->Friends, 3=Clan, 4=Friends */
-				if (ch == 3) msg.channel = _faber_chat_clan;
+				/* Map wire channels: 0=Global, 1=Party->InGame, 2=DM->Friends, 3=Clan, 4=Friends, 5=Room */
+				if (ch == 5) msg.channel = _faber_chat_room;
+				else if (ch == 3) msg.channel = _faber_chat_clan;
 				else if (ch == 4) msg.channel = _faber_chat_friends;
 				else if (ch == 2) { msg.channel = _faber_chat_friends; msg.is_dm = TRUE; }
 				else if (ch == 1) msg.channel = _faber_chat_ingame;
@@ -991,11 +1010,11 @@ static void send_heartbeat_now(void)
 		body,
 		sizeof(body),
 		"{\"action\":\"heartbeat\",\"player_id\":\"%s\",\"gamertag\":\"%s\",\"friend_code\":\"%s\","
-		"\"status\":\"%s\",\"activity\":\"%s\",\"players_cur\":%d,\"players_max\":%d,\"join_address\":\"%s\",\"country_idx\":%d,\"clan_tag\":\"%s\","
+		"\"status\":\"%s\",\"active_game\":\"%s\",\"activity\":\"%s\",\"players_cur\":%d,\"players_max\":%d,\"join_address\":\"%s\",\"country_idx\":%d,\"clan_tag\":\"%s\","
 		"\"emblem\":{\"fg\":%d,\"bg\":%d,\"toggle\":%d,\"c1\":%d,\"c2\":%d,\"c3\":%d,\"nameplate\":%d},"
 		"\"armor_loadout\":{\"species\":%d,\"elite_preset\":%d,\"spartan_preset\":%d,"
 		"\"primary_color\":%d,\"secondary_color\":%d,\"visor_color\":%d,\"regions\":[%d,%d,%d,%d,%d,%d,%d,%d]}}",
-		pid, e_gt, fc, st_wire, e_act, (int)cur, (int)maxp, e_jaddr, (int)cidx, e_clan,
+		pid, e_gt, fc, st_wire, faber_social_active_game_id(), e_act, (int)cur, (int)maxp, e_jaddr, (int)cidx, e_clan,
 		(int)emb.foreground, (int)emb.background, emb.secondary_layer ? 1 : 0,
 		(int)emb.primary_color, (int)emb.secondary_color, (int)emb.background_color, (int)emb.nameplate,
 		(int)lo.species, (int)lo.elite_preset, (int)lo.spartan_preset,
@@ -1044,6 +1063,31 @@ static void send_chat_message(short channel, char const *raw_text)
 		s_last_poll_ms = 0;
 		soc_set_toast((next_st == _social_status_offline) ? "Status: APPEAR OFFLINE" :
 			((next_st == _social_status_away) ? "Status: AWAY" : "Status: ONLINE"));
+		return;
+	}
+
+	/* /room <slug> command -> switches #Room chat channel */
+	if (strncmp(clean, "/room ", 6) == 0 && clean[6])
+	{
+		char slug[24];
+		size_t si = 0, k = 6;
+		while (clean[k] && si + 1 < sizeof(slug))
+		{
+			char ch = (char)tolower((unsigned char)clean[k++]);
+			if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-')
+				slug[si++] = (ch == '-') ? '_' : ch;
+		}
+		slug[si] = '\0';
+		if (slug[0])
+		{
+			char notice[56];
+			snprintf(s_active_chat_room, sizeof(s_active_chat_room), "%s", slug);
+			s_chat_channel = _faber_chat_room;
+			s_channel_filter_mask |= (1u << _faber_chat_room);
+			s_last_poll_ms = 0;
+			snprintf(notice, sizeof(notice), "Chat room switched: #%s", s_active_chat_room);
+			soc_set_toast(notice);
+		}
 		return;
 	}
 
@@ -1128,6 +1172,10 @@ static void send_chat_message(short channel, char const *raw_text)
 		if (wire_ch != 2)
 			wire_ch = (s_dm_target_id[0] || s_dm_target_name[0]) ? 2 : 4;
 	}
+	else if (channel == _faber_chat_room)
+	{
+		wire_ch = 5;
+	}
 	else
 	{
 		wire_ch = 0;
@@ -1143,8 +1191,8 @@ static void send_chat_message(short channel, char const *raw_text)
 		body,
 		sizeof(body),
 		"{\"action\":\"chat_send\",\"player_id\":\"%s\",\"gamertag\":\"%s\","
-		"\"channel\":%d,\"target_id\":\"%s\",\"country_idx\":%d,\"clan_tag\":\"%s\",\"body\":\"%s\"}",
-		pid, e_gt, wire_ch, e_tgt, (int)firefight_stats_get_country_code_idx(NONE), e_clan, e_body);
+		"\"channel\":%d,\"room\":\"%s\",\"target_id\":\"%s\",\"country_idx\":%d,\"clan_tag\":\"%s\",\"body\":\"%s\"}",
+		pid, e_gt, wire_ch, (wire_ch == 5) ? faber_social_current_room() : "", e_tgt, (int)firefight_stats_get_country_code_idx(NONE), e_clan, e_body);
 	dispatch_social_post(body, 1);
 }
 
@@ -1487,6 +1535,9 @@ void faber_social_update(void)
 	boolean blocked_by_engine;
 	boolean f10_down, u_down, t_down, f9_down, f8_down, esc_down;
 
+	if (launchpad_active_title() == _launchpad_title_xbox)
+		return;
+
 	faber_social_initialize();
 	now_ms = system_milliseconds();
 
@@ -1605,8 +1656,8 @@ void faber_social_update(void)
 				firefight_stats_get_clan_tag(NONE, ctag, sizeof(ctag));
 				firefight_stats_get_api_base_url(api_base, sizeof(api_base));
 				snprintf(url, sizeof(url),
-					"%s/api/social?action=poll&player_id=%s&since=%ld&clan_tag=%s&lobby_names=%s",
-					api_base, pid, s_last_msg_id, ctag, lobby_csv);
+					"%s/api/social?action=poll&player_id=%s&since=%ld&clan_tag=%s&lobby_names=%s&room=%s",
+					api_base, pid, s_last_msg_id, ctag, lobby_csv, faber_social_current_room());
 				s_poll_ticket = community_net_get(url, NULL, SOCIAL_ANS_BUF_MAX);
 			}
 		}
@@ -1726,7 +1777,10 @@ void faber_social_update(void)
 
 void faber_social_draw(boolean in_main_menu)
 {
-	long prev_ui_off = halo_screen_ui_offset_current();
+	long prev_ui_off;
+	if (launchpad_active_title() == _launchpad_title_xbox)
+		return;
+	prev_ui_off = halo_screen_ui_offset_current();
 	short screen_left = 0;
 	short screen_right = (short)halo_screen_width();
 	boolean is_menu = (in_main_menu || faber_social_is_main_menu());
@@ -2131,12 +2185,15 @@ void faber_social_draw(boolean in_main_menu)
 	/* 3. Bottom-Left Docked Halo CE Forge Objectives-Style Multi-Channel Chat ([T]/[U]) */
 	if (s_chat_open)
 	{
-		static char const *const s_ch_names[5] = { "GLOBAL", "CLAN", "FRIENDS", "IN-GAME", "TEAM" };
+		static char const *const s_ch_names[6] = { "GLOBAL", "CLAN", "FRIENDS", "IN-GAME", "TEAM", "ROOM" };
+		static short const s_menu_tabs[4] = { _faber_chat_global, _faber_chat_room, _faber_chat_clan, _faber_chat_friends };
+		static short const s_game_tabs[6] = { _faber_chat_global, _faber_chat_room, _faber_chat_clan, _faber_chat_friends, _faber_chat_ingame, _faber_chat_team };
+		short const *tab_ids = in_game_now ? s_game_tabs : s_menu_tabs;
 		short cx0 = (short)(screen_left + 8), cy0 = 256, cx1 = (short)(cx0 + 416), cy1 = 468;
 		short shown = 0;
-		short tab_cnt = in_game_now ? 5 : 3;
-		short tw = (tab_cnt == 5) ? 76 : 128;
-		short tpitch = (tab_cnt == 5) ? 79 : 132;
+		short tab_cnt = in_game_now ? 6 : 4;
+		short tw = (tab_cnt == 6) ? 63 : 95;
+		short tpitch = (tab_cnt == 6) ? 66 : 99;
 		boolean f_hov = (s_hover_x >= (short)(cx1 - 126) && s_hover_x <= (short)(cx1 - 80) &&
 			s_hover_y >= (short)(cy0 + 4) && s_hover_y <= (short)(cy0 + 23));
 		boolean l_hov = (s_hover_x >= (short)(cx1 - 76) && s_hover_x <= (short)(cx1 - 30) &&
@@ -2163,18 +2220,19 @@ void faber_social_draw(boolean in_main_menu)
 		/* Forge Rounded Channel Tabs Row (directly below header divider, same layout as Dev/Spawn menus) */
 		for (i = 0; i < tab_cnt; i++)
 		{
+			short ch_id = tab_ids[i];
 			short tx0 = (short)(cx0 + 12 + i * tpitch);
 			short tx1 = (short)(tx0 + tw);
 			short ty0 = (short)(cy0 + 32);
 			short ty1 = (short)(cy0 + 52);
-			boolean send_act = (s_chat_channel == i);
-			boolean f_on = (s_channel_filter_mask & (1u << i)) != 0;
+			boolean send_act = (s_chat_channel == ch_id);
+			boolean f_on = (s_channel_filter_mask & (1u << ch_id)) != 0;
 			boolean thov = (s_hover_x >= tx0 && s_hover_x <= tx1 && s_hover_y >= ty0 && s_hover_y <= ty1);
 			firefight_draw_social_pill(tx0, ty0, tw, 20, (send_act || thov), 0.98f);
 			soc_quad((short)(tx0 + 7), (short)(ty0 + 8), (short)(tx0 + 11), (short)(ty0 + 12),
 				f_on ? 0xFF3CE07AUL : 0x66405870UL);
-			soc_draw_text((short)(tx0 + 14), (short)(tx1 - 6), (real)(ty0 + 10), small_font, 0.66f, 2,
-				send_act ? &white : (f_on ? &ice_cyan : &muted), s_ch_names[i]);
+			soc_draw_text((short)(tx0 + 14), (short)(tx1 - 6), (real)(ty0 + 10), small_font, 0.62f, 2,
+				send_act ? &white : (f_on ? &ice_cyan : &muted), s_ch_names[ch_id]);
 		}
 		firefight_draw_social_divider((short)(cx0 + 12), (short)(cy0 + 55), (short)(cx1 - 12), 2, 1.0f);
 
@@ -2203,6 +2261,7 @@ void faber_social_draw(boolean in_main_menu)
 				text_filter_utf8(body_clean);
 
 			if (m->is_dm) { ch_tag = "DM"; line_col = gold; }
+			else if (m->channel == _faber_chat_room) { ch_tag = m->room[0] ? m->room : faber_social_current_room(); line_col = ice_cyan; }
 			else if (m->channel == _faber_chat_clan) { ch_tag = (m->clan_tag[0] ? m->clan_tag : "CLAN"); line_col = clan_col; }
 			else if (m->channel == _faber_chat_friends) { ch_tag = "FRND"; line_col = gold; }
 			else if (m->channel == _faber_chat_ingame) { ch_tag = "GAME"; line_col = white; }
@@ -2239,8 +2298,10 @@ void faber_social_draw(boolean in_main_menu)
 			{
 				if (s_chat_channel == _faber_chat_friends && s_dm_target_name[0])
 					snprintf(inp, sizeof(inp), "[DM->%s] > %s_", s_dm_target_name, s_chat_input);
+				else if (s_chat_channel == _faber_chat_room)
+					snprintf(inp, sizeof(inp), "[#%s] > %s_", faber_social_current_room(), s_chat_input);
 				else
-					snprintf(inp, sizeof(inp), "[%s] > %s_", s_ch_names[PIN(s_chat_channel, 0, 4)], s_chat_input);
+					snprintf(inp, sizeof(inp), "[%s] > %s_", s_ch_names[PIN(s_chat_channel, 0, 5)], s_chat_input);
 			}
 			else
 			{
@@ -2286,7 +2347,7 @@ boolean faber_social_handle_pointer(struct halo_ui_pointer const *pointer)
 	short mx, my, cx, cy, i;
 	short dx0, dy0, dx1, dy1, tab_x0, tab_y0, tab_x1, tab_y1;
 
-	if (!pointer)
+	if (!pointer || launchpad_active_title() == _launchpad_title_xbox)
 		return FALSE;
 
 	mx = (short)(pointer->x + half_extra);
@@ -2408,10 +2469,13 @@ boolean faber_social_handle_pointer(struct halo_ui_pointer const *pointer)
 	/* Chat panel clicks */
 	if (s_chat_open)
 	{
+		static short const s_menu_tabs[4] = { _faber_chat_global, _faber_chat_room, _faber_chat_clan, _faber_chat_friends };
+		static short const s_game_tabs[6] = { _faber_chat_global, _faber_chat_room, _faber_chat_clan, _faber_chat_friends, _faber_chat_ingame, _faber_chat_team };
+		short const *tab_ids = in_main_menu ? s_menu_tabs : s_game_tabs;
 		short cx0 = 8, cy0 = 256, cx1 = (short)(cx0 + 416), cy1 = 468;
-		short tab_cnt = in_main_menu ? 3 : 5;
-		short tw = (tab_cnt == 5) ? 76 : 128;
-		short tpitch = (tab_cnt == 5) ? 79 : 132;
+		short tab_cnt = in_main_menu ? 4 : 6;
+		short tw = (tab_cnt == 6) ? 63 : 95;
+		short tpitch = (tab_cnt == 6) ? 66 : 99;
 		if (cx >= cx0 && cx <= cx1 && cy >= cy0 && cy <= cy1)
 		{
 			if (cx >= (short)(cx1 - 28) && cy <= (short)(cy0 + 27))
@@ -2438,13 +2502,14 @@ boolean faber_social_handle_pointer(struct halo_ui_pointer const *pointer)
 			{
 				for (i = 0; i < tab_cnt; i++)
 				{
+					short ch_id = tab_ids[i];
 					short tx0 = (short)(cx0 + 12 + i * tpitch);
 					if (cx >= tx0 && cx <= (short)(tx0 + tw))
 					{
-						s_chat_channel = i;
-						s_channel_filter_mask |= (unsigned char)(1u << i);
+						s_chat_channel = ch_id;
+						s_channel_filter_mask |= (unsigned char)(1u << ch_id);
 						s_chat_scroll = 0;
-						if (i == _faber_chat_friends)
+						if (ch_id == _faber_chat_friends)
 						{
 							s_unread_dm_count = 0;
 							s_dm_target_id[0] = '\0';

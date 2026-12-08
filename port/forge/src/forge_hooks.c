@@ -25,6 +25,9 @@
 #include "custom_edition_maps.h"
 #include "faber_social.h"
 #include <xtl.h>
+#ifndef INVALID_FILE_ATTRIBUTES
+#define INVALID_FILE_ATTRIBUTES 0xFFFFFFFFUL
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,6 +35,7 @@
 
 #include "forge_engine.h"
 #include "forge_loose_tags.h"
+#include "shared_forge_packs.h"
 
 #undef fopen
 #undef fclose
@@ -270,6 +274,12 @@ static int is_forge_created_map_file(char const *map_path, char const *leaf_no_e
 			uint32_t state_off = *(uint32_t const *)(hdr + 0x1E4);
 			uint32_t state_sz = *(uint32_t const *)(hdr + 0x1E8);
 			char const * internal_name = (char const *)(hdr + 0x20);
+			/* FaberCE Forge is Multiplayer-only: exclude solo (scenario_type == 0) campaign maps */
+			if (*(uint32_t const *)(hdr + 0x00) == 0x68656164u && *(int16_t const *)(hdr + 0x60) == 0)
+			{
+				fclose(f);
+				return 0;
+			}
 			marker = *(uint32_t const *)(hdr + 0x1FC);
 			if (marker == 0x464C4731u) /* 'FLG1' */
 			{
@@ -2741,6 +2751,97 @@ boolean pc_menu_event_function_invoke(
 		}
 	}
 
+	/* Forge Menu -> MAP STUDIO (OPENFORGE) handoff */
+	if (fn_name && strcmp(fn_name, "port mods accept") == 0 &&
+		w_name && strcmp(w_name, "forge_item_map_studio") == 0)
+	{
+		char const *ext_lp = getenv("HALO_EXTERNAL_LAUNCHPAD");
+		ui_play_audio_feedback_sound(2);
+		if (ext_lp && strcmp(ext_lp, "1") == 0)
+		{
+			char const *ho_env = getenv("HALO_SUITE_HANDOFF_FILE");
+			char ho_path[512];
+			FILE *hf;
+			if (ho_env && ho_env[0])
+			{
+				snprintf(ho_path, sizeof(ho_path), "%s", ho_env);
+			}
+			else if (GetFileAttributesA("../../FaberSuite.exe") != INVALID_FILE_ATTRIBUTES ||
+			         GetFileAttributesA("../../FaberLive_data") != INVALID_FILE_ATTRIBUTES)
+			{
+				CreateDirectoryA("../../FaberLive_data", NULL);
+				snprintf(ho_path, sizeof(ho_path), "../../FaberLive_data/handoff.txt");
+			}
+			else
+			{
+				CreateDirectoryA("FaberLive_data", NULL);
+				snprintf(ho_path, sizeof(ho_path), "FaberLive_data/handoff.txt");
+			}
+			hf = fopen(ho_path, "wb");
+			if (hf)
+			{
+				fprintf(hf, "target=openforge\nargs=--studio\nreturn_target=faberce\nreturn_args=--mode faberce --forge-menu\n");
+				fflush(hf);
+				fclose(hf);
+				exit(42);
+			}
+			forge_set_status("Could not write OpenForge handoff file");
+			return FALSE;
+		}
+		else
+		{
+			static char const *const cands[] = {
+				"../OpenForge/OpenForge.exe",
+				"Suite/OpenForge/OpenForge.exe",
+				"../../Suite/OpenForge/OpenForge.exe",
+				"OpenForge.exe"
+			};
+			int ci;
+			for (ci = 0; ci < 4; ci++)
+			{
+				if (GetFileAttributesA(cands[ci]) != INVALID_FILE_ATTRIBUTES)
+				{
+					typedef struct {
+						uint32_t cb; void *r1, *r2, *r3; uint32_t x, y, xs, ys, xcc, ycc, fa, fl;
+						uint16_t sw, cb2; void *r4, *si, *so, *se;
+					} fs_si_t;
+					typedef struct { void *hp, *ht; uint32_t pid, tid; } fs_pi_t;
+					__declspec(dllimport) int __stdcall CreateProcessA(
+						char const *, char *, void *, void *, int, uint32_t, void *, char const *, fs_si_t *, fs_pi_t *);
+					fs_si_t si;
+					fs_pi_t pi;
+					char cmd[600];
+					memset(&si, 0, sizeof(si));
+					memset(&pi, 0, sizeof(pi));
+					si.cb = sizeof(si);
+					snprintf(cmd, sizeof(cmd), "\"%s\" --studio", cands[ci]);
+					if (CreateProcessA(cands[ci], cmd, NULL, NULL, 0, 0, NULL, NULL, &si, &pi))
+					{
+						CloseHandle(pi.hp);
+						CloseHandle(pi.ht);
+						exit(0);
+					}
+				}
+			}
+			forge_set_status("OpenForge.exe not found (enable in FaberSuite Content Setup)");
+			ui_play_audio_feedback_sound(4);
+			return FALSE;
+		}
+	}
+
+	/* Forge Tag Options -> RESCAN .OFPACK PACKS */
+	if (fn_name && strcmp(fn_name, "port mods accept") == 0 &&
+		w_name && strcmp(w_name, "forge_item_rescan_ofpacks") == 0)
+	{
+		shared_forge_packs_scan(1);
+		forge_runtime_reload_catalogs();
+		forge_evict_negative_dynamic_tag_cache();
+		forge_set_status("SharedForge: %d .ofpack pack(s) (%d entries)",
+			shared_forge_packs_count(), shared_forge_packs_entry_count());
+		ui_play_audio_feedback_sound(2);
+		return TRUE;
+	}
+
 	/* Forge Tag Options -> SYNC LOOSE TAGS action */
 	if (fn_name && strcmp(fn_name, "port mods accept") == 0 &&
 		w_name && strcmp(w_name, "forge_item_sync_loose_tags") == 0)
@@ -2830,7 +2931,25 @@ boolean pc_menu_event_function_invoke(
 		if (!g_forge_session_enabled)
 		{
 			s_forge_active_map_kind = 1;
-			return orig_pc_menu_event_function_invoke(widget_ptr, event_ptr, function_index, widget_deleted);
+			if (fn_name && strcmp(fn_name, "main menu initialize") == 0)
+	{
+		static int s_forge_menu_auto_opened = 0;
+		boolean res = orig_pc_menu_event_function_invoke(widget_ptr, event_ptr, function_index, widget_deleted);
+		if (!s_forge_menu_auto_opened)
+		{
+			char const *fm = getenv("HALO_FORGE_MENU");
+			if (fm && strcmp(fm, "1") == 0)
+			{
+				s_forge_menu_auto_opened = 1;
+				g_forge_session_enabled = 1;
+				forge_runtime_init();
+				ui_widget_port_open(widget_ptr, "pc\\main_menu\\forge_select\\forge_menu", widget_deleted);
+			}
+		}
+		return res;
+	}
+
+	return orig_pc_menu_event_function_invoke(widget_ptr, event_ptr, function_index, widget_deleted);
 		}
 		if (spinner && s_forge_last_map_kind == FORGE_MAP_KIND_INDEX)
 			spinner->parameters.list.selected_index = 3;
@@ -2951,6 +3070,24 @@ boolean pc_menu_event_function_invoke(
 		extern boolean forge_controls_menu_event(struct forge_widget_instance *w, void *event_ptr, char const *fn_name, long function_index, boolean *widget_deleted);
 		if (forge_controls_menu_event(widget, event_ptr, fn_name, function_index, widget_deleted))
 			return TRUE;
+	}
+
+	if (fn_name && strcmp(fn_name, "main menu initialize") == 0)
+	{
+		static int s_forge_menu_auto_opened = 0;
+		boolean res = orig_pc_menu_event_function_invoke(widget_ptr, event_ptr, function_index, widget_deleted);
+		if (!s_forge_menu_auto_opened)
+		{
+			char const *fm = getenv("HALO_FORGE_MENU");
+			if (fm && strcmp(fm, "1") == 0)
+			{
+				s_forge_menu_auto_opened = 1;
+				g_forge_session_enabled = 1;
+				forge_runtime_init();
+				ui_widget_port_open(widget_ptr, "pc\\main_menu\\forge_select\\forge_menu", widget_deleted);
+			}
+		}
+		return res;
 	}
 
 	return orig_pc_menu_event_function_invoke(widget_ptr, event_ptr, function_index, widget_deleted);

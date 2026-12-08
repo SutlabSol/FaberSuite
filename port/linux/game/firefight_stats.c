@@ -43,6 +43,7 @@ and web-ready JSON exporter:
 #include "campaign_medals.h"
 #include "faber_events.h"
 #include "faber_armor.h"
+#include "launchpad_mode.h"
 #include "faber_guide.h"
 #include "interface/hud_messaging.h"
 
@@ -611,9 +612,31 @@ static unsigned long fnv1a_hash_step(unsigned long hash, const void *data, size_
 	return hash;
 }
 
+static void resolve_shared_identity_path(char *out_path, size_t out_sz)
+{
+	char const *env_id = getenv("HALO_FABER_IDENTITY_FILE");
+	if (env_id && env_id[0])
+	{
+		snprintf(out_path, out_sz, "%s", env_id);
+		return;
+	}
+#ifdef _WIN32
+	if (GetFileAttributesA("../../FaberLive_data") != 0xFFFFFFFFUL ||
+		GetFileAttributesA("../../FaberSuite.exe") != 0xFFFFFFFFUL)
+	{
+		CreateDirectoryA("../../FaberLive_data", NULL);
+		snprintf(out_path, out_sz, "../../FaberLive_data/device_identity.txt");
+		return;
+	}
+	CreateDirectoryA("Faber_data", NULL);
+#endif
+	snprintf(out_path, out_sz, "Faber_data/device_identity.txt");
+}
+
 static boolean derive_device_linked_identity(char *out_player_id, size_t id_size, char *out_stats_key, size_t key_size)
 {
 	char hw_hex[64];
+	char id_path[512];
 	unsigned long h1 = 2166136261UL ^ 0xA5A5A5A5UL;
 	unsigned long h2 = 2166136261UL ^ 0x9E3779B9UL;
 	unsigned long h3 = 2166136261UL ^ 0x85EBCA6BUL;
@@ -632,6 +655,27 @@ static boolean derive_device_linked_identity(char *out_player_id, size_t id_size
 		return FALSE;
 	}
 	g_cached_dev_identity_checked = TRUE;
+	resolve_shared_identity_path(id_path, sizeof(id_path));
+
+	/* Check shared identity file first so FaberSuite & all editions share one cryptographic identity */
+	fp = fopen(id_path, "r");
+	if (fp)
+	{
+		char saved_id[24] = "";
+		char saved_key[40] = "";
+		if (fscanf(fp, "%16[^:\r\n]:%32[^\r\n]", saved_id, saved_key) == 2 &&
+			strlen(saved_id) >= 8 && strlen(saved_key) >= 16)
+		{
+			fclose(fp);
+			snprintf(out_player_id, id_size, "%s", saved_id);
+			snprintf(out_stats_key, key_size, "%s", saved_key);
+			snprintf(g_cached_dev_id, sizeof(g_cached_dev_id), "%s", saved_id);
+			snprintf(g_cached_dev_key, sizeof(g_cached_dev_key), "%s", saved_key);
+			g_cached_dev_identity_valid = TRUE;
+			return TRUE;
+		}
+		fclose(fp);
+	}
 
 	hw_hex[0] = '\0';
 	p2p_hardware_id(hw_hex, sizeof(hw_hex));
@@ -650,32 +694,13 @@ static boolean derive_device_linked_identity(char *out_player_id, size_t id_size
 		snprintf(g_cached_dev_key, sizeof(g_cached_dev_key), "%s", out_stats_key);
 		g_cached_dev_identity_valid = TRUE;
 
-		fp = fopen("Faber_data/device_identity.txt", "w");
+		fp = fopen(id_path, "w");
 		if (fp)
 		{
 			fprintf(fp, "%s:%s\n", out_player_id, out_stats_key);
 			fclose(fp);
 		}
 		return TRUE;
-	}
-
-	fp = fopen("Faber_data/device_identity.txt", "r");
-	if (fp)
-	{
-		char saved_id[24] = "";
-		char saved_key[40] = "";
-		if (fscanf(fp, "%16[^:\r\n]:%32[^\r\n]", saved_id, saved_key) == 2 &&
-			strlen(saved_id) >= 8 && strlen(saved_key) >= 16)
-		{
-			fclose(fp);
-			snprintf(out_player_id, id_size, "%s", saved_id);
-			snprintf(out_stats_key, key_size, "%s", saved_key);
-			snprintf(g_cached_dev_id, sizeof(g_cached_dev_id), "%s", saved_id);
-			snprintf(g_cached_dev_key, sizeof(g_cached_dev_key), "%s", saved_key);
-			g_cached_dev_identity_valid = TRUE;
-			return TRUE;
-		}
-		fclose(fp);
 	}
 	return FALSE;
 }
@@ -707,7 +732,11 @@ static void generate_profile_identity(long profile_index)
 	snprintf(g_stats_key, sizeof(g_stats_key), "%08lX%08lX%08lX%08lX", h1, h2, h3, h4);
 	snprintf(g_player_id, sizeof(g_player_id), "%08lX%08lX", h1 ^ h3, h2 ^ h4);
 
-	fp = fopen("Faber_data/device_identity.txt", "w");
+	{
+		char id_path[512];
+		resolve_shared_identity_path(id_path, sizeof(id_path));
+		fp = fopen(id_path, "w");
+	}
 	if (fp)
 	{
 		fprintf(fp, "%s:%s\n", g_player_id, g_stats_key);
@@ -3122,6 +3151,8 @@ static void dispatch_telemetry_post_async(
 
 	if (!api_url || !api_url[0] || !session || !config_boolean("stats.web_sync"))
 		return;
+	if (launchpad_active_title() == _launchpad_title_xbox)
+		return;
 
 	payload = serialize_telemetry_json_payload(profile_index, session);
 	if (!payload)
@@ -4832,6 +4863,8 @@ boolean firefight_stats_get_career(
 
 void firefight_stats_unlock_achievement(short ach_id)
 {
+	if (launchpad_active_title() == _launchpad_title_xbox)
+		return;
 	load_profile_records(NONE);
 	if (set_ach_bit_internal(ach_id, TRUE))
 	{

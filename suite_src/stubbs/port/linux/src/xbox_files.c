@@ -258,6 +258,15 @@ const char *platform_data_root(void)
 					ensure_game_maps_subfolders(root);
 			}
 		}
+		else if (has_game_maps("MAPS", gm_root, sizeof(gm_root)))
+		{
+			snprintf(root, sizeof(root), "%s", gm_root);
+			ensure_game_maps_subfolders(root);
+		}
+		else if (has_maps("MAPS"))
+		{
+			snprintf(root, sizeof(root), "MAPS");
+		}
 		else if (has_game_maps(".", gm_root, sizeof(gm_root)))
 		{
 			snprintf(root, sizeof(root), "%s", gm_root);
@@ -270,6 +279,7 @@ const char *platform_data_root(void)
 		else
 		{
 			char executable[MAX_PATH];
+			char parent_maps[MAX_PATH];
 			ssize_t length = readlink("/proc/self/exe", executable, sizeof(executable) - 1);
 
 			if (length > 0)
@@ -285,7 +295,19 @@ const char *platform_data_root(void)
 					*slash = '\0';
 			}
 			snprintf(root, sizeof(root), ".");
-			if (executable_directory[0] && has_game_maps(executable_directory, gm_root, sizeof(gm_root)))
+			if (executable_directory[0] &&
+				snprintf(parent_maps, sizeof(parent_maps), "%s/MAPS", executable_directory) > 0 &&
+				has_maps(parent_maps))
+			{
+				snprintf(root, sizeof(root), "%s", parent_maps);
+			}
+			else if (executable_directory[0] &&
+				snprintf(parent_maps, sizeof(parent_maps), "%s/../../MAPS", executable_directory) > 0 &&
+				has_maps(parent_maps))
+			{
+				snprintf(root, sizeof(root), "%s", parent_maps);
+			}
+			else if (executable_directory[0] && has_game_maps(executable_directory, gm_root, sizeof(gm_root)))
 			{
 				snprintf(root, sizeof(root), "%s", gm_root);
 				ensure_game_maps_subfolders(root);

@@ -11,6 +11,7 @@ Strict C89 (gnu89) for compatibility across Windows, Linux, Android, and Web.
 #include "launchpad_mode.h"
 #include "spv3_coop.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 extern int halo_server_mode(void);
@@ -29,6 +30,9 @@ void launchpad_mode_initialize(void)
 	char const *startup;
 	int pre_title;
 
+	char const *suite_mode;
+	char const *ext_lp;
+
 	if (lp_initialized)
 		return;
 	lp_initialized = TRUE;
@@ -37,6 +41,27 @@ void launchpad_mode_initialize(void)
 
 	if (halo_server_mode())
 		return;
+
+	suite_mode = getenv("HALO_SUITE_MODE");
+	if (suite_mode && suite_mode[0])
+	{
+		if (!strcmp(suite_mode, "xbox"))
+			lp_active = _launchpad_title_xbox;
+		else if (!strcmp(suite_mode, "spv3"))
+			lp_active = _launchpad_title_spv3;
+		else
+			lp_active = _launchpad_title_opence;
+		lp_at_screen = FALSE;
+		return;
+	}
+
+	ext_lp = getenv("HALO_EXTERNAL_LAUNCHPAD");
+	if (ext_lp && !strcmp(ext_lp, "1"))
+	{
+		lp_active = _launchpad_title_opence;
+		lp_at_screen = FALSE;
+		return;
+	}
 
 	menu_open = config_string("debug.menu_open");
 	net_test = config_string("debug.network_test");
@@ -107,9 +132,18 @@ void launchpad_select_title(enum launchpad_title title)
 void launchpad_return_to_screen(void)
 {
 	extern void faber_guide_close(void);
+	char const *ext_lp;
 	launchpad_mode_initialize();
 	if (halo_server_mode())
 		return;
+	ext_lp = getenv("HALO_EXTERNAL_LAUNCHPAD");
+	if (ext_lp && !strcmp(ext_lp, "1"))
+	{
+		faber_guide_close();
+		if (main_menu_is_active())
+			main_menu_unload();
+		exit(0);
+	}
 	if (lp_at_screen && main_menu_is_active())
 		return;
 	faber_guide_close();

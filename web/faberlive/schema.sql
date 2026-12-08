@@ -72,6 +72,8 @@ CREATE TABLE IF NOT EXISTS social_presence (
   players_max INTEGER DEFAULT 1,
   country_idx INTEGER DEFAULT 0,
   clan_tag TEXT DEFAULT '',
+  active_game TEXT DEFAULT 'faberce',
+  game_detail TEXT DEFAULT '',
   emblem_json TEXT DEFAULT '{}',
   armor_json TEXT DEFAULT '{}',
   last_seen_ts INTEGER DEFAULT 0
@@ -94,6 +96,7 @@ CREATE TABLE IF NOT EXISTS social_messages (
   target_id TEXT DEFAULT '',
   country_idx INTEGER DEFAULT 0,
   clan_tag TEXT DEFAULT '',
+  room TEXT DEFAULT 'global',
   body TEXT NOT NULL,
   join_code TEXT DEFAULT '',
   ts INTEGER NOT NULL
@@ -104,6 +107,7 @@ CREATE TABLE IF NOT EXISTS social_invites (
   from_id TEXT NOT NULL,
   from_name TEXT DEFAULT '',
   to_id TEXT NOT NULL,
+  game_id TEXT DEFAULT 'faberce',
   map_mode TEXT DEFAULT '',
   join_address TEXT DEFAULT '',
   acked INTEGER DEFAULT 0,
@@ -149,3 +153,18 @@ CREATE TABLE IF NOT EXISTS match_attestations (
 );
 
 CREATE INDEX IF NOT EXISTS idx_match_att_id ON match_attestations(match_id);
+
+-- v2.27.0 FaberSuite Multi-Game Service Records & Phase 6 Cross-Game Gamerscore
+CREATE TABLE IF NOT EXISTS game_profiles (
+  player_id TEXT NOT NULL,
+  game_id TEXT NOT NULL,
+  stats_json TEXT NOT NULL DEFAULT '{}',
+  gamerscore INTEGER DEFAULT 0,
+  unlocked_json TEXT NOT NULL DEFAULT '{}',
+  pinned_json TEXT NOT NULL DEFAULT '[]',
+  updated_at TEXT DEFAULT (datetime('now')),
+  PRIMARY KEY (player_id, game_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_game_profiles_game_gs ON game_profiles(game_id, gamerscore DESC);
+CREATE INDEX IF NOT EXISTS idx_social_messages_room ON social_messages(channel, room, id DESC);

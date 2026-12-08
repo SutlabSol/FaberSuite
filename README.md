@@ -1,17 +1,17 @@
 <div align="center">
 
-# OpenCE : Faber
+# FaberSuite (FaberCE + OpenForge Studio + Stubbs + FaberLive) — v2.27.0
 
-**An expansive Creation, Survival, Forge, Theater, and Multiplayer Suite built on [OpenCE](https://github.com/OpenCommunityEdition/OpenCE) (Halo: Combat Evolved Decompilation Port).**
+**A unified, zero-duplication multi-edition Launchpad, Map Studio, Forge, Firefight, and Community Network built over [OpenCE](https://github.com/OpenCommunityEdition/OpenCE) (Halo: Combat Evolved Decompilation Port).**
 
 [![Latest Release](https://img.shields.io/github/v/release/SutlabSol/OpenCE-Faber?label=release&color=2ea44f)](https://github.com/SutlabSol/OpenCE-Faber/releases/latest)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows-0078D6)](#installation)
 [![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
 
 [**Download Latest Release**](https://github.com/SutlabSol/OpenCE-Faber/releases/latest) ·
-[Overview & Compatibility](#expanding-on-opence--continued-compatibility) ·
+[Architecture & Compatibility](#expanding-on-opence--continued-compatibility) ·
 [Features](#features) ·
-[Installation](#installation) ·
+[Attribution](CREDITS.MD) ·
 [Building from Source](#building-from-source)
 
 ![OpenCE : Faber Main Menu](docs/images/main_menu.png)
@@ -22,17 +22,16 @@
 
 ## Expanding on OpenCE & Continued Compatibility
 
-**OpenCE : Faber (`FaberCE v2.26.1`)** builds directly on the native C decompilation and cross-platform architecture of **OpenCE** (`build-486` / `cda675c8`, based on Xbox build `01.01.14.2342`), transforming Halo: Combat Evolved into a connected Launchpad, Firefight, Forge, Theater, OpenSauce (`.yelo`), SPV3 Co-op, and Competitive Sandbox suite while preserving **100% compatibility** with standard OpenCE installations:
+**FaberSuite (`v2.27.0`)** brings **`FaberSuite.exe`** (thin SDL3 + WebView2 launchpad & process supervisor), **`FaberCE.exe`**, **`OpenForge.exe`** (Campaign & `.ofpack` Map Studio), **`Stubbs.exe`** (Confluence engine mode), and **FaberLive (`halostats.cc`)** together under one monorepo while keeping every runtime edition isolated:
 
-- **Shared Root & Zero Conflicts:** OpenCE : Faber reads your existing `maps/`, `custom_maps/`, `mcc_maps/`, `saves/`, `config.toml`, `brokers.txt`, and `masters.txt` directly. All Faber-exclusive tag caches, custom UI panels, marker bundles, cosmetics, and creator attributions live cleanly inside `Faber_data/`.
-- **Network Cross-Play & Forge Isolation:** Standard Multiplayer supports OpenCE protocol version `44` with `43–44` cross-play compatibility, while live Forge Multiplayer sessions isolate into `FORGE_NETWORK_VERSION` (`0x4631`) so stock lobbies are never disrupted.
-- **Standalone & Self-Updating:** Download **`FaberCE-windows-release.zip`** (a complete standalone release shipping `FaberCE.exe`, `SDL3.dll`, `talking-timer.bin`, `brokers.txt`, `masters.txt`, `init.txt.example`, `gametypes/`, licenses, `README.md`, `CHANGELOG.md`, and `Faber_data/`) and stay current via isolated self-update checks against `SutlabSol/OpenCE-Faber` (`update.faber_repository`) that never interfere with stock OpenCE (`halo.exe`).
-- **HaloStats.cc & Social Comms (`https://halostats.cc`):** Sync your Service Record, Firefight/Social/Ranked stats, 96 daily & weekly Challenges, 1,000G Achievements, Global Online Players board, and live multi-channel `[F10]` / `[T]` Social & Chat network using zero-account offline **Ed25519 profile keys**.
-- **Cross-Compatible Custom Maps & Saves:** Maps forged or modified in **OpenCE : Faber** export as standard Halo Custom Edition `.map` files in `custom_maps/` within vanilla OpenCE's memory layout (`22 MB` Xbox / `23 MB` Custom Edition tag cache, `0x81A00000` game-state base), complete with baked tags and AI encounters, so maps and mid-mission campaign checkpoint saves stay interchangeable with standard OpenCE and OpenForge installations.
-- **Original Campaign & Upgrades Intact:** All upstream OpenCE features—including 128-player P2P/LAN netcode, 4-player split-screen, Campaign Co-Op, MCC Workshop map support, the Enemy & Weapon Randomizer, 40 Skulls, Daily Challenges, and High-Res HUD/Text—remain fully intact.
+- **Single Shared `MAPS/` Folder & Zero-Copy Migration:** All editions — including optional external installs (`External/OpenCE/`, `External/ContentEvolved/`, `External/ChupathingyCE/`) — read map files from the single shared `MAPS/` root without duplicating `.map` / `.yelo` files on disk.
+- **3 Live-Switchable Front Layouts & Toggleable Visibility:** Switch between **Grid** (default 2-card Showcase: `Original Xbox` & `FaberCE`), **Vertical Scroll**, and **Horizontal Carousel** (`fabersuite.toml`). Optional suite editions and external clients stay hidden until enabled or installed in **Content Setup**.
+- **SharedForge Ecosystem (`SharedForge/`):** `FaberCE.exe` Multiplayer Forge and `OpenForge.exe --studio` share `.ofpack` asset packs (`SharedForge/packs/`), extracted Xbox donor tags (`SharedForge/xbox_cache/`), stock index, and compiled shared caches — protected in MP lobbies via the `!FP:` Asset Guard.
+- **Isolated Saves & Netcode:** Each edition runs in its own isolated directory (`HALO_SAVE_ROOT`, `HALO_LOG_ROOT`, `HALO_CACHE_ROOT`) with isolated network protocols (OpenCE `44`, SPV3 `14`, Forge `0x4631`, Stubbs `12`). External clients never score FaberLive stats or achievements (display-only presence + multi-room `#Global` / edition chat).
+- **Full Attribution & Packaging:** Every direct and upstream dependency is tracked in [`CREDITS.MD`](CREDITS.MD) and the built-in 5-tab **CREDITS** viewer. Run `python tools/ci_build.py fabersuite release --zip` to build **`dist/FaberSuite-windows-release.zip`**.
 
 > [!IMPORTANT]
-> **No proprietary game maps or copyrighted assets are included in this repository or its releases.** You must supply your own Halo: Combat Evolved `maps/` (or Xbox `.iso` / `.xiso` disc image) and optional Halo Custom Edition `custom_maps/`. On first launch in Forge or the Creation Hub, OpenCE : Faber builds your local tag cache in `Faber_data/cached_tags/` directly from your own maps.
+> **No proprietary game maps or copyrighted assets are included in this repository or its releases.** You must supply your own Halo: Combat Evolved `maps/` (or Xbox `.iso` disc image), SPV3 archive, or Stubbs PC folder via **Content Setup** in `FaberSuite.exe`.
 
 ---
 

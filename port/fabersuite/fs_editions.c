@@ -1,0 +1,846 @@
+#include "fs_editions.h"
+#include "fs_version.h"
+#include "zlib_prefixed.h"
+
+#include <ctype.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
+static const struct fs_edition_desc k_editions[FS_EDITION_COUNT] = {
+	{
+		FS_ED_XBOX, "xbox", "ORIGINAL XBOX", "Classic 2001 Campaign & Splitscreen",
+		"xbox", "Suite\\FaberCE", "FaberCE.exe", "--mode xbox",
+		NULL, NULL, NULL, FS_VER_SEMVER, 0, 1
+	},
+	{
+		FS_ED_FABERCE, "faberce", "FABERCE", "Multiplayer Forge, Firefight & Bots",
+		"faberce", "Suite\\FaberCE", "FaberCE.exe", "--mode faberce",
+		NULL, NULL, NULL, FS_VER_SEMVER, 0, 1
+	},
+	{
+		FS_ED_OPENFORGE, "openforge", "OPENFORGE STUDIO", "Campaign, Logic Wiring & .OFPACK Builder",
+		"openforge", "Suite\\OpenForge", "OpenForge.exe", "",
+		NULL, NULL, NULL, FS_VER_SEMVER, 0, 0
+	},
+	{
+		FS_ED_SPV3, "spv3", "HALO SPV3", "SPV3 Campaign & Firefight (Net v14)",
+		"spv3", "Suite\\FaberCE", "FaberCE.exe", "--mode spv3",
+		NULL, NULL, NULL, FS_VER_SEMVER, 0, 0
+	},
+	{
+		FS_ED_STUBBS, "stubbs", "STUBBS THE ZOMBIE", "Confluence Engine (Net v12)",
+		"stubbs", "Suite\\Stubbs", "Stubbs.exe", "--mode stubbs",
+		NULL, NULL, NULL, FS_VER_SEMVER, 0, 0
+	},
+	{
+		FS_ED_OPENCE, "opence", "OPENCE", "External Upstream Client (Shared MAPS/)",
+		"opence", "External\\OpenCE", "halo.exe", "",
+		"OpenCommunityEdition/OpenCE", "halo-windows-release.zip", NULL, FS_VER_BUILD_NUM, 1, 0
+	},
+	{
+		FS_ED_CONTENT_EVOLVED, "content_evolved", "CONTENT EVOLVED", "Watanoge Build (Shared MAPS/)",
+		"content_evolved", "External\\ContentEvolved", "halo.exe", "",
+		"Watanoge/halo-content-evolved", "halo-windows-release.zip", NULL, FS_VER_BUILD_NUM, 1, 0
+	},
+	{
+		FS_ED_CHUPATHINGY, "chupathingy", "CHUPATHINGY CE", "External Custom Client (Shared MAPS/)",
+		"chupathingy", "External\\ChupathingyCE", "chupathingy.exe", "",
+		"ChupathingyCE/chupathingyce", "chupathingyce-windows64-release.zip", "chupathingyce-windows-release.zip",
+		FS_VER_SEMVER_LETTER, 1, 0
+	}
+};
+
+const struct fs_edition_desc *fs_editions_get(int index)
+{
+	if (index < 0 || index >= FS_EDITION_COUNT)
+		return NULL;
+	return &k_editions[index];
+}
+
+int fs_editions_find_by_slug(const char *slug)
+{
+	int i;
+	if (!slug || !slug[0])
+		return -1;
+	for (i = 0; i < FS_EDITION_COUNT; i++)
+	{
+		if (_stricmp(k_editions[i].slug, slug) == 0)
+			return i;
+	}
+	return -1;
+}
+
+int fs_edition_is_visible(int index, const struct fs_config *cfg)
+{
+	const struct fs_edition_desc *ed = fs_editions_get(index);
+	if (!ed)
+		return 0;
+	if (ed->always_visible)
+		return 1;
+	if (!cfg)
+		return 0;
+	switch (index)
+	{
+	case FS_ED_OPENFORGE: return cfg->show_openforge ? 1 : 0;
+	case FS_ED_SPV3: return cfg->show_spv3 ? 1 : 0;
+	case FS_ED_STUBBS: return cfg->show_stubbs ? 1 : 0;
+	case FS_ED_OPENCE: return cfg->show_opence ? 1 : 0;
+	case FS_ED_CONTENT_EVOLVED: return cfg->show_content_evolved ? 1 : 0;
+	case FS_ED_CHUPATHINGY: return cfg->show_chupathingy ? 1 : 0;
+	default: return 0;
+	}
+}
+
+void fs_edition_set_visible(int index, struct fs_config *cfg, int visible)
+{
+	int v = visible ? 1 : 0;
+	if (!cfg)
+		return;
+	switch (index)
+	{
+	case FS_ED_OPENFORGE: cfg->show_openforge = v; break;
+	case FS_ED_SPV3: cfg->show_spv3 = v; break;
+	case FS_ED_STUBBS: cfg->show_stubbs = v; break;
+	case FS_ED_OPENCE: cfg->show_opence = v; break;
+	case FS_ED_CONTENT_EVOLVED: cfg->show_content_evolved = v; break;
+	case FS_ED_CHUPATHINGY: cfg->show_chupathingy = v; break;
+	default: break;
+	}
+}
+
+static int file_exists_a(const char *p)
+{
+#ifdef _WIN32
+	DWORD a = GetFileAttributesA(p);
+	return (a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY)) ? 1 : 0;
+#else
+	FILE *f = fopen(p, "rb");
+	if (f) { fclose(f); return 1; }
+	return 0;
+#endif
+}
+
+static int has_any_file_pattern(const char *dir, const char *pattern)
+{
+#ifdef _WIN32
+	char pat[600];
+	WIN32_FIND_DATAA fd;
+	HANDLE h;
+	int found = 0;
+	snprintf(pat, sizeof(pat), "%s\\%s", dir, pattern);
+	h = FindFirstFileA(pat, &fd);
+	if (h != INVALID_HANDLE_VALUE)
+	{
+		do
+		{
+			if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+			{
+				found = 1;
+				break;
+			}
+		} while (FindNextFileA(h, &fd));
+		FindClose(h);
+	}
+	return found;
+#else
+	(void)dir; (void)pattern;
+	return 0;
+#endif
+}
+
+static void join_suite_path(const char *root, const char *rel, char *out, size_t cap)
+{
+	if (rel && ((rel[0] && rel[1] == ':') || rel[0] == '\\' || rel[0] == '/'))
+		snprintf(out, cap, "%s", rel);
+	else
+		snprintf(out, cap, "%s\\%s", root, rel ? rel : "");
+}
+
+int fs_edition_read_json_version(const char *install_dir, char *out_ver, size_t cap)
+{
+	char p[600];
+	FILE *f;
+	char buf[1024];
+	size_t n;
+	const char *k;
+
+	if (!out_ver || cap == 0)
+		return 0;
+	out_ver[0] = '\0';
+	snprintf(p, sizeof(p), "%s\\edition.json", install_dir);
+	f = fopen(p, "rb");
+	if (!f)
+		return 0;
+	n = fread(buf, 1, sizeof(buf) - 1, f);
+	fclose(f);
+	buf[n] = '\0';
+	k = strstr(buf, "\"version\"");
+	if (!k)
+		return 0;
+	k = strchr(k, ':');
+	if (!k) return 0;
+	k = strchr(k, '"');
+	if (!k) return 0;
+	k++;
+	{
+		size_t i = 0;
+		while (k[i] && k[i] != '"' && i + 1 < cap)
+		{
+			out_ver[i] = k[i];
+			i++;
+		}
+		out_ver[i] = '\0';
+	}
+	return out_ver[0] ? 1 : 0;
+}
+
+int fs_edition_write_json(const char *install_dir, const struct fs_edition_desc *ed, const char *version)
+{
+	char p[600];
+	FILE *f;
+	if (!install_dir || !ed)
+		return 0;
+	snprintf(p, sizeof(p), "%s\\edition.json", install_dir);
+	f = fopen(p, "wb");
+	if (!f)
+		return 0;
+	fprintf(f,
+		"{\n"
+		"  \"id\": \"%s\",\n"
+		"  \"title\": \"%s\",\n"
+		"  \"repo\": \"%s\",\n"
+		"  \"version\": \"%s\",\n"
+		"  \"external\": %s\n"
+		"}\n",
+		ed->slug, ed->title, ed->github_repo ? ed->github_repo : "",
+		(version && version[0]) ? version : "installed",
+		ed->is_external ? "true" : "false");
+	fclose(f);
+	return 1;
+}
+
+void fs_editions_refresh_status(
+	const char *suite_root,
+	const struct fs_config *cfg,
+	struct fs_edition_runtime out_rt[FS_EDITION_COUNT])
+{
+	char maps_root[600], maps_sub[600], spv3_sub[600], stubbs_sub[600];
+	int has_xbox_maps, has_spv3_maps, has_stubbs_maps;
+	int i;
+
+	join_suite_path(suite_root, cfg ? cfg->maps_dir : "MAPS", maps_root, sizeof(maps_root));
+	snprintf(maps_sub, sizeof(maps_sub), "%s\\maps", maps_root);
+	snprintf(spv3_sub, sizeof(spv3_sub), "%s\\spv3_maps", maps_root);
+	snprintf(stubbs_sub, sizeof(stubbs_sub), "%s\\stubbs_maps", maps_root);
+
+	has_xbox_maps = file_exists_a(maps_sub) || has_any_file_pattern(maps_sub, "*.map");
+	if (!has_xbox_maps)
+	{
+		char leg[600];
+		snprintf(leg, sizeof(leg), "%s\\maps", suite_root);
+		has_xbox_maps = has_any_file_pattern(leg, "*.map");
+	}
+	has_spv3_maps = has_any_file_pattern(spv3_sub, "*.yelo") || has_any_file_pattern(spv3_sub, "*.map");
+	has_stubbs_maps = has_any_file_pattern(stubbs_sub, "*.map");
+
+	for (i = 0; i < FS_EDITION_COUNT; i++)
+	{
+		const struct fs_edition_desc *ed = &k_editions[i];
+		struct fs_edition_runtime *rt = &out_rt[i];
+		char dir[600], exe[600];
+		char prev_latest[64];
+		int prev_upd = rt->update_available;
+
+		snprintf(prev_latest, sizeof(prev_latest), "%s", rt->latest_version);
+		memset(rt, 0, sizeof(*rt));
+		snprintf(rt->latest_version, sizeof(rt->latest_version), "%s", prev_latest);
+		rt->update_available = prev_upd;
+
+		join_suite_path(suite_root, ed->install_subdir, dir, sizeof(dir));
+		snprintf(exe, sizeof(exe), "%s\\%s", dir, ed->exe_name);
+		rt->exe_present = file_exists_a(exe);
+		/* Also check fallback root EXE for Suite EXEs if not staged under Suite/ yet */
+		if (!rt->exe_present && !ed->is_external && i != FS_ED_OPENFORGE && i != FS_ED_STUBBS)
+		{
+			char alt_exe[600];
+			snprintf(alt_exe, sizeof(alt_exe), "%s\\%s", suite_root, ed->exe_name);
+			rt->exe_present = file_exists_a(alt_exe);
+		}
+		rt->visible = fs_edition_is_visible(i, cfg);
+
+		if (i == FS_ED_SPV3)
+			rt->data_ready = has_spv3_maps;
+		else if (i == FS_ED_STUBBS)
+			rt->data_ready = has_stubbs_maps;
+		else
+			rt->data_ready = has_xbox_maps;
+
+		rt->installed = rt->exe_present ? 1 : 0;
+		if (!ed->is_external)
+		{
+			snprintf(rt->installed_version, sizeof(rt->installed_version), "v%s", FABERSUITE_VERSION_STRING);
+			if (!rt->exe_present)
+				snprintf(rt->status_label, sizeof(rt->status_label), "MISSING EXE");
+			else if (!rt->data_ready)
+				snprintf(rt->status_label, sizeof(rt->status_label), "SETUP MAPS");
+			else
+				snprintf(rt->status_label, sizeof(rt->status_label), "READY");
+		}
+		else
+		{
+			if (!rt->exe_present)
+			{
+				snprintf(rt->installed_version, sizeof(rt->installed_version), "not installed");
+				snprintf(rt->status_label, sizeof(rt->status_label), "UNINSTALLED");
+			}
+			else
+			{
+				if (!fs_edition_read_json_version(dir, rt->installed_version, sizeof(rt->installed_version)))
+					snprintf(rt->installed_version, sizeof(rt->installed_version), "installed");
+				if (rt->update_available && rt->latest_version[0])
+					snprintf(rt->status_label, sizeof(rt->status_label), "UPDATE %s", rt->latest_version);
+				else
+					snprintf(rt->status_label, sizeof(rt->status_label), "%s", rt->installed_version);
+			}
+		}
+	}
+}
+
+/* ---------- Safe ZIP validation & atomic extraction via .partial */
+
+static uint16_t z_r16(const uint8_t *p) { return (uint16_t)(p[0] | ((uint16_t)p[1] << 8)); }
+static uint32_t z_r32(const uint8_t *p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
+
+static void ensure_dirs_recursive(const char *path, int is_file_path)
+{
+#ifdef _WIN32
+	char tmp[600];
+	size_t i;
+	snprintf(tmp, sizeof(tmp), "%s", path);
+	for (i = 0; tmp[i]; i++)
+	{
+		if (tmp[i] == '/') tmp[i] = '\\';
+		if (tmp[i] == '\\' && i > 2)
+		{
+			tmp[i] = '\0';
+			CreateDirectoryA(tmp, NULL);
+			tmp[i] = '\\';
+		}
+	}
+	if (!is_file_path)
+		CreateDirectoryA(tmp, NULL);
+#else
+	(void)path; (void)is_file_path;
+#endif
+}
+
+static int zip_name_is_safe(const char *name)
+{
+	if (!name || !name[0])
+		return 0;
+	if (name[0] == '/' || name[0] == '\\')
+		return 0;
+	if (isalpha((unsigned char)name[0]) && name[1] == ':')
+		return 0;
+	if (strstr(name, "..") != NULL)
+	{
+		/* Reject any '..' path segment */
+		const char *p = name;
+		while (*p)
+		{
+			if (p[0] == '.' && p[1] == '.' && (p[2] == '\0' || p[2] == '/' || p[2] == '\\'))
+				return 0;
+			while (*p && *p != '/' && *p != '\\') p++;
+			while (*p == '/' || *p == '\\') p++;
+		}
+	}
+	return 1;
+}
+
+static int zip_is_user_preserved_rel(const char *rel)
+{
+	if (_stricmp(rel, "config.toml") == 0)
+		return 1;
+	if (_strnicmp(rel, "saves/", 6) == 0 || _strnicmp(rel, "saves\\", 6) == 0)
+		return 1;
+	return 0;
+}
+
+int fs_zip_validate_and_install_edition(
+	int edition_idx,
+	const char *zip_path,
+	const char *suite_root,
+	const char *version_opt,
+	char *err_buf,
+	size_t err_sz)
+{
+	const struct fs_edition_desc *ed = fs_editions_get(edition_idx);
+	FILE *zf;
+	long fsz, scan_start;
+	uint8_t *tail;
+	long tail_len, pos;
+	uint32_t cd_off = 0, cd_sz = 0;
+	uint16_t cd_entries = 0;
+	uint8_t *cd_buf;
+	int found_eocd = 0, found_target_exe = 0;
+	char prefix_strip[128] = "";
+	char dest_dir[600], partial_dir[600];
+	uint32_t p;
+
+	if (err_buf && err_sz) err_buf[0] = '\0';
+	if (!ed || !zip_path || !zip_path[0] || !suite_root || !suite_root[0])
+	{
+		if (err_buf) snprintf(err_buf, err_sz, "Invalid arguments");
+		return 0;
+	}
+
+	zf = fopen(zip_path, "rb");
+	if (!zf)
+	{
+		if (err_buf) snprintf(err_buf, err_sz, "Cannot open archive");
+		return 0;
+	}
+	fseek(zf, 0, SEEK_END);
+	fsz = ftell(zf);
+	if (fsz < 22 || fsz > 700L * 1024L * 1024L)
+	{
+		fclose(zf);
+		if (err_buf) snprintf(err_buf, err_sz, "Unsupported ZIP size");
+		return 0;
+	}
+
+	tail_len = (fsz < 65560L) ? fsz : 65560L;
+	scan_start = fsz - tail_len;
+	fseek(zf, scan_start, SEEK_SET);
+	tail = (uint8_t *)malloc((size_t)tail_len);
+	if (!tail || fread(tail, 1, (size_t)tail_len, zf) != (size_t)tail_len)
+	{
+		free(tail); fclose(zf);
+		if (err_buf) snprintf(err_buf, err_sz, "Failed reading ZIP footer");
+		return 0;
+	}
+	for (pos = tail_len - 22; pos >= 0; pos--)
+	{
+		if (tail[pos] == 0x50 && tail[pos + 1] == 0x4B && tail[pos + 2] == 0x05 && tail[pos + 3] == 0x06)
+		{
+			cd_entries = z_r16(tail + pos + 10);
+			cd_sz = z_r32(tail + pos + 12);
+			cd_off = z_r32(tail + pos + 16);
+			found_eocd = 1;
+			break;
+		}
+	}
+	free(tail);
+
+	if (!found_eocd || cd_sz == 0 || (long)cd_off + (long)cd_sz > fsz || cd_entries == 0)
+	{
+		fclose(zf);
+		if (err_buf) snprintf(err_buf, err_sz, "Invalid or empty ZIP central directory");
+		return 0;
+	}
+
+	cd_buf = (uint8_t *)malloc(cd_sz);
+	if (!cd_buf || fseek(zf, (long)cd_off, SEEK_SET) != 0 || fread(cd_buf, 1, cd_sz, zf) != cd_sz)
+	{
+		free(cd_buf); fclose(zf);
+		if (err_buf) snprintf(err_buf, err_sz, "Failed reading ZIP central directory");
+		return 0;
+	}
+
+	/* Pass 1: Validate ALL entries (no traversal, confirm target EXE exists, detect single wrapper folder) */
+	for (p = 0; p + 46u <= cd_sz; )
+	{
+		uint16_t nlen, xlen, clen;
+		char name[512];
+		const char *base;
+		if (z_r32(cd_buf + p) != 0x02014B50u)
+			break;
+		nlen = z_r16(cd_buf + p + 28);
+		xlen = z_r16(cd_buf + p + 30);
+		clen = z_r16(cd_buf + p + 32);
+		if (p + 46u + nlen + xlen + clen > cd_sz || nlen >= sizeof(name))
+		{
+			free(cd_buf); fclose(zf);
+			if (err_buf) snprintf(err_buf, err_sz, "Corrupt ZIP entry");
+			return 0;
+		}
+		memcpy(name, cd_buf + p + 46u, nlen);
+		name[nlen] = '\0';
+		if (!zip_name_is_safe(name))
+		{
+			free(cd_buf); fclose(zf);
+			if (err_buf) snprintf(err_buf, err_sz, "Unsafe path in ZIP: %s", name);
+			return 0;
+		}
+		base = strrchr(name, '/');
+		base = base ? (base + 1) : name;
+		if (_stricmp(base, ed->exe_name) == 0)
+		{
+			found_target_exe = 1;
+			if (base > name && prefix_strip[0] == '\0')
+			{
+				size_t plen = (size_t)(base - name);
+				if (plen < sizeof(prefix_strip))
+				{
+					memcpy(prefix_strip, name, plen);
+					prefix_strip[plen] = '\0';
+				}
+			}
+		}
+		p += 46u + nlen + xlen + clen;
+	}
+
+	if (!found_target_exe)
+	{
+		free(cd_buf); fclose(zf);
+		if (err_buf) snprintf(err_buf, err_sz, "Archive does not contain expected %s", ed->exe_name);
+		return 0;
+	}
+
+	join_suite_path(suite_root, ed->install_subdir, dest_dir, sizeof(dest_dir));
+	snprintf(partial_dir, sizeof(partial_dir), "%s\\.partial", dest_dir);
+	ensure_dirs_recursive(partial_dir, 0);
+
+	/* Pass 2: Extract safely into .partial first, then move atomically into dest_dir */
+	for (p = 0; p + 46u <= cd_sz; )
+	{
+		uint16_t method, nlen, xlen, clen, lfh_nlen, lfh_xlen;
+		uint32_t comp_sz, uncomp_sz, lfh_off;
+		char name[512];
+		const char *rel;
+		uint8_t lfh[30];
+		uint8_t *comp = NULL, *raw = NULL;
+		char out_part[600];
+		FILE *of;
+
+		if (z_r32(cd_buf + p) != 0x02014B50u)
+			break;
+		method = z_r16(cd_buf + p + 10);
+		comp_sz = z_r32(cd_buf + p + 20);
+		uncomp_sz = z_r32(cd_buf + p + 24);
+		nlen = z_r16(cd_buf + p + 28);
+		xlen = z_r16(cd_buf + p + 30);
+		clen = z_r16(cd_buf + p + 32);
+		lfh_off = z_r32(cd_buf + p + 42);
+		memcpy(name, cd_buf + p + 46u, nlen);
+		name[nlen] = '\0';
+		p += 46u + nlen + xlen + clen;
+
+		if (name[nlen - 1] == '/' || name[nlen - 1] == '\\')
+			continue;
+
+		rel = name;
+		if (prefix_strip[0] && _strnicmp(name, prefix_strip, strlen(prefix_strip)) == 0)
+			rel = name + strlen(prefix_strip);
+		if (!rel[0])
+			continue;
+
+		snprintf(out_part, sizeof(out_part), "%s\\%s", dest_dir, rel);
+		if (zip_is_user_preserved_rel(rel) && file_exists_a(out_part))
+			continue; /* Preserve user's config.toml / saves on upgrade! */
+
+		if (uncomp_sz > 256u * 1024u * 1024u || (long)lfh_off + 30 > fsz ||
+			fseek(zf, (long)lfh_off, SEEK_SET) != 0 || fread(lfh, 1, 30, zf) != 30 ||
+			z_r32(lfh) != 0x04034B50u)
+		{
+			free(cd_buf); fclose(zf);
+			if (err_buf) snprintf(err_buf, err_sz, "Corrupt ZIP local header: %s", rel);
+			return 0;
+		}
+		lfh_nlen = z_r16(lfh + 26);
+		lfh_xlen = z_r16(lfh + 28);
+		if (fseek(zf, (long)lfh_off + 30 + lfh_nlen + lfh_xlen, SEEK_SET) != 0)
+		{
+			free(cd_buf); fclose(zf);
+			return 0;
+		}
+		comp = (uint8_t *)malloc(comp_sz ? comp_sz : 1u);
+		raw = (uint8_t *)malloc(uncomp_sz ? uncomp_sz : 1u);
+		if (!comp || !raw || (comp_sz > 0 && fread(comp, 1, comp_sz, zf) != comp_sz))
+		{
+			free(comp); free(raw); free(cd_buf); fclose(zf);
+			if (err_buf) snprintf(err_buf, err_sz, "Read error extracting %s", rel);
+			return 0;
+		}
+		if (method == 0)
+		{
+			if (comp_sz != uncomp_sz)
+			{
+				free(comp); free(raw); free(cd_buf); fclose(zf);
+				return 0;
+			}
+			memcpy(raw, comp, uncomp_sz);
+		}
+		else if (method == 8)
+		{
+			z_stream zs;
+			int zrc;
+			memset(&zs, 0, sizeof(zs));
+			zs.next_in = (Bytef *)comp;
+			zs.avail_in = (uInt)comp_sz;
+			zs.next_out = (Bytef *)raw;
+			zs.avail_out = (uInt)uncomp_sz;
+			if (inflateInit2(&zs, -MAX_WBITS) != Z_OK)
+			{
+				free(comp); free(raw); free(cd_buf); fclose(zf);
+				return 0;
+			}
+			zrc = inflate(&zs, Z_FINISH);
+			inflateEnd(&zs);
+			if (zrc != Z_STREAM_END || (uint32_t)zs.total_out != uncomp_sz)
+			{
+				free(comp); free(raw); free(cd_buf); fclose(zf);
+				if (err_buf) snprintf(err_buf, err_sz, "Inflate failed for %s", rel);
+				return 0;
+			}
+		}
+		else
+		{
+			free(comp); free(raw); free(cd_buf); fclose(zf);
+			if (err_buf) snprintf(err_buf, err_sz, "Unsupported ZIP compression (%u)", (unsigned)method);
+			return 0;
+		}
+		free(comp);
+
+		snprintf(out_part, sizeof(out_part), "%s\\%s", partial_dir, rel);
+		ensure_dirs_recursive(out_part, 1);
+		of = fopen(out_part, "wb");
+		if (!of || (uncomp_sz > 0 && fwrite(raw, 1, uncomp_sz, of) != uncomp_sz))
+		{
+			if (of) fclose(of);
+			free(raw); free(cd_buf); fclose(zf);
+			if (err_buf) snprintf(err_buf, err_sz, "Write failed for %s", rel);
+			return 0;
+		}
+		fclose(of);
+		free(raw);
+	}
+
+	/* Pass 3: Commit staged files from .partial -> dest_dir */
+	for (p = 0; p + 46u <= cd_sz; )
+	{
+		uint16_t nlen = z_r16(cd_buf + p + 28);
+		uint16_t xlen = z_r16(cd_buf + p + 30);
+		uint16_t clen = z_r16(cd_buf + p + 32);
+		char name[512];
+		const char *rel;
+		char src_p[600], dst_p[600];
+		if (z_r32(cd_buf + p) != 0x02014B50u)
+			break;
+		memcpy(name, cd_buf + p + 46u, nlen);
+		name[nlen] = '\0';
+		p += 46u + nlen + xlen + clen;
+		if (name[nlen - 1] == '/' || name[nlen - 1] == '\\')
+			continue;
+		rel = name;
+		if (prefix_strip[0] && _strnicmp(name, prefix_strip, strlen(prefix_strip)) == 0)
+			rel = name + strlen(prefix_strip);
+		if (!rel[0])
+			continue;
+		snprintf(src_p, sizeof(src_p), "%s\\%s", partial_dir, rel);
+		snprintf(dst_p, sizeof(dst_p), "%s\\%s", dest_dir, rel);
+		if (file_exists_a(src_p))
+		{
+			ensure_dirs_recursive(dst_p, 1);
+#ifdef _WIN32
+			MoveFileExA(src_p, dst_p, MOVEFILE_REPLACE_EXISTING);
+#else
+			rename(src_p, dst_p);
+#endif
+		}
+	}
+
+	free(cd_buf);
+	fclose(zf);
+	fs_edition_write_json(dest_dir, ed, (version_opt && version_opt[0]) ? version_opt : "local-zip");
+	return 1;
+}
+
+int fs_edition_uninstall_external(int edition_idx, const char *suite_root)
+{
+	const struct fs_edition_desc *ed = fs_editions_get(edition_idx);
+	char dir[600], exe[600], json_p[600];
+	if (!ed || !ed->is_external || !suite_root)
+		return 0;
+	join_suite_path(suite_root, ed->install_subdir, dir, sizeof(dir));
+	snprintf(exe, sizeof(exe), "%s\\%s", dir, ed->exe_name);
+	snprintf(json_p, sizeof(json_p), "%s\\edition.json", dir);
+	remove(exe);
+	remove(json_p);
+	return 1;
+}
+
+/* ---------- Process Supervisor + FaberLive_data/handoff.txt Round-Trip */
+
+static int read_handoff_kv(const char *handoff_path, char *out_target, size_t t_sz, char *out_args, size_t a_sz,
+	char *out_ret_target, size_t rt_sz, char *out_ret_args, size_t ra_sz)
+{
+	FILE *f = fopen(handoff_path, "rb");
+	char line[512];
+	out_target[0] = out_args[0] = out_ret_target[0] = out_ret_args[0] = '\0';
+	if (!f)
+		return 0;
+	while (fgets(line, sizeof(line), f))
+	{
+		char *eq, *nl;
+		nl = strchr(line, '\r'); if (nl) *nl = '\0';
+		nl = strchr(line, '\n'); if (nl) *nl = '\0';
+		eq = strchr(line, '=');
+		if (!eq) continue;
+		*eq = '\0';
+		if (strcmp(line, "target") == 0) snprintf(out_target, t_sz, "%s", eq + 1);
+		else if (strcmp(line, "args") == 0) snprintf(out_args, a_sz, "%s", eq + 1);
+		else if (strcmp(line, "return_target") == 0) snprintf(out_ret_target, rt_sz, "%s", eq + 1);
+		else if (strcmp(line, "return_args") == 0) snprintf(out_ret_args, ra_sz, "%s", eq + 1);
+	}
+	fclose(f);
+	remove(handoff_path);
+	return out_target[0] ? 1 : 0;
+}
+
+int fs_launch_and_supervise(
+	int edition_idx,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	void (*idle_tick_fn)(const char *active_game, const char *detail, int is_external, void *user),
+	void *idle_user,
+	char *err_buf,
+	size_t err_sz)
+{
+#ifdef _WIN32
+	int cur_idx = edition_idx;
+	char cur_args[256] = "";
+	char pend_ret_target[64] = "";
+	char pend_ret_args[256] = "";
+	char handoff_path[600];
+
+	if (err_buf && err_sz) err_buf[0] = '\0';
+	snprintf(handoff_path, sizeof(handoff_path), "%s\\FaberLive_data\\handoff.txt", suite_root);
+	remove(handoff_path);
+
+	while (cur_idx >= 0 && cur_idx < FS_EDITION_COUNT)
+	{
+		const struct fs_edition_desc *ed = &k_editions[cur_idx];
+		char dir[600], exe[600], maps_abs[600], shared_abs[600], id_abs[600], logs_dir[600], cache_dir[600];
+		char cmd[900];
+		STARTUPINFOA si;
+		PROCESS_INFORMATION pi;
+		DWORD exit_code = 0;
+		const char *use_args = cur_args[0] ? cur_args : ed->default_args;
+
+		join_suite_path(suite_root, ed->install_subdir, dir, sizeof(dir));
+		snprintf(exe, sizeof(exe), "%s\\%s", dir, ed->exe_name);
+		if (!file_exists_a(exe) && !ed->is_external && cur_idx != FS_ED_OPENFORGE && cur_idx != FS_ED_STUBBS)
+		{
+			/* Fallback: staged at suite_root itself */
+			snprintf(dir, sizeof(dir), "%s", suite_root);
+			snprintf(exe, sizeof(exe), "%s\\%s", dir, ed->exe_name);
+		}
+		if (!file_exists_a(exe))
+		{
+			if (err_buf) snprintf(err_buf, err_sz, "Executable not found: %s", exe);
+			return 0;
+		}
+
+		join_suite_path(suite_root, (cfg && cfg->maps_dir[0]) ? cfg->maps_dir : "MAPS", maps_abs, sizeof(maps_abs));
+		join_suite_path(suite_root, (cfg && cfg->shared_forge_dir[0]) ? cfg->shared_forge_dir : "SharedForge", shared_abs, sizeof(shared_abs));
+		snprintf(id_abs, sizeof(id_abs), "%s\\FaberLive_data\\device_identity.txt", suite_root);
+		snprintf(logs_dir, sizeof(logs_dir), "%s\\logs", dir);
+		snprintf(cache_dir, sizeof(cache_dir), "%s\\cache", dir);
+		ensure_dirs_recursive(maps_abs, 0);
+		ensure_dirs_recursive(shared_abs, 0);
+		ensure_dirs_recursive(id_abs, 1);
+		ensure_dirs_recursive(logs_dir, 0);
+		ensure_dirs_recursive(cache_dir, 0);
+
+		/* Configure isolated environment for child edition */
+		SetEnvironmentVariableA("HALO_DATA_ROOT", maps_abs);
+		SetEnvironmentVariableA("HALO_SAVE_ROOT", dir);
+		SetEnvironmentVariableA("HALO_LOG_ROOT", logs_dir);
+		SetEnvironmentVariableA("HALO_CACHE_ROOT", cache_dir);
+		SetEnvironmentVariableA("HALO_FORGE_SHARED_ROOT", ed->is_external ? NULL : shared_abs);
+		SetEnvironmentVariableA("HALO_EXTERNAL_LAUNCHPAD", ed->is_external ? NULL : "1");
+		SetEnvironmentVariableA("HALO_FABER_IDENTITY_FILE", ed->is_external ? NULL : id_abs);
+		SetEnvironmentVariableA("HALO_SUITE_HANDOFF_FILE", ed->is_external ? NULL : handoff_path);
+		SetEnvironmentVariableA("HALO_OPENFORGE_STUDIO", (cur_idx == FS_ED_OPENFORGE && strstr(use_args, "--studio")) ? "1" : NULL);
+		SetEnvironmentVariableA("HALO_FORGE_MENU", strstr(use_args, "--forge-menu") ? "1" : NULL);
+		if (cur_idx == FS_ED_XBOX) SetEnvironmentVariableA("HALO_SUITE_MODE", "xbox");
+		else if (cur_idx == FS_ED_FABERCE) SetEnvironmentVariableA("HALO_SUITE_MODE", "faberce");
+		else if (cur_idx == FS_ED_SPV3) SetEnvironmentVariableA("HALO_SUITE_MODE", "spv3");
+		else if (cur_idx == FS_ED_STUBBS) SetEnvironmentVariableA("HALO_SUITE_MODE", "stubbs");
+		else SetEnvironmentVariableA("HALO_SUITE_MODE", NULL);
+
+		if (use_args && use_args[0])
+			snprintf(cmd, sizeof(cmd), "\"%s\" %s", exe, use_args);
+		else
+			snprintf(cmd, sizeof(cmd), "\"%s\"", exe);
+
+		memset(&si, 0, sizeof(si));
+		memset(&pi, 0, sizeof(pi));
+		si.cb = sizeof(si);
+		if (!CreateProcessA(exe, cmd, NULL, NULL, FALSE, 0, NULL, dir, &si, &pi))
+		{
+			if (err_buf) snprintf(err_buf, err_sz, "CreateProcess failed (%lu)", (unsigned long)GetLastError());
+			return 0;
+		}
+
+		for (;;)
+		{
+			DWORD wr = WaitForSingleObject(pi.hProcess, 15000);
+			if (idle_tick_fn)
+				idle_tick_fn(ed->slug, ed->title, ed->is_external, idle_user);
+			if (wr == WAIT_OBJECT_0)
+				break;
+		}
+		GetExitCodeProcess(pi.hProcess, &exit_code);
+		CloseHandle(pi.hThread);
+		CloseHandle(pi.hProcess);
+
+		if (exit_code == 42)
+		{
+			char next_t[64], next_a[256], ret_t[64], ret_a[256];
+			if (read_handoff_kv(handoff_path, next_t, sizeof(next_t), next_a, sizeof(next_a),
+				ret_t, sizeof(ret_t), ret_a, sizeof(ret_a)))
+			{
+				int nxt = fs_editions_find_by_slug(next_t);
+				if (nxt >= 0)
+				{
+					cur_idx = nxt;
+					snprintf(cur_args, sizeof(cur_args), "%s", next_a);
+					snprintf(pend_ret_target, sizeof(pend_ret_target), "%s", ret_t);
+					snprintf(pend_ret_args, sizeof(pend_ret_args), "%s", ret_a);
+					continue;
+				}
+			}
+		}
+
+		if (pend_ret_target[0])
+		{
+			int ret_i = fs_editions_find_by_slug(pend_ret_target);
+			pend_ret_target[0] = '\0';
+			if (ret_i >= 0)
+			{
+				cur_idx = ret_i;
+				snprintf(cur_args, sizeof(cur_args), "%s", pend_ret_args);
+				pend_ret_args[0] = '\0';
+				continue;
+			}
+		}
+		break;
+	}
+	return 1;
+#else
+	(void)edition_idx; (void)suite_root; (void)cfg; (void)idle_tick_fn; (void)idle_user;
+	if (err_buf) snprintf(err_buf, err_sz, "Supervisor requires Windows");
+	return 0;
+#endif
+}

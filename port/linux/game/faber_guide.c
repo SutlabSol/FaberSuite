@@ -22,6 +22,7 @@
 
 #include "faber_guide.h"
 #include "faber_social.h"
+#include "launchpad_mode.h"
 #include "halo_firefight.h"
 #include "halo_ui_theme.h"
 #include "halo_ui_pointer.h"
@@ -365,6 +366,9 @@ void faber_guide_open_tab(int tab_index)
 {
 	char url[1024];
 
+	if (launchpad_active_title() == _launchpad_title_xbox)
+		return;
+
 	if (tab_index < 0 || tab_index >= FABER_GUIDE_TAB_COUNT)
 		tab_index = _faber_guide_tab_profile;
 	guide_build_tab_url(tab_index, url, sizeof(url));
@@ -422,10 +426,17 @@ int faber_guide_is_open(void)
 
 void faber_guide_update(void)
 {
-	unsigned long now_ms = system_milliseconds();
+	unsigned long now_ms;
 	unsigned int pressed = 0;
-	unsigned int held = platform_guide_poll_keys(&pressed);
-	boolean text_locked = (console_is_active() || network_chat_typing() || ui_live_editor_active()) ? TRUE : FALSE;
+	unsigned int held;
+	boolean text_locked;
+
+	if (launchpad_active_title() == _launchpad_title_xbox)
+		return;
+
+	now_ms = system_milliseconds();
+	held = platform_guide_poll_keys(&pressed);
+	text_locked = (console_is_active() || network_chat_typing() || ui_live_editor_active()) ? TRUE : FALSE;
 
 	if (s_guide_anim_ms == 0)
 		s_guide_anim_ms = now_ms;
@@ -488,6 +499,8 @@ void faber_guide_draw(boolean in_main_menu)
 	rectangle2d vp_rc;
 	(void)in_main_menu;
 
+	if (launchpad_active_title() == _launchpad_title_xbox)
+		return;
 	if (!s_guide_open && s_guide_slide <= 0.01f)
 		return;
 
