@@ -1,0 +1,151 @@
+-- Cloudflare D1 Schema for https://halostats.cc (FaberCE)
+CREATE TABLE IF NOT EXISTS spartan_profiles (
+  player_id TEXT PRIMARY KEY,
+  gamertag TEXT DEFAULT '',
+  firefight_score INTEGER DEFAULT 0,
+  campaign_score INTEGER DEFAULT 0,
+  multiplayer_wins INTEGER DEFAULT 0,
+  ranked_csr INTEGER DEFAULT 1200,
+  total_kills INTEGER DEFAULT 0,
+  achievement_score INTEGER DEFAULT 0,
+  link_code TEXT DEFAULT '',
+  link_code_expires_at INTEGER DEFAULT 0,
+  ed25519_pubkey TEXT DEFAULT '',
+  reset_epoch INTEGER DEFAULT 0,
+  visibility TEXT DEFAULT 'public',
+  payload_json TEXT NOT NULL,
+  updated_at TEXT DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS user_accounts (
+  user_id TEXT PRIMARY KEY,
+  username TEXT UNIQUE NOT NULL,
+  profile_name TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  session_token TEXT DEFAULT '',
+  is_admin INTEGER DEFAULT 0,
+  created_at TEXT DEFAULT (datetime('now'))
+);
+-- Note: on an existing D1 database created before v2.17.0, run once:
+-- ALTER TABLE user_accounts ADD COLUMN is_admin INTEGER DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS user_linked_devices (
+  device_id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  device_label TEXT DEFAULT '',
+  linked_at TEXT DEFAULT (datetime('now')),
+  FOREIGN KEY (user_id) REFERENCES user_accounts(user_id) ON DELETE CASCADE
+);
+
+-- Limited-Time Seasonal & Admin-Controlled Events (synced 1:1 with faber_events.c)
+CREATE TABLE IF NOT EXISTS limited_events (
+  event_id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  description TEXT DEFAULT '',
+  nameplate_id INTEGER NOT NULL,
+  emblem_id INTEGER DEFAULT -1,
+  start_utc TEXT NOT NULL,
+  end_utc TEXT NOT NULL,
+  override_mode TEXT DEFAULT 'auto',
+  challenge_type TEXT DEFAULT 'matches',
+  challenge_target INTEGER DEFAULT 1,
+  updated_at TEXT DEFAULT (datetime('now'))
+);
+
+INSERT OR IGNORE INTO limited_events
+  (event_id, title, description, nameplate_id, emblem_id, start_utc, end_utc, override_mode, challenge_type, challenge_target)
+VALUES
+  ('winter_contingency', 'Winter Contingency', 'Complete 5 Firefight Sets during the Winter Contingency window (Dec 15 - Jan 10 UTC).', 56, -1, '12-15', '01-10', 'auto', 'ff_sets', 5),
+  ('the_yappening', 'The Yappening', 'Score 250 Headshots across Campaign, Firefight, or MP during The Yappening (Apr 1 - Apr 14 UTC).', 57, -1, '04-01', '04-14', 'auto', 'headshots', 250),
+  ('outbreak_night', 'Outbreak Night', 'Clear 10 Firefight Waves during Outbreak Night (Oct 15 - Nov 5 UTC).', 58, -1, '10-15', '11-05', 'auto', 'flood_waves', 10),
+  ('anniversary_gold', 'Halo Anniversary Gold', 'Complete 10 Matches in any mode during Halo CE Anniversary Week (Nov 10 - Nov 25 UTC).', 59, -1, '11-10', '11-25', 'auto', 'matches', 10);
+
+-- Built-In Social System: Presence, Friends, Global/Party/DM Chat, Invites
+CREATE TABLE IF NOT EXISTS social_presence (
+  player_id TEXT PRIMARY KEY,
+  gamertag TEXT DEFAULT '',
+  friend_code TEXT DEFAULT '',
+  activity TEXT DEFAULT 'Online',
+  presence_status TEXT DEFAULT 'online',
+  join_address TEXT DEFAULT '',
+  players_cur INTEGER DEFAULT 1,
+  players_max INTEGER DEFAULT 1,
+  country_idx INTEGER DEFAULT 0,
+  clan_tag TEXT DEFAULT '',
+  emblem_json TEXT DEFAULT '{}',
+  armor_json TEXT DEFAULT '{}',
+  last_seen_ts INTEGER DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS social_friends (
+  user_a TEXT NOT NULL,
+  user_b TEXT NOT NULL,
+  status TEXT DEFAULT 'pending',
+  requester_id TEXT NOT NULL,
+  created_at INTEGER DEFAULT 0,
+  PRIMARY KEY (user_a, user_b)
+);
+
+CREATE TABLE IF NOT EXISTS social_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  channel INTEGER DEFAULT 0,
+  sender_id TEXT NOT NULL,
+  sender_name TEXT DEFAULT '',
+  target_id TEXT DEFAULT '',
+  country_idx INTEGER DEFAULT 0,
+  clan_tag TEXT DEFAULT '',
+  body TEXT NOT NULL,
+  join_code TEXT DEFAULT '',
+  ts INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS social_invites (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  from_id TEXT NOT NULL,
+  from_name TEXT DEFAULT '',
+  to_id TEXT NOT NULL,
+  map_mode TEXT DEFAULT '',
+  join_address TEXT DEFAULT '',
+  acked INTEGER DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_spartan_ff_score ON spartan_profiles(firefight_score DESC);
+CREATE INDEX IF NOT EXISTS idx_spartan_camp_score ON spartan_profiles(campaign_score DESC);
+CREATE INDEX IF NOT EXISTS idx_spartan_ranked_csr ON spartan_profiles(ranked_csr DESC);
+CREATE INDEX IF NOT EXISTS idx_spartan_ach_score ON spartan_profiles(achievement_score DESC);
+CREATE INDEX IF NOT EXISTS idx_spartan_link_code ON spartan_profiles(link_code);
+CREATE INDEX IF NOT EXISTS idx_user_devices_user ON user_linked_devices(user_id);
+CREATE INDEX IF NOT EXISTS idx_social_presence_seen ON social_presence(last_seen_ts DESC);
+CREATE INDEX IF NOT EXISTS idx_social_messages_ts ON social_messages(id DESC);
+CREATE INDEX IF NOT EXISTS idx_social_invites_to ON social_invites(to_id, acked);
+
+-- v2.18.0 / v2.19.0 Anti-Spoofing Key Enrollment (TOFU HMAC + Ed25519) & Peer Ranked Attestation
+CREATE TABLE IF NOT EXISTS player_signing_keys (
+  player_id TEXT PRIMARY KEY,
+  secret_hex TEXT NOT NULL DEFAULT '',
+  ed25519_pubkey TEXT DEFAULT '',
+  first_seen_ts INTEGER DEFAULT 0,
+  last_seen_ts INTEGER DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS ed25519_challenges (
+  nonce TEXT PRIMARY KEY,
+  expires_at INTEGER DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS match_attestations (
+  match_id TEXT NOT NULL,
+  player_id TEXT NOT NULL,
+  map_name TEXT DEFAULT '',
+  player_count INTEGER DEFAULT 0,
+  won INTEGER DEFAULT 0,
+  kills INTEGER DEFAULT 0,
+  deaths INTEGER DEFAULT 0,
+  score INTEGER DEFAULT 0,
+  is_host INTEGER DEFAULT 0,
+  created_at INTEGER DEFAULT 0,
+  PRIMARY KEY (match_id, player_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_match_att_id ON match_attestations(match_id);

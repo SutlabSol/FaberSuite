@@ -1,0 +1,51 @@
+name: Build OpenForge (Windows)
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: build-openforge-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Install Ninja
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -OutFile ninja.zip https://github.com/ninja-build/ninja/releases/download/v1.12.1/ninja-win.zip
+          if ((Get-FileHash ninja.zip -Algorithm SHA256).Hash -ne "F550FEC705B6D6FF58F2DB3C374C2277A37691678D6ABA463ADCBB129108467A") {
+            throw "ninja.zip: unexpected SHA-256"
+          }
+          Expand-Archive ninja.zip -DestinationPath "$env:RUNNER_TEMP\tools"
+          Remove-Item ninja.zip
+          "$env:RUNNER_TEMP\tools" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: build/windows/third_party
+          key: windows-third-party-${{ hashFiles('tools/windows_build.py') }}
+
+      - name: Configure and build OpenForge (Windows release portable)
+        shell: pwsh
+        run: |
+          python configure.py --release --portable
+          ninja windows
+
+      - name: Package OpenForge release archives
+        shell: pwsh
+        run: |
+          python tools/package_openforge_release.py --both
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openforge-windows-x86
+          path: build/windows/OpenForge-v*-windows-x86*.zip
+          retention-days: 7

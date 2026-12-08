@@ -1,0 +1,613 @@
+/**
+ * Shared Cloudflare Pages security, authentication, cryptographic signing,
+ * achievement recomputation, plausibility checks, and D1 helpers for FaberCE
+ * (https://halostats.cc).
+ */
+
+export const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Faber-Player, X-Faber-Ts, X-Faber-Enroll, X-Faber-Sig, X-Faber-PubKey, X-Faber-EdSig",
+  "Content-Type": "application/json; charset=utf-8"
+};
+
+export const MEM_STORE = {
+  signingKeys: new Map(),      // player_id -> { player_id, secret_hex, ed25519_pubkey, first_seen_ts, last_seen_ts }
+  attestations: new Map(),     // match_id -> Map<player_id, row>
+  accountsByUser: new Map(),   // username_lower -> account obj
+  accountsByToken: new Map(),  // session_token -> account obj
+  presence: new Map(),         // player_id -> presence row
+  ed25519Challenges: new Map() // nonce -> { nonce, expires_at }
+};
+
+export function jsonResponse(data, status = 200) {
+  return new Response(JSON.stringify(data), { status, headers: CORS_HEADERS });
+}
+
+export function nowSec() {
+  return Math.floor(Date.now() / 1000);
+}
+
+export function randomTokenHex(bytes = 24) {
+  const arr = new Uint8Array(bytes);
+  crypto.getRandomValues(arr);
+  return Array.from(arr)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+export async function sha256Hex(input) {
+  const data = new TextEncoder().encode(String(input || ""));
+  const hashBuffer = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(hashBuffer))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+export function hexToBytes(hex) {
+  const clean = String(hex || "").trim().toLowerCase();
+  if (!clean || clean.length % 2 !== 0 || !/^[0-9a-f]+$/.test(clean)) return null;
+  const out = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+export function normalizeEd25519Pubkey(raw) {
+  const s = String(raw || "").trim().toLowerCase();
+  const hex = s.startsWith("ed25519:") ? s.slice(8) : s;
+  if (!/^[0-9a-f]{64}$/.test(hex)) return "";
+  return `ed25519:${hex}`;
+}
+
+export async function verifyEd25519Hex(pubkeyRaw, messageStr, sigHex) {
+  try {
+    const pubNorm = normalizeEd25519Pubkey(pubkeyRaw);
+    if (!pubNorm) return false;
+    const pubBytes = hexToBytes(pubNorm.slice(8));
+    const sigBytes = hexToBytes(String(sigHex || "").trim());
+    if (!pubBytes || pubBytes.length !== 32 || !sigBytes || sigBytes.length !== 64) return false;
+    const key = await crypto.subtle.importKey("raw", pubBytes, { name: "Ed25519" }, false, ["verify"]);
+    const msgBytes = new TextEncoder().encode(String(messageStr || ""));
+    return await crypto.subtle.verify("Ed25519", key, sigBytes, msgBytes);
+  } catch (_) {
+    return false;
+  }
+}
+
+export async function hmacSha256Hex(secretStr, msgStr) {
+  const enc = new TextEncoder();
+  const keyData = enc.encode(String(secretStr || ""));
+  const key = await crypto.subtle.importKey(
+    "raw",
+    keyData,
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sigBuf = await crypto.subtle.sign("HMAC", key, enc.encode(String(msgStr || "")));
+  return Array.from(new Uint8Array(sigBuf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+export function constTimeEqual(a, b) {
+  const sa = String(a || "").toLowerCase();
+  const sb = String(b || "").toLowerCase();
+  if (sa.length === 0 || sa.length !== sb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < sa.length; i++) {
+    diff |= sa.charCodeAt(i) ^ sb.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+export async function hashPasswordPBKDF2(password) {
+  const saltBytes = new Uint8Array(16);
+  crypto.getRandomValues(saltBytes);
+  const saltHex = Array.from(saltBytes)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  const iterations = 100000;
+  const keyMaterial = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(String(password || "")),
+    "PBKDF2",
+    false,
+    ["deriveBits"]
+  );
+  const derivedBits = await crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      salt: saltBytes,
+      iterations,
+      hash: "SHA-256"
+    },
+    keyMaterial,
+    256
+  );
+  const hashHex = Array.from(new Uint8Array(derivedBits))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  return `pbkdf2_sha256$${iterations}$${saltHex}$${hashHex}`;
+}
+
+export async function verifyPassword(usernameLower, password, storedHash) {
+  const stored = String(storedHash || "");
+  if (!stored) return { ok: false, needsUpgrade: false };
+
+  if (stored.startsWith("pbkdf2_sha256$")) {
+    const parts = stored.split("$");
+    if (parts.length !== 4) return { ok: false, needsUpgrade: false };
+    const iterations = Math.max(1000, Number(parts[1] || 100000));
+    const saltHex = parts[2];
+    const expectedHex = parts[3];
+    if (!/^[0-9a-f]+$/i.test(saltHex) || saltHex.length % 2 !== 0) {
+      return { ok: false, needsUpgrade: false };
+    }
+    const saltBytes = new Uint8Array(saltHex.length / 2);
+    for (let i = 0; i < saltBytes.length; i++) {
+      saltBytes[i] = parseInt(saltHex.slice(i * 2, i * 2 + 2), 16);
+    }
+    const keyMaterial = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(String(password || "")),
+      "PBKDF2",
+      false,
+      ["deriveBits"]
+    );
+    const derivedBits = await crypto.subtle.deriveBits(
+      { name: "PBKDF2", salt: saltBytes, iterations, hash: "SHA-256" },
+      keyMaterial,
+      256
+    );
+    const actualHex = Array.from(new Uint8Array(derivedBits))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+    return {
+      ok: constTimeEqual(actualHex, expectedHex),
+      needsUpgrade: false
+    };
+  }
+
+  // Legacy SHA-256 password verification — signal transparent upgrade to PBKDF2
+  const legacyHash = await sha256Hex(`opence_genesis_salt:${String(usernameLower || "").toLowerCase()}:${String(password || "")}`);
+  const ok = constTimeEqual(legacyHash, stored);
+  return { ok, needsUpgrade: ok };
+}
+
+export async function ensureSecuritySchema(db) {
+  if (!db) return;
+  await db.batch([
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS player_signing_keys (
+         player_id TEXT PRIMARY KEY,
+         secret_hex TEXT NOT NULL DEFAULT '',
+         ed25519_pubkey TEXT DEFAULT '',
+         first_seen_ts INTEGER DEFAULT 0,
+         last_seen_ts INTEGER DEFAULT 0
+       )`
+    ),
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS match_attestations (
+         match_id TEXT NOT NULL,
+         player_id TEXT NOT NULL,
+         map_name TEXT DEFAULT '',
+         player_count INTEGER DEFAULT 0,
+         won INTEGER DEFAULT 0,
+         kills INTEGER DEFAULT 0,
+         deaths INTEGER DEFAULT 0,
+         score INTEGER DEFAULT 0,
+         is_host INTEGER DEFAULT 0,
+         created_at INTEGER DEFAULT 0,
+         PRIMARY KEY (match_id, player_id)
+       )`
+    ),
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS ed25519_challenges (
+         nonce TEXT PRIMARY KEY,
+         expires_at INTEGER DEFAULT 0
+       )`
+    )
+  ]);
+  const alterStatements = [
+    "ALTER TABLE player_signing_keys ADD COLUMN ed25519_pubkey TEXT DEFAULT ''",
+    "ALTER TABLE spartan_profiles ADD COLUMN ed25519_pubkey TEXT DEFAULT ''",
+    "ALTER TABLE spartan_profiles ADD COLUMN reset_epoch INTEGER DEFAULT 0",
+    "ALTER TABLE spartan_profiles ADD COLUMN visibility TEXT DEFAULT 'public'"
+  ];
+  for (const stmt of alterStatements) {
+    try {
+      await db.prepare(stmt).run();
+    } catch (_) {}
+  }
+}
+
+export async function loadAccountWithDevicesFromD1(db, userRow) {
+  if (!db || !userRow) return null;
+  const { results } = await db
+    .prepare("SELECT device_id, device_label, linked_at FROM user_linked_devices WHERE user_id = ?1 ORDER BY linked_at ASC")
+    .bind(userRow.user_id)
+    .all();
+  return {
+    user_id: userRow.user_id,
+    username: userRow.username,
+    profile_name: userRow.profile_name,
+    password_hash: userRow.password_hash,
+    session_token: userRow.session_token || "",
+    is_admin: Number(userRow.is_admin || 0),
+    linked_devices: (results || []).map((d) => ({
+      device_id: String(d.device_id || "").toUpperCase(),
+      device_label: d.device_label || "FaberCE PC",
+      linked_at: d.linked_at
+    })),
+    created_at: userRow.created_at
+  };
+}
+
+export async function resolveAccountByToken(env, token) {
+  const clean = String(token || "").trim();
+  if (!clean) return null;
+  let acc = MEM_STORE.accountsByToken.get(clean) || null;
+  if (!acc && env && env.DB) {
+    const uRow = await env.DB.prepare("SELECT * FROM user_accounts WHERE session_token = ?1")
+      .bind(clean)
+      .first();
+    acc = await loadAccountWithDevicesFromD1(env.DB, uRow);
+    if (acc) {
+      MEM_STORE.accountsByToken.set(clean, acc);
+      MEM_STORE.accountsByUser.set(acc.username.toLowerCase(), acc);
+    }
+  }
+  return acc;
+}
+
+export async function verifyGameClientRequest(request, env, apiPath, rawBody, bodyPlayerId) {
+  const pidNorm = String(bodyPlayerId || "").trim().toUpperCase();
+  const db = (env && env.DB) || null;
+  if (db) await ensureSecuritySchema(db);
+
+  const hdrPlayer = request.headers.get("X-Faber-Player");
+  const hdrTs = request.headers.get("X-Faber-Ts");
+  const hdrEnroll = request.headers.get("X-Faber-Enroll");
+  const hdrSig = request.headers.get("X-Faber-Sig");
+  const hdrPubKey = request.headers.get("X-Faber-PubKey");
+  const hdrEdSig = request.headers.get("X-Faber-EdSig");
+
+  let existingKeyRow = null;
+  if (pidNorm) {
+    if (db) {
+      existingKeyRow = await db
+        .prepare("SELECT player_id, secret_hex, ed25519_pubkey, first_seen_ts, last_seen_ts FROM player_signing_keys WHERE player_id = ?1")
+        .bind(pidNorm)
+        .first();
+    } else {
+      existingKeyRow = MEM_STORE.signingKeys.get(pidNorm) || null;
+    }
+  }
+
+  // Legacy path when no X-Faber-* signature headers are sent
+  if (!hdrPlayer && !hdrSig && !hdrEdSig) {
+    if (existingKeyRow) {
+      return {
+        ok: false,
+        status: 401,
+        error: "Signed request headers required for enrolled FaberCE profile."
+      };
+    }
+    return { ok: true, mode: "legacy", trustTier: "legacy", ed25519PubKey: "" };
+  }
+
+  // Signed path: validate required header fields & player binding
+  if (!hdrPlayer || !hdrTs || (!hdrSig && !hdrEdSig)) {
+    return { ok: false, status: 401, error: "Incomplete X-Faber signature headers." };
+  }
+  if (!pidNorm || hdrPlayer.trim().toUpperCase() !== pidNorm) {
+    return { ok: false, status: 401, error: "X-Faber-Player does not match payload player_id." };
+  }
+
+  const tsNum = Number(hdrTs);
+  if (!Number.isFinite(tsNum) || Math.abs(nowSec() - tsNum) > 300) {
+    return { ok: false, status: 401, error: "Request timestamp outside 300s replay window." };
+  }
+
+  const bodyHash = await sha256Hex(rawBody);
+  const canonical = `POST\n${apiPath}\n${hdrTs.trim()}\n${hdrPlayer.trim()}\n${bodyHash}`;
+
+  // Ed25519 asymmetric verification path (preferred when client sends X-Faber-PubKey + X-Faber-EdSig)
+  if (hdrPubKey || hdrEdSig) {
+    const incomingPub = normalizeEd25519Pubkey(hdrPubKey);
+    if (!incomingPub || !hdrEdSig) {
+      return { ok: false, status: 401, error: "Invalid Ed25519 key or signature header." };
+    }
+    const storedPub = normalizeEd25519Pubkey(existingKeyRow && existingKeyRow.ed25519_pubkey);
+    if (storedPub && !constTimeEqual(storedPub, incomingPub)) {
+      return { ok: false, status: 401, error: "Ed25519 public key mismatch for enrolled FaberCE profile." };
+    }
+    const edOk = await verifyEd25519Hex(incomingPub, canonical, hdrEdSig);
+    if (!edOk) {
+      return { ok: false, status: 401, error: "Invalid Ed25519 request signature." };
+    }
+    const tsNow = nowSec();
+    const enrollClean = String(hdrEnroll || "").trim().toLowerCase();
+    const safeSecret = /^[0-9a-f]{64}$/.test(enrollClean) ? enrollClean : "";
+    if (existingKeyRow) {
+      if (db) {
+        await db
+          .prepare(
+            "UPDATE player_signing_keys SET last_seen_ts = ?1, ed25519_pubkey = CASE WHEN COALESCE(ed25519_pubkey, '') = '' THEN ?2 ELSE ed25519_pubkey END WHERE player_id = ?3"
+          )
+          .bind(tsNow, incomingPub, pidNorm)
+          .run();
+      } else {
+        existingKeyRow.last_seen_ts = tsNow;
+        if (!existingKeyRow.ed25519_pubkey) existingKeyRow.ed25519_pubkey = incomingPub;
+      }
+      return { ok: true, mode: "ed25519", trustTier: "verified", ed25519PubKey: incomingPub };
+    }
+    if (db) {
+      await db
+        .prepare(
+          `INSERT INTO player_signing_keys (player_id, secret_hex, ed25519_pubkey, first_seen_ts, last_seen_ts)
+           VALUES (?1, ?2, ?3, ?4, ?5)`
+        )
+        .bind(pidNorm, safeSecret, incomingPub, tsNow, tsNow)
+        .run();
+    } else {
+      MEM_STORE.signingKeys.set(pidNorm, {
+        player_id: pidNorm,
+        secret_hex: safeSecret,
+        ed25519_pubkey: incomingPub,
+        first_seen_ts: tsNow,
+        last_seen_ts: tsNow
+      });
+    }
+    return { ok: true, mode: "ed25519", trustTier: "verified", ed25519PubKey: incomingPub };
+  }
+
+  if (existingKeyRow && existingKeyRow.secret_hex) {
+    const expectedSig = await hmacSha256Hex(existingKeyRow.secret_hex, canonical);
+    if (!constTimeEqual(expectedSig, hdrSig.trim())) {
+      return { ok: false, status: 401, error: "Invalid HMAC-SHA256 request signature." };
+    }
+    const tsNow = nowSec();
+    if (db) {
+      await db
+        .prepare("UPDATE player_signing_keys SET last_seen_ts = ?1 WHERE player_id = ?2")
+        .bind(tsNow, pidNorm)
+        .run();
+    } else {
+      existingKeyRow.last_seen_ts = tsNow;
+    }
+    return {
+      ok: true,
+      mode: "signed",
+      trustTier: "verified",
+      ed25519PubKey: normalizeEd25519Pubkey(existingKeyRow.ed25519_pubkey)
+    };
+  }
+
+  // First-seen Trust-On-First-Use (TOFU) HMAC enrollment
+  const enrollClean = String(hdrEnroll || "").trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(enrollClean)) {
+    return { ok: false, status: 401, error: "Valid 64-hex X-Faber-Enroll required on first signed sync." };
+  }
+  const enrollSig = await hmacSha256Hex(enrollClean, canonical);
+  if (!constTimeEqual(enrollSig, hdrSig.trim())) {
+    return { ok: false, status: 401, error: "Invalid TOFU enrollment HMAC-SHA256 signature." };
+  }
+
+  const tsNow = nowSec();
+  if (db) {
+    await db
+      .prepare(
+        `INSERT INTO player_signing_keys (player_id, secret_hex, ed25519_pubkey, first_seen_ts, last_seen_ts)
+         VALUES (?1, ?2, '', ?3, ?4)`
+      )
+      .bind(pidNorm, enrollClean, tsNow, tsNow)
+      .run();
+  } else {
+    MEM_STORE.signingKeys.set(pidNorm, {
+      player_id: pidNorm,
+      secret_hex: enrollClean,
+      ed25519_pubkey: "",
+      first_seen_ts: tsNow,
+      last_seen_ts: tsNow
+    });
+  }
+  return { ok: true, mode: "enrolled", trustTier: "verified", ed25519PubKey: "" };
+}
+
+export function stripPublicCombatStats(profile, isOwner = false) {
+  if (!profile || typeof profile !== "object") return profile;
+  const out = JSON.parse(JSON.stringify(profile));
+  const c = (out.career && typeof out.career === "object") ? out.career : {};
+
+  const totalK = Math.max(0, Number(c.total_kills || 0));
+  const totalD = Math.max(0, Number(c.total_deaths || 0));
+  const totalA = Math.max(0, Number(c.total_assists || 0));
+  const totalM = Math.max(0, Number(c.total_matches || 0));
+  const totalS = Math.max(0, Number(c.total_seconds || 0));
+
+  const mpK = Math.max(0, Number(c.mp_kills || 0));
+  const mpD = Math.max(0, Number(c.mp_deaths || 0));
+  const mpA = Math.max(0, Number(c.mp_assists || 0));
+  const mpM = Math.max(0, Number(c.mp_matches || 0));
+  const mpS = Math.max(0, Number(c.mp_seconds || 0));
+
+  const rkK = Math.max(0, Number(c.ranked_kills || 0));
+  const rkD = Math.max(0, Number(c.ranked_deaths || 0));
+  const rkA = Math.max(0, Number(c.ranked_assists || 0));
+  const rkM = Math.max(0, Number(c.ranked_matches || 0));
+  const rkS = Math.max(0, Number(c.ranked_seconds || 0));
+
+  const ffK = c.ff_kills !== undefined ? Math.max(0, Number(c.ff_kills || 0)) : Math.max(0, totalK - mpK - rkK);
+  const ffD = c.ff_deaths !== undefined ? Math.max(0, Number(c.ff_deaths || 0)) : Math.max(0, totalD - mpD - rkD);
+  const ffA = c.ff_assists !== undefined ? Math.max(0, Number(c.ff_assists || 0)) : Math.max(0, totalA - mpA - rkA);
+  const ffM = c.ff_matches !== undefined ? Math.max(0, Number(c.ff_matches || 0)) : Math.max(0, totalM - mpM - rkM);
+  const ffS = c.ff_seconds !== undefined ? Math.max(0, Number(c.ff_seconds || 0)) : Math.max(0, totalS - mpS - rkS);
+
+  const privateCombat = {
+    firefight: { kills: ffK, deaths: ffD, assists: ffA, matches: ffM, seconds: ffS },
+    social: { kills: mpK, deaths: mpD, assists: mpA, matches: mpM, seconds: mpS },
+    ranked: {
+      kills: rkK,
+      deaths: rkD,
+      assists: rkA,
+      matches: rkM,
+      seconds: rkS,
+      wins: Math.max(0, Number(c.ranked_wins || 0)),
+      losses: Math.max(0, Number(c.ranked_losses || 0)),
+      draws: Math.max(0, Number(c.ranked_draws || 0))
+    }
+  };
+
+  if (isOwner) {
+    out.is_owner = true;
+    out.private_combat = privateCombat;
+    return out;
+  }
+
+  out.is_owner = false;
+  delete out.private_combat;
+  delete out.kills;
+  delete out.deaths;
+  delete out.kd;
+  delete out.link_code;
+  delete out.link_code_expires_at;
+
+  if (out.career && typeof out.career === "object") {
+    for (const field of [
+      "total_kills", "total_deaths",
+      "ff_kills", "ff_deaths",
+      "mp_kills", "mp_deaths",
+      "ranked_kills", "ranked_deaths"
+    ]) {
+      delete out.career[field];
+    }
+  }
+  if (out.gametypes && typeof out.gametypes === "object") {
+    for (const gt of Object.values(out.gametypes)) {
+      if (gt && typeof gt === "object") {
+        delete gt.kills;
+        delete gt.deaths;
+      }
+    }
+  }
+  if (out.custom_social && typeof out.custom_social === "object") {
+    delete out.custom_social.kills;
+    delete out.custom_social.deaths;
+  }
+  if (Array.isArray(out.recent_matches)) {
+    out.recent_matches = out.recent_matches.map((rm) => {
+      if (!rm || typeof rm !== "object") return rm;
+      const cleanRm = { ...rm };
+      delete cleanRm.kills;
+      delete cleanRm.deaths;
+      return cleanRm;
+    });
+  }
+  if (out.match_attestation && typeof out.match_attestation === "object") {
+    delete out.match_attestation.kills;
+    delete out.match_attestation.deaths;
+  }
+  return out;
+}
+
+export const ACHIEVEMENT_POINTS = {
+  camp_a10: 10,
+  camp_a30: 10,
+  camp_a50: 10,
+  camp_b30: 10,
+  camp_b40: 10,
+  camp_c10: 10,
+  camp_c20: 10,
+  camp_c40: 10,
+  camp_d20: 10,
+  camp_d40: 10,
+  lvl_normal: 10,
+  lvl_heroic: 15,
+  lvl_legendary: 25,
+  camp_complete: 40,
+  camp_normal: 50,
+  camp_heroic: 75,
+  camp_legendary: 125,
+  ff_first_set: 30,
+  ff_set_a10: 25,
+  ff_set_a30: 25,
+  ff_set_a50: 25,
+  ff_set_b30: 25,
+  ff_set_b40: 25,
+  ff_set_c10: 25,
+  ff_set_c20: 25,
+  ff_set_c40: 25,
+  ff_set_d20: 25,
+  ff_set_d40: 25,
+  skull_iron: 25,
+  skull_mythic: 25,
+  skull_boom: 25,
+  skull_bandanna: 25,
+  skull_fog: 25,
+  skull_famine: 25,
+  skull_black_eye: 25,
+  skull_eye_patch: 25,
+  skull_recession: 25,
+  skull_malfunction: 25,
+  skull_elite_hunter: 30
+};
+
+export function recomputeAchievements(achMap) {
+  const sanitized = {};
+  let score = 0;
+  const src = (achMap && typeof achMap === "object" && !Array.isArray(achMap)) ? achMap : {};
+  for (const [key, pts] of Object.entries(ACHIEVEMENT_POINTS)) {
+    const unlocked = Number(src[key] || 0) > 0 ? 1 : 0;
+    sanitized[key] = unlocked;
+    if (unlocked) score += pts;
+  }
+  return { achievements: sanitized, achievement_score: score };
+}
+
+export function validateTelemetryPlausibility(prevPayload, nextPayload) {
+  const reasons = [];
+  const nextCareer = (nextPayload && nextPayload.career) || {};
+
+  const nonNegativeKeys = [
+    "total_matches", "total_kills", "total_deaths", "total_score",
+    "ranked_matches", "ranked_wins", "ranked_losses", "ranked_draws", "career_xp"
+  ];
+  for (const k of nonNegativeKeys) {
+    if (Number(nextCareer[k] || 0) < 0) {
+      reasons.push(`negative_${k}`);
+    }
+  }
+
+  const rankedMatches = Number(nextCareer.ranked_matches || 0);
+  const rankedWins = Number(nextCareer.ranked_wins || 0);
+  const rankedLosses = Number(nextCareer.ranked_losses || 0);
+  if (rankedWins > rankedMatches || rankedWins + rankedLosses > rankedMatches) {
+    reasons.push("impossible_ranked_record");
+  }
+
+  if (prevPayload && prevPayload.updated_at) {
+    const prevMs = Date.parse(prevPayload.updated_at);
+    const elapsedSec = Number.isFinite(prevMs) ? (Date.now() - prevMs) / 1000 : 9999;
+    if (elapsedSec >= 0 && elapsedSec < 60) {
+      const prevCareer = prevPayload.career || {};
+      const xpDelta = Number(nextPayload.career_xp || nextCareer.career_xp || 0) -
+        Number(prevPayload.career_xp || prevCareer.career_xp || 0);
+      const killDelta = Number(nextCareer.total_kills || 0) - Number(prevCareer.total_kills || 0);
+      const rpDelta = Number(nextCareer.ranked_points || nextPayload.ranked_points || 0) -
+        Number(prevCareer.ranked_points || prevPayload.ranked_points || 0);
+      if (xpDelta > 250000) reasons.push("rapid_xp_jump");
+      if (killDelta > 2000) reasons.push("rapid_kill_jump");
+      if (rpDelta > 6) reasons.push("rapid_ranked_jump");
+    }
+  }
+
+  return {
+    flagged: reasons.length > 0,
+    reasons
+  };
+}

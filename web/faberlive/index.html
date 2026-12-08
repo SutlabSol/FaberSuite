@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HaloStats.cc — FaberCE Service Record &amp; Community Network</title>
+  <meta name="description" content="Global FaberCE Service Records, Positive-Progression Telemetry, Ed25519 Profile Keys, Per-Gametype Playlists, 96-Challenge Rotation, 1,000G Achievements, and Live In-Game Comms." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css?v=2.22.0" />
+</head>
+<body>
+  <div class="bg-grid"></div>
+  <div class="bg-halo"></div>
+
+  <!-- Single-Row Sticky Header -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#directory" class="brand" id="brandLink" title="Return to HaloStats.cc Directory">
+        <img src="faber_logo.png" alt="FaberCE" class="brand-logo" />
+        <div class="brand-stack">
+          <div class="brand-title">HALOSTATS<span class="cc">.CC</span> <span class="brand-pill">CE</span></div>
+          <div class="brand-sub">FABERCE SERVICE RECORD NETWORK &bull; v2.22.0</div>
+        </div>
+      </a>
+
+      <nav class="top-nav" aria-label="Primary Navigation">
+        <button class="nav-link active" data-view="directory" type="button">Directory</button>
+        <button class="nav-link" data-view="challenges" type="button">Challenges <span class="nav-badge gold">96</span></button>
+        <button class="nav-link" data-view="events" type="button">Events <span class="nav-badge" id="eventsNavBadge">LIVE</span></button>
+        <button class="nav-link" data-view="comms" type="button">Comms</button>
+        <button class="nav-link" data-view="philosophy" type="button">Philosophy</button>
+      </nav>
+
+      <div class="header-right">
+        <form id="playerSearchForm" class="search-wrap" role="search">
+          <input type="text" id="playerSearchInput" placeholder="Search Gamertag, FBR, Key..." autocomplete="off" />
+          <button type="submit">FIND</button>
+        </form>
+        <button class="btn-connect" id="connectBtn" type="button">Connect Key</button>
+        <button class="profile-pill-btn hidden" id="profilePillBtn" type="button" title="Open your connected Spartan Service Record">
+          <span id="profilePillEmblem"></span>
+          <span class="profile-pill-meta">
+            <span class="profile-pill-name" id="profilePillName">Spartan</span>
+            <span class="profile-pill-sub" id="profilePillSub">ED25519 KEY LINKED</span>
+          </span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-wrap">
+    <!-- ================================================================ -->
+    <!-- VIEW 1: COMMUNITY DIRECTORY                                      -->
+    <!-- ================================================================ -->
+    <section id="viewDirectory">
+      <div class="panel dir-hero">
+        <div>
+          <div class="hero-kicker">UNSC FLEET TELEMETRY // ED25519 PROFILE KEYS</div>
+          <h1>Play for Fun. Celebrate the Journey.</h1>
+          <p>
+            No public K/D ratios or death-shaming. Social playlists track <strong>matches completed, objective time, assists &amp; medals</strong>, custom meme servers live in their own sandbox, and your profile unlocks privately with your offline Ed25519 key.
+          </p>
+        </div>
+        <div class="hero-stats">
+          <div class="kpi-box">
+            <span class="kpi-lbl">Verified Spartans</span>
+            <span class="kpi-val tabular" id="kpiTotalSpartans">0</span>
+          </div>
+          <div class="kpi-box">
+            <span class="kpi-lbl">Combined Career Hours</span>
+            <span class="kpi-val gold tabular" id="kpiTotalHours">0h</span>
+          </div>
+          <div class="kpi-box">
+            <span class="kpi-lbl">Ranked Contenders</span>
+            <span class="kpi-val tabular" id="kpiRankedSpartans">0</span>
+          </div>
+          <div class="kpi-box">
+            <span class="kpi-lbl">Online In-Game</span>
+            <span class="kpi-val emerald tabular" id="kpiOnlineNow">0</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout-banner">
+        <div>
+          <strong>Positive-Progression Design:</strong> Public leaderboards emphasize time played, objectives, assists, and medals. Sign in with your Ed25519 profile key or 6-digit code to view your own private Firefight / Social / Ranked K/D split or reset stats anytime.
+        </div>
+        <button class="btn-ghost" id="learnPhilosophyBtn" type="button">How Privacy &amp; Keys Work</button>
+      </div>
+
+      <div class="controls-row">
+        <div class="mode-tabs" role="tablist">
+          <button class="mode-btn active" data-mode="firefight" type="button">Firefight PvE</button>
+          <button class="mode-btn" data-mode="campaign" type="button">Campaign</button>
+          <button class="mode-btn" data-mode="multiplayer" type="button">Social Playlists</button>
+          <button class="mode-btn" data-mode="custom" type="button">Custom &amp; Fun</button>
+          <button class="mode-btn" data-mode="ranked" type="button">Ranked (Opt-In)</button>
+        </div>
+
+        <div class="filter-tools">
+          <label class="select-chip">
+            <span>Map</span>
+            <select id="mapFilter">
+              <option value="all">All Maps</option>
+              <option value="ff_courtyard">Courtyard</option>
+              <option value="ff_beachhead">Beachhead</option>
+              <option value="ff_holdout">Holdout</option>
+              <option value="ff_glacier">Glacier</option>
+              <option value="ff_corvette">Corvette</option>
+              <option value="ff_outpost">Outpost</option>
+              <option value="ff_waterfront">Waterfront</option>
+              <option value="ff_unearthed">Unearthed</option>
+              <option value="bloodgulch">Blood Gulch</option>
+              <option value="sidewinder">Sidewinder</option>
+              <option value="chillout">Chill Out</option>
+              <option value="hangemhigh">Hang 'Em High</option>
+              <option value="battlecreek">Battle Creek</option>
+            </select>
+          </label>
+          <label class="select-chip">
+            <span>Sort</span>
+            <select id="sortSelect">
+              <option value="primary">Primary Mode Metric</option>
+              <option value="time">Time Played</option>
+              <option value="matches">Matches Completed</option>
+              <option value="medals">Medals Earned</option>
+              <option value="achievements">Achievements (G)</option>
+            </select>
+          </label>
+          <label class="flagged-toggle-label" title="Include unverified or flagged submissions">
+            <input type="checkbox" id="showFlaggedToggle" />
+            <span>Show Flagged</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Social MP Per-Gametype Filter Strip -->
+      <div class="gametype-strip hidden" id="gtStrip">
+        <span class="gt-label">GAMETYPE COLUMNS:</span>
+        <button class="pill active" data-gt="all" type="button">All Social</button>
+        <button class="pill" data-gt="slayer" type="button">Slayer</button>
+        <button class="pill" data-gt="ctf" type="button">CTF (Captures)</button>
+        <button class="pill" data-gt="oddball" type="button">Oddball (Hold Time)</button>
+        <button class="pill" data-gt="koth" type="button">KOTH (Hill Time)</button>
+        <button class="pill" data-gt="race" type="button">Race (Laps)</button>
+      </div>
+
+      <!-- Sandboxed Notice for Custom/Fun or Ranked -->
+      <div class="callout-banner amber hidden" id="customSandboxNote">
+        <div>
+          <strong>Community Sandbox Isolation:</strong> Infection (Zombies), Gun Game, Forge, and modified-ruleset servers appear strictly here so meme/fun games never touch standard Social playlists or Ranked.
+        </div>
+      </div>
+      <div class="callout-banner gold hidden" id="rankedOptInNote">
+        <div>
+          <strong>Peer-Attested Ranked Only:</strong> Competitive 1&ndash;100 Halo 3 skill progression is strictly opt-in and only counts verified multiplayer lobbies. Social &amp; Custom play never affects Ranked.
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h3 id="tableTitle">FIREFIGHT COMMUNITY DIRECTORY</h3>
+          <span class="panel-tag" id="tableCountTag">CLICK ANY SPARTAN FOR FULL RECORD</span>
+        </div>
+        <div class="table-wrap">
+          <table class="spartan-table">
+            <thead id="dirThead"></thead>
+            <tbody id="dirTbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Custom / Modded Recent Activity Feed -->
+      <div class="panel hidden" id="customFeedCard" style="margin-top:18px;">
+        <div class="panel-head">
+          <h3>RECENT CUSTOM, ZOMBIES &amp; FORGE SESSIONS</h3>
+          <span class="panel-tag">ZERO K/D • UNRANKED ACTIVITY LOG</span>
+        </div>
+        <div class="table-wrap">
+          <table class="spartan-table">
+            <thead>
+              <tr>
+                <th>Player</th>
+                <th>Variant &amp; Mode</th>
+                <th>Map</th>
+                <th>Rule Modifiers</th>
+                <th>Duration</th>
+                <th>Medals</th>
+              </tr>
+            </thead>
+            <tbody id="customFeedBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- VIEW 2: FULL-VIEW TABBED SERVICE RECORD                          -->
+    <!-- ================================================================ -->
+    <section id="viewRecord" class="hidden">
+      <div class="sr-top-bar">
+        <button class="btn-ghost" id="backToDirBtn" type="button">&larr; Back to Directory</button>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span class="panel-tag" id="srViewerModeTag">PUBLIC SERVICE RECORD</span>
+        </div>
+      </div>
+
+      <div class="sr-hero-card" id="srHeroCard">
+        <div class="sr-hero-id">
+          <div class="sr-badge-stack" id="srBadgeStack"></div>
+          <div class="sr-title-group">
+            <h1>
+              <span id="srName">Spartan</span>
+              <span class="key-badge" id="srKeyVerified">ED25519 KEY</span>
+            </h1>
+            <div class="sr-chips" id="srChips"></div>
+          </div>
+        </div>
+        <div class="sr-actions">
+          <button class="btn-ghost" id="srFriendBtn" type="button">+ Friend</button>
+          <button class="btn-ghost" id="srMessageBtn" type="button">Message</button>
+          <button class="btn-ghost" id="srCopyKeyBtn" type="button">Copy Key</button>
+        </div>
+      </div>
+
+      <div class="sr-kpis" id="srKpiRow"></div>
+
+      <div class="sr-subtabs" id="srSubTabs">
+        <button class="sr-tab active" data-srtab="overview" type="button">Overview</button>
+        <button class="sr-tab" data-srtab="playlists" type="button">Playlists &amp; Modes</button>
+        <button class="sr-tab" data-srtab="medals" type="button">Medals &amp; Arsenal</button>
+        <button class="sr-tab" data-srtab="pve" type="button">Campaign &amp; Firefight</button>
+        <button class="sr-tab" data-srtab="achievements" type="button">Achievements (1,000G)</button>
+        <button class="sr-tab private-tab hidden" id="srPrivacyTabBtn" data-srtab="privacy" type="button">Privacy &amp; Reset</button>
+      </div>
+
+      <div id="srTabBody"></div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- VIEW 3: CHALLENGES                                               -->
+    <!-- ================================================================ -->
+    <section id="viewChallenges" class="hidden">
+      <div class="panel" style="margin-bottom:18px;">
+        <div class="panel-head">
+          <div>
+            <h3>96-CHALLENGE ROTATION (POSITIVE PROGRESSION)</h3>
+            <div style="font-size:0.78rem;color:var(--text-dim);margin-top:2px;">
+              Rewards matches completed, objective hold time, assists, and campaign mastery — 4-period non-repeating deck.
+            </div>
+          </div>
+          <div class="chal-timers-row">
+            <span class="chal-timer-chip">Daily Reset: <strong id="dailyTimerVal">--:--:-- UTC</strong></span>
+            <span class="chal-timer-chip">Weekly Reset: <strong id="weeklyTimerVal">--d --h UTC</strong></span>
+          </div>
+        </div>
+        <div class="panel-body grid-2">
+          <div>
+            <div class="chal-col-title">ACTIVE DAILY DECK (12 SLOTS)</div>
+            <div style="display:flex;flex-direction:column;gap:10px;" id="dailyDeckList"></div>
+          </div>
+          <div>
+            <div class="chal-col-title" style="color:var(--gold);">ACTIVE WEEKLY DECK (12 SLOTS)</div>
+            <div style="display:flex;flex-direction:column;gap:10px;" id="weeklyDeckList"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h3>FULL 96-CHALLENGE POOL BROWSER</h3>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div class="medal-filter-pills" id="chalPoolCats">
+              <button class="pill active" data-chalcat="all" type="button">All (96)</button>
+              <button class="pill" data-chalcat="0" type="button">Campaign</button>
+              <button class="pill" data-chalcat="1" type="button">Firefight</button>
+              <button class="pill" data-chalcat="2" type="button">Multiplayer</button>
+            </div>
+            <input type="text" id="chalPoolSearch" class="pool-search-input" placeholder="Search challenge name or goal..." />
+          </div>
+        </div>
+        <div class="challenges-pool-grid" id="chalPoolGrid"></div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- VIEW 4: EVENTS                                                   -->
+    <!-- ================================================================ -->
+    <section id="viewEvents" class="hidden">
+      <div class="panel">
+        <div class="panel-head">
+          <h3>LIMITED-TIME SEASONAL EVENTS &amp; EXCLUSIVE NAMEPLATES</h3>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button class="btn-ghost hidden" id="openAdminEventsBtn" type="button" style="border-color:var(--gold);color:var(--gold);">
+              Admin Window Override
+            </button>
+          </div>
+        </div>
+        <div class="panel-body card-grid-4" id="eventsGrid"></div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- VIEW 5: COMMS                                                    -->
+    <!-- ================================================================ -->
+    <section id="viewComms" class="hidden">
+      <div class="grid-2">
+        <div class="panel">
+          <div class="panel-head">
+            <h3>SPARTAN FRIENDS &amp; PRESENCE</h3>
+            <span class="panel-tag" id="commsOnlineTag">0 ONLINE IN-GAME</span>
+          </div>
+          <div class="panel-body" style="display:flex;flex-direction:column;gap:14px;">
+            <form id="addFriendForm" style="display:flex;gap:8px;flex-wrap:wrap;">
+              <input type="text" id="addFriendInput" placeholder="Enter Gamertag, FBR Code, or ed25519:..." style="flex:1;min-width:190px;background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
+              <button type="submit" class="btn-ghost">+ Add Friend</button>
+            </form>
+            <div id="commsRequests" style="display:flex;flex-direction:column;gap:8px;"></div>
+            <div style="font-family:var(--font-display);font-weight:700;color:var(--cyan-bright);letter-spacing:0.06em;">FRIENDS ROSTER</div>
+            <div id="commsFriends" style="display:flex;flex-direction:column;gap:8px;"></div>
+            <div style="font-family:var(--font-display);font-weight:700;color:var(--emerald);letter-spacing:0.06em;margin-top:4px;">ACTIVE ONLINE SPARTANS</div>
+            <div id="commsOnlineList" style="display:flex;flex-direction:column;gap:8px;"></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3>GLOBAL &amp; DIRECT COMMS ([F10] IN-GAME SYNC)</h3>
+            <select id="commsChatChannel" style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:5px 10px;font-size:0.82rem;">
+              <option value="global">Global Network Channel</option>
+            </select>
+          </div>
+          <div class="panel-body" style="display:flex;flex-direction:column;gap:12px;">
+            <div class="chat-box" id="commsChatBox"></div>
+            <form id="commsChatForm" style="display:flex;gap:8px;">
+              <input type="text" id="commsChatInput" placeholder="Connect key to broadcast to in-game & web Spartans..." style="flex:1;background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
+              <button type="submit" class="btn-ghost">Broadcast</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- VIEW 6: PHILOSOPHY                                               -->
+    <!-- ================================================================ -->
+    <section id="viewPhilosophy" class="hidden">
+      <div class="panel" style="margin-bottom:18px;">
+        <div class="panel-head">
+          <h3>HALOSTATS.CC PHILOSOPHY // POSITIVE TELEMETRY &amp; KEY PRIVACY</h3>
+          <span class="panel-tag">ZERO ACCOUNTS • ED25519 • NO PUBLIC K/D</span>
+        </div>
+        <div class="panel-body card-grid-4">
+          <div class="sub-card emerald-border">
+            <div style="font-family:var(--font-display);font-weight:700;font-size:1.05rem;color:var(--emerald);margin-bottom:6px;">1. Positive Feedback Loop</div>
+            <p style="font-size:0.84rem;color:var(--text-dim);">
+              Public Social &amp; Custom views track <strong>Matches Completed</strong>, <strong>Time Played</strong>, <strong>Assists</strong>, <strong>Medals</strong>, and <strong>Vanity Unlocks</strong> — never public K/D or Losses. Sign in with your key to toggle your own private Firefight / Social / Ranked K/D split.
+            </p>
+          </div>
+          <div class="sub-card">
+            <div style="font-family:var(--font-display);font-weight:700;font-size:1.05rem;color:var(--cyan-bright);margin-bottom:6px;">2. True Per-Gametype Metrics</div>
+            <p style="font-size:0.84rem;color:var(--text-dim);">
+              Oddball tracks <strong>Skull Hold Time</strong>, CTF tracks <strong>Flag Captures &amp; Returns</strong>, KOTH tracks <strong>Hill Control Time</strong>, and Race tracks <strong>Laps</strong>. Modified / Zombies / Forge lobbies are quarantined in <em>Custom &amp; Fun</em>.
+            </p>
+          </div>
+          <div class="sub-card gold-border">
+            <div style="font-family:var(--font-display);font-weight:700;font-size:1.05rem;color:var(--gold);margin-bottom:6px;">3. Ed25519 Profile Keys (No Accounts)</div>
+            <p style="font-size:0.84rem;color:var(--text-dim);">
+              Each offline Halo CE profile deterministically derives an <strong>Ed25519 keypair</strong> locally. Your public key (<code>ed25519:...</code>) authenticates web stats, social comms, and dedicated servers with zero emails or passwords.
+            </p>
+          </div>
+          <div class="sub-card amber-border">
+            <div style="font-family:var(--font-display);font-weight:700;font-size:1.05rem;color:var(--amber);margin-bottom:6px;">4. One-Click Reset &amp; Opt-Out</div>
+            <p style="font-size:0.84rem;color:var(--text-dim);">
+              Reset Social MP, Ranked, Firefight, or your full career anytime using a monotonic signed <code>reset_epoch</code>, switch visibility to <em>Unlisted</em> or <em>Private</em>, or toggle <em>Web Telemetry Sync</em> off inside FaberCE.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div><strong>HALOSTATS.CC</strong> — Positive-progression telemetry for FaberCE v2.22.0 (Ed25519 Profile Keys &bull; Zero Accounts).</div>
+      <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;">
+        <span>In-Game Menu: <strong>Service Record &rarr; Copy Key / Pair Code / Reset Stats</strong></span>
+        <a href="https://github.com/SutlabSol/OpenCE-Faber/releases/latest" target="_blank" rel="noopener" style="color:var(--cyan-bright);text-decoration:none;font-weight:600;">Download FaberCE v2.22.0 &rarr;</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- MODAL: Zero-Account Profile Key Connection & Session Management -->
+  <div class="modal-backdrop hidden" id="pairModal">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="pairModalTitle">
+      <div class="modal-top">
+        <h3 id="pairModalTitle">Connect Offline Profile Key</h3>
+        <button class="modal-x" id="closePairBtn" type="button">&times;</button>
+      </div>
+      <div class="modal-content">
+        <div id="authUnauthPanel">
+          <div class="sr-subtabs" style="margin-bottom:12px;padding-bottom:8px;">
+            <button class="sr-tab active auth-tab-btn" data-authtab="pair" type="button">6-Digit Game Code</button>
+            <button class="sr-tab auth-tab-btn" data-authtab="ed25519" type="button">Ed25519 Key Challenge</button>
+            <button class="sr-tab auth-tab-btn" data-authtab="legacy" type="button">Legacy Sign-In</button>
+          </div>
+
+          <div id="authTabPair">
+            <p style="font-size:0.84rem;color:var(--text-dim);margin-bottom:12px;">
+              Open <strong>FaberCE &rarr; Service Record &rarr; Link to Web (halostats.cc)</strong> to generate a 6-digit one-time pairing code for your offline profile. Zero email or password required.
+            </p>
+            <form id="pairForm" style="display:flex;flex-direction:column;gap:12px;">
+              <label class="field">
+                <span>6-Digit Code from FaberCE</span>
+                <input type="text" id="pairCodeInput" class="code-6" maxlength="6" placeholder="482910" autocomplete="off" />
+              </label>
+              <button type="submit" class="btn-connect" style="justify-content:center;">Pair Offline Profile &amp; Sign In</button>
+            </form>
+            <div id="pairStatusBox" style="font-size:0.8rem;color:var(--text-dim);margin-top:8px;"></div>
+          </div>
+
+          <div id="authTabEd25519" class="hidden">
+            <p style="font-size:0.83rem;color:var(--text-dim);margin-bottom:10px;">
+              Authenticate directly with your public key (<code>ed25519:&lt;64-hex&gt;</code>) copied from the in-game Service Record.
+            </p>
+            <form id="edChallengeForm" style="display:flex;flex-direction:column;gap:10px;">
+              <label class="field">
+                <span>Ed25519 Public Key</span>
+                <input type="text" id="edPubKeyInput" placeholder="ed25519:..." autocomplete="off" />
+              </label>
+              <button type="submit" class="btn-ghost">Request Nonce Challenge</button>
+            </form>
+            <form id="edSignForm" class="hidden" style="display:flex;flex-direction:column;gap:10px;margin-top:12px;">
+              <label class="field">
+                <span>Server Nonce Challenge</span>
+                <input type="text" id="edNonceBox" readonly />
+              </label>
+              <label class="field">
+                <span>Ed25519 Hex Signature (128 hex chars)</span>
+                <input type="text" id="edSigInput" placeholder="Paste signature generated for nonce..." autocomplete="off" />
+              </label>
+              <button type="submit" class="btn-connect" style="justify-content:center;">Verify Signature &amp; Unlock Session</button>
+            </form>
+            <div id="edAuthStatus" style="font-size:0.8rem;color:var(--text-dim);margin-top:8px;"></div>
+          </div>
+
+          <div id="authTabLegacy" class="hidden">
+            <form id="legacyLoginForm" style="display:flex;flex-direction:column;gap:10px;">
+              <label class="field">
+                <span>Username</span>
+                <input type="text" id="legacyUserInput" placeholder="Spartan handle" autocomplete="username" />
+              </label>
+              <label class="field">
+                <span>Password</span>
+                <input type="password" id="legacyPassInput" placeholder="Password (min 8 chars)" autocomplete="current-password" />
+              </label>
+              <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;">
+                <button type="submit" class="btn-connect" id="legacySubmitBtn">Sign In</button>
+                <button type="button" class="btn-ghost" id="legacyModeSwitch">Need an account? Register</button>
+              </div>
+              <div id="legacyAuthStatus" style="font-size:0.8rem;color:var(--text-dim);"></div>
+            </form>
+          </div>
+        </div>
+
+        <div id="connectedAccountPanel" class="hidden">
+          <div class="sub-card emerald-border" style="margin-bottom:12px;">
+            <div style="font-weight:700;font-size:1rem;color:#fff;" id="connectedAccountName">Spartan</div>
+            <div style="font-family:var(--font-mono);font-size:0.74rem;color:var(--emerald);word-break:break-all;margin-top:4px;" id="connectedAccountKey">ED25519 SESSION ACTIVE</div>
+          </div>
+          <div style="font-family:var(--font-display);font-weight:700;color:var(--cyan-bright);font-size:0.9rem;margin-bottom:6px;">LINKED OFFLINE PROFILES</div>
+          <div id="connectedDevicesList" style="display:flex;flex-direction:column;gap:8px;max-height:180px;overflow-y:auto;margin-bottom:12px;"></div>
+          <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn-ghost" id="openMyPrivacyBtn">Privacy &amp; Reset Controls</button>
+            <button type="button" class="btn-danger" id="signOutBtn">Sign Out</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Admin Event Override (Visible ONLY to Admin key) -->
+  <div class="modal-backdrop hidden" id="adminModal">
+    <div class="modal-box" role="dialog" aria-modal="true">
+      <div class="modal-top">
+        <h3>Admin Event Window Override</h3>
+        <button class="modal-x" id="closeAdminBtn" type="button">&times;</button>
+      </div>
+      <form class="modal-content" id="adminEventForm">
+        <p style="font-size:0.82rem;color:var(--text-dim);">
+          Authorized only for Administrator credentials. Pushes live event state overrides to <code>/api/events</code>.
+        </p>
+        <label class="field">
+          <span>Event</span>
+          <select id="adminEventId">
+            <option value="winter_contingency">Winter Contingency</option>
+            <option value="double_xp_weekend">Double XP Weekend</option>
+            <option value="midnight_swarm">Midnight Flood Swarm</option>
+            <option value="mythic_ranked_surge">Mythic Ranked Surge</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Override Mode</span>
+          <select id="adminEventOverride">
+            <option value="force_active">force_active (Live Now)</option>
+            <option value="auto">auto (UTC Schedule)</option>
+            <option value="force_inactive">force_inactive</option>
+          </select>
+        </label>
+        <label class="field"><span>Custom Title (Optional)</span><input type="text" id="adminEventTitle" placeholder="Leave blank for default" /></label>
+        <label class="field"><span>Custom Description (Optional)</span><input type="text" id="adminEventDesc" placeholder="Leave blank for default" /></label>
+        <label class="field"><span>Admin Override Secret</span><input type="password" id="adminSecretInput" placeholder="Admin override token" /></label>
+        <button type="submit" class="btn-connect" style="justify-content:center;">Save Event Override</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toastEl"></div>
+
+  <script src="app.js?v=2.22.0"></script>
+</body>
+</html>

@@ -1,0 +1,345 @@
+#!/usr/bin/env python3
+"""Packages Windows OpenForge release archives (side-by-side OpenCE add-on and standalone) with strict manifest verification."""
+
+import argparse
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BUILD_WIN = ROOT / "build/windows"
+VERSION_H = ROOT / "port/openforge/include/openforge_version.h"
+
+FORBIDDEN_VANILLA_ROOT_FILES = {
+    "halo.exe",
+    "SDL3.dll",
+    "brokers.txt",
+    "masters.txt",
+    "config.toml",
+    "README.md",
+    "LICENSE",
+    "AUTHORS.md",
+    "credits.md",
+    "openforge_markers.bin",
+    "openforge.toml",
+    "talking-timer.bin",
+    "talking-timer-voice-LICENSE.txt",
+}
+
+FORBIDDEN_STANDALONE_ENTRIES = {
+    "halo.exe",
+    "config.toml",
+    "openforge.toml",
+    "OpenForge/openforge.toml",
+}
+
+FORBIDDEN_USER_PREFIXES = (
+    "maps/",
+    "custom_maps/",
+    "mcc_maps/",
+    "OpenForge/projects/",
+    "OpenForge/cache/",
+    "OpenForge/backups/",
+    "OpenForge/exports/",
+    "OpenForge/logs/",
+    "OpenForge/maps/",
+    "OpenForge/audio_imports/",
+    "OpenForge/templates/",
+)
+
+
+def read_version() -> str:
+    for line in VERSION_H.read_text(encoding="utf-8").splitlines():
+        if "#define OPENFORGE_VERSION_STRING" in line:
+            return line.split('"')[1]
+    return "1.12.0"
+
+
+def _resolve_core_inputs() -> tuple[Path, Path]:
+    exe_path = BUILD_WIN / "OpenForge.exe"
+    if not exe_path.is_file():
+        raise FileNotFoundError(f"Missing required release binary: {exe_path}")
+
+    markers = BUILD_WIN / "OpenForge/openforge_markers.bin"
+    if not markers.is_file():
+        markers = ROOT / "port/openforge/assets/openforge_markers.bin"
+    if not markers.is_file():
+        raise FileNotFoundError(f"Missing required markers binary: {markers}")
+    return exe_path, markers
+
+
+def _build_changelog_text() -> str:
+    return (
+        "New in v1.12.0:\n"
+        "- Synced Engine Base to OpenCE main (cda675c8): Modern Shadows with adjustable sun shadow detail range and firing/outline fixes, Custom Edition HD HUD artwork & corrected ammo counter spacing, independent reticle scaling, DualSense adaptive triggers & lightbar, Talking Timer voice cues (talking-timer.bin), compressed map-sharing transfers, and 4K redrawn main menu Halo logo\n"
+        "- OpenForge Engine Parity: migrated hashing & compression to upstream unified SHA-256 and prefixed zlib 1.3.2, kept OpenForge's main menu & PC-menu lock aligned with upstream's menu switcher, and updated live texture invalidation for upstream's texture lookup cache\n\n"
+        "New in v1.11.1:\n"
+        "- Synced Engine Base to OpenCE main (f31a6545): integrated latest upstream updates cleanly\n"
+        "- Hardened CE & MCC Map Export, Tag GC & Loose 'blam' Pipeline: fixed atomic Xbox virtual path saves, MCC sound/bitmap/BSP rebasing, external resource-map guards, Tag GC syntax/closure/extent tracking, and pack extract/replace safety\n"
+        "- Fixed 3D Forge, Variants, Networking & Test Mode Workflows: fixed Co-Op grab lease routing (!FG:) and hex auth guards (!FA:/!FJ:), MCC .ofproj persistence & 26-char name clamping, Edit Maps discovery for zero-FLG1 CE and MCC maps, Variant Tuner trait indexing, Bake Light HUD hold/cancel, Tool Undo/Redo, and Prefab/Timeline polish\n"
+        "- Fixed Studio Modules & Lightmap Baking: fixed Audio float/extensible WAV & resample bounds, HS Compiler argument/stub/safety checks, Mission/Env/Profile persistence & preflight bugs, and MCC external BSP lightmap rebake/normals\n\n"
+        "New in v1.11.0:\n"
+        "- Vanilla OpenCE Compatibility Overhaul for CE v609 Bakes: fixed tag name relocation, palette strides (ai_actor_palette 16B), zero-initialized tag references, Xbox/CE donor shader types, lightmap bitmap header offsets, unswizzled bitmap flags, netgame flags, and HaloScript node compilation/Remix/named_objects/Pack-a-Punch/loose 'blam' ('mode'->'mod2', shader types, vertex/node clamping) so baked CE maps pass vanilla OpenCE loading and strict schema validation without warnings\n"
+        "- Tag GC Vanilla Safety: added tagc/devc schemas, object_names index compaction on object removal, hs_syntax_data dependency scanning & handle remapping, matg critical UI/player root protection, and Tier 3 internal bitmap/sound pool rebasing\n"
+        "- Native MCC v13 Baking & Package Export: parameterized the baker for MCC's native header tag_base_addr and 64 MiB window, producing self-contained zero-FLG1 mcc_maps/<name>/<name>.map packages with companion non-_shared resource maps that vanilla OpenCE loads and map-shares natively\n"
+        "- Hardened Validation Gate & [F10] Preflight Audit: fixed CE validator resource-map indexing and salted BSP handle checks, added openforge_validate_mcc_map_buffer and --openforge-mcc-bake-test, and updated Preflight for native MCC v13 containers, 4 MiB audio caps, and vanilla map-share safety\n\n"
+        "New in v1.10.1:\n"
+        "- Fixed Loose 'blam' Media Splicing, Geometry Strips & Cycle Safety: fixed gbxmodel strip headers, 32-byte compressed vertex unpacking with node clamping, little-endian PCM sound baking, CE shader types, mode/mod2 lookup fallback, splice OOM handling, and 32-level recursion guards\n"
+        "- Fixed Tag GC Closure, Wildcard Protection & Report Export ([F9]): protected roots stay pinned through batch deletes, slash/glob wildcards work consistently, CSV export escapes quotes cleanly with zero 24-item truncation, and [K] refreshes pending deletes\n"
+        "- Polished 3D Gizmo Picking, Snaps, Hotkeys & Panel Layout: added behind-camera/origin deadzone guards, separate hover/lock colors, unified [Shift+R] rotation snapping, fixed [R]/[G]/[V] chord conflicts and local align masking, and eliminated dead single-tab chrome\n"
+        "- Hardened Co-Op Grab Leases, NACK Rollbacks & Live Badges ([F11]): fixed Host/Client owner collisions, enforced locks and leases across property/transform/delete packets with !FNACK resync and client rollback, added disconnect/exit/20s TTL cleanup, and added [HELD #N] / [HOST] HUD badges (protocol 0x4F460005)\n"
+        "- Fixed Pack-a-Punch Weapon Matrix, Energy/Explosive Upgrades & Zombies Scripts: energy weapons reduce heat per round, multi-trigger and explosive rocket effect damage scale cleanly without breaking shader permutations, Zombies stops emitting duplicate scripts, .ofproj persists PAP_CLEAR cleanly, and [F11] Tab 4 scrolls all 16 slots\n\n"
+        "New in v1.10.0:\n"
+        "- Full-Tree Loose 'blam' Baking & Stock Deduplication: importing multi-tag loose 'blam' hierarchies now pre-allocates & splices loose sound/bitmap media chunks, expands compressed 32-byte gbxmodel vertices with trailing pointer fixup, guards cycles up to 32 levels deep, and reuses existing stock tags instead of duplicating them\n"
+        "- Tag GC Budget Visualizer, Protected Allowlist & Export ([F9]): protect tags or wildcards (`[K]`, persisted in `.ofproj`), view live stacked cache/BSP/reclaimable budget bars, and export dry-run GC dependency & reclaim reports to JSON and CSV (`[X]`)\n"
+        "- Interactive 3D Gizmo Ray Picking, Rotation Snaps & Alignment Guides: hover and click RGB gizmo axes directly in the viewport to lock axes, toggle `[Shift+R]` rotation snap presets (`OFF / 15 / 45 / 90`), and snap against live neighbor alignment guide rails\n"
+        "- Co-Op Grab-Lease Arbitration & Deterministic Stress Harness ([F11]): active grab ownership leases (`!FG:`) and host conflict rejections (`!FNACK:`) prevent concurrent peer edits on locked or held objects cleanly (protocol `0x4F460004`)\n"
+        "- Per-Map Pack-a-Punch Weapon Upgrade Matrix ([F11] -> PAP MATRIX): customize up to 16 weapon upgrade recipes per map with non-destructive cloned weapon/projectile/damage-effect baking and compiled multi-branch HaloScript station triggers\n\n"
+        "New in v1.9.0:\n"
+        "- Safe Tag Deletion, GC Inspector & Orphan Sweeper ([F9]): deleting any weapon, vehicle, or prop deletes only its exclusive tags while keeping shared models, bitmaps, sounds, and effects safe; press [TAB] to preview shared vs. exclusive dependencies before pruning, [P] to purge unreferenced orphan tags, and [F] to safely swap starting weapons to the Pistol fallback\n"
+        "- .ocetags & Loose HEK 'blam' Tag Auto-Import: drop extracted .ocetags folders or HEK tags\\ directories under OpenForge\\tags\\ to browse ([F9] View 4) and inject them live into Forge or bake directly into CE v609 maps; offline pack compiler adds 'openforge_pack.py compile-tags'\n"
+        "- Precision Transform, Undo & Outliner: 3D RGB Axis Gizmo ([1-3] X/Y/Z axis lock, [V] World/Local, [Shift+G] Grid Snap 0.1–1.0U), 64-step grouped Undo/Redo including Undo-Delete ([Ctrl+Z]/[Ctrl+Y]), Multi-Select group move/duplicate + cyan AABB ([T]), Prefab Ghost wireframe preview, Camera Bookmarks ([Ctrl+1..9]/[1..9]), Scene Outliner ([O]) with object Locking, and rolling 5-minute Autosave with crash recovery\n"
+        "- Sandbox Variant Tuner & 3D Bake Lights: tune weapon fire rate, magazine/ammo size, spread, zoom, projectiles, vehicle speed/accel/seats, physics gravity, biped speed/jump, and light radius/tint in-game ([Alt+V]), and grab/move/aim 3D spotlight cones & point light rings directly in the viewport\n"
+        "- Co-Op Forge Permissions, Sync Parity & Mission Wiring ([F11]): host-enforceable per-machine permissions (Full, Build+Move, View-Only), host-only delete/bake guard, live lock (!FL:) & sun/fog (!FEV:) network sync (protocol 0x4F460003), 1-click Switch->Door and Trigger->Squad wiring, and Pack-a-Punch Zombies stations\n\n"
+        "New in v1.8.1:\n"
+        "- Fixed 3D Forge holstered-weapon pickup assertions, hover preview leaks into main menu / [F6] Test Mode, and camera pitch domain edge cases\n"
+        "- Fixed CE v609 baking tag-group mismatches ('mode' -> 'mod2'), baked HUD bitmap/meter normalization, schema fixed-array handling, and atomic scenario file saves\n"
+        "- Fixed Lightmap Studio UV dilation & BSP vertex strides, Environment Studio camera/sky/reverb bounds, and Mission Studio script compilation & UI bounds checks\n"
+        "- Hardened Co-Op Forge networking against spoofed monitor packets, out-of-range/NaN coordinates, unapproved remote session activation, and flood spam (bumped protocol version to 0x4F460002)\n"
+        "- Hardened Asset Pack (.ofpack) path validation, bounds checks, campaign packager header reads, and compiler GUI safety\n\n"
+        "New in v1.8.0:\n"
+        "- Synced Engine Base to OpenCE main (c6855d9c, build-435): integrated upstream MCC unlightmapped BSP lights & owned-surface rendering (#820), tag_validate CE group-inference UB fix (#817), structure BSP switch rollback & cluster/flare reset fixes (#722/#782), CE player_effect_set_max_vibrate & script suffix preservation (#743), stale static geometry cleanup on map load (#564), audio channel pool & >32-permutation overhaul (#707), IPv6 internet play (#789), public host text chat (#786/#827), Windows fullscreen menu cursor fix (#800), and Custom Edition pause/Choose Team UI support (#681/#825)\n"
+        "- Protocol & Audio Parity Alignment: updated openforge_net_override to enforce HALO_PORT_NETWORK_VERSION_PLAYS isolation (keeping Co-Op Forge isolated while matching OpenCE versions 43-44 in [F6] Test Mode) and aligned stb_vorbis with upstream's single shared compilation unit (#806)\n\n"
+        "New in v1.7.5:\n"
+        "- Weapon Spawn Marker Redesign (Forge Mode): replaced the arrow-topped weapon spawn marker with a compact, low-profile translucent green circular disc at half the height and 80% of the previous diameter\n\n"
+        "New in v1.7.4:\n"
+        "- Fixed Live Forge Model Visibility for MCC & Custom Assets: MCC/CE runtime donors now register as Xbox 'mode' instead of 'mod2', repack 132-byte parts into 104-byte Xbox geometry parts with sanitized unit tangent bases, and build dynamic 22-node hardware part palettes\n"
+        "- Fixed MCC Rigging & Animations in Forge & [F6] Test Mode: fixed '0x6B'/'0x6C' local node counts/indices and preserved local-node palettes for multi-node rigs (e.g. Wraith mortar, Phantom) while clearing the world-relative animation bit on imported 'antr' tags\n"
+        "- Fixed Corrupted MCC Bitmaps & Crosshairs/HUD Scaling: added shared BC7->A8R8G8B8, NPOT linear, DXT1 sub-4x4 mip trimming, and Morton swizzle packing across runtime & CE baking; fixed '+0x24u' wphi/grhi/unhi tag refs, crosshair/scope 960p->480p scaling, meter alpha/fading, 'hud#' digit widths, and channel-isolated HUD bitmap specialization\n"
+        "- Cross-Group Companion Asset Auto-Pull: importing or pulling multi-part vehicles/assets (e.g. Phantom -> cannons, gun/troop doors, gravlift, AI gunner actors/bipeds) now automatically discovers and pulls related companion tags across all tag groups in Map Inspector, Tag Library, and openforge_pack.py\n\n"
+        "New in v1.7.3:\n"
+        "- Removed Map Optimizer & Shrinker Studio: dropped the Main Menu MAP OPTIMIZER entry, Lean Bake/resource-linker options from SAVE MAP.., DXT/mip & Ogg Vorbis re-encoding pipelines, NTFS LZX shrinker tab, and bundled libogg/libvorbis/stb_dxt dependencies\n"
+        "- Streamlined SAVE MAP.. & Direct Vanilla-Compatible Baking: SAVE MAP.. is restored to a clean name-and-bake dialog outputting full self-contained CE v609 / MCC v13 scenario maps\n\n"
+        "New in v1.7.2:\n"
+        "- Fixed Campaign Point Inspect: keyboard [X] (in addition to [V]/rebound Object Options key) and controller {X} now cleanly open Mission Studio directly on the hovered/grabbed campaign/mission point (triggers, cutscene flags/cameras, zombies stations, stock map items) without Spawn Palette collision, with dynamic keybind labels on HUD prompts\n"
+        "- Instant Single-Player BSP Switching: added [PgUp]/[PgDn] quick BSP section cycling hotkeys in Forge Monitor mode (alongside [F8] -> FLOW/STOCK and Hold [F2] -> LEVEL SECTION) plus a '[PgUp/PgDn]' hint on the Campaign Sandbox banner for multi-BSP levels\n"
+        "- Fixed Forge -> [F6] Test Mode Item Persistence (SP & MP): fixed multi-BSP campaign checksum mismatches and disabled unintended default BSP slimming; prevented Test Mode from re-enabling Forge mode via the endless Slayer variant; routed Solo/Campaign weapons & equipment into scenario weapon/equipment blocks instead of MP-only netgame_equipment; stopped [F1] origin resets and proximity matching from corrupting stock MP scenery; and added full editor snapshot/restore across [F6] round-trips\n\n"
+        "New in v1.7.1:\n"
+        "- Fixed Main Menu Studio Overlay Centering & ASSET PACKS Visibility: un-centered halo_screen_ui_offset around Studio backdrops/modals and restored main-menu render_ui_widgets for Asset Packs & Tag Browser\n\n"
+        "New in v1.6.0:\n"
+        "- Community Script & Game-Mode Profile Hub (.ofprofile): browse, install & share declarative game-mode templates (Gun Game Classic, ODST Drop Firefight) from OpenCE-Forge/OpenForge-Script-Hub via Main Menu -> SCRIPT PROFILES or [Alt+P] in-game\n"
+        "- Active Halo Profile Auto-Authoring & Local Safety Preflight: automatic author attribution from the currently active Halo player profile, SHA-256 + Ed25519 catalog verification, OpenCE allowlist/budget dry-bake preflight, 1-click .ofprofile export & GitHub PR upload link\n"
+        "- Dynamic Mission Studio [MOD] Custom Profile Support: per-map typed parameter controls, 1-click Starter Kit spawner, expanded 'hmt ' HUD strings & .ofproj persistence\n"
+        "- General Bug & Improvement Sweep: full multi-player co-op Kill Volume sweeps, multi-location SQ_START & ENC_FP .ofproj roundtrips, automatic power-off on Juggernog after purchase, focus-safe Vault keyboard polling, and strict HS AST allowlist/node-cap checks\n\n"
+        "New in v1.5.1:\n"
+        "- Zombies Survival & Firefight Audit Fixes: auto-enable Juggernog power when no Power Switch is placed on the map, fix atomic mid-wave kill tracking across Wave 3+/6+ reinforcements in of_zombies_waves, and spawn spatially separated hostile Covenant squads (ff_squad_alpha + ff_squad_bravo) in Firefight template\n"
+        "- Live Engine & Roundtrip Audit Coverage: added Firefight live wave boot verification, Warthog-GC/Space-Sky swapped map live boot check, stock sound extraction check, and .ofproj roundtrip verification\n\n"
+        "New in v1.5.0:\n"
+        "- 100% Default Vanilla OpenCE Compatible Zombies Survival & Firefight: per-kill mid-wave point tracking, numbered Wave 01-20 & Firefight banners + live points HUD tiers in vanilla 'hmt ', Boss Horde waves every N waves, Zone 2/3 gating, Archetype selector (Flood Combat / Flood Swarm / Covenant Horde), multi-encounter barricade teardown, Co-Op safe Juggernog vitality buff, active AI player hunting (ai_magically_see_players), and preserved multiplayer map visibility\n"
+        "- [F8] Mission Studio UI & Stock Sound Browser Upgrades: live synced Wall Buy weapon / Buy Door zone / Mystery Box / Power Switch / Juggernog selectors in [MOD], Wave Bonus & Archetype rows, row-2 QUICK BUILD: VOL+AI in [TRG], leaf-prioritized stock sound paths (...parent\\leaf), 1024-entry sound index, always-preview highlighted stock audio in [SND], and external CE sounds.map fallback extraction\n"
+        "- Lightmap Studio Speed & Visual Tools: early-out UV coverage & dilation optimizations, non-blocking per-frame Lightmap Rebake Progress Bar, instant [Alt+L] Before/After Lightmap preview toggle, synchronized sky sun lens-flare marker & direction rotation in live runtime & vanilla CE bake, distance-culled 3D floating world labels for Trigger Volumes / AI Spawns / Zombie Stations, startup crash-log toast, and live engine OPENFORGE_RUNTIME_VERIFY boot tests\n\n"
+        "New in v1.4.0:\n"
+        "- Self-Generated Debug Logs & Crash Telemetry (OpenForge/logs/openforge_debug.log + crash_YYYYMMDD_HHMMSS.{txt,dmp}) and live [Ctrl+F8] Debug Telemetry pill\n"
+        "- [F7] -> LMAP Lightmap Studio Overhaul: mip_count+1 DXT3/DXT5/A1R5G5B5/A4R4G4B4 encoding, soft multi-ray sun PCF shadows, hemisphere Sky-Visibility AO, interior lamp preservation, bilateral denoise + UV dilation, reversible radiosity normals, and 100% deterministic Environment Reset\n"
+        "- [F8] Mission Studio Modes (STANDARD MP | CAMPAIGN | FIREFIGHT | ZOMBIES SURVIVAL) with 1-click Zombie Starter Arena Kit (barricades, buyable doors, wall-buys, Mystery Box, Power Switch, Juggernog, escalating Flood waves & 'hmt ' HUD prompts)\n"
+        "- Stock In-Game Sound Line & Music Browser ([F8] -> SND) with category filter, Xbox ADPCM/PCM/OGG decode & SDL3 audition, plus floor-snapped Trigger+AI Quick Build, unified target pickers, and 3D beam-grabbable AI Spawn/Fire markers\n\n"
+        "New in v1.3.0:\n"
+        "- Safe Tag Deletion, Replacement/Swapping & Full 3-Tier GC (raw bitm/snd!, 4B tag compaction + 6-site pointer rebasing, and mod2 vertex/index pool repack) for CE v609 & MCC v13 with TagID-preserving 68B 'wind' tombstones\n"
+        "- [F9] Tag Manager upgraded with LIVE MAP TAGS view, CE/MCC Tag Budget meter, 3D preview + SAFE DELETE / GC IMPACT breakdown, [DEL] queue delete, and [R] swap picker\n"
+        "- [F7] World & Environment Studio overhauled into a clean 7-tab OF_PANEL_LEFT_INSPECTOR (SKY | FOG | SUN | LMAP | SND | WTHR | MATS)\n"
+        "- Live Sun Azimuth/Elevation + 3D Sun Gizmo + Synchronized Terrain Lightmap & Dynamic Object Shadows, Cloud Drift/Density, Live Rain+Wind Hot-Reload, BSP 'senv' Material Swaps, Frost Overlay, and 1-click WINTER BLIZZARD preset\n\n"
+        "New in v1.2.0:\n"
+        "- Deep Stock Campaign Mission Inspector & In-Place Overhaul Editor (triggers, AI encounters/squads/spawns/firing positions, recorded dropship paths, cutscene cameras, and HaloScript AST links/muting)\n"
+        "- 3D Forge overlay layer presets ([J]), cross-reference links ([L]), quick-inspect hovered item ([X]), and index-safe mute/unmute ([DEL])\n"
+        "- Fixed Campaign Forge Pause Menu item overflow and Map Settings [F10] header overlap\n\n"
+        "New in v1.1.4:\n"
+        "- Completely removed the UI.Map Scene Builder editor from menus, Forge hotkeys, Map Settings, renderer hooks, and assets\n\n"
+        "New in v1.1.3:\n"
+        "- Removed 800ms Forge Mode hold-to-delete timer: pressing Delete/Backspace deletes immediately\n\n"
+        "New in v1.1.2:\n"
+        "- Full multi-region/multi-shader 3D Tag Preview (Warthog hull/tires/turret) + 3D Light/Effect/Sound/Sky visualizers\n"
+        "- Multiplayer-first Stock Xbox Tag Cache (bloodgulch & MP maps prioritized, never overwritten by SP maps)\n"
+        "- Mission Trigger Zones & markers are now grabbable, movable, resizable ([SHIFT/CTRL+SCROLL]), rotatable & deletable in Forge\n"
+        "- Fixed [F8] Campaign/Mission Studio tab switching ([Q]/[E]/[TAB])\n\n"
+        "Quick Keys:\n"
+        "- [F9] Cross-Map Tag Browser (Xbox cache / [M] Installed Maps / [SPACE] pick)\n"
+        "- [F8] Mission Studio  |  [Ctrl+F8] Debug HUD  |  [Alt+B] Cutscene Timeline\n"
+        "- [F6] Vanilla Test Mode Toggle  |  [Ctrl+F6] Start from Selected Channel\n"
+    )
+
+
+def _write_openforge_runtime_tree(zf: zipfile.ZipFile, markers: Path, ver: str, readme_header: str) -> None:
+    zf.write(markers, "OpenForge/openforge_markers.bin")
+
+    # Package ONLY OpenForge's own UI/markers/runtime assets under OpenForge/
+    of_assets = ROOT / "port/openforge/assets"
+    for f in sorted(of_assets.rglob("*")):
+        if not f.is_file():
+            continue
+        rel = f.relative_to(of_assets).as_posix()
+        if rel == "openforge_markers.bin":
+            continue
+        if rel.startswith(("projects/", "cache/", "backups/", "exports/", "logs/", "maps/", "audio_imports/", "templates/")):
+            continue
+        zf.write(f, f"OpenForge/{rel}")
+
+    # Bundle standalone Asset Pack & Script Hub tools under OpenForge/tools/
+    for tool_name in ("openforge_pack.py", "openforge_pack_gui.py", "openforge_hub_catalog.py"):
+        tpath = ROOT / "tools" / tool_name
+        if not tpath.is_file():
+            raise FileNotFoundError(f"Missing required compiler tool: {tpath}")
+        zf.write(tpath, f"OpenForge/tools/{tool_name}")
+
+    bat_text = (
+        "@echo off\r\n"
+        "py -3 \"%~dp0openforge_pack_gui.py\"\r\n"
+        "if errorlevel 1 (\r\n"
+        "  python \"%~dp0openforge_pack_gui.py\"\r\n"
+        ")\r\n"
+    )
+    zf.writestr("OpenForge/tools/Launch_Asset_Pack_Compiler.bat", bat_text)
+
+    credits_text = (
+        f"# OpenForge v{ver} Credits\n"
+        "Built atop OpenCE (AGPL-3.0-or-later). See LICENSE and AUTHORS.md (or your OpenCE folder).\n\n"
+        "Third-Party Libraries Used:\n"
+        "- stb_vorbis (Public Domain / MIT) — Sean Barrett & contributors (port/third_party/stb_vorbis/stb_vorbis.c)\n"
+        "- bcdec (Public Domain / Unlicense / MIT) — BC1..BC7 block decoder (port/third_party/bcdec/bcdec.h)\n"
+    )
+    zf.writestr("OpenForge/credits.md", credits_text)
+    zf.writestr("OpenForge/README_OpenForge.md", readme_header + _build_changelog_text())
+
+
+def _verify_openforge_runtime_tree(names: set[str]) -> None:
+    assert "OpenForge.exe" in names, "Archive missing OpenForge.exe"
+    assert "OpenForge/openforge_markers.bin" in names, "Archive missing OpenForge/openforge_markers.bin"
+    assert "OpenForge/credits.md" in names, "Archive missing OpenForge/credits.md"
+    assert "OpenForge/README_OpenForge.md" in names, "Archive missing OpenForge/README_OpenForge.md"
+    assert "OpenForge/ui/openforge_ui.xml" in names, "Archive missing OpenForge/ui/openforge_ui.xml"
+    assert "OpenForge/tools/openforge_pack.py" in names, "Archive missing OpenForge/tools/openforge_pack.py"
+    assert "OpenForge/tools/openforge_pack_gui.py" in names, "Archive missing OpenForge/tools/openforge_pack_gui.py"
+    assert "OpenForge/tools/openforge_hub_catalog.py" in names, "Archive missing OpenForge/tools/openforge_hub_catalog.py"
+    assert "OpenForge/tools/Launch_Asset_Pack_Compiler.bat" in names, "Archive missing launcher .bat"
+    assert "OpenForge/profiles/profiles_catalog.json" in names, "Archive missing OpenForge/profiles/profiles_catalog.json"
+    assert "OpenForge/profiles/profiles_catalog.json.sig" in names, "Archive missing OpenForge/profiles/profiles_catalog.json.sig"
+    assert "OpenForge/profiles/gun_game_classic.ofprofile" in names, "Archive missing gun_game_classic.ofprofile"
+    assert "OpenForge/profiles/odst_drop_firefight.ofprofile" in names, "Archive missing odst_drop_firefight.ofprofile"
+    assert any(n.startswith("OpenForge/cached_tags/markers/") for n in names), "Missing marker .ftag files"
+
+
+def build_release_zip(out_zip: Path) -> None:
+    exe_path, markers = _resolve_core_inputs()
+    ver = read_version()
+    readme_header = (
+        f"# OpenForge v{ver} — Side-by-Side Drop-In Add-On\n\n"
+        "Extract the contents of this archive directly into your existing OpenCE folder\n"
+        "(alongside halo.exe, SDL3.dll, brokers.txt, masters.txt, and config.toml).\n\n"
+        "Zero existing OpenCE files are overwritten.\n"
+        "All OpenForge configs, asset packs, tag caches, and UI assets live inside OpenForge/.\n\n"
+    )
+    out_zip.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.write(exe_path, "OpenForge.exe")
+        _write_openforge_runtime_tree(zf, markers, ver, readme_header)
+
+    with zipfile.ZipFile(out_zip, "r") as zf:
+        names = set(zf.namelist())
+        _verify_openforge_runtime_tree(names)
+        forbidden_present = sorted(names & FORBIDDEN_VANILLA_ROOT_FILES)
+        assert not forbidden_present, f"Archive must NOT bundle vanilla root files: {forbidden_present}"
+        non_scoped = sorted(n for n in names if n != "OpenForge.exe" and not n.startswith("OpenForge/"))
+        assert not non_scoped, f"Archive contains files outside OpenForge/: {non_scoped}"
+        bad = zf.testzip()
+        if bad is not None:
+            raise RuntimeError(f"ZIP CRC error on {bad}")
+        print(f"Verified side-by-side OpenForge add-on archive ({len(names)} files): {out_zip}")
+
+
+def _resolve_runtime_file(name: str, fallback: Path) -> Path:
+    built = BUILD_WIN / name
+    if built.is_file():
+        return built
+    if fallback.is_file():
+        return fallback
+    raise FileNotFoundError(f"Missing required standalone runtime file: {built} (or {fallback})")
+
+
+def build_standalone_zip(out_zip: Path) -> None:
+    exe_path, markers = _resolve_core_inputs()
+    sdl_dll = BUILD_WIN / "SDL3.dll"
+    if not sdl_dll.is_file():
+        raise FileNotFoundError(f"Missing required runtime DLL: {sdl_dll}")
+    brokers = _resolve_runtime_file("brokers.txt", ROOT / "port/assets/network/brokers.txt")
+    masters = _resolve_runtime_file("masters.txt", ROOT / "port/assets/network/masters.txt")
+    talking_timer = BUILD_WIN / "talking-timer.bin"
+    if not talking_timer.is_file():
+        raise FileNotFoundError(f"Missing required standalone talking timer pack: {talking_timer}")
+    talking_timer_license = ROOT / "port/assets/sound/talking_timer/LICENSE"
+    if not talking_timer_license.is_file():
+        raise FileNotFoundError(f"Missing required talking timer license: {talking_timer_license}")
+
+    root_docs = {}
+    for doc_name in ("README.md", "LICENSE", "AUTHORS.md"):
+        doc_path = ROOT / doc_name
+        if not doc_path.is_file():
+            raise FileNotFoundError(f"Missing required repository document: {doc_path}")
+        root_docs[doc_name] = doc_path
+
+    ver = read_version()
+    readme_header = (
+        f"# OpenForge v{ver} — Standalone Windows Package\n\n"
+        "Extract this archive into a folder and run OpenForge.exe.\n"
+        "You must provide your own Halo: Combat Evolved Xbox disc image (.iso or .xiso),\n"
+        "or copy an extracted Xbox maps/ folder next to OpenForge.exe.\n\n"
+        "All OpenForge configs, asset packs, tag caches, and UI assets live inside OpenForge/.\n\n"
+    )
+    out_zip.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.write(exe_path, "OpenForge.exe")
+        zf.write(sdl_dll, "SDL3.dll")
+        zf.write(brokers, "brokers.txt")
+        zf.write(masters, "masters.txt")
+        zf.write(talking_timer, "talking-timer.bin")
+        zf.write(talking_timer_license, "talking-timer-voice-LICENSE.txt")
+        for doc_name, doc_path in root_docs.items():
+            zf.write(doc_path, doc_name)
+        _write_openforge_runtime_tree(zf, markers, ver, readme_header)
+
+    with zipfile.ZipFile(out_zip, "r") as zf:
+        names = set(zf.namelist())
+        _verify_openforge_runtime_tree(names)
+        for req in ("SDL3.dll", "brokers.txt", "masters.txt", "talking-timer.bin", "talking-timer-voice-LICENSE.txt", "README.md", "LICENSE", "AUTHORS.md"):
+            assert req in names, f"Standalone archive missing {req}"
+        forbidden_present = sorted(names & FORBIDDEN_STANDALONE_ENTRIES)
+        assert not forbidden_present, f"Standalone archive contains forbidden files: {forbidden_present}"
+        leaked_user = sorted(n for n in names if n.startswith(FORBIDDEN_USER_PREFIXES))
+        assert not leaked_user, f"Standalone archive leaked user/map files: {leaked_user}"
+        bad = zf.testzip()
+        if bad is not None:
+            raise RuntimeError(f"ZIP CRC error on {bad}")
+        print(f"Verified standalone OpenForge archive ({len(names)} files): {out_zip}")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Package OpenForge Windows release ZIP archives")
+    ap.add_argument("--out", type=Path, default=None)
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--standalone", action="store_true", help="Build only the standalone Windows ZIP")
+    mode.add_argument("--both", action="store_true", help="Build both the side-by-side add-on and standalone Windows ZIPs")
+    args = ap.parse_args()
+    ver = read_version()
+
+    if args.both:
+        if args.out is not None:
+            ap.error("--out cannot be used with --both")
+        build_release_zip(BUILD_WIN / f"OpenForge-v{ver}-windows-x86.zip")
+        build_standalone_zip(BUILD_WIN / f"OpenForge-v{ver}-windows-x86-standalone.zip")
+    elif args.standalone:
+        out_zip = args.out or (BUILD_WIN / f"OpenForge-v{ver}-windows-x86-standalone.zip")
+        build_standalone_zip(out_zip)
+    else:
+        out_zip = args.out or (BUILD_WIN / f"OpenForge-v{ver}-windows-x86.zip")
+        build_release_zip(out_zip)
+
+
+if __name__ == "__main__":
+    main()

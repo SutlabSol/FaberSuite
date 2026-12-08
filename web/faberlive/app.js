@@ -1,0 +1,3115 @@
+/**
+ * HaloStats.cc — OpenCE : Faber Service Record, 1,000G Achievements,
+ * Multi-Device 6-Digit Account Linking & Leaderboards Client
+ */
+
+const MEDAL_DEFINITIONS = [
+  // Multikills (0..8)
+  { idx: 0, name: "Double Kill", abbr: "2X", cat: "multikill" },
+  { idx: 1, name: "Triple Kill", abbr: "3X", cat: "multikill" },
+  { idx: 2, name: "Overkill", abbr: "4X", cat: "multikill" },
+  { idx: 3, name: "Killtacular", abbr: "5X", cat: "multikill" },
+  { idx: 4, name: "Killtrocity", abbr: "6X", cat: "multikill" },
+  { idx: 5, name: "Killimanjaro", abbr: "7X", cat: "multikill" },
+  { idx: 6, name: "Killtastrophe", abbr: "8X", cat: "multikill" },
+  { idx: 7, name: "Killpocalypse", abbr: "9X", cat: "multikill" },
+  { idx: 8, name: "Killionaire", abbr: "10X", cat: "multikill" },
+  // Killing Sprees (9..16)
+  { idx: 9, name: "Killing Spree", abbr: "5K", cat: "spree" },
+  { idx: 10, name: "Killing Frenzy", abbr: "10K", cat: "spree" },
+  { idx: 11, name: "Running Riot", abbr: "15K", cat: "spree" },
+  { idx: 12, name: "Rampage", abbr: "20K", cat: "spree" },
+  { idx: 13, name: "Untouchable", abbr: "25K", cat: "spree" },
+  { idx: 14, name: "Invincible", abbr: "30K", cat: "spree" },
+  { idx: 15, name: "Inconceivable", abbr: "35K", cat: "spree" },
+  { idx: 16, name: "Unfrigginbelievable", abbr: "40K", cat: "spree" },
+  // Weapon & Vehicle Sprees (17..23)
+  { idx: 17, name: "Shotgun Spree", abbr: "SG", cat: "weapon" },
+  { idx: 18, name: "Open Season", abbr: "OS", cat: "weapon" },
+  { idx: 19, name: "Sniper Spree", abbr: "SR", cat: "weapon" },
+  { idx: 20, name: "Sharpshooter", abbr: "SS", cat: "weapon" },
+  { idx: 21, name: "Splatter Spree", abbr: "SP", cat: "weapon" },
+  { idx: 22, name: "Vehicular Manslaughter", abbr: "VM", cat: "weapon" },
+  { idx: 23, name: "Stick Spree", abbr: "ST", cat: "weapon" },
+  // Style & Tactical Medals (24..37)
+  { idx: 24, name: "Beat Down", abbr: "BD", cat: "style" },
+  { idx: 25, name: "Assassin", abbr: "AS", cat: "style" },
+  { idx: 26, name: "Headshot", abbr: "HS", cat: "style" },
+  { idx: 27, name: "Sniper Kill", abbr: "SK", cat: "style" },
+  { idx: 28, name: "Grenade Stick", abbr: "GS", cat: "style" },
+  { idx: 29, name: "Splatter", abbr: "SL", cat: "style" },
+  { idx: 30, name: "Incineration", abbr: "IN", cat: "style" },
+  { idx: 31, name: "From the Grave", abbr: "FG", cat: "style" },
+  { idx: 32, name: "Close Call", abbr: "CC", cat: "style" },
+  { idx: 33, name: "First Strike", abbr: "FS", cat: "style" },
+  { idx: 34, name: "Revenge", abbr: "RV", cat: "style" },
+  { idx: 35, name: "Avenger", abbr: "AV", cat: "style" },
+  { idx: 36, name: "Wheelman", abbr: "WM", cat: "style" },
+  { idx: 37, name: "Perfection", abbr: "PF", cat: "style" }
+];
+
+/**
+ * 39 Career Achievements totaling exactly 1,000 Gamerscore (1000G)
+ * Matches s_achievement_defs in port/linux/game/firefight_stats.c
+ */
+const ACHIEVEMENT_DEFINITIONS = [
+  // A. Campaign Mission Completions (10 x 10G = 100G)
+  { idx: 0, key: "camp_a10", title: "Pillar of Autumn", desc: "Finish Campaign Level A10 (The Pillar of Autumn)", points: 10, cat: "campaign" },
+  { idx: 1, key: "camp_a30", title: "Halo", desc: "Finish Campaign Level A30 (Halo)", points: 10, cat: "campaign" },
+  { idx: 2, key: "camp_a50", title: "Truth & Reconciliation", desc: "Finish Campaign Level A50 (Truth and Reconciliation)", points: 10, cat: "campaign" },
+  { idx: 3, key: "camp_b30", title: "The Silent Cartographer", desc: "Finish Campaign Level B30 (The Silent Cartographer)", points: 10, cat: "campaign" },
+  { idx: 4, key: "camp_b40", title: "Assault on the Control Room", desc: "Finish Campaign Level B40 (Assault on the Control Room)", points: 10, cat: "campaign" },
+  { idx: 5, key: "camp_c10", title: "343 Guilty Spark", desc: "Finish Campaign Level C10 (343 Guilty Spark)", points: 10, cat: "campaign" },
+  { idx: 6, key: "camp_c20", title: "The Library", desc: "Finish Campaign Level C20 (The Library)", points: 10, cat: "campaign" },
+  { idx: 7, key: "camp_c40", title: "Two Betrayals", desc: "Finish Campaign Level C40 (Two Betrayals)", points: 10, cat: "campaign" },
+  { idx: 8, key: "camp_d20", title: "Keyes", desc: "Finish Campaign Level D20 (Keyes)", points: 10, cat: "campaign" },
+  { idx: 9, key: "camp_d40", title: "The Maw", desc: "Finish Campaign Level D40 (The Maw)", points: 10, cat: "campaign" },
+
+  // B. Single-Level Difficulty Milestones (10 + 15 + 25 = 50G)
+  { idx: 10, key: "lvl_normal", title: "Level: Normal", desc: "Complete any Campaign mission on Normal difficulty", points: 10, cat: "difficulty" },
+  { idx: 11, key: "lvl_heroic", title: "Level: Heroic", desc: "Complete any Campaign mission on Heroic difficulty", points: 15, cat: "difficulty" },
+  { idx: 12, key: "lvl_legendary", title: "Level: Legendary", desc: "Complete any Campaign mission on Legendary difficulty", points: 25, cat: "difficulty" },
+
+  // C. Full Campaign Completion Milestones (40 + 50 + 75 + 125 = 290G)
+  { idx: 13, key: "camp_complete", title: "Finish Campaign", desc: "Complete all 10 Campaign missions on any difficulty", points: 40, cat: "difficulty" },
+  { idx: 14, key: "camp_normal", title: "Campaign: Normal", desc: "Complete all 10 Campaign missions on Normal difficulty", points: 50, cat: "difficulty" },
+  { idx: 15, key: "camp_heroic", title: "Campaign: Heroic", desc: "Complete all 10 Campaign missions on Heroic difficulty", points: 75, cat: "difficulty" },
+  { idx: 16, key: "camp_legendary", title: "Campaign: Legendary", desc: "Complete all 10 Campaign missions on Legendary difficulty", points: 125, cat: "difficulty" },
+
+  // D. Firefight Set Completion Milestones (30 + 10 x 25 = 280G)
+  { idx: 17, key: "ff_first_set", title: "Firefight: 1st Set", desc: "Complete 1 full Firefight Set (5 Rounds / 15 Waves)", points: 30, cat: "firefight" },
+  { idx: 18, key: "ff_set_a10", title: "FF Set: Pillar of Autumn", desc: "Complete 1 full Firefight Set on Level A10", points: 25, cat: "firefight" },
+  { idx: 19, key: "ff_set_a30", title: "FF Set: Halo", desc: "Complete 1 full Firefight Set on Level A30", points: 25, cat: "firefight" },
+  { idx: 20, key: "ff_set_a50", title: "FF Set: Truth & Recon", desc: "Complete 1 full Firefight Set on Level A50", points: 25, cat: "firefight" },
+  { idx: 21, key: "ff_set_b30", title: "FF Set: Silent Cartographer", desc: "Complete 1 full Firefight Set on Level B30", points: 25, cat: "firefight" },
+  { idx: 22, key: "ff_set_b40", title: "FF Set: Control Room", desc: "Complete 1 full Firefight Set on Level B40", points: 25, cat: "firefight" },
+  { idx: 23, key: "ff_set_c10", title: "FF Set: 343 Guilty Spark", desc: "Complete 1 full Firefight Set on Level C10", points: 25, cat: "firefight" },
+  { idx: 24, key: "ff_set_c20", title: "FF Set: The Library", desc: "Complete 1 full Firefight Set on Level C20", points: 25, cat: "firefight" },
+  { idx: 25, key: "ff_set_c40", title: "FF Set: Two Betrayals", desc: "Complete 1 full Firefight Set on Level C40", points: 25, cat: "firefight" },
+  { idx: 26, key: "ff_set_d20", title: "FF Set: Keyes", desc: "Complete 1 full Firefight Set on Level D20", points: 25, cat: "firefight" },
+  { idx: 27, key: "ff_set_d40", title: "FF Set: The Maw", desc: "Complete 1 full Firefight Set on Level D40", points: 25, cat: "firefight" },
+
+  // E. Hidden Legendary Skulls & Elite Skull-Carrier (10 x 25 + 30 = 280G)
+  { idx: 28, key: "skull_iron", title: "Skull: Iron", desc: "Claim the hidden Iron Skull on Level A10 (Legendary)", points: 25, cat: "skulls" },
+  { idx: 29, key: "skull_mythic", title: "Skull: Mythic", desc: "Claim the hidden Mythic Skull on Level A30 (Legendary)", points: 25, cat: "skulls" },
+  { idx: 30, key: "skull_boom", title: "Skull: Boom", desc: "Claim the hidden Boom Skull on Level A50 (Legendary)", points: 25, cat: "skulls" },
+  { idx: 31, key: "skull_bandanna", title: "Skull: Bandanna", desc: "Claim the hidden Bandanna Skull on Level B30 (Legendary)", points: 25, cat: "skulls" },
+  { idx: 32, key: "skull_fog", title: "Skull: Fog", desc: "Claim the hidden Fog Skull on Level B40 (Legendary)", points: 25, cat: "skulls" },
+  { idx: 33, key: "skull_famine", title: "Skull: Famine", desc: "Claim the hidden Famine Skull on Level C10 (Legendary)", points: 25, cat: "skulls" },
+  { idx: 34, key: "skull_black_eye", title: "Skull: Black Eye", desc: "Claim the hidden Black Eye Skull on Level C20 (Legendary)", points: 25, cat: "skulls" },
+  { idx: 35, key: "skull_eye_patch", title: "Skull: Eye Patch", desc: "Claim the hidden Eye Patch Skull on Level C40 (Legendary)", points: 25, cat: "skulls" },
+  { idx: 36, key: "skull_recession", title: "Skull: Recession", desc: "Claim the hidden Recession Skull on Level D20 (Legendary)", points: 25, cat: "skulls" },
+  { idx: 37, key: "skull_malfunction", title: "Skull: Malfunction", desc: "Claim the hidden Malfunction Skull on Level D40 (Legendary)", points: 25, cat: "skulls" },
+  { idx: 38, key: "skull_elite_hunter", title: "Skull: Elite Drop", desc: "Slay a random Campaign Elite Skull-Carrier & claim its Skull", points: 30, cat: "skulls" }
+];
+
+const MODE_META = {
+  firefight: {
+    eyebrow: "FABERCE TELEMETRY NETWORK // SURVIVAL STANDINGS",
+    title: "FIREFIGHT GLOBAL LEADERBOARDS",
+    desc: "Ranked by Career Score, 1,000G Achievement Score, MCC Rank, Sets Completed, Waves Cleared, Boss Kills, and Per-Map Survival Records."
+  },
+  campaign: {
+    eyebrow: "FABERCE TELEMETRY NETWORK // SOLO & CO-OP SCORING",
+    title: "CAMPAIGN SCORING & SPEEDRUN STANDINGS",
+    desc: "Competitive MCC-style Campaign mission scoring with difficulty & Skull multipliers, Legendary clearances, and 1,000G Achievement tracking."
+  },
+  multiplayer: {
+    eyebrow: "FABERCE TELEMETRY NETWORK // SOCIAL ARENA COMBAT",
+    title: "SOCIAL MULTIPLAYER & PER-GAMETYPE STANDINGS",
+    desc: "Filter Social MP records across Slayer, CTF, Oddball, King of the Hill, Race, SWAT, Infection, and Gun Game playlists."
+  },
+  custom: {
+    eyebrow: "FABERCE TELEMETRY NETWORK // MODIFIED & CUSTOM LOBBIES",
+    title: "CUSTOM & MODDED GAMETYPE STANDINGS",
+    desc: "Track custom variants, Forge sessions, and modified Social matches (Infinite Grenades, Custom Loadouts, Health Multipliers & more)."
+  },
+  ranked: {
+    eyebrow: "FABERCE TELEMETRY NETWORK // HALO 3 RANKED INSIGNIA",
+    title: "RANKED ARENA & HARDCORE STANDINGS",
+    desc: "Halo 3 UNSC Ranked Progression from Recruit (0 pts) to 4-Star General (100 pts) — Peer-Attested & HMAC-Verified."
+  },
+  challenges: {
+    eyebrow: "FABERCE CHALLENGE DECK // 96 UNIQUE CHALLENGES",
+    title: "ROTATING DAILY & WEEKLY CHALLENGES",
+    desc: "Non-repeating 4-period deck cycling through 96 Campaign, Firefight, and Multiplayer challenges — synced live with your Service Record."
+  },
+  social: {
+    eyebrow: "FABERCE SOCIAL NETWORK // SYNCED WITH IN-GAME [F10] & [T]",
+    title: "SPARTAN FRIENDS & GLOBAL COMMS",
+    desc: "Add friends by Friend Code, track live Halo CE/Firefight presence, chat in Global/DM channels across in-game and web, and inspect full dossiers."
+  },
+  events: {
+    eyebrow: "FABERCE SEASONAL OPERATIONS // HALOSTATS.CC ADMIN LIVE CONTROL",
+    title: "LIMITED-TIME SEASONAL EVENTS",
+    desc: "Unlock seasonal nameplates during UTC event windows or admin-activated live overrides. Offline play validates deterministic UTC dates cleanly."
+  }
+};
+
+const MP_GAMETYPES = [
+  { key: "slayer", label: "Slayer" },
+  { key: "ctf", label: "Capture the Flag" },
+  { key: "oddball", label: "Oddball" },
+  { key: "koth", label: "King of the Hill" },
+  { key: "race", label: "Race" },
+  { key: "swat", label: "SWAT" },
+  { key: "infection", label: "Infection" },
+  { key: "gun_game", label: "Gun Game" }
+];
+
+const CHALLENGE_POOL = [
+  // Campaign Daily (0..15)
+  { id: 0, cat: 0, period: 0, title: "Pillar to Post", desc: "Kill 50 enemies in Campaign missions", target: 50, xp: 2500 },
+  { id: 1, cat: 0, period: 0, title: "Precision Instrument", desc: "Kill 20 enemies with headshots in Campaign", target: 20, xp: 2500 },
+  { id: 2, cat: 0, period: 0, title: "Up Close & Personal", desc: "Kill 15 enemies with melee attacks in Campaign", target: 15, xp: 2500 },
+  { id: 3, cat: 0, period: 0, title: "Pineapple Express", desc: "Kill 10 enemies with grenades in Campaign", target: 10, xp: 2500 },
+  { id: 4, cat: 0, period: 0, title: "Mission Accomplished", desc: "Complete 1 Campaign mission", target: 1, xp: 4000 },
+  { id: 5, cat: 0, period: 0, title: "Heroic Valor", desc: "Complete a Campaign mission on Heroic or higher", target: 1, xp: 5000 },
+  { id: 6, cat: 0, period: 0, title: "Combat Scorer", desc: "Earn 15,000 points in Campaign scoring", target: 15000, xp: 3500 },
+  { id: 7, cat: 0, period: 0, title: "Big Game Hunter", desc: "Kill 10 Elites or Hunters in Campaign", target: 10, xp: 3000 },
+  { id: 8, cat: 0, period: 0, title: "Silent Sweep", desc: "Get 25 close-quarters melee/grenade kills in Campaign", target: 25, xp: 3000 },
+  { id: 9, cat: 0, period: 0, title: "Ring Recon", desc: "Kill 90 Covenant or Flood foes in Campaign", target: 90, xp: 3500 },
+  { id: 10, cat: 0, period: 0, title: "Surgical Strike", desc: "Score 35 headshot kills in Campaign", target: 35, xp: 3500 },
+  { id: 11, cat: 0, period: 0, title: "Plasma Punch", desc: "Score 25 melee kills in Campaign missions", target: 25, xp: 3000 },
+  { id: 12, cat: 0, period: 0, title: "Bombardier", desc: "Score 18 grenade kills in Campaign missions", target: 18, xp: 3000 },
+  { id: 13, cat: 0, period: 0, title: "Mythic Challenger", desc: "Complete a Campaign mission on Legendary", target: 1, xp: 6500 },
+  { id: 14, cat: 0, period: 0, title: "Score Surge", desc: "Earn 30,000 points in Campaign scoring", target: 30000, xp: 4500 },
+  { id: 15, cat: 0, period: 0, title: "Zealot Slayer", desc: "Eliminate 18 Elites, Hunters, or Heavy foes in Campaign", target: 18, xp: 4000 },
+  // Campaign Weekly (16..31)
+  { id: 16, cat: 0, period: 1, title: "Covenant Bane", desc: "Kill 300 enemies across Campaign missions", target: 300, xp: 12000 },
+  { id: 17, cat: 0, period: 1, title: "Campaign Veteran", desc: "Complete 3 Campaign missions", target: 3, xp: 15000 },
+  { id: 18, cat: 0, period: 1, title: "Legendary Conqueror", desc: "Complete a Campaign mission on Legendary", target: 1, xp: 20000 },
+  { id: 19, cat: 0, period: 1, title: "Deadeye Sharpshooter", desc: "Score 100 headshot kills in Campaign", target: 100, xp: 12500 },
+  { id: 20, cat: 0, period: 1, title: "High Roller", desc: "Earn 75,000 total Campaign score points", target: 75000, xp: 15000 },
+  { id: 21, cat: 0, period: 1, title: "Close Quarters Master", desc: "Get 50 melee or grenade kills in Campaign", target: 50, xp: 10000 },
+  { id: 22, cat: 0, period: 1, title: "Heroic Tour", desc: "Complete 2 Heroic or higher Campaign missions", target: 2, xp: 16000 },
+  { id: 23, cat: 0, period: 1, title: "Demon's Fury", desc: "Eliminate 600 enemies across Campaign missions", target: 600, xp: 18000 },
+  { id: 24, cat: 0, period: 1, title: "Skull Cracker", desc: "Land 75 melee kills in Campaign", target: 75, xp: 13000 },
+  { id: 25, cat: 0, period: 1, title: "Demolition Expert", desc: "Score 60 grenade kills in Campaign", target: 60, xp: 13000 },
+  { id: 26, cat: 0, period: 1, title: "Titan Toppler", desc: "Defeat 60 Elites or Hunters in Campaign", target: 60, xp: 15000 },
+  { id: 27, cat: 0, period: 1, title: "Cartographer's Run", desc: "Complete 5 Campaign missions this week", target: 5, xp: 22000 },
+  { id: 28, cat: 0, period: 1, title: "Ring Score Legend", desc: "Earn 150,000 points in Campaign scoring", target: 150000, xp: 20000 },
+  { id: 29, cat: 0, period: 1, title: "Eagle Eye", desc: "Score 175 headshot kills in Campaign", target: 175, xp: 16500 },
+  { id: 30, cat: 0, period: 1, title: "Reclaimer Gauntlet", desc: "Complete 2 Legendary Campaign missions", target: 2, xp: 25000 },
+  { id: 31, cat: 0, period: 1, title: "CQB Blitz", desc: "Get 90 melee or grenade kills in Campaign", target: 90, xp: 14500 },
+  // Firefight Daily (32..47)
+  { id: 32, cat: 1, period: 0, title: "Hold the Line", desc: "Kill 75 enemies in Firefight", target: 75, xp: 3000 },
+  { id: 33, cat: 1, period: 0, title: "Wave Breaker", desc: "Clear 5 waves in Firefight", target: 5, xp: 3500 },
+  { id: 34, cat: 1, period: 0, title: "Pop Goes the Grunt", desc: "Score 25 headshot kills in Firefight", target: 25, xp: 3000 },
+  { id: 35, cat: 1, period: 0, title: "Heavy Ordnance", desc: "Kill 10 Boss or Heavy enemies in Firefight", target: 10, xp: 4000 },
+  { id: 36, cat: 1, period: 0, title: "Brawler", desc: "Kill 15 enemies with melee in Firefight", target: 15, xp: 2500 },
+  { id: 37, cat: 1, period: 0, title: "Set Survivor", desc: "Complete 1 full Set in Firefight", target: 1, xp: 6000 },
+  { id: 38, cat: 1, period: 0, title: "Score Attack", desc: "Earn 20,000 points in Firefight", target: 20000, xp: 3500 },
+  { id: 39, cat: 1, period: 0, title: "Frag Out", desc: "Kill 15 enemies with grenades in Firefight", target: 15, xp: 3000 },
+  { id: 40, cat: 1, period: 0, title: "Shock Trooper", desc: "Get 30 melee/grenade kills in Firefight", target: 30, xp: 3500 },
+  { id: 41, cat: 1, period: 0, title: "Drop Pod Veteran", desc: "Clear 9 waves in Firefight", target: 9, xp: 4500 },
+  { id: 42, cat: 1, period: 0, title: "HVT Sweeper", desc: "Kill 16 Boss or Heavy enemies in Firefight", target: 16, xp: 4800 },
+  { id: 43, cat: 1, period: 0, title: "Firefight Surge", desc: "Kill 120 enemies in Firefight", target: 120, xp: 4000 },
+  { id: 44, cat: 1, period: 0, title: "Marksman Rhythm", desc: "Score 45 headshot kills in Firefight", target: 45, xp: 4200 },
+  { id: 45, cat: 1, period: 0, title: "Points Rain", desc: "Earn 40,000 points in Firefight", target: 40000, xp: 4800 },
+  { id: 46, cat: 1, period: 0, title: "Sticky Defense", desc: "Kill 22 enemies with grenades in Firefight", target: 22, xp: 3600 },
+  { id: 47, cat: 1, period: 0, title: "Iron Knuckles", desc: "Kill 25 enemies with melee in Firefight", target: 25, xp: 3600 },
+  // Firefight Weekly (48..63)
+  { id: 48, cat: 1, period: 1, title: "ODST Endurance", desc: "Complete 3 full Sets in Firefight", target: 3, xp: 18000 },
+  { id: 49, cat: 1, period: 1, title: "Exterminator", desc: "Kill 500 enemies in Firefight", target: 500, xp: 15000 },
+  { id: 50, cat: 1, period: 1, title: "Wave Crusher", desc: "Clear 30 waves in Firefight", target: 30, xp: 15000 },
+  { id: 51, cat: 1, period: 1, title: "Boss Slayer", desc: "Kill 50 Boss or Heavy enemies in Firefight", target: 50, xp: 16000 },
+  { id: 52, cat: 1, period: 1, title: "Firefight Millionaire", desc: "Score 150,000 points in Firefight", target: 150000, xp: 18000 },
+  { id: 53, cat: 1, period: 1, title: "Skull Collector", desc: "Score 125 headshot kills in Firefight", target: 125, xp: 12500 },
+  { id: 54, cat: 1, period: 1, title: "Generator Guardian", desc: "Complete 5 full Firefight Sets", target: 5, xp: 24000 },
+  { id: 55, cat: 1, period: 1, title: "Army of One", desc: "Kill 900 enemies in Firefight", target: 900, xp: 21000 },
+  { id: 56, cat: 1, period: 1, title: "Endurance Runner", desc: "Clear 50 waves in Firefight", target: 50, xp: 20000 },
+  { id: 57, cat: 1, period: 1, title: "Hand-to-Hand Helljumper", desc: "Get 80 melee kills in Firefight", target: 80, xp: 14000 },
+  { id: 58, cat: 1, period: 1, title: "Ordnance Barrage", desc: "Get 75 grenade kills in Firefight", target: 75, xp: 14000 },
+  { id: 59, cat: 1, period: 1, title: "Warzone Blitz", desc: "Get 120 melee or grenade kills in Firefight", target: 120, xp: 15000 },
+  { id: 60, cat: 1, period: 1, title: "High Command Target", desc: "Kill 85 Boss or Heavy enemies in Firefight", target: 85, xp: 21000 },
+  { id: 61, cat: 1, period: 1, title: "Quarter Million", desc: "Score 250,000 points in Firefight", target: 250000, xp: 23000 },
+  { id: 62, cat: 1, period: 1, title: "Laser Focus", desc: "Score 225 headshot kills in Firefight", target: 225, xp: 17500 },
+  { id: 63, cat: 1, period: 1, title: "Centurion Defense", desc: "Clear 20 waves in Firefight", target: 20, xp: 11500 },
+  // Multiplayer Daily (64..79)
+  { id: 64, cat: 2, period: 0, title: "Spartan Skirmish", desc: "Complete 1 Multiplayer match", target: 1, xp: 3000 },
+  { id: 65, cat: 2, period: 0, title: "Slayer Specialist", desc: "Get 15 kills in Multiplayer", target: 15, xp: 3500 },
+  { id: 66, cat: 2, period: 0, title: "Headhunter", desc: "Get 5 headshot kills in Multiplayer", target: 5, xp: 3000 },
+  { id: 67, cat: 2, period: 0, title: "Beatdown Artist", desc: "Get 5 melee kills in Multiplayer", target: 5, xp: 2500 },
+  { id: 68, cat: 2, period: 0, title: "Medal Collector", desc: "Earn 10 medals across any mode", target: 10, xp: 3000 },
+  { id: 69, cat: 2, period: 0, title: "Combat Assist", desc: "Earn 1,500 points in Multiplayer", target: 1500, xp: 2500 },
+  { id: 70, cat: 2, period: 0, title: "Arena Victor", desc: "Win 1 Multiplayer match", target: 1, xp: 4500 },
+  { id: 71, cat: 2, period: 0, title: "Team Wingman", desc: "Record 5 assists in Multiplayer", target: 5, xp: 3000 },
+  { id: 72, cat: 2, period: 0, title: "Blast Radius", desc: "Get 4 grenade kills in Multiplayer", target: 4, xp: 3000 },
+  { id: 73, cat: 2, period: 0, title: "Close Range Clash", desc: "Get 8 melee/grenade kills in Multiplayer", target: 8, xp: 3500 },
+  { id: 74, cat: 2, period: 0, title: "Custom Party Night", desc: "Play 1 Custom / Social MP match", target: 1, xp: 3500 },
+  { id: 75, cat: 2, period: 0, title: "Hot Streak", desc: "Get 30 kills in Multiplayer", target: 30, xp: 5000 },
+  { id: 76, cat: 2, period: 0, title: "Pistol Whip", desc: "Get 12 headshot kills in Multiplayer", target: 12, xp: 4500 },
+  { id: 77, cat: 2, period: 0, title: "Double Shift", desc: "Complete 3 Multiplayer matches", target: 3, xp: 5000 },
+  { id: 78, cat: 2, period: 0, title: "Silver Chest", desc: "Earn 20 medals in Multiplayer/Arena", target: 20, xp: 4500 },
+  { id: 79, cat: 2, period: 0, title: "Victory Lap", desc: "Win 2 Multiplayer matches", target: 2, xp: 6000 },
+  // Multiplayer Weekly (80..95)
+  { id: 80, cat: 2, period: 1, title: "Arena Gladiator", desc: "Complete 5 Multiplayer matches", target: 5, xp: 14000 },
+  { id: 81, cat: 2, period: 1, title: "Centurion Slayer", desc: "Get 75 kills in Multiplayer", target: 75, xp: 16000 },
+  { id: 82, cat: 2, period: 1, title: "Precision Spartan", desc: "Get 25 headshot kills in Multiplayer", target: 25, xp: 12500 },
+  { id: 83, cat: 2, period: 1, title: "Close Combatant", desc: "Get 20 melee or grenade kills in Multiplayer", target: 20, xp: 12000 },
+  { id: 84, cat: 2, period: 1, title: "Decorated Veteran", desc: "Earn 50 medals across any mode", target: 50, xp: 15000 },
+  { id: 85, cat: 2, period: 1, title: "Score Leader", desc: "Earn 7,500 points in Multiplayer", target: 7500, xp: 14000 },
+  { id: 86, cat: 2, period: 1, title: "Championship Run", desc: "Win 5 Multiplayer matches", target: 5, xp: 18000 },
+  { id: 87, cat: 2, period: 1, title: "Support Specialist", desc: "Record 25 assists in Multiplayer", target: 25, xp: 13500 },
+  { id: 88, cat: 2, period: 1, title: "Action Sack Host", desc: "Complete 4 Custom / Social MP matches", target: 4, xp: 14000 },
+  { id: 89, cat: 2, period: 1, title: "Marathon Spartan", desc: "Complete 10 Multiplayer matches", target: 10, xp: 20000 },
+  { id: 90, cat: 2, period: 1, title: "Apex Predator", desc: "Get 150 kills in Multiplayer", target: 150, xp: 22000 },
+  { id: 91, cat: 2, period: 1, title: "Assassin's Creed", desc: "Get 25 melee kills in Multiplayer", target: 25, xp: 13000 },
+  { id: 92, cat: 2, period: 1, title: "Plasma Pitcher", desc: "Get 20 grenade kills in Multiplayer", target: 20, xp: 13000 },
+  { id: 93, cat: 2, period: 1, title: "Sharpshooter Elite", desc: "Get 50 headshot kills in Multiplayer", target: 50, xp: 18000 },
+  { id: 94, cat: 2, period: 1, title: "Showcase Legend", desc: "Earn 100 medals across any mode", target: 100, xp: 21000 },
+  { id: 95, cat: 2, period: 1, title: "Dominion", desc: "Win 8 Multiplayer matches", target: 8, xp: 24000 }
+];
+
+function currentUtcDayId() {
+  return Math.floor(Date.now() / 86400000);
+}
+
+function currentUtcWeekId() {
+  return Math.floor((Math.floor(Date.now() / 1000) - 345600) / 604800);
+}
+
+function selectActiveChallengeIndices(category, period, periodId) {
+  const poolIndices = [];
+  for (let i = 0; i < CHALLENGE_POOL.length; i++) {
+    if (CHALLENGE_POOL[i].cat === category && CHALLENGE_POOL[i].period === period) {
+      poolIndices.push(i);
+    }
+  }
+  const n = poolIndices.length;
+  if (n === 0) return [];
+  const pid = Math.max(0, Number(periodId || 0));
+  const cycle = Math.floor(pid / 4);
+  const slot = pid % 4;
+  let seed = (Math.imul(cycle >>> 0, 2654435761) ^ Math.imul((category + 1) >>> 0, 0x9e3779b9) ^ Math.imul((period + 1) >>> 0, 0x85ebca6b)) >>> 0;
+  for (let i = n - 1; i > 0; i--) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const j = (seed >>> 16) % (i + 1);
+    const tmp = poolIndices[i];
+    poolIndices[i] = poolIndices[j];
+    poolIndices[j] = tmp;
+  }
+  const start = (slot * 4) % n;
+  return [0, 1, 2, 3].map((k) => poolIndices[(start + k) % n]);
+}
+
+function getTrustBadgeMeta(tier) {
+  switch (String(tier || "legacy").toLowerCase()) {
+    case "attested":
+      return { cls: "trust-attested", label: "PEER ATTESTED" };
+    case "verified":
+      return { cls: "trust-verified", label: "HMAC VERIFIED" };
+    case "flagged":
+      return { cls: "trust-flagged", label: "FLAGGED" };
+    default:
+      return { cls: "trust-legacy", label: "LEGACY" };
+  }
+}
+
+function escapeHtml(s) {
+  return String(s || "").replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c]));
+}
+
+function computeAchievementStats(achMap, lo = 0, hi = 0) {
+  const normalizedMap = {};
+  let score = 0;
+  let unlocked = 0;
+
+  ACHIEVEMENT_DEFINITIONS.forEach((def) => {
+    let isSet = false;
+    if (achMap && typeof achMap === "object" && achMap[def.key] !== undefined) {
+      isSet = Boolean(Number(achMap[def.key]));
+    } else if (def.idx < 32) {
+      isSet = ((Number(lo) >>> def.idx) & 1) !== 0;
+    } else {
+      isSet = ((Number(hi) >>> (def.idx - 32)) & 1) !== 0;
+    }
+    normalizedMap[def.key] = isSet ? 1 : 0;
+    if (isSet) {
+      score += def.points;
+      unlocked++;
+    }
+  });
+
+  return { achievements: normalizedMap, achievement_score: score, achievements_unlocked: unlocked };
+}
+
+/**
+ * MCC 30-Rank Military Progression & 11 Tour Shield Tier Palettes
+ * Matches port/linux/game/firefight_stats.c and port/linux/game/firefight_hud.c
+ */
+const MCC_RANK_NAMES = [
+  "Rookie",
+  "Recruit",
+  "Private",
+  "Private Second Class",
+  "Private First Class",
+  "Lance Corporal",
+  "Corporal",
+  "Sergeant",
+  "Sergeant Second Class",
+  "Sergeant First Class",
+  "Staff Sergeant",
+  "Gunnery Sergeant",
+  "First Sergeant",
+  "Sergeant Major",
+  "Command Sergeant Major",
+  "Warrant Officer",
+  "Warrant Officer Third Class",
+  "Warrant Officer Second Class",
+  "Warrant Officer First Class",
+  "Chief Warrant Officer",
+  "Second Lieutenant",
+  "First Lieutenant",
+  "Captain",
+  "Major",
+  "Lieutenant Colonel",
+  "Colonel",
+  "Brigadier General",
+  "Major General",
+  "Lieutenant General",
+  "General"
+];
+
+const MCC_TOUR_NAMES = [
+  "Tour 1 (Tier 11)",
+  "Tour 2 (Tier 10)",
+  "Tour 3 (Tier 9)",
+  "Tour 4 (Tier 8)",
+  "Tour 5 (Tier 7)",
+  "Tour 6 (Tier 6)",
+  "Tour 7 (Tier 5)",
+  "Tour 8 (Tier 4)",
+  "Tour 9 (Tier 3)",
+  "Tour 10 (Tier 2)",
+  "Tour 11 (Tier 1)"
+];
+
+const MCC_TOUR_RANK_XP = [
+  [3000, 4000, 6000, 8000, 11000, 14000, 17000, 21000, 26000, 30000, 35000, 40000, 46000, 52000, 58000, 64000, 71000, 78000, 85000, 92000, 100000, 106000, 111000, 117000, 123000, 129000, 136000, 144000, 152000, 160000],
+  [20000, 21000, 23000, 26000, 29000, 33000, 37000, 42000, 47000, 53000, 59000, 66000, 73000, 80000, 88000, 96000, 104000, 113000, 122000, 132000, 141000, 151000, 160000, 168000, 176000, 184000, 193000, 202000, 211000, 220000],
+  [40000, 41000, 43000, 46000, 50000, 55000, 62000, 69000, 77000, 86000, 96000, 107000, 118000, 131000, 144000, 158000, 173000, 189000, 206000, 223000, 241000, 260000, 280000, 300000, 321000, 339000, 354000, 369000, 384000, 400000],
+  [66000, 67000, 70000, 74000, 80000, 88000, 98000, 109000, 122000, 137000, 153000, 171000, 191000, 212000, 235000, 260000, 287000, 315000, 345000, 377000, 410000, 445000, 482000, 521000, 561000, 594000, 620000, 646000, 673000, 700000],
+  [110000, 111000, 115000, 122000, 132000, 146000, 162000, 181000, 204000, 230000, 260000, 293000, 330000, 370000, 415000, 463000, 515000, 571000, 631000, 695000, 763000, 836000, 912000, 993000, 1044000, 1094000, 1144000, 1195000, 1247000, 1300000],
+  [180000, 182000, 188000, 199000, 216000, 238000, 264000, 296000, 333000, 376000, 424000, 477000, 537000, 602000, 674000, 751000, 835000, 924000, 1020000, 1123000, 1232000, 1347000, 1469000, 1598000, 1681000, 1762000, 1844000, 1928000, 2013000, 2100000],
+  [290000, 293000, 302000, 319000, 344000, 377000, 419000, 468000, 526000, 593000, 669000, 753000, 847000, 951000, 1064000, 1187000, 1320000, 1463000, 1617000, 1781000, 1956000, 2142000, 2339000, 2547000, 2708000, 2844000, 2980000, 3119000, 3259000, 3400000],
+  [460000, 464000, 479000, 505000, 545000, 598000, 664000, 742000, 834000, 941000, 1061000, 1196000, 1347000, 1512000, 1694000, 1891000, 2105000, 2335000, 2583000, 2848000, 3130000, 3430000, 3749000, 4086000, 4369000, 4590000, 4814000, 5040000, 5269000, 5500000],
+  [740000, 747000, 770000, 813000, 877000, 962000, 1068000, 1194000, 1343000, 1514000, 1708000, 1925000, 2167000, 2433000, 2725000, 3042000, 3386000, 3756000, 4154000, 4579000, 5033000, 5515000, 6027000, 6568000, 7004000, 7356000, 7712000, 8071000, 8434000, 8800000],
+  [1180000, 1191000, 1229000, 1299000, 1403000, 1541000, 1712000, 1918000, 2158000, 2434000, 2747000, 3097000, 3485000, 3912000, 4380000, 4888000, 5437000, 6029000, 6663000, 7341000, 8063000, 8830000, 9642000, 10501000, 11145000, 11706000, 12272000, 12843000, 13419000, 14000000],
+  [3000000, 3022000, 3119000, 3317000, 3632000, 4078000, 4669000, 5416000, 6333000, 7430000, 8719000, 10212000, 11919000, 13851000, 16018000, 18430000, 21099000, 24034000, 27245000, 30742000, 34535000, 38634000, 43049000, 47789000, 52864000, 58285000, 64060000, 70200000, 85399000, 100000000]
+];
+
+const MCC_TOUR_PALETTES = [
+  { bg: "#6b4224", border: "#cd8548", inner: "#3c2312", fg: "#ffe1be", name: "Tier 11" },
+  { bg: "#4e5a6b", border: "#bed0e6", inner: "#2a313c", fg: "#f2f7ff", name: "Tier 10" },
+  { bg: "#826216", border: "#ffcf45", inner: "#48350b", fg: "#fff5be", name: "Tier 9" },
+  { bg: "#2b6c7a", border: "#6be1f7", inner: "#163942", fg: "#e1fbff", name: "Tier 8" },
+  { bg: "#1c448c", border: "#529bff", inner: "#0e224b", fg: "#dceeff", name: "Tier 7" },
+  { bg: "#19663c", border: "#40e182", inner: "#0d361f", fg: "#dcffea", name: "Tier 6" },
+  { bg: "#5a2882", border: "#be6ef5", inner: "#2f1346", fg: "#f3e1ff", name: "Tier 5" },
+  { bg: "#841c26", border: "#ff5564", inner: "#480e14", fg: "#ffe1e4", name: "Tier 4" },
+  { bg: "#1e222c", border: "#ffd452", inner: "#0c0e13", fg: "#ffe68c", name: "Tier 3" },
+  { bg: "#5c1452", border: "#ffdc55", inner: "#30092b", fg: "#fff2aa", name: "Tier 2" },
+  { bg: "#0f3d62", border: "#6effeb", inner: "#071f33", fg: "#ffffff", name: "Tier 1" }
+];
+
+const HALO_EMBLEM_COLORS = [
+  "#ececec", // 0: White
+  "#26262a", // 1: Black
+  "#d62b2b", // 2: Red
+  "#245ee0", // 3: Blue
+  "#7e848c", // 4: Gray
+  "#f0c829", // 5: Yellow
+  "#33a63c", // 6: Green
+  "#f278b0", // 7: Pink
+  "#853cc4", // 8: Purple
+  "#29d4e6", // 9: Cyan
+  "#1f42a6", // 10: Cobalt
+  "#f0801f", // 11: Orange
+  "#1f968c", // 12: Teal
+  "#5e8049", // 13: Sage
+  "#754e30", // 14: Brown
+  "#c7b080", // 15: Tan
+  "#821c26", // 16: Maroon
+  "#f0736b"  // 17: Salmon
+];
+
+const COUNTRY_FLAGS = [
+  { code: "AU", name: "Australia", grad: "linear-gradient(135deg, #002b7f 55%, #e4002b 100%)" },
+  { code: "NZ", name: "New Zealand", grad: "linear-gradient(135deg, #00247d 60%, #cc142b 100%)" },
+  { code: "US", name: "United States", grad: "linear-gradient(180deg, #b22234 0%, #3c3b6e 50%, #b22234 100%)" },
+  { code: "UK", name: "United Kingdom", grad: "linear-gradient(135deg, #012169 40%, #c8102e 60%, #012169 100%)" },
+  { code: "CA", name: "Canada", grad: "linear-gradient(90deg, #d80621 25%, #f5f5f5 50%, #d80621 75%)" },
+  { code: "JP", name: "Japan", grad: "radial-gradient(circle at 50% 50%, #bc002d 28%, #f0f2f5 30%)" },
+  { code: "DE", name: "Germany", grad: "linear-gradient(180deg, #121212 33%, #dd0000 66%, #ffce00 100%)" },
+  { code: "FR", name: "France", grad: "linear-gradient(90deg, #0055a4 33%, #efefef 66%, #ef4135 100%)" },
+  { code: "BR", name: "Brazil", grad: "linear-gradient(135deg, #009c3b 45%, #ffdf00 70%, #002776 100%)" },
+  { code: "MX", name: "Mexico", grad: "linear-gradient(90deg, #006847 33%, #efefef 66%, #ce1126 100%)" },
+  { code: "SE", name: "Sweden", grad: "linear-gradient(135deg, #006aa7 55%, #fecc00 85%)" },
+  { code: "KR", name: "South Korea", grad: "linear-gradient(135deg, #cd2e3a 40%, #0047a0 75%, #16181c 100%)" },
+  { code: "IE", name: "Ireland", grad: "linear-gradient(90deg, #169b62 33%, #f5f7fa 66%, #ff883e 100%)" },
+  { code: "SC", name: "Scotland", grad: "linear-gradient(135deg, #005eb8 55%, #ffffff 100%)" },
+  { code: "ES", name: "Spain", grad: "linear-gradient(180deg, #aa151b 25%, #f1bf00 50%, #aa151b 75%)" },
+  { code: "IT", name: "Italy", grad: "linear-gradient(90deg, #009246 33%, #f5f7fa 66%, #ce2b37 100%)" },
+  { code: "NL", name: "Netherlands", grad: "linear-gradient(180deg, #ae1c28 33%, #f5f7fa 66%, #21468b 100%)" },
+  { code: "PL", name: "Poland", grad: "linear-gradient(180deg, #f5f7fa 50%, #dc143c 50%)" },
+  { code: "NO", name: "Norway", grad: "linear-gradient(135deg, #ba0c2f 55%, #00205b 95%)" },
+  { code: "FI", name: "Finland", grad: "linear-gradient(135deg, #f5f7fa 50%, #003580 85%)" },
+  { code: "AR", name: "Argentina", grad: "linear-gradient(180deg, #74acdf 33%, #ffffff 50%, #74acdf 75%)" },
+  { code: "CL", name: "Chile", grad: "linear-gradient(135deg, #0039a6 45%, #d52b1e 85%)" },
+  { code: "PH", name: "Philippines", grad: "linear-gradient(135deg, #0038a8 45%, #ce1126 85%)" },
+  { code: "ZA", name: "South Africa", grad: "linear-gradient(135deg, #007749 40%, #ffb81c 70%, #001489 100%)" }
+];
+
+const WEAPON_MASTERY_NAMES = [
+  "M6D Magnum", "MA5B Assault Rifle", "M90 Shotgun", "S2 AM Sniper", "M19 Rocket",
+  "Plasma Pistol", "Plasma Rifle", "Needler", "Flamethrower", "Fuel Rod Gun"
+];
+
+const CAMPAIGN_MISSION_NAMES = [
+  "01 Pillar of Autumn", "02 Halo", "03 Truth & Reconciliation", "04 Silent Cartographer",
+  "05 Assault on C.R.", "06 343 Guilty Spark", "07 The Library",
+  "08 Two Betrayals", "09 Keyes", "10 The Maw"
+];
+
+const ELITE_PRESET_NAMES = ["Minor", "Major", "Commander / Zealot", "SpecOps", "Custom"];
+const SPARTAN_PRESET_NAMES = ["Mk V Standard", "ODST Drop", "CQB Breacher", "Recon Stealth", "Legendary Cmdr"];
+
+const MCC_NAMEPLATE_THEMES = [
+  { name: "UNSC Standard", bg: "linear-gradient(90deg, rgba(11,30,56,0.92), rgba(5,13,28,0.92))", border: "#2896ff" },
+  { name: "Pillar of Autumn", bg: "linear-gradient(90deg, rgba(28,38,52,0.94), rgba(12,17,24,0.94))", border: "#68b8ff" },
+  { name: "ODST Drop Pod", bg: "linear-gradient(90deg, rgba(26,30,38,0.94), rgba(11,13,18,0.94))", border: "#f09824" },
+  { name: "Golden Warthog", bg: "linear-gradient(90deg, rgba(27,41,22,0.94), rgba(11,18,9,0.94))", border: "#e8c242" },
+  { name: "Covenant Empire", bg: "linear-gradient(90deg, rgba(36,15,61,0.94), rgba(15,6,28,0.94))", border: "#c058ff" },
+  { name: "Halo Ring", bg: "linear-gradient(90deg, rgba(8,40,50,0.94), rgba(4,16,26,0.94))", border: "#3ce8d8" },
+  { name: "Forerunner Glyph", bg: "linear-gradient(90deg, rgba(20,28,36,0.94), rgba(8,11,16,0.94))", border: "#ffd868" },
+  { name: "Firefight Veteran", bg: "linear-gradient(90deg, rgba(59,20,12,0.94), rgba(26,7,4,0.94))", border: "#ff682c" },
+  { name: "Legendary Shield", bg: "linear-gradient(90deg, rgba(54,13,18,0.94), rgba(24,5,8,0.94))", border: "#f2c038" },
+  { name: "Reclaimer", bg: "linear-gradient(90deg, rgba(13,43,62,0.94), rgba(30,12,46,0.94))", border: "#ffdf60" },
+  { name: "[ANIM] Legendary Champion", bg: "linear-gradient(90deg, rgba(64,18,22,0.95), rgba(20,8,38,0.95))", border: "#ffd040" },
+  { name: "[ANIM] Firefight Immortal", bg: "linear-gradient(90deg, rgba(66,26,10,0.95), rgba(18,10,24,0.95))", border: "#ff7a30" },
+  { name: "[ANIM] Mythic Skullmaster", bg: "linear-gradient(90deg, rgba(38,14,58,0.95), rgba(12,18,36,0.95))", border: "#d068ff" },
+  { name: "[ANIM] Slipspace Rupture", bg: "linear-gradient(90deg, rgba(22,12,62,0.95), rgba(8,30,52,0.95))", border: "#68c8ff" },
+  { name: "[ANIM] Master Reclaimer", bg: "linear-gradient(90deg, rgba(10,44,58,0.95), rgba(46,34,12,0.95))", border: "#72f0e8" },
+  { name: "[ANIM] Inheritor", bg: "linear-gradient(90deg, rgba(16,38,68,0.95), rgba(52,18,62,0.95))", border: "#88ecff" }
+];
+
+function getNameplateTheme(rawNpId) {
+  const npId = Math.max(0, Math.min(83, Number(rawNpId || 0)));
+  const animated = npId >= 10 && npId <= 15;
+  const img = (npId < 16 || npId >= 56) ? `nameplates/np_${String(npId).padStart(2, "0")}.png` : "";
+  if (npId < MCC_NAMEPLATE_THEMES.length) {
+    const t = MCC_NAMEPLATE_THEMES[npId];
+    return { id: npId, name: t.name, bg: t.bg, border: t.border, accent: t.border, animated, img };
+  }
+  if (npId >= 60 && npId < 84) {
+    const fl = COUNTRY_FLAGS[npId - 60];
+    return { id: npId, name: `Flag: ${fl.name}`, bg: `${fl.grad}`, border: "#72e2ff", accent: "#72e2ff", animated: false, img };
+  }
+  if (npId >= 56 && npId < 60) {
+    const evColors = [
+      ["Winter Contingency", "linear-gradient(90deg, rgba(14,42,72,0.95), rgba(24,58,88,0.95))", "#8ae8ff"],
+      ["The Yappening", "linear-gradient(90deg, rgba(54,18,74,0.95), rgba(18,52,32,0.95))", "#ff90e8"],
+      ["Outbreak Night", "linear-gradient(90deg, rgba(24,46,16,0.95), rgba(48,14,14,0.95))", "#7ee840"],
+      ["Halo Anniversary Gold", "linear-gradient(90deg, rgba(64,46,12,0.95), rgba(16,24,40,0.95))", "#ffd850"]
+    ];
+    const e = evColors[npId - 56];
+    return { id: npId, name: `[EVENT] ${e[0]}`, bg: e[1], border: e[2], accent: e[2], animated: false, img };
+  }
+  const wIdx = Math.floor((npId - 16) / 4);
+  const tIdx = (npId - 16) % 4;
+  const tiers = [
+    ["Bronze", "rgba(56,34,18,0.94)", "#cd7f32"],
+    ["Silver", "rgba(42,50,62,0.94)", "#d0dcea"],
+    ["Gold", "rgba(62,48,14,0.94)", "#ffd040"],
+    ["Platinum", "rgba(18,48,66,0.95)", "#72e2ff"]
+  ];
+  const tier = tiers[tIdx] || tiers[0];
+  return {
+    id: npId,
+    name: `${WEAPON_MASTERY_NAMES[wIdx] || "Weapon"} (${tier[0]})`,
+    bg: `linear-gradient(90deg, ${tier[1]}, rgba(8,13,24,0.95))`,
+    border: tier[2],
+    accent: tier[2],
+    animated: false,
+    img: ""
+  };
+}
+
+function buildNameplateBgStyle(np, scrimStrong = true) {
+  if (np && np.img) {
+    const a1 = scrimStrong ? "0.86" : "0.78";
+    const a2 = scrimStrong ? "0.56" : "0.42";
+    const a3 = scrimStrong ? "0.24" : "0.18";
+    return `background-image:linear-gradient(90deg, rgba(6,13,26,${a1}) 0%, rgba(6,13,26,${a2}) 52%, rgba(6,13,26,${a3}) 100%), url('${np.img}');background-size:cover;background-position:center right;`;
+  }
+  return `background:${(np && np.bg) || "rgba(11,30,56,0.92)"};`;
+}
+
+function computeMccRankFromXp(xp, rawTour, rawRankInTour, rawRankName, rawTourName) {
+  if (rawTour && rawRankInTour) {
+    const t = Math.max(1, Math.min(11, Number(rawTour) || 1));
+    const r = Math.max(1, Math.min(30, Number(rawRankInTour) || 1));
+    return {
+      tour: t,
+      rank_in_tour: r,
+      rank_name: rawRankName || MCC_RANK_NAMES[r - 1],
+      tour_name: rawTourName || MCC_TOUR_NAMES[t - 1]
+    };
+  }
+  let rem = Math.max(0, Number(xp || 0));
+  for (let t = 0; t < 11; t++) {
+    for (let r = 0; r < 30; r++) {
+      const stepXp = MCC_TOUR_RANK_XP[t][r];
+      if ((t === 10 && r === 29) || rem < stepXp) {
+        return {
+          tour: t + 1,
+          rank_in_tour: r + 1,
+          rank_name: rawRankName || MCC_RANK_NAMES[r],
+          tour_name: rawTourName || MCC_TOUR_NAMES[t]
+        };
+      }
+      rem -= stepXp;
+    }
+  }
+  return {
+    tour: 11,
+    rank_in_tour: 30,
+    rank_name: rawRankName || MCC_RANK_NAMES[29],
+    tour_name: rawTourName || MCC_TOUR_NAMES[10]
+  };
+}
+
+const H3_RANKED_NAMES = [
+  "Recruit",
+  "Apprentice", "Apprentice (Grade 2)",
+  "Private", "Private (Grade 2)",
+  "Corporal", "Corporal (Grade 2)",
+  "Sergeant", "Sergeant (Grade 2)", "Sergeant (Grade 3)",
+  "Gunnery Sergeant", "Gunnery Sergeant (Grade 2)", "Gunnery Sergeant (Grade 3)", "Master Sergeant",
+  "Lieutenant", "Lieutenant (Grade 2)", "Lieutenant (Grade 3)", "First Lieutenant",
+  "Captain", "Captain (Grade 2)", "Captain (Grade 3)", "Staff Captain",
+  "Major", "Major (Grade 2)", "Major (Grade 3)", "Field Major",
+  "Commander", "Commander (Grade 2)", "Commander (Grade 3)", "Strike Commander",
+  "Colonel", "Colonel (Grade 2)", "Colonel (Grade 3)", "Force Colonel",
+  "Brigadier", "Brigadier (Grade 2)", "Brigadier (Grade 3)", "Brigadier General",
+  "General", "General (Grade 2)", "General (Grade 3)", "General (Grade 4)"
+];
+
+const H3_RANKED_MIN_POINTS = [
+   0,
+   2,  4,
+   6,  8,
+  10, 12,
+  14, 16, 18,
+  20, 22, 24, 26,
+  28, 30, 32, 34,
+  36, 38, 40, 42,
+  44, 46, 48, 50,
+  52, 54, 56, 60,
+  62, 64, 68, 72,
+  76, 80, 84, 88,
+  90, 94, 98, 100
+];
+
+function computeH3RankedFromPoints(rawPoints = 0) {
+  const pts = Math.max(0, Math.min(100, Math.floor(Number(rawPoints) || 0)));
+  let idx = 0;
+  for (let i = H3_RANKED_MIN_POINTS.length - 1; i >= 0; i--) {
+    if (pts >= H3_RANKED_MIN_POINTS[i]) {
+      idx = i;
+      break;
+    }
+  }
+  return {
+    rank_index: idx,
+    rank_name: H3_RANKED_NAMES[idx] || "Recruit",
+    points: pts,
+    next_rank_points: idx < 41 ? H3_RANKED_MIN_POINTS[idx + 1] : 100
+  };
+}
+
+function renderMccRankIconSvg(tourNumber = 1, rankInTour = 1, size = 36) {
+  const t = Math.max(1, Math.min(11, Number(tourNumber) || 1)) - 1;
+  const r = Math.max(1, Math.min(30, Number(rankInTour) || 1)) - 1;
+  const bgW = 30 * size;
+  const bgH = 11 * size;
+  const offX = r * size;
+  const offY = t * size;
+  const title = `${MCC_RANK_NAMES[r] || "Rookie"} — ${MCC_TOUR_NAMES[t] || "Tour 1"}`;
+  return `<span class="mcc-rank-svg" role="img" aria-label="${title}" title="${title}" style="display:inline-block;width:${size}px;height:${size}px;min-width:${size}px;background-image:url('/mcc_ranks_sheet.png?v=2.17.0');background-repeat:no-repeat;background-size:${bgW}px ${bgH}px;background-position:-${offX}px -${offY}px;vertical-align:middle;flex-shrink:0;"></span>`;
+}
+
+function renderH3RankedIconSvg(rankIndex = 0, size = 36) {
+  const idx = Math.max(0, Math.min(41, Number(rankIndex) || 0));
+  const bgW = 42 * size;
+  const bgH = size;
+  const offX = idx * size;
+  const title = `Halo 3 Ranked: ${H3_RANKED_NAMES[idx] || "Recruit"}`;
+  return `<span class="mcc-rank-svg h3-ranked-svg" role="img" aria-label="${title}" title="${title}" style="display:inline-block;width:${size}px;height:${size}px;min-width:${size}px;background-image:url('/h3_ranked_sheet.png?v=2.17.0');background-repeat:no-repeat;background-size:${bgW}px ${bgH}px;background-position:-${offX}px 0px;vertical-align:middle;flex-shrink:0;"></span>`;
+}
+
+const s_emblemDataUrlCache = new Map();
+const s_emblemAtlasState = { ready: false, fgData: null, fgW: 0, bgData: null, bgW: 0 };
+
+function loadHalo3EmblemAtlases() {
+  if (typeof document === "undefined" || typeof Image === "undefined") return;
+  const loadOne = (url) => new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      const c = document.createElement("canvas");
+      c.width = img.width;
+      c.height = img.height;
+      const x = c.getContext("2d");
+      x.drawImage(img, 0, 0);
+      resolve({ data: x.getImageData(0, 0, img.width, img.height).data, w: img.width });
+    };
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+  Promise.all([loadOne("/emblems_fg_atlas.png?v=2.22.0"), loadOne("/emblems_bg_atlas.png?v=2.22.0")]).then(([fg, bg]) => {
+    if (!fg || !bg) return;
+    s_emblemAtlasState.fgData = fg.data;
+    s_emblemAtlasState.fgW = fg.w;
+    s_emblemAtlasState.bgData = bg.data;
+    s_emblemAtlasState.bgW = bg.w;
+    s_emblemAtlasState.ready = true;
+    s_emblemDataUrlCache.clear();
+    updateHeaderAuthUi();
+    if (state.view === "directory") renderDirectory();
+    else if (state.view === "service_record") renderServiceRecord();
+    else if (state.view === "comms") renderCommsView();
+  });
+}
+
+function hexToRgb(hex) {
+  const v = parseInt(String(hex || "#ececec").replace("#", ""), 16);
+  return [(v >> 16) & 0xff, (v >> 8) & 0xff, v & 0xff];
+}
+
+function lerpRgb(c1, c2, t) {
+  return [
+    Math.round(c1[0] + (c2[0] - c1[0]) * t),
+    Math.round(c1[1] + (c2[1] - c1[1]) * t),
+    Math.round(c1[2] + (c2[2] - c1[2]) * t)
+  ];
+}
+
+function mccPointInChevron(nx, ny, cy, width, thickness) {
+  const ax = Math.abs(nx);
+  if (ax > width) return false;
+  const yTop = cy + ax * 0.65;
+  return ny >= yTop && ny <= yTop + thickness;
+}
+
+function mccPointInStar(nx, ny, cx, cy, radius) {
+  const dx = nx - cx;
+  const dy = ny - cy;
+  const ax = Math.abs(dx);
+  const ay = Math.abs(dy);
+  const dist = Math.hypot(dx, dy);
+  if (dist > radius) return false;
+  if (dist <= radius * 0.42) return true;
+  if (ax < radius * 0.24 * (1.0 - ay / radius)) return true;
+  if (ay < radius * 0.24 * (1.0 - ax / radius)) return true;
+  if (dy > -radius * 0.15 && Math.abs(ax - ay * 0.85) < radius * 0.22 * (1.0 - dist / radius)) return true;
+  return false;
+}
+
+function mccEvalEmblemBg(bgIndex, nx, ny) {
+  const ax = Math.abs(nx);
+  const ay = Math.abs(ny);
+  const dist = Math.hypot(nx, ny);
+  let d = 1.0;
+
+  switch (bgIndex % 16) {
+    case 0: // None
+      return { hit: false, border: false };
+    case 1: { // Shield
+      let maxX = 0.84;
+      if (ny < -0.55) maxX = 0.84 - (-0.55 - ny) * 0.6;
+      else if (ny > 0.15) maxX = 0.84 - (ny - 0.15) * 0.92;
+      if (ny < -0.88 || ny > 0.92 || ax > maxX) return { hit: false, border: false };
+      d = Math.min(maxX - ax, Math.min(ny + 0.88, 0.92 - ny));
+      return { hit: true, border: d < 0.11 };
+    }
+    case 2: // Circle
+      if (dist > 0.90) return { hit: false, border: false };
+      return { hit: true, border: dist > 0.78 };
+    case 3: // Diamond
+      d = 0.95 - (ax + ay);
+      if (d < 0.0) return { hit: false, border: false };
+      return { hit: true, border: d < 0.12 };
+    case 4: // Octagon
+      d = Math.min(0.86 - Math.max(ax, ay), 1.20 - (ax + ay));
+      if (d < 0.0) return { hit: false, border: false };
+      return { hit: true, border: d < 0.10 };
+    case 5: // Hexagon
+      d = Math.min(0.85 - ax, 1.00 - (ax * 0.55 + ay));
+      if (d < 0.0) return { hit: false, border: false };
+      return { hit: true, border: d < 0.10 };
+    case 6: // Maltese Cross
+      if ((ax <= 0.34 + ay * 0.25 && ay <= 0.88) || (ay <= 0.34 + ax * 0.25 && ax <= 0.88)) {
+        return { hit: true, border: Math.max(ax, ay) > 0.78 };
+      }
+      return { hit: false, border: false };
+    case 7: // Square
+      if (ax > 0.82 || ay > 0.82) return { hit: false, border: false };
+      return { hit: true, border: Math.max(ax, ay) > 0.72 };
+    case 8: // Star
+      if (mccPointInStar(nx, ny, 0, 0, 0.92)) return { hit: true, border: !mccPointInStar(nx, ny, 0, 0, 0.78) };
+      return { hit: false, border: false };
+    case 9: // Banner
+      if (ax <= 0.74 && ny >= -0.88 && ny <= 0.88 - (0.35 - ax * 0.45)) {
+        return { hit: true, border: ax > 0.64 || ny < -0.78 };
+      }
+      return { hit: false, border: false };
+    case 10: // Chevron Plate
+      if (ax <= 0.86 && ny >= -0.82 && ny <= 0.86 - ax * 0.55) {
+        return { hit: true, border: ax > 0.76 || ny < -0.72 || ny > 0.76 - ax * 0.55 };
+      }
+      return { hit: false, border: false };
+    case 11: // Oval
+      d = (nx * nx) / (0.90 * 0.90) + (ny * ny) / (0.72 * 0.72);
+      if (d > 1.0) return { hit: false, border: false };
+      return { hit: true, border: d > 0.80 };
+    case 12: // Cog Gear
+      if (dist <= 0.74 || (dist <= 0.90 && (ax < 0.22 || ay < 0.22 || Math.abs(ax - ay) < 0.22))) {
+        return { hit: true, border: dist > 0.64 };
+      }
+      return { hit: false, border: false };
+    case 13: // Winged Crest
+      if ((ax <= 0.88 && ny >= -0.50 - ax * 0.25 && ny <= 0.45 - ax * 0.35) || dist <= 0.60) {
+        return { hit: true, border: dist > 0.50 && ax > 0.74 };
+      }
+      return { hit: false, border: false };
+    case 14: // Forerunner Ring
+      if (dist >= 0.40 && dist <= 0.90) return { hit: true, border: dist < 0.48 || dist > 0.82 };
+      if (dist <= 0.90 && (ax <= 0.14 || ay <= 0.14)) return { hit: true, border: true };
+      return { hit: false, border: false };
+    case 15: // Mythic Laurel
+    default:
+      if (dist >= 0.62 && dist <= 0.90 && ny >= -0.78 && (ny <= 0.78 || ax >= 0.18)) {
+        return { hit: true, border: dist > 0.81 || dist < 0.68 };
+      }
+      if (dist <= 0.66) return { hit: true, border: false };
+      return { hit: false, border: false };
+  }
+}
+
+function mccEvalEmblemFg(fgIndex, toggleSec, nx, ny) {
+  const ax = Math.abs(nx);
+  const ay = Math.abs(ny);
+  const dist = Math.hypot(nx, ny);
+
+  switch (fgIndex % 32) {
+    case 0: // Mark V Helmet
+      if (toggleSec && ax <= 0.36 && ny >= -0.18 && ny <= 0.08 && (ny >= -0.06 || ax >= 0.10)) return 2;
+      if (toggleSec && ax <= 0.12 && ny >= -0.58 && ny <= -0.24) return 2;
+      if (ax <= 0.46 && ny >= -0.48 && ny <= 0.46 && ax * 0.9 + ay * 0.8 <= 0.62) {
+        if (ax <= 0.14 && ny >= 0.18 && ny <= 0.34) return toggleSec ? 2 : 0;
+        return 1;
+      }
+      break;
+    case 1: // Legendary Skull
+      if (toggleSec && Math.abs(ax - ay) <= 0.09 && ax <= 0.62) return 2;
+      if (Math.hypot(nx, ny + 0.08) <= 0.36 || (ax <= 0.20 && ny >= 0.14 && ny <= 0.44)) {
+        if ((Math.abs(ax - 0.13) <= 0.07 && Math.abs(ny + 0.05) <= 0.07) || (ax <= 0.05 && Math.abs(ny - 0.10) <= 0.06)) return 0;
+        return 1;
+      }
+      break;
+    case 2: // Energy Swords
+      if (toggleSec && Math.abs(ax - ay) <= 0.10 && ax <= 0.58) return 2;
+      if (ax >= 0.04 && ax <= 0.24 - (ny + 0.55) * 0.14 && ny >= -0.60 && ny <= 0.52) return 1;
+      break;
+    case 3: // UNSC Eagle
+      if (toggleSec && mccPointInStar(nx, ny, 0.0, -0.32, 0.20)) return 2;
+      if (ax <= 0.60 && ny >= -0.18 - ax * 0.3 && ny <= 0.28 - ax * 0.4) return 1;
+      if (ax <= 0.16 && ny >= -0.10 && ny <= 0.48) return 1;
+      break;
+    case 4: // Spartan Valkyrie
+      if (ax <= 0.08 && ny >= -0.62 && ny <= 0.62) return 1;
+      if (ax <= 0.28 && Math.abs(ny - 0.22) <= 0.07) return 1;
+      if (toggleSec && ax >= 0.12 && ax <= 0.60 && ny >= -0.35 + (ax - 0.12) * 0.25 && ny <= 0.15 - (ax - 0.12) * 0.35) return 2;
+      break;
+    case 5: // Sangheili Crest
+      if (toggleSec && dist >= 0.48 && dist <= 0.58 && ny <= 0.35) return 2;
+      if ((ax <= 0.42 && Math.abs(ny + 0.10 + ax * 0.4) <= 0.09) || (ax <= 0.10 && ny >= -0.45 && ny <= 0.48)) return 1;
+      break;
+    case 6: // Biohazard
+      if (toggleSec && dist >= 0.16 && dist <= 0.27) return 2;
+      if ((Math.hypot(nx, ny + 0.26) <= 0.24 && Math.hypot(nx, ny + 0.34) > 0.14) ||
+          (Math.hypot(ax - 0.24, ny - 0.16) <= 0.24 && Math.hypot(ax - 0.31, ny - 0.22) > 0.14)) return 1;
+      break;
+    case 7: // Radioactive
+      if (dist <= 0.14) return 1;
+      if (dist >= 0.20 && dist <= 0.56) {
+        const ang = Math.atan2(ny, nx);
+        if (Math.sin(ang * 3.0) > 0.35) return 1;
+        if (toggleSec && Math.sin(ang * 3.0) < -0.75) return 2;
+      }
+      break;
+    case 8: // 7th Column
+      if (toggleSec && ax >= 0.18 && ax <= 0.54 && Math.abs(ny) <= 0.48) return 2;
+      if (Math.abs(nx) <= 0.12 && ay <= 0.58) return 1;
+      if (ax <= 0.36 && ny >= -0.58 && ny <= -0.40) return 1;
+      break;
+    case 9: // Crosshair
+      if (dist >= 0.36 && dist <= 0.48) return 1;
+      if (toggleSec && ((ax <= 0.05 && ay <= 0.62) || (ay <= 0.05 && ax <= 0.62))) return 2;
+      if (dist <= 0.10) return 1;
+      break;
+    case 10: // ODST Drop Pod
+      if (toggleSec && ax <= 0.16 && ny >= -0.64 && ny <= -0.28) return 2;
+      if (ax <= 0.44 && ny >= -0.32 && ny <= 0.48 && ax + (ny > 0.1 ? (ny - 0.1) * 0.6 : 0.0) <= 0.50) {
+        if (ax <= 0.32 && ny >= -0.14 && ny <= 0.08) return toggleSec ? 2 : 0;
+        return 1;
+      }
+      break;
+    case 11: // Dog Tags 117
+      if (Math.abs(nx + 0.10) <= 0.24 && Math.abs(ny + 0.04) <= 0.38) return 1;
+      if (toggleSec && Math.abs(nx - 0.12) <= 0.24 && Math.abs(ny - 0.08) <= 0.38) return 2;
+      break;
+    case 12: // Reclaimer
+    case 24: // Marathon / Security
+      if (dist >= 0.42 && dist <= 0.56) return 1;
+      if (Math.hypot(nx, ny + 0.14) >= 0.14 && Math.hypot(nx, ny + 0.14) <= 0.26) return toggleSec ? 2 : 1;
+      if (toggleSec && ax <= 0.06 && ny >= 0.10 && ny <= 0.54) return 2;
+      break;
+    case 13: // Lone Wolf
+      if (toggleSec && dist >= 0.48 && dist <= 0.58) return 2;
+      if (ax <= 0.36 - ny * 0.3 && ny >= -0.50 && ny <= 0.36) return 1;
+      break;
+    case 14: // King Slayer
+      if (ax <= 0.48 && ny >= -0.24 && ny <= 0.36) {
+        if (ny < 0.02 && (ax > 0.14 && ax < 0.34)) return 0;
+        return 1;
+      }
+      if (toggleSec && ax <= 0.08 && ny >= -0.58 && ny <= 0.58) return 2;
+      break;
+    case 15: // Bulltrue
+      if (toggleSec && dist >= 0.14 && dist <= 0.24 && ny >= 0.15) return 2;
+      if (ax >= 0.20 && ax <= 0.58 && ny <= -0.05 && ny >= -0.55 && Math.abs(ax - 0.20 - (-0.05 - ny) * 0.75) <= 0.12) return 2;
+      if (ax <= 0.34 - ny * 0.25 && ny >= -0.22 && ny <= 0.32) return 1;
+      break;
+    case 16: // Ninja
+      if (dist <= 0.48 && (Math.abs(ny) <= 0.14 ? (toggleSec ? 2 : 0) : 1)) {
+        if (Math.abs(ny) <= 0.14 && Math.abs(ax - 0.16) <= 0.06) return 2;
+        return 1;
+      }
+      break;
+    case 17: // UNSC Anchor
+      if (ax <= 0.08 && ny >= -0.56 && ny <= 0.52) return 1;
+      if (ax <= 0.32 && Math.abs(ny + 0.32) <= 0.07) return 1;
+      if (toggleSec && dist >= 0.34 && dist <= 0.50 && ny >= 0.08) return 2;
+      break;
+    case 18: // Yin Yang
+      if (dist <= 0.54) {
+        if (Math.hypot(nx, ny + 0.26) <= 0.09) return 2;
+        if (Math.hypot(nx, ny - 0.26) <= 0.09) return 1;
+        if (Math.hypot(nx, ny + 0.26) <= 0.27) return 1;
+        if (Math.hypot(nx, ny - 0.26) <= 0.27) return toggleSec ? 2 : 0;
+        return nx < 0 ? 1 : (toggleSec ? 2 : 0);
+      }
+      break;
+    case 19: // Flaming Skull
+      if (toggleSec && dist <= 0.58 && ny < 0.0 && Math.abs(nx * 2.1) + (ny + 0.45) < 0.55) return 2;
+      if (dist <= 0.36) return (Math.abs(ax - 0.12) <= 0.07 && Math.abs(ny + 0.04) <= 0.07) ? 0 : 1;
+      break;
+    case 20: // Laurel Sword
+      if (ax <= 0.07 && ny >= -0.60 && ny <= 0.58) return 1;
+      if (toggleSec && dist >= 0.42 && dist <= 0.56 && ax >= 0.18) return 2;
+      break;
+    case 21: // Traffic Cone
+      if (ax <= 0.12 + (ny + 0.48) * 0.34 && ny >= -0.48 && ny <= 0.38) {
+        return (toggleSec && Math.abs(ny) <= 0.11) ? 2 : 1;
+      }
+      if (ax <= 0.52 && ny >= 0.38 && ny <= 0.52) return 1;
+      break;
+    case 22: // Quantum Atom
+      if (toggleSec && dist <= 0.16) return 2;
+      if (Math.abs((nx * 0.7 + ny * 0.7) ** 2 * 3.5 + (nx * 0.7 - ny * 0.7) ** 2 - 0.32) <= 0.09) return 1;
+      break;
+    case 23: // Spartan Boot
+      if ((nx >= -0.34 && nx <= 0.12 && ny >= -0.52 && ny <= 0.38) || (nx >= -0.34 && nx <= 0.48 && ny >= 0.14 && ny <= 0.44)) {
+        return (toggleSec && ny >= 0.38) ? 2 : 1;
+      }
+      break;
+    case 25: // Orbital Star
+      if (mccPointInStar(nx, ny, 0, 0, 0.52)) return 1;
+      if (toggleSec && dist >= 0.44 && dist <= 0.56 && Math.abs(ny + nx * 0.4) <= 0.12) return 2;
+      break;
+    case 26: // Katana
+      if (Math.abs(nx - ny) <= 0.06 && ax <= 0.56) return 1;
+      if (toggleSec && Math.abs(nx + ny + 0.36) <= 0.06 && ax <= 0.36) return 2;
+      break;
+    case 27: // ONI Skull
+      if (ax <= 0.38 && ny >= -0.38 && ny <= 0.42) {
+        if ((Math.abs(ax - 0.13) <= 0.08 && Math.abs(ny + 0.05) <= 0.08)) return 0;
+        return 1;
+      }
+      if (toggleSec && ax >= 0.38 && ax <= 0.58 && ay <= 0.24) return 2;
+      break;
+    case 28: // Warthog Wheel
+      if (dist >= 0.34 && dist <= 0.54) return 1;
+      if (toggleSec && dist <= 0.16) return 2;
+      if (dist <= 0.44 && (ax <= 0.06 || ay <= 0.06)) return 1;
+      break;
+    case 29: // MA5B Rifle
+      if (nx >= -0.58 && nx <= 0.58 && ny >= -0.18 && ny <= 0.06) return 1;
+      if (toggleSec && nx >= -0.34 && nx <= 0.14 && ny >= 0.06 && ny <= 0.28) return 2;
+      break;
+    case 30: // Plasma Grenade
+      if (dist <= 0.42) {
+        if (toggleSec && Math.abs(dist - 0.26) <= 0.06) return 2;
+        return 1;
+      }
+      break;
+    case 31: // Grunt Mask
+    default:
+      if (ax <= 0.36 && ny >= -0.26 && ny <= 0.44) {
+        if (Math.abs(ax - 0.14) <= 0.07 && Math.abs(ny + 0.08) <= 0.07) return toggleSec ? 2 : 0;
+        return 1;
+      }
+      if (toggleSec && ax <= 0.26 && ny >= -0.58 && ny <= -0.26) return 2;
+      break;
+  }
+  return 0;
+}
+
+function renderCustomEmblemSvg(emblemData, size = 36) {
+  const e = emblemData && typeof emblemData === "object"
+    ? emblemData
+    : { fg: 0, bg: 1, toggle: 1, c1: 11, c2: 0, c3: 3 };
+  const fgIdx = Math.abs(Number(e.fg ?? e.foreground ?? 0)) % 164;
+  const bgIdx = Math.abs(Number(e.bg ?? e.background ?? 1)) % 16;
+  const toggle = Number(e.toggle ?? e.secondary_layer ?? e.secondary_toggle ?? 1) !== 0;
+  const c1Idx = Math.abs(Number(e.c1 ?? e.primary_color ?? 11)) % 18;
+  const c2Idx = Math.abs(Number(e.c2 ?? e.secondary_color ?? 0)) % 18;
+  const c3Idx = Math.abs(Number(e.c3 ?? e.background_color ?? 3)) % 18;
+  const cacheKey = `${fgIdx}_${bgIdx}_${toggle ? 1 : 0}_${c1Idx}_${c2Idx}_${c3Idx}_${s_emblemAtlasState.ready ? "a" : "f"}`;
+
+  let dataUrl = s_emblemDataUrlCache.get(cacheKey);
+  if (!dataUrl && typeof document !== "undefined") {
+    const colPri = hexToRgb(HALO_EMBLEM_COLORS[c1Idx]);
+    const colSec = hexToRgb(HALO_EMBLEM_COLORS[c2Idx]);
+    const colBg = hexToRgb(HALO_EMBLEM_COLORS[c3Idx]);
+
+    if (s_emblemAtlasState.ready) {
+      const tile = 64;
+      const canvas = document.createElement("canvas");
+      canvas.width = tile;
+      canvas.height = tile;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        const imgData = ctx.createImageData(tile, tile);
+        const out = imgData.data;
+        const fgD = s_emblemAtlasState.fgData, fgW = s_emblemAtlasState.fgW;
+        const bgD = s_emblemAtlasState.bgData, bgW = s_emblemAtlasState.bgW;
+        const fgCols = Math.max(1, Math.floor(fgW / tile));
+        const fgOx = (fgIdx % fgCols) * tile, fgOy = Math.floor(fgIdx / fgCols) * tile;
+        const bgOx = (bgIdx % 4) * tile, bgOy = Math.floor(bgIdx / 4) * tile;
+
+        for (let py = 0; py < tile; py++) {
+          for (let px = 0; px < tile; px++) {
+            let or = 0, og = 0, ob = 0, oa = 0;
+            if (bgIdx > 0) {
+              const bo = ((bgOy + py) * bgW + (bgOx + px)) * 4;
+              const ba = bgD[bo], blum = bgD[bo + 1];
+              if (ba > 0) {
+                oa = ba / 255.0;
+                if (blum <= 24) { or = 6; og = 10; ob = 18; }
+                else if (blum <= 165) {
+                  const sh = blum / 148.0;
+                  or = Math.min(255, colBg[0] * sh);
+                  og = Math.min(255, colBg[1] * sh);
+                  ob = Math.min(255, colBg[2] * sh);
+                } else {
+                  const st = (blum - 165) / 90.0;
+                  const br = Math.min(255, colBg[0] * 1.12);
+                  const bg = Math.min(255, colBg[1] * 1.12);
+                  const bb = Math.min(255, colBg[2] * 1.12);
+                  or = br + (255 - br) * st * 0.85;
+                  og = bg + (255 - bg) * st * 0.85;
+                  ob = bb + (255 - bb) * st * 0.85;
+                }
+              }
+            }
+            if (px >= 1 && py >= 2) {
+              const so = ((fgOy + py - 2) * fgW + (fgOx + px - 1)) * 4;
+              const sb0 = fgD[so], scls = sb0 >> 6, sa6 = sb0 & 63;
+              if (scls !== 0 && (toggle || scls !== 2) && sa6 > 0) {
+                const sha = (sa6 / 63.0) * 0.55;
+                or *= (1.0 - sha); og *= (1.0 - sha); ob *= (1.0 - sha);
+                if (bgIdx === 0 && oa < sha) { oa = sha; or = 4; og = 8; ob = 16; }
+              }
+            }
+            const fo = ((fgOy + py) * fgW + (fgOx + px)) * 4;
+            const b0 = fgD[fo], lum = fgD[fo + 1], cls = b0 >> 6, a6 = b0 & 63;
+            if (cls !== 0 && (toggle || cls !== 2) && a6 > 0) {
+              const fa = a6 / 63.0, flum = lum / 255.0;
+              let fr, fgC, fb;
+              if (cls === 3) { fr = 8; fgC = 12; fb = 20; }
+              else if (cls === 2) {
+                const sh = 0.28 + 0.72 * flum;
+                const spec = flum > 0.88 ? (flum - 0.88) * 1.4 * 255 : 0;
+                fr = Math.min(255, colSec[0] * sh + spec);
+                fgC = Math.min(255, colSec[1] * sh + spec);
+                fb = Math.min(255, colSec[2] * sh + spec);
+              } else {
+                const sh = 0.22 + 0.78 * flum;
+                const spec = flum > 0.90 ? (flum - 0.90) * 1.6 * 255 : 0;
+                fr = Math.min(255, colPri[0] * sh + spec);
+                fgC = Math.min(255, colPri[1] * sh + spec);
+                fb = Math.min(255, colPri[2] * sh + spec);
+              }
+              const combA = fa + oa * (1.0 - fa);
+              if (combA > 0.001) {
+                or = (fr * fa + or * oa * (1.0 - fa)) / combA;
+                og = (fgC * fa + og * oa * (1.0 - fa)) / combA;
+                ob = (fb * fa + ob * oa * (1.0 - fa)) / combA;
+              }
+              oa = combA;
+            }
+            const di = (py * tile + px) * 4;
+            if (oa >= 0.01) {
+              out[di] = Math.round(or);
+              out[di + 1] = Math.round(og);
+              out[di + 2] = Math.round(ob);
+              out[di + 3] = Math.round(Math.min(1, oa) * 255);
+            }
+          }
+        }
+        ctx.putImageData(imgData, 0, 0);
+        dataUrl = canvas.toDataURL("image/png");
+        s_emblemDataUrlCache.set(cacheKey, dataUrl);
+      }
+    } else {
+      const dim = 64;
+      const canvas = document.createElement("canvas");
+      canvas.width = dim;
+      canvas.height = dim;
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        const imgData = ctx.createImageData(dim, dim);
+        const data = imgData.data;
+        const colBgDark = lerpRgb(colBg, [8, 12, 20], 0.45);
+        const colBgBorder = lerpRgb(colBg, [255, 255, 255], 0.35);
+        const invHalf = 2.0 / dim;
+        for (let py = 0; py < dim; py++) {
+          const gradT = py / (dim - 1);
+          const bgFill = lerpRgb(colBg, colBgDark, gradT);
+          for (let px = 0; px < dim; px++) {
+            const nx = (px + 0.5) * invHalf - 1.0, ny = (py + 0.5) * invHalf - 1.0;
+            let pcol = null;
+            const fgLayer = mccEvalEmblemFg(fgIdx, toggle, nx, ny);
+            if (fgLayer === 1) pcol = colPri;
+            else if (fgLayer === 2 && toggle) pcol = colSec;
+            else {
+              const bgRes = mccEvalEmblemBg(bgIdx, nx, ny);
+              if (bgRes.hit) pcol = bgRes.border ? colBgBorder : bgFill;
+            }
+            if (pcol) {
+              const off = (py * dim + px) * 4;
+              data[off] = pcol[0]; data[off + 1] = pcol[1]; data[off + 2] = pcol[2]; data[off + 3] = 255;
+            }
+          }
+        }
+        ctx.putImageData(imgData, 0, 0);
+        dataUrl = canvas.toDataURL("image/png");
+        s_emblemDataUrlCache.set(cacheKey, dataUrl);
+      }
+    }
+  }
+
+  return `<img class="mcc-emblem-svg" src="${dataUrl || ""}" width="${size}" height="${size}" alt="Custom Spartan Emblem" style="display:inline-block;width:${size}px;height:${size}px;min-width:${size}px;vertical-align:middle;flex-shrink:0;" />`;
+}
+
+
+const STORAGE_ACCOUNTS_KEY = "halostats_genesis_accounts_v2";
+const STORAGE_SESSION_KEY = "halostats_genesis_session_v2";
+const STORAGE_DEVICE_RECORDS_KEY = "halostats_genesis_devices_v2";
+
+let state = {
+  view: "directory",
+  mode: "firefight",
+  mapFilter: "all",
+  mpGametypeFilter: "all",
+  sortMetric: "primary",
+  showFlagged: false,
+  srTab: "overview",
+  showPrivateCombat: false,
+  medalMode: "camp_ff",
+  medalCat: "all",
+  achCat: "all",
+  challengeCatFilter: "all",
+  challengePoolQuery: "",
+  rawPlayers: [],
+  accounts: [],
+  presenceByPlayer: {},
+  socialData: {
+    friends: [],
+    incoming_requests: [],
+    outgoing_requests: [],
+    online_players: [],
+    chat_messages: [],
+    unread_counts: {}
+  },
+  liveEvents: [],
+  currentAccount: null,
+  sessionToken: "",
+  activePlayer: null,
+  pendingChallenge: null,
+  legacyRegisterMode: false
+};
+
+function formatNumber(n) {
+  return Number(n || 0).toLocaleString("en-US");
+}
+
+function formatDuration(totalSeconds) {
+  const s = Math.max(0, Math.floor(Number(totalSeconds || 0)));
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  return `${hrs}h ${mins}m`;
+}
+
+function formatClockSeconds(totalSeconds) {
+  const s = Math.max(0, Math.floor(Number(totalSeconds || 0)));
+  const mins = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${mins}m ${String(rem).padStart(2, "0")}s`;
+}
+
+function computeKdText(kills, deaths) {
+  const k = Math.max(0, Number(kills || 0));
+  const d = Math.max(0, Number(deaths || 0));
+  if (d <= 0) return k > 0 ? k.toFixed(2) : "0.00";
+  return (k / d).toFixed(2);
+}
+
+function getTotalCampFfMedals(player) {
+  if (!player) return 0;
+  if (Array.isArray(player.medals)) {
+    const sum = player.medals.reduce((acc, v) => acc + (Number(v) || 0), 0);
+    if (sum > 0) return sum;
+  }
+  return Number(player.firefight?.medals_total || 0);
+}
+
+function getTotalMpMedals(player) {
+  if (!player) return 0;
+  if (Array.isArray(player.mp_medals)) {
+    const sum = player.mp_medals.reduce((acc, v) => acc + (Number(v) || 0), 0);
+    if (sum > 0) return sum;
+  }
+  return Number(player.multiplayer?.medals_total || 0);
+}
+
+function getTotalMedals(player, mode = state.mode) {
+  if (mode === "multiplayer" || mode === "ranked" || mode === "custom") {
+    const mp = getTotalMpMedals(player);
+    return mode === "custom" ? Number(player?.custom_social?.medals || mp) : mp;
+  }
+  return getTotalCampFfMedals(player);
+}
+
+function getCombinedCareerHours(player) {
+  const sec = Number(player?.total_seconds || 0);
+  return (sec / 3600).toFixed(1) + "h";
+}
+
+function showToast(msg, isError = false) {
+  const el = document.getElementById("toastEl");
+  if (!el) return;
+  el.textContent = msg;
+  el.style.borderColor = isError ? "#fb7185" : "#34d399";
+  el.classList.remove("hidden");
+  clearTimeout(window.__haloToastTimer);
+  window.__haloToastTimer = setTimeout(() => el.classList.add("hidden"), 3800);
+}
+
+function loadLocalPersistence() {
+  try {
+    const savedAccs = JSON.parse(localStorage.getItem(STORAGE_ACCOUNTS_KEY) || "[]");
+    if (Array.isArray(savedAccs)) state.accounts = savedAccs;
+    const savedDevices = JSON.parse(localStorage.getItem(STORAGE_DEVICE_RECORDS_KEY) || "[]");
+    if (Array.isArray(savedDevices)) {
+      savedDevices.forEach((raw) => upsertRawPlayer(normalizePlayerPayload(raw), false));
+    }
+    const savedSession = JSON.parse(localStorage.getItem(STORAGE_SESSION_KEY) || "null");
+    if (savedSession && savedSession.token && savedSession.account) {
+      state.currentAccount = savedSession.account;
+      state.sessionToken = savedSession.token;
+    }
+  } catch (_) {}
+}
+
+function saveLocalPersistence() {
+  try {
+    localStorage.setItem(STORAGE_ACCOUNTS_KEY, JSON.stringify(state.accounts));
+    if (state.currentAccount && state.sessionToken) {
+      localStorage.setItem(
+        STORAGE_SESSION_KEY,
+        JSON.stringify({ account: state.currentAccount, token: state.sessionToken })
+      );
+    } else {
+      localStorage.removeItem(STORAGE_SESSION_KEY);
+    }
+  } catch (_) {}
+}
+
+function parseMedalArray(rawMedals, fallbackCounts) {
+  if (Array.isArray(rawMedals)) {
+    const arr = rawMedals.slice(0, 38).map((v) => Number(v || 0));
+    while (arr.length < 38) arr.push(0);
+    return arr;
+  }
+  if (rawMedals && typeof rawMedals === "object") {
+    const keys = Object.keys(rawMedals);
+    const arr = new Array(38).fill(0);
+    for (let i = 0; i < Math.min(38, keys.length); i++) {
+      arr[i] = Number(rawMedals[keys[i]] || 0);
+    }
+    return arr;
+  }
+  if (Array.isArray(fallbackCounts)) {
+    const arr = fallbackCounts.slice(0, 38).map((v) => Number(v || 0));
+    while (arr.length < 38) arr.push(0);
+    return arr;
+  }
+  return new Array(38).fill(0);
+}
+
+function normalizeGametypeObj(gt) {
+  const src = gt && typeof gt === "object" ? gt : {};
+  return {
+    matches: Number(src.matches || 0),
+    wins: Number(src.wins || 0),
+    assists: Number(src.assists || 0),
+    score: Number(src.score || 0),
+    modified_matches: Number(src.modified_matches || 0),
+    play_seconds: Number(src.play_seconds || 0),
+    obj_primary: Number(src.obj_primary || 0),
+    obj_secondary: Number(src.obj_secondary || 0),
+    sprees: Number(src.sprees || 0)
+  };
+}
+
+function normalizePlayerPayload(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const c = raw.career || raw;
+  const medals = parseMedalArray(raw.medals, c.medal_counts);
+  const mpMedals = parseMedalArray(raw.mp_medals, c.mp_medal_counts);
+
+  const playerId = String(raw.device_id || raw.player_id || "0000000000000000").toUpperCase();
+  const gamertag = raw.gamertag || raw.profile_name || raw.player_name || `Spartan (${playerId.slice(0, 8)})`;
+  const ffScore = Number(raw.firefight?.score ?? c.total_score ?? raw.score ?? 0);
+  const ffSets = Number(raw.firefight?.sets ?? c.total_sets_completed ?? raw.sets_completed ?? 0);
+  const ffWaves = Number(raw.firefight?.waves ?? c.total_waves_cleared ?? raw.waves_completed ?? 0);
+  const ffMatches = Number(raw.firefight?.matches ?? c.ff_matches ?? c.total_matches ?? 0);
+  const careerXp = Number(raw.career_xp ?? c.career_xp ?? raw.mcc_xp ?? (ffScore + ffSets * 1000));
+
+  const rawRankedPts = raw.ranked?.points !== undefined
+    ? Number(raw.ranked.points)
+    : raw.ranked_points !== undefined
+    ? Number(raw.ranked_points)
+    : c.ranked_points !== undefined
+    ? Number(c.ranked_points)
+    : (Number(c.ranked_csr || 0) > 0 && Number(c.ranked_csr || 0) <= 100 ? Number(c.ranked_csr) : 0);
+  const h3RankedInfo = computeH3RankedFromPoints(rawRankedPts);
+  const rankedMatches = Number(raw.ranked?.matches ?? c.ranked_matches ?? 0);
+  const rankedWins = Number(raw.ranked?.wins ?? raw.ranked_wins ?? c.ranked_wins ?? 0);
+  const rankedLosses = Number(raw.ranked?.losses ?? raw.ranked_losses ?? c.ranked_losses ?? 0);
+  const rankedDraws = Number(raw.ranked?.draws ?? raw.ranked_draws ?? c.ranked_draws ?? 0);
+
+  const achData = computeAchievementStats(raw.achievements, raw.achievements_lo ?? c.achievements_lo, raw.achievements_hi ?? c.achievements_hi);
+  const mapList = Array.isArray(raw.map_records)
+    ? raw.map_records
+    : Array.isArray(raw.maps)
+    ? raw.maps.map((m) => ({
+        map: m.map,
+        best_score: Number(m.best_score || 0),
+        best_set: Number(m.best_set || 0),
+        best_round: Number(m.best_round || 0),
+        best_wave: Number(m.best_wave || 0),
+        best_kills: Number(m.best_kills || m.best_medals || 0)
+      }))
+    : [];
+
+  const campaignMapNames = new Set(["a10", "a30", "a50", "b30", "b40", "c10", "c20", "c40", "d20", "d40"]);
+  const campaignMaps = mapList.filter(
+    (m) => campaignMapNames.has(String(m.map || "").toLowerCase()) && Number(m.best_set || 0) === 0
+  );
+  const campaignScoreTotal = campaignMaps.reduce((acc, m) => acc + Number(m.best_score || 0), 0);
+
+  const rkInfo = computeMccRankFromXp(
+    careerXp,
+    raw.mcc_tour ?? c.mcc_tour,
+    raw.mcc_rank_in_tour ?? raw.mcc_rank ?? c.mcc_rank_in_tour ?? c.mcc_rank,
+    raw.mcc_rank_name ?? c.mcc_rank_name,
+    raw.mcc_tour_name ?? c.mcc_tour_name
+  );
+  const armorColor = Number(raw.armor_color ?? c.armor_color ?? 6);
+  const emblemData =
+    raw.emblem && typeof raw.emblem === "object"
+      ? raw.emblem
+      : raw.emblem_data && typeof raw.emblem_data === "object"
+      ? raw.emblem_data
+      : { fg: 0, bg: 1, toggle: 1, c1: armorColor, c2: 0, c3: 3 };
+
+  const rawGt = raw.gametypes && typeof raw.gametypes === "object" ? raw.gametypes : {};
+  const gametypes = {
+    ctf: normalizeGametypeObj(rawGt.ctf),
+    slayer: normalizeGametypeObj(rawGt.slayer),
+    oddball: normalizeGametypeObj(rawGt.oddball),
+    koth: normalizeGametypeObj(rawGt.koth),
+    race: normalizeGametypeObj(rawGt.race)
+  };
+  const customSocial = normalizeGametypeObj(raw.custom_social || rawGt.custom);
+
+  const mpMatches = Number(raw.multiplayer?.matches ?? c.mp_matches ?? 0);
+  const mpScore = Number(raw.multiplayer?.score ?? c.mp_score ?? 0);
+  const mpAssists = Number(raw.multiplayer?.assists ?? c.mp_assists ?? 0);
+  const ffAssists = Number(raw.firefight?.assists ?? c.ff_assists ?? c.total_assists ?? 0);
+  const totalSeconds = Number(c.total_seconds ?? raw.duration_seconds ?? raw.total_seconds ?? 0);
+  const ffSeconds = Number(c.ff_seconds ?? Math.max(0, totalSeconds - Number(c.mp_seconds || 0) - Number(c.ranked_seconds || 0)));
+  const mpSeconds = Number(c.mp_seconds ?? 0);
+  const rankedSeconds = Number(c.ranked_seconds ?? 0);
+
+  const isOwner = Boolean(raw.is_owner);
+  const priv = raw.private_combat && typeof raw.private_combat === "object" ? raw.private_combat : null;
+
+  return {
+    player_id: playerId,
+    gamertag,
+    emblem: typeof raw.emblem === "string" ? raw.emblem : gamertag.slice(0, 4).toUpperCase(),
+    emblem_data: emblemData,
+    armor_color: armorColor,
+    nameplate_id: Number(emblemData?.nameplate ?? raw.nameplate_id ?? c.nameplate_id ?? 0),
+    mcc_tour: rkInfo.tour,
+    mcc_rank_in_tour: rkInfo.rank_in_tour,
+    mcc_rank_name: rkInfo.rank_name,
+    mcc_tour_name: rkInfo.tour_name,
+    rank_tier: `${String(rkInfo.rank_name).toUpperCase()} (${rkInfo.tour_name})`,
+    csr: h3RankedInfo.points,
+    mcc_xp: careerXp,
+    career_xp: careerXp,
+    total_seconds: totalSeconds,
+    ...achData,
+    firefight: {
+      matches: ffMatches,
+      sets: ffSets,
+      waves: ffWaves,
+      score: ffScore,
+      assists: ffAssists,
+      seconds: ffSeconds,
+      best_spree: Number(raw.firefight?.best_spree ?? c.best_kill_spree ?? 0),
+      medals_total: Number(c.total_medals || 0)
+    },
+    campaign: raw.campaign || {
+      missions: Math.max(campaignMaps.length, Math.min(10, achData.achievements_unlocked)),
+      legendary_clears: achData.achievements && achData.achievements.camp_legendary ? 10 : campaignMaps.length,
+      score: campaignScoreTotal,
+      best_time: "--:--",
+      skulls_max: Number(raw.skulls_unlocked_count || 0)
+    },
+    multiplayer: {
+      matches: mpMatches,
+      score: mpScore,
+      assists: mpAssists,
+      seconds: mpSeconds,
+      medals_total: Number(c.mp_total_medals || 0)
+    },
+    ranked: {
+      matches: rankedMatches,
+      wins: rankedWins,
+      losses: rankedLosses,
+      draws: rankedDraws,
+      points: h3RankedInfo.points,
+      next_points: h3RankedInfo.next_rank_points,
+      rank_index: h3RankedInfo.rank_index,
+      rank_name: h3RankedInfo.rank_name,
+      csr: h3RankedInfo.points,
+      tier: h3RankedInfo.rank_name.toUpperCase(),
+      seconds: rankedSeconds
+    },
+    medals,
+    mp_medals: mpMedals,
+    map_records: mapList,
+    country_code_idx: Number(raw.country_code_idx ?? c.country_code_idx ?? 0),
+    friend_code: String(raw.friend_code || `FBR-${playerId.slice(0, 4)}`),
+    ed25519_pubkey: String(raw.ed25519_pubkey || ""),
+    visibility: String(raw.visibility || "public").toLowerCase(),
+    reset_epoch: Number(raw.reset_epoch ?? c.reset_epoch ?? 0),
+    is_owner: isOwner,
+    private_combat: priv,
+    armor_loadout: (raw.armor_loadout && typeof raw.armor_loadout === "object")
+      ? raw.armor_loadout
+      : { species: 0, elite_preset: 0, spartan_preset: 0, primary_color: armorColor, secondary_color: 0, visor_color: 4, regions: [0, 0, 0, 0, 0, 0, 0, 0] },
+    weapon_kills: Array.isArray(raw.weapon_kills || c.weapon_kills)
+      ? (raw.weapon_kills || c.weapon_kills).slice(0, 10).map((x) => Number(x || 0))
+      : new Array(10).fill(0),
+    pinned_achievements: Array.isArray(raw.pinned_achievements) ? raw.pinned_achievements.slice(0, 4) : [0, 1, 2, 3],
+    camp_missions: Array.isArray(raw.camp_missions) ? raw.camp_missions.slice(0, 10) : [],
+    recent_matches: Array.isArray(raw.recent_matches) ? raw.recent_matches.slice(0, 16) : [],
+    unlocked_events: Array.isArray(raw.unlocked_events) ? raw.unlocked_events : [],
+    gametypes,
+    custom_social: customSocial,
+    challenges: raw.challenges && typeof raw.challenges === "object"
+      ? raw.challenges
+      : { day_id: 0, week_id: 0, total_completed: 0, daily: [], weekly: [] },
+    trust_tier: String(raw.trust_tier || "legacy"),
+    integrity_flags: Array.isArray(raw.integrity_flags) ? raw.integrity_flags : []
+  };
+}
+
+function upsertRawPlayer(normalized) {
+  if (!normalized) return;
+  const idx = state.rawPlayers.findIndex(
+    (p) => p.player_id.toUpperCase() === normalized.player_id.toUpperCase()
+  );
+  if (idx >= 0) state.rawPlayers[idx] = normalized;
+  else state.rawPlayers.push(normalized);
+}
+
+function isPlayerOwnedBySession(player) {
+  if (!player) return false;
+  if (player.is_owner === true) return true;
+  if (!state.currentAccount) return false;
+  const pid = String(player.player_id || "").toUpperCase();
+  const devs = state.currentAccount.linked_devices || [];
+  if (devs.some((d) => String(d.device_id || "").toUpperCase() === pid)) return true;
+  if (
+    state.currentAccount.ed25519_pubkey &&
+    player.ed25519_pubkey &&
+    state.currentAccount.ed25519_pubkey.toLowerCase() === player.ed25519_pubkey.toLowerCase()
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function getDisplayPlayers() {
+  const query = (document.getElementById("playerSearchInput")?.value || "").trim().toLowerCase();
+  const mapFilter = state.mapFilter;
+  let list = state.rawPlayers.filter((p) => {
+    if (!state.showFlagged && p.trust_tier === "flagged") return false;
+    if (query) {
+      const matchTag = String(p.gamertag || "").toLowerCase().includes(query);
+      const matchId = String(p.player_id || "").toLowerCase().includes(query);
+      const matchFbr = String(p.friend_code || "").toLowerCase().includes(query);
+      const matchKey = String(p.ed25519_pubkey || "").toLowerCase().includes(query);
+      if (!matchTag && !matchId && !matchFbr && !matchKey) return false;
+    }
+    if (mapFilter !== "all" && state.mode === "firefight") {
+      const hasMap = (p.map_records || []).some((m) => String(m.map || "").toLowerCase() === mapFilter);
+      if (!hasMap && p.firefight.matches > 0) return false;
+    }
+    return true;
+  });
+
+  const metric = state.sortMetric;
+  list.sort((a, b) => {
+    if (metric === "time") return Number(b.total_seconds || 0) - Number(a.total_seconds || 0);
+    if (metric === "matches") {
+      if (state.mode === "multiplayer") return Number(b.multiplayer.matches || 0) - Number(a.multiplayer.matches || 0);
+      if (state.mode === "custom") return Number(b.custom_social.matches || 0) - Number(a.custom_social.matches || 0);
+      if (state.mode === "ranked") return Number(b.ranked.matches || 0) - Number(a.ranked.matches || 0);
+      return Number(b.firefight.matches || 0) - Number(a.firefight.matches || 0);
+    }
+    if (metric === "medals") return getTotalMedals(b, state.mode) - getTotalMedals(a, state.mode);
+    if (metric === "achievements") return Number(b.achievement_score || 0) - Number(a.achievement_score || 0);
+
+    // Primary mode metric
+    if (state.mode === "campaign") {
+      return Number(b.campaign.score || 0) - Number(a.campaign.score || 0);
+    }
+    if (state.mode === "multiplayer") {
+      if (state.mpGametypeFilter !== "all") {
+        const ga = a.gametypes?.[state.mpGametypeFilter] || {};
+        const gb = b.gametypes?.[state.mpGametypeFilter] || {};
+        const diffObj = Number(gb.obj_primary || gb.score || 0) - Number(ga.obj_primary || ga.score || 0);
+        if (diffObj !== 0) return diffObj;
+        return Number(gb.matches || 0) - Number(ga.matches || 0);
+      }
+      return Number(b.multiplayer.score || 0) - Number(a.multiplayer.score || 0) ||
+        Number(b.multiplayer.matches || 0) - Number(a.multiplayer.matches || 0);
+    }
+    if (state.mode === "custom") {
+      return Number(b.custom_social.matches || 0) - Number(a.custom_social.matches || 0);
+    }
+    if (state.mode === "ranked") {
+      return Number(b.ranked.points || 0) - Number(a.ranked.points || 0) ||
+        Number(b.ranked.wins || 0) - Number(a.ranked.wins || 0);
+    }
+    return Number(b.firefight.score || 0) - Number(a.firefight.score || 0);
+  });
+
+  return list;
+}
+
+function getPresenceFor(player) {
+  return state.presenceByPlayer[String(player?.player_id || "").toUpperCase()] || null;
+}
+
+function presenceDotClass(pres) {
+  if (!pres || !pres.online) return "";
+  return String(pres.status || "online").toLowerCase() === "away" ? "away" : "on";
+}
+
+function buildSpartanCellHtml(p) {
+  const np = getNameplateTheme(p.nameplate_id || 0);
+  const pres = getPresenceFor(p);
+  const isOnline = Boolean(pres && pres.online);
+  const dotCls = presenceDotClass(pres);
+  const isAway = dotCls === "away";
+  const country = COUNTRY_FLAGS[p.country_code_idx || 0] || COUNTRY_FLAGS[0];
+  const emblemHtml = renderCustomEmblemSvg(p.emblem_data, 34);
+  const keyBadge = p.ed25519_pubkey
+    ? `<span class="key-badge" title="${escapeHtml(p.ed25519_pubkey)}">KEY</span>`
+    : "";
+  const subText = isOnline
+    ? `${isAway ? "Away • " : ""}${escapeHtml(pres.activity || pres.map_name || "In Game")} • ${escapeHtml(country.code)}`
+    : `${escapeHtml(p.friend_code)} • ${escapeHtml(p.rank_tier)}`;
+
+  return `
+    <div class="spartan-card ${np.animated ? "np-animated" : ""}" style="${buildNameplateBgStyle(np, true)}border:1px solid ${np.border}55;border-left:3px solid ${np.accent};">
+      <div class="spartan-card-left">
+        ${emblemHtml}
+        <div class="spartan-names">
+          <div class="spartan-name-line">
+            <span class="dot-live ${dotCls}" title="${isAway ? "Away" : isOnline ? "Online" : "Offline"}"></span>
+            <span>${escapeHtml(p.gamertag)}</span>
+            ${keyBadge}
+          </div>
+          <div class="spartan-sub-line">${subText}</div>
+        </div>
+      </div>
+      <span class="row-hover-cue">VIEW &rarr;</span>
+    </div>
+  `;
+}
+
+function renderSummaryKpis() {
+  const visible = state.rawPlayers.filter((p) => state.showFlagged || p.trust_tier !== "flagged");
+  const totalHours = visible.reduce((sum, p) => sum + Number(p.total_seconds || 0) / 3600, 0);
+  const rankedCount = visible.filter((p) => Number(p.ranked?.matches || 0) > 0 || Number(p.ranked?.points || 0) > 0).length;
+  const presOnlineCount = Object.values(state.presenceByPlayer).filter((x) => x && x.online).length;
+  const onlineCount = Math.max(presOnlineCount, Number(state.socialData.online_count || 0), (state.socialData.online_players || []).length);
+
+  const elSp = document.getElementById("kpiTotalSpartans");
+  const elHr = document.getElementById("kpiTotalHours");
+  const elRk = document.getElementById("kpiRankedSpartans");
+  const elOn = document.getElementById("kpiOnlineNow");
+  if (elSp) elSp.textContent = formatNumber(visible.length);
+  if (elHr) elHr.textContent = `${totalHours.toFixed(1)}h`;
+  if (elRk) elRk.textContent = formatNumber(rankedCount);
+  if (elOn) elOn.textContent = formatNumber(onlineCount);
+}
+
+function renderDirectory() {
+  renderSummaryKpis();
+  const gtStrip = document.getElementById("gtStrip");
+  const customNote = document.getElementById("customSandboxNote");
+  const rankedNote = document.getElementById("rankedOptInNote");
+  const customFeedCard = document.getElementById("customFeedCard");
+  const tableTitle = document.getElementById("tableTitle");
+  const tableCountTag = document.getElementById("tableCountTag");
+  const thead = document.getElementById("dirThead");
+  const tbody = document.getElementById("dirTbody");
+
+  gtStrip?.classList.toggle("hidden", state.mode !== "multiplayer");
+  customNote?.classList.toggle("hidden", state.mode !== "custom");
+  rankedNote?.classList.toggle("hidden", state.mode !== "ranked");
+  customFeedCard?.classList.toggle("hidden", state.mode !== "custom");
+
+  const modeTitles = {
+    firefight: "FIREFIGHT COMMUNITY DIRECTORY",
+    campaign: "CAMPAIGN VETERANS DIRECTORY",
+    multiplayer: "SOCIAL MULTIPLAYER PLAYLISTS",
+    custom: "CUSTOM, ZOMBIES & FORGE SANDBOX",
+    ranked: "PEER-ATTESTED RANKED STANDINGS (1-100)"
+  };
+  if (tableTitle) tableTitle.textContent = modeTitles[state.mode] || "COMMUNITY DIRECTORY";
+
+  const players = getDisplayPlayers();
+  if (tableCountTag) tableCountTag.textContent = `${players.length} SPARTANS • ZERO PUBLIC K/D`;
+
+  let headers = "";
+  if (state.mode === "firefight") {
+    headers = `<tr><th>#</th><th>Spartan</th><th>MCC Tour</th><th>Sets / Waves</th><th>Matches</th><th>Time Played</th><th>Medals</th><th>FF Score</th></tr>`;
+  } else if (state.mode === "campaign") {
+    headers = `<tr><th>#</th><th>Spartan</th><th>MCC Tour</th><th>Missions</th><th>Heroic / Leg</th><th>Skulls</th><th>Time Played</th><th>1000G</th><th>Campaign Score</th></tr>`;
+  } else if (state.mode === "custom") {
+    headers = `<tr><th>#</th><th>Spartan</th><th>Custom Matches</th><th>Modified Rule Matches</th><th>Time Played</th><th>Medals</th><th>Trust</th></tr>`;
+  } else if (state.mode === "ranked") {
+    headers = `<tr><th>#</th><th>Spartan</th><th>Halo 3 Skill</th><th>Rank Pts</th><th>Ranked Matches</th><th>Wins / Draws</th><th>Time Played</th></tr>`;
+  } else {
+    const gt = state.mpGametypeFilter;
+    if (gt === "ctf") {
+      headers = `<tr><th>#</th><th>Spartan</th><th>CTF Matches</th><th>Flag Captures</th><th>Flag Returns</th><th>Assists</th><th>Time</th><th>Score</th></tr>`;
+    } else if (gt === "oddball") {
+      headers = `<tr><th>#</th><th>Spartan</th><th>Oddball Matches</th><th>Skull Hold Time</th><th>Carrier Kills</th><th>Assists</th><th>Time</th><th>Score</th></tr>`;
+    } else if (gt === "koth") {
+      headers = `<tr><th>#</th><th>Spartan</th><th>KOTH Matches</th><th>Hill Control Time</th><th>Assists</th><th>Time</th><th>Score</th></tr>`;
+    } else if (gt === "race") {
+      headers = `<tr><th>#</th><th>Spartan</th><th>Race Matches</th><th>Laps Completed</th><th>Time</th><th>Score</th></tr>`;
+    } else if (gt === "slayer") {
+      headers = `<tr><th>#</th><th>Spartan</th><th>Slayer Matches</th><th>Assists</th><th>Time</th><th>Score</th></tr>`;
+    } else {
+      headers = `<tr><th>#</th><th>Spartan</th><th>Social Matches</th><th>Time Played</th><th>Assists</th><th>MP Medals</th><th>Social Score</th></tr>`;
+    }
+  }
+  if (thead) thead.innerHTML = headers;
+
+  if (!players.length) {
+    tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:28px;color:var(--text-dim);">No Spartan records match the current filter. Play a match in FaberCE or search for another tag.</td></tr>`;
+  } else {
+    tbody.innerHTML = players.map((p, idx) => {
+      const rankCls = idx === 0 ? "top-1" : idx === 1 ? "top-2" : idx === 2 ? "top-3" : "";
+      const tourPal = MCC_TOUR_PALETTES[(Number(p.mcc_tour || 1) - 1) % MCC_TOUR_PALETTES.length];
+      const tourBadge = `<div style="display:flex;align-items:center;gap:8px;">${renderMccRankIconSvg(p.mcc_tour, p.mcc_rank_in_tour, 28)}<span class="mcc-tour-chip" style="border-color:${tourPal.border};color:${tourPal.text};">${escapeHtml(p.mcc_rank_name)}</span></div>`;
+      const trustMeta = getTrustBadgeMeta(p.trust_tier);
+      let cols = "";
+
+      if (state.mode === "firefight") {
+        cols = `
+          <td>${tourBadge}</td>
+          <td class="val-strong">${formatNumber(p.firefight.sets)} / ${formatNumber(p.firefight.waves)}</td>
+          <td class="val-dim">${formatNumber(p.firefight.matches)}</td>
+          <td class="val-dim">${formatDuration(p.firefight.seconds || p.total_seconds)}</td>
+          <td class="val-gold">${formatNumber(getTotalCampFfMedals(p))}</td>
+          <td class="val-gold">${formatNumber(p.firefight.score)}</td>
+        `;
+      } else if (state.mode === "campaign") {
+        cols = `
+          <td>${tourBadge}</td>
+          <td class="val-strong">${formatNumber(p.campaign.missions)} / 10</td>
+          <td class="val-dim">${formatNumber(p.campaign.legendary_clears)}</td>
+          <td class="val-dim">${formatNumber(p.campaign.skulls_max)}</td>
+          <td class="val-dim">${getCombinedCareerHours(p)}</td>
+          <td class="val-gold">${formatNumber(p.achievement_score)}G</td>
+          <td class="val-strong">${formatNumber(p.campaign.score)}</td>
+        `;
+      } else if (state.mode === "custom") {
+        cols = `
+          <td class="val-strong">${formatNumber(p.custom_social.matches)}</td>
+          <td class="val-dim">${formatNumber(p.custom_social.modified_matches)}</td>
+          <td class="val-dim">${formatDuration(p.custom_social.play_seconds)}</td>
+          <td class="val-gold">${formatNumber(getTotalMedals(p, "custom"))}</td>
+          <td><span class="trust-badge ${trustMeta.cls}">${trustMeta.label}</span></td>
+        `;
+      } else if (state.mode === "ranked") {
+        cols = `
+          <td><div style="display:flex;align-items:center;gap:8px;">${renderH3RankedIconSvg(p.ranked.rank_index, 30)}<span>${escapeHtml(p.ranked.rank_name)}</span></div></td>
+          <td class="val-gold">${formatNumber(p.ranked.points)}</td>
+          <td class="val-dim">${formatNumber(p.ranked.matches)}</td>
+          <td class="val-strong">${formatNumber(p.ranked.wins)}W / ${formatNumber(p.ranked.draws)}D</td>
+          <td class="val-dim">${formatDuration(p.ranked.seconds)}</td>
+        `;
+      } else {
+        const gtKey = state.mpGametypeFilter;
+        const g = p.gametypes?.[gtKey] || {};
+        if (gtKey === "ctf") {
+          cols = `<td class="val-strong">${formatNumber(g.matches)}</td><td class="val-gold">${formatNumber(g.obj_primary)}</td><td class="val-strong">${formatNumber(g.obj_secondary)}</td><td class="val-dim">${formatNumber(g.assists)}</td><td class="val-dim">${formatDuration(g.play_seconds)}</td><td class="val-dim">${formatNumber(g.score)}</td>`;
+        } else if (gtKey === "oddball") {
+          cols = `<td class="val-strong">${formatNumber(g.matches)}</td><td class="val-gold">${formatClockSeconds(g.obj_primary)}</td><td class="val-strong">${formatNumber(g.obj_secondary)}</td><td class="val-dim">${formatNumber(g.assists)}</td><td class="val-dim">${formatDuration(g.play_seconds)}</td><td class="val-dim">${formatNumber(g.score)}</td>`;
+        } else if (gtKey === "koth") {
+          cols = `<td class="val-strong">${formatNumber(g.matches)}</td><td class="val-gold">${formatClockSeconds(g.obj_primary)}</td><td class="val-dim">${formatNumber(g.assists)}</td><td class="val-dim">${formatDuration(g.play_seconds)}</td><td class="val-dim">${formatNumber(g.score)}</td>`;
+        } else if (gtKey === "race") {
+          cols = `<td class="val-strong">${formatNumber(g.matches)}</td><td class="val-gold">${formatNumber(g.obj_primary)}</td><td class="val-dim">${formatDuration(g.play_seconds)}</td><td class="val-dim">${formatNumber(g.score)}</td>`;
+        } else if (gtKey === "slayer") {
+          cols = `<td class="val-strong">${formatNumber(g.matches)}</td><td class="val-dim">${formatNumber(g.assists)}</td><td class="val-dim">${formatDuration(g.play_seconds)}</td><td class="val-strong">${formatNumber(g.score)}</td>`;
+        } else {
+          cols = `<td class="val-strong">${formatNumber(p.multiplayer.matches)}</td><td class="val-dim">${formatDuration(p.multiplayer.seconds)}</td><td class="val-dim">${formatNumber(p.multiplayer.assists)}</td><td class="val-gold">${formatNumber(getTotalMpMedals(p))}</td><td class="val-strong">${formatNumber(p.multiplayer.score)}</td>`;
+        }
+      }
+
+      return `
+        <tr data-player-id="${escapeHtml(p.player_id)}">
+          <td class="rank-num ${rankCls}">#${idx + 1}</td>
+          <td>${buildSpartanCellHtml(p)}</td>
+          ${cols}
+        </tr>
+      `;
+    }).join("");
+  }
+
+  tbody.querySelectorAll("tr[data-player-id]").forEach((tr) => {
+    tr.addEventListener("click", () => {
+      const pid = tr.getAttribute("data-player-id");
+      const found = state.rawPlayers.find((x) => x.player_id === pid);
+      if (found) openServiceRecord(found);
+    });
+  });
+
+  // Render Recent Custom/Modded Feed when Custom & Fun mode is active
+  if (state.mode === "custom") {
+    const customRows = [];
+    for (const p of players) {
+      for (const m of (p.recent_matches || [])) {
+        if (m.custom_modified || String(m.mode || "").toLowerCase() === "custom" || (Array.isArray(m.rule_mods) && m.rule_mods.length)) {
+          customRows.push({ player: p, m });
+        }
+      }
+    }
+    const feedBody = document.getElementById("customFeedBody");
+    if (feedBody) {
+      feedBody.innerHTML = customRows.length
+        ? customRows.slice(0, 20).map(({ player, m }) => `
+            <tr data-player-id="${escapeHtml(player.player_id)}">
+              <td><strong>${escapeHtml(player.gamertag)}</strong></td>
+              <td><span class="gt-tag">${escapeHtml(m.variant_name || m.gametype || "Custom Variant")}</span></td>
+              <td class="val-dim">${escapeHtml(m.map || m.map_name || "Custom Map")}</td>
+              <td>${(m.rule_mods || ["Modified"]).map((mod) => `<span class="mod-tag">${escapeHtml(mod)}</span>`).join("")}</td>
+              <td class="val-dim">${formatClockSeconds(m.duration_seconds || 0)}</td>
+              <td class="val-gold">${formatNumber(m.medals || 0)}</td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:18px;">No recent modified or meme-server matches recorded yet.</td></tr>`;
+    }
+  }
+}
+
+function setActiveView(viewName) {
+  state.view = viewName;
+  const viewIds = {
+    directory: "viewDirectory",
+    record: "viewRecord",
+    challenges: "viewChallenges",
+    events: "viewEvents",
+    comms: "viewComms",
+    philosophy: "viewPhilosophy"
+  };
+  Object.entries(viewIds).forEach(([k, id]) => {
+    document.getElementById(id)?.classList.toggle("hidden", k !== viewName);
+  });
+  document.querySelectorAll(".nav-link[data-view]").forEach((btn) => {
+    btn.classList.toggle("active", btn.getAttribute("data-view") === viewName || (viewName === "record" && btn.getAttribute("data-view") === "directory"));
+  });
+
+  if (viewName === "challenges") renderChallengesView();
+  if (viewName === "events") renderEventsView();
+  if (viewName === "comms") renderCommsView();
+}
+
+function openServiceRecord(player, initialTab = "overview") {
+  state.activePlayer = player;
+  state.srTab = initialTab;
+  state.showPrivateCombat = false;
+  setActiveView("record");
+  renderServiceRecord();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function renderServiceRecord() {
+  const p = state.activePlayer;
+  if (!p) return;
+
+  const isOwner = isPlayerOwnedBySession(p);
+  const viewerTag = document.getElementById("srViewerModeTag");
+  if (viewerTag) {
+    viewerTag.textContent = isOwner
+      ? "OWNER SESSION • PRIVATE CONTROLS & 3-WAY K/D UNLOCKED"
+      : "PUBLIC VIEW • K/D & DEATHS HIDDEN BY DESIGN";
+    viewerTag.style.borderColor = isOwner ? "rgba(52,211,153,0.5)" : "rgba(64,152,240,0.35)";
+    viewerTag.style.color = isOwner ? "var(--emerald)" : "var(--cyan-bright)";
+  }
+
+  const np = getNameplateTheme(p.nameplate_id || 0);
+  const hero = document.getElementById("srHeroCard");
+  if (hero) {
+    hero.style.cssText = `${buildNameplateBgStyle(np, false)}border-color:${np.accent};`;
+    hero.classList.toggle("np-animated", Boolean(np.animated));
+  }
+
+  const badgeStack = document.getElementById("srBadgeStack");
+  if (badgeStack) {
+    badgeStack.innerHTML = `
+      ${renderCustomEmblemSvg(p.emblem_data, 52)}
+      ${renderMccRankIconSvg(p.mcc_tour, p.mcc_rank_in_tour, 44)}
+      ${renderH3RankedIconSvg(p.ranked.rank_index, 44)}
+    `;
+  }
+
+  document.getElementById("srName").textContent = p.gamertag;
+  const keyBadge = document.getElementById("srKeyVerified");
+  if (keyBadge) {
+    keyBadge.textContent = p.ed25519_pubkey
+      ? `ED25519 • ${p.ed25519_pubkey.slice(0, 18)}...`
+      : `LEGACY ID • ${p.player_id}`;
+  }
+
+  const country = COUNTRY_FLAGS[p.country_code_idx || 0] || COUNTRY_FLAGS[0];
+  const isElite = Number(p.armor_loadout?.species || 0) === 1;
+  const armorText = isElite
+    ? `SANGHEILI • ${ELITE_PRESET_NAMES[p.armor_loadout.elite_preset || 0] || "Custom"}`
+    : `SPARTAN-II • ${SPARTAN_PRESET_NAMES[p.armor_loadout?.spartan_preset || 0] || "Mk V"}`;
+  const visLabel = p.visibility === "private" ? "Private Profile" : p.visibility === "unlisted" ? "Unlisted" : "Public Directory";
+
+  document.getElementById("srChips").innerHTML = `
+    <span class="chip">${escapeHtml(country.code)} • ${escapeHtml(country.name)}</span>
+    <span class="chip ${isElite ? "elite" : ""}">${escapeHtml(armorText)}</span>
+    <span class="chip gold">${escapeHtml(p.friend_code)}</span>
+    <span class="chip">${escapeHtml(np.name)}</span>
+    <span class="chip emerald">${escapeHtml(visLabel)}</span>
+  `;
+
+  // KPI cards (positive progression)
+  const xpPct = Math.min(100, Math.round(((Number(p.career_xp || 0) % 25000) / 25000) * 100));
+  const totalMedalsAll = getTotalCampFfMedals(p) + getTotalMpMedals(p);
+  document.getElementById("srKpiRow").innerHTML = `
+    <div class="sr-kpi">
+      <div class="sr-kpi-label">MCC Career Tour ${p.mcc_tour}</div>
+      <div class="sr-kpi-val">${escapeHtml(p.mcc_rank_name)}</div>
+      <div class="sr-kpi-sub">${formatNumber(p.career_xp)} Career XP</div>
+      <div class="bar-track"><div class="bar-fill" style="width:${xpPct}%;"></div></div>
+    </div>
+    <div class="sr-kpi">
+      <div class="sr-kpi-label">Total Hours Played</div>
+      <div class="sr-kpi-val">${getCombinedCareerHours(p)}</div>
+      <div class="sr-kpi-sub">${formatNumber(p.firefight.matches + p.multiplayer.matches + p.ranked.matches + p.custom_social.matches)} total matches completed</div>
+    </div>
+    <div class="sr-kpi">
+      <div class="sr-kpi-label">Career Medals Earned</div>
+      <div class="sr-kpi-val" style="color:var(--gold);">${formatNumber(totalMedalsAll)}</div>
+      <div class="sr-kpi-sub">${formatNumber(getTotalCampFfMedals(p))} PvE • ${formatNumber(getTotalMpMedals(p))} MP</div>
+    </div>
+    <div class="sr-kpi">
+      <div class="sr-kpi-label">Gamerscore (1,000G)</div>
+      <div class="sr-kpi-val" style="color:var(--gold);">${formatNumber(p.achievement_score)}G</div>
+      <div class="sr-kpi-sub">${p.achievements_unlocked} / ${ACHIEVEMENT_DEFINITIONS.length} achievements</div>
+      <div class="bar-track"><div class="bar-fill gold" style="width:${Math.round((p.achievement_score / 1000) * 100)}%;"></div></div>
+    </div>
+  `;
+
+  const privTabBtn = document.getElementById("srPrivacyTabBtn");
+  privTabBtn?.classList.toggle("hidden", !isOwner);
+  document.querySelectorAll(".sr-tab[data-srtab]").forEach((btn) => {
+    btn.classList.toggle("active", btn.getAttribute("data-srtab") === state.srTab);
+  });
+
+  const body = document.getElementById("srTabBody");
+  if (state.srTab === "overview") {
+    body.innerHTML = renderSrOverviewTab(p, isOwner);
+    bindSrOverviewHandlers(p);
+  } else if (state.srTab === "playlists") {
+    body.innerHTML = renderSrPlaylistsTab(p);
+  } else if (state.srTab === "medals") {
+    body.innerHTML = renderSrMedalsTab(p);
+    bindSrMedalsHandlers();
+  } else if (state.srTab === "pve") {
+    body.innerHTML = renderSrPveTab(p);
+  } else if (state.srTab === "achievements") {
+    body.innerHTML = renderSrAchievementsTab(p);
+    bindSrAchHandlers();
+  } else if (state.srTab === "privacy" && isOwner) {
+    body.innerHTML = renderSrPrivacyTab(p);
+    bindSrPrivacyHandlers(p);
+  }
+}
+
+function renderSrOverviewTab(p, isOwner) {
+  const pinnedHtml = (p.pinned_achievements || [0, 1, 2, 3]).slice(0, 4).map((id) => {
+    const def = ACHIEVEMENT_DEFINITIONS.find((a) => a.id === Number(id)) || ACHIEVEMENT_DEFINITIONS[0];
+    const unlocked = Boolean(p.achievements?.[def.key]);
+    return `
+      <div class="sub-card ${unlocked ? "gold-border" : ""}">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <strong style="font-size:0.9rem;">${escapeHtml(def.name)}</strong>
+          <span class="chal-xp-pill">${def.points}G</span>
+        </div>
+        <div style="font-size:0.76rem;color:var(--text-dim);margin-top:4px;">${unlocked ? "Unlocked Showcase" : escapeHtml(def.desc)}</div>
+      </div>
+    `;
+  }).join("");
+
+  let privateHtml = "";
+  if (isOwner) {
+    const priv = p.private_combat || {};
+    const ffObj = priv.firefight || priv.ff || {};
+    const ffK = Number(ffObj.kills || 0);
+    const ffD = Number(ffObj.deaths || 0);
+    const ffA = Number(ffObj.assists ?? p.firefight.assists ?? 0);
+    const socObj = priv.social || {};
+    const mpK = Number(socObj.kills || 0);
+    const mpD = Number(socObj.deaths || 0);
+    const mpA = Number(socObj.assists ?? p.multiplayer.assists ?? 0);
+    const rkObj = priv.ranked || {};
+    const rkK = Number(rkObj.kills || 0);
+    const rkD = Number(rkObj.deaths || 0);
+    const rkA = Number(rkObj.assists || 0);
+
+    privateHtml = `
+      <div class="private-combat-box">
+        <div class="private-head">
+          <div>
+            <div style="font-family:var(--font-display);font-weight:700;font-size:1.05rem;color:var(--emerald);letter-spacing:0.05em;">
+              OWNER-ONLY PRIVATE COMBAT ANALYTICS (HIDDEN FROM PUBLIC)
+            </div>
+            <div style="font-size:0.8rem;color:var(--text-dim);">
+              Public HaloStats.cc profiles hide all K/D ratios and death counts. Because you are authenticated as the profile owner, you can optionally reveal your separated Firefight / Social MP / Ranked MP breakdown below.
+            </div>
+          </div>
+          <button type="button" id="togglePrivateCombatBtn" class="toggle-btn ${state.showPrivateCombat ? "on" : ""}">
+            ${state.showPrivateCombat ? "Hide Private 3-Way K/D" : "Show Private 3-Way K/D"}
+          </button>
+        </div>
+        ${state.showPrivateCombat ? `
+          <div class="grid-3" style="margin-top:14px;">
+            <div class="sub-card">
+              <div style="font-family:var(--font-display);font-weight:700;color:var(--cyan-bright);margin-bottom:6px;">FIREFIGHT PvE K/D</div>
+              <div class="val-gold" style="font-size:1.55rem;">${computeKdText(ffK, ffD)}</div>
+              <div style="font-size:0.78rem;color:var(--text-dim);margin-top:4px;">
+                ${formatNumber(ffK)} Kills • ${formatNumber(ffD)} Deaths • ${formatNumber(ffA)} Assists
+              </div>
+            </div>
+            <div class="sub-card emerald-border">
+              <div style="font-family:var(--font-display);font-weight:700;color:var(--emerald);margin-bottom:6px;">SOCIAL MP K/D</div>
+              <div class="val-gold" style="font-size:1.55rem;">${computeKdText(mpK, mpD)}</div>
+              <div style="font-size:0.78rem;color:var(--text-dim);margin-top:4px;">
+                ${formatNumber(mpK)} Kills • ${formatNumber(mpD)} Deaths • ${formatNumber(mpA)} Assists
+              </div>
+            </div>
+            <div class="sub-card gold-border">
+              <div style="font-family:var(--font-display);font-weight:700;color:var(--gold);margin-bottom:6px;">RANKED MP K/D</div>
+              <div class="val-gold" style="font-size:1.55rem;">${computeKdText(rkK, rkD)}</div>
+              <div style="font-size:0.78rem;color:var(--text-dim);margin-top:4px;">
+                ${formatNumber(rkK)} Kills • ${formatNumber(rkD)} Deaths • ${formatNumber(rkA)} Assists
+              </div>
+            </div>
+          </div>
+        ` : ""}
+      </div>
+    `;
+  }
+
+  return `
+    <div class="grid-2" style="margin-bottom:16px;">
+      <div class="panel">
+        <div class="panel-head"><h3>MODE PROGRESSION SUMMARY</h3><span class="panel-tag">ZERO PUBLIC K/D</span></div>
+        <div class="panel-body" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <div class="sub-card">
+            <div class="kpi-lbl">Firefight PvE</div>
+            <div class="val-strong" style="font-size:1.2rem;">${formatNumber(p.firefight.sets)} Sets • ${formatNumber(p.firefight.waves)} Waves</div>
+            <div style="font-size:0.76rem;color:var(--text-dim);">${formatNumber(p.firefight.matches)} matches • ${formatDuration(p.firefight.seconds)}</div>
+          </div>
+          <div class="sub-card">
+            <div class="kpi-lbl">Campaign</div>
+            <div class="val-strong" style="font-size:1.2rem;">${formatNumber(p.campaign.missions)} / 10 Missions</div>
+            <div style="font-size:0.76rem;color:var(--text-dim);">${formatNumber(p.campaign.legendary_clears)} Heroic/Leg • ${formatNumber(p.campaign.skulls_max)} Skulls</div>
+          </div>
+          <div class="sub-card emerald-border">
+            <div class="kpi-lbl">Social Playlists</div>
+            <div class="val-strong" style="font-size:1.2rem;">${formatNumber(p.multiplayer.matches)} Matches</div>
+            <div style="font-size:0.76rem;color:var(--text-dim);">${formatNumber(p.multiplayer.assists)} Assists • ${formatDuration(p.multiplayer.seconds)}</div>
+          </div>
+          <div class="sub-card amber-border">
+            <div class="kpi-lbl">Custom &amp; Ranked</div>
+            <div class="val-strong" style="font-size:1.2rem;">${formatNumber(p.custom_social.matches)} Custom • ${formatNumber(p.ranked.matches)} Ranked</div>
+            <div style="font-size:0.76rem;color:var(--text-dim);">Halo 3 Skill: ${formatNumber(p.ranked.points)} pts (${escapeHtml(p.ranked.rank_name)})</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h3>PINNED SHOWCASE ACHIEVEMENTS</h3><span class="panel-tag">${p.achievements_unlocked} UNLOCKED</span></div>
+        <div class="panel-body" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          ${pinnedHtml}
+        </div>
+      </div>
+    </div>
+    ${privateHtml}
+  `;
+}
+
+function bindSrOverviewHandlers(p) {
+  document.getElementById("togglePrivateCombatBtn")?.addEventListener("click", () => {
+    state.showPrivateCombat = !state.showPrivateCombat;
+    renderServiceRecord();
+  });
+}
+
+function renderSrPlaylistsTab(p) {
+  const gts = p.gametypes || {};
+  const cards = [
+    { key: "slayer", title: "Slayer", primaryLbl: "Matches", primaryVal: formatNumber(gts.slayer?.matches), sub: `${formatNumber(gts.slayer?.assists)} assists • ${formatDuration(gts.slayer?.play_seconds)}` },
+    { key: "ctf", title: "Capture the Flag", primaryLbl: "Flag Captures", primaryVal: formatNumber(gts.ctf?.obj_primary), sub: `${formatNumber(gts.ctf?.obj_secondary)} returns • ${formatNumber(gts.ctf?.matches)} matches` },
+    { key: "oddball", title: "Oddball", primaryLbl: "Skull Hold Time", primaryVal: formatClockSeconds(gts.oddball?.obj_primary), sub: `${formatNumber(gts.oddball?.obj_secondary)} carrier kills • ${formatNumber(gts.oddball?.matches)} matches` },
+    { key: "koth", title: "King of the Hill", primaryLbl: "Hill Control Time", primaryVal: formatClockSeconds(gts.koth?.obj_primary), sub: `${formatNumber(gts.koth?.assists)} assists • ${formatNumber(gts.koth?.matches)} matches` },
+    { key: "race", title: "Race", primaryLbl: "Laps Completed", primaryVal: formatNumber(gts.race?.obj_primary), sub: `${formatDuration(gts.race?.play_seconds)} driven • ${formatNumber(gts.race?.matches)} matches` }
+  ];
+
+  return `
+    <div class="panel" style="margin-bottom:16px;">
+      <div class="panel-head"><h3>PER-GAMETYPE OBJECTIVE &amp; TIME BREAKDOWN</h3><span class="panel-tag">STANDARD PLAYLISTS</span></div>
+      <div class="panel-body card-grid-4">
+        ${cards.map((c) => `
+          <div class="sub-card">
+            <div style="font-family:var(--font-display);font-weight:700;font-size:1.05rem;color:var(--cyan-bright);">${c.title}</div>
+            <div class="kpi-lbl" style="margin-top:6px;">${c.primaryLbl}</div>
+            <div class="val-gold" style="font-size:1.45rem;">${c.primaryVal}</div>
+            <div style="font-size:0.78rem;color:var(--text-dim);margin-top:4px;">${c.sub}</div>
+          </div>
+        `).join("")}
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="panel">
+        <div class="panel-head"><h3>CUSTOM / MEME-SERVER SANDBOX</h3><span class="panel-tag">QUARANTINED FROM SOCIAL/RANKED</span></div>
+        <div class="panel-body">
+          <div style="font-size:1.35rem;font-weight:700;" class="val-strong">${formatNumber(p.custom_social.matches)} Custom Matches</div>
+          <div style="font-size:0.84rem;color:var(--text-dim);margin-top:6px;">
+            ${formatNumber(p.custom_social.modified_matches)} modified ruleset matches • ${formatDuration(p.custom_social.play_seconds)} played • ${formatNumber(p.custom_social.assists)} assists
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h3>HALO 3 RANKED SKILL PROGRESSION</h3><span class="panel-tag">PEER-ATTESTED</span></div>
+        <div class="panel-body" style="display:flex;align-items:center;gap:14px;">
+          ${renderH3RankedIconSvg(p.ranked.rank_index, 54)}
+          <div>
+            <div style="font-family:var(--font-display);font-size:1.3rem;font-weight:700;color:var(--gold);">${escapeHtml(p.ranked.rank_name)}</div>
+            <div style="font-size:0.84rem;color:var(--text-dim);">
+              ${formatNumber(p.ranked.points)} Rank Points • ${formatNumber(p.ranked.wins)} Wins • ${formatNumber(p.ranked.draws)} Draws • ${formatDuration(p.ranked.seconds)}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderSrMedalsTab(p) {
+  const arr = state.medalMode === "multiplayer" ? (p.mp_medals || []) : (p.medals || []);
+  const filteredMedals = MEDAL_DEFINITIONS.filter((m) => state.medalCat === "all" || m.cat === state.medalCat);
+  const maxWep = Math.max(1, ...(p.weapon_kills || [0]));
+
+  return `
+    <div class="panel" style="margin-bottom:16px;">
+      <div class="panel-head">
+        <h3>MEDAL CABINET (${state.medalMode === "multiplayer" ? "MULTIPLAYER" : "CAMPAIGN & FIREFIGHT"})</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <button class="pill ${state.medalMode === "camp_ff" ? "active" : ""}" data-medalmode="camp_ff" type="button">Campaign / Firefight</button>
+          <button class="pill ${state.medalMode === "multiplayer" ? "active" : ""}" data-medalmode="multiplayer" type="button">Multiplayer</button>
+          <button class="pill ${state.medalCat === "all" ? "active" : ""}" data-medalcat="all" type="button">All</button>
+          <button class="pill ${state.medalCat === "multikill" ? "active" : ""}" data-medalcat="multikill" type="button">Multikills</button>
+          <button class="pill ${state.medalCat === "spree" ? "active" : ""}" data-medalcat="spree" type="button">Sprees</button>
+          <button class="pill ${state.medalCat === "skill" ? "active" : ""}" data-medalcat="skill" type="button">Skill</button>
+        </div>
+      </div>
+      <div class="medal-cabinet-grid">
+        ${filteredMedals.map((m) => {
+          const count = Number(arr[m.id] || 0);
+          return `
+            <div class="medal-tile ${count > 0 ? "earned" : ""}" title="${escapeHtml(m.desc)}">
+              <div class="medal-icon">${escapeHtml(m.name.slice(0, 2).toUpperCase())}</div>
+              <div class="medal-info">
+                <div class="medal-name">${escapeHtml(m.name)}</div>
+                <div class="medal-count">${formatNumber(count)}</div>
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><h3>ARSENAL WEAPON MASTERY</h3><span class="panel-tag">TIERED PROGRESSION</span></div>
+      <div class="weapon-mastery-grid">
+        ${WEAPON_MASTERY_NAMES.map((wName, i) => {
+          const val = Number(p.weapon_kills?.[i] || 0);
+          const pct = Math.min(100, Math.round((val / maxWep) * 100));
+          const tier = val >= 1000 ? "PLATINUM" : val >= 500 ? "GOLD" : val >= 150 ? "SILVER" : "BRONZE";
+          const tierCls = `tier-${tier.toLowerCase()}`;
+          return `
+            <div class="weapon-mastery-card">
+              <div class="weapon-mastery-head">
+                <span>${escapeHtml(wName)}</span>
+                <span class="tier-badge ${tierCls}">${tier}</span>
+              </div>
+              <div style="font-family:var(--font-mono);font-size:0.78rem;color:var(--text-dim);margin-top:4px;">${formatNumber(val)} hits</div>
+              <div class="mastery-bar-track"><div class="mastery-bar-fill" style="width:${pct}%;"></div></div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    </div>
+  `;
+}
+
+function bindSrMedalsHandlers() {
+  document.querySelectorAll("[data-medalmode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.medalMode = btn.getAttribute("data-medalmode");
+      renderServiceRecord();
+    });
+  });
+  document.querySelectorAll("[data-medalcat]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.medalCat = btn.getAttribute("data-medalcat");
+      renderServiceRecord();
+    });
+  });
+}
+
+function renderSrPveTab(p) {
+  const ffMaps = (p.map_records || []).filter((m) => String(m.map || "").toLowerCase().startsWith("ff_") || Number(m.best_set || 0) > 0);
+  return `
+    <div class="grid-2">
+      <div class="panel">
+        <div class="panel-head"><h3>FIREFIGHT MAP RECORDS</h3><span class="panel-tag">${ffMaps.length} ARENAS</span></div>
+        <div class="table-wrap">
+          <table class="spartan-table">
+            <thead><tr><th>Map</th><th>Best Score</th><th>Best Set</th><th>Best Wave</th></tr></thead>
+            <tbody>
+              ${ffMaps.length ? ffMaps.map((m) => `
+                <tr>
+                  <td><strong>${escapeHtml(m.map)}</strong></td>
+                  <td class="val-gold">${formatNumber(m.best_score)}</td>
+                  <td class="val-strong">Set ${Number(m.best_set || 0)}</td>
+                  <td class="val-dim">Round ${Number(m.best_round || 0)} • Wave ${Number(m.best_wave || 0)}</td>
+                </tr>
+              `).join("") : `<tr><td colspan="4" style="text-align:center;color:var(--text-muted);padding:18px;">No Firefight map records synced yet.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h3>CAMPAIGN MISSION CHECKLIST</h3><span class="panel-tag">${p.campaign.missions} / 10</span></div>
+        <div class="panel-body" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          ${CAMPAIGN_MISSION_NAMES.map((mName, idx) => {
+            const cm = p.camp_missions?.[idx];
+            const cleared = Boolean(cm && (cm.cleared || cm.best_score > 0 || idx < p.campaign.missions));
+            return `
+              <div class="sub-card ${cleared ? "emerald-border" : ""}">
+                <div style="font-weight:700;font-size:0.86rem;">${idx + 1}. ${escapeHtml(mName)}</div>
+                <div style="font-size:0.74rem;color:${cleared ? "var(--emerald)" : "var(--text-muted)"};">
+                  ${cleared ? `Cleared${cm?.best_score ? ` • ${formatNumber(cm.best_score)} pts` : ""}` : "Not Recorded"}
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderSrAchievementsTab(p) {
+  const list = ACHIEVEMENT_DEFINITIONS.filter((a) => state.achCat === "all" || a.cat === state.achCat);
+  return `
+    <div class="panel">
+      <div class="panel-head">
+        <h3>SPARTAN ACHIEVEMENTS (${p.achievements_unlocked} / ${ACHIEVEMENT_DEFINITIONS.length} • ${p.achievement_score}G)</h3>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          ${["all", "firefight", "campaign", "multiplayer", "ranked", "arsenal"].map((cat) => `
+            <button class="pill ${state.achCat === cat ? "active" : ""}" data-achcat="${cat}" type="button">${cat.toUpperCase()}</button>
+          `).join("")}
+        </div>
+      </div>
+      <div class="achievement-grid">
+        ${list.map((a) => {
+          const unlocked = Boolean(p.achievements?.[a.key]);
+          return `
+            <div class="ach-card ${unlocked ? "ach-unlocked" : "ach-locked"}">
+              <div class="ach-points-badge">${a.points}G</div>
+              <div class="ach-info">
+                <div class="ach-title-row">
+                  <span class="ach-title">${escapeHtml(a.name)}</span>
+                  <span class="ach-status-tag">${unlocked ? "UNLOCKED" : "LOCKED"}</span>
+                </div>
+                <div class="ach-desc">${escapeHtml(a.desc)}</div>
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    </div>
+  `;
+}
+
+function bindSrAchHandlers() {
+  document.querySelectorAll("[data-achcat]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.achCat = btn.getAttribute("data-achcat");
+      renderServiceRecord();
+    });
+  });
+}
+
+function renderSrPrivacyTab(p) {
+  const vis = p.visibility || "public";
+  return `
+    <div class="grid-2">
+      <div class="panel">
+        <div class="panel-head"><h3>ED25519 KEY &amp; DIRECTORY VISIBILITY</h3><span class="panel-tag">EPOCH v${Number(p.reset_epoch || 0)}</span></div>
+        <div class="panel-body">
+          <div class="sub-card emerald-border" style="margin-bottom:14px;">
+            <div class="kpi-lbl">Ed25519 Public Profile Key</div>
+            <div style="font-family:var(--font-mono);font-size:0.78rem;color:var(--emerald);word-break:break-all;margin-top:4px;">
+              ${escapeHtml(p.ed25519_pubkey || "Legacy key pairing (update FaberCE client to publish Ed25519 key)")}
+            </div>
+          </div>
+          <div style="font-size:0.84rem;color:var(--text-dim);margin-bottom:6px;">
+            Choose how your profile appears on HaloStats.cc:
+          </div>
+          <div class="visibility-grid">
+            ${[
+              { id: "public", title: "Public Directory", desc: "Visible in HaloStats leaderboards and public search (K/D always hidden)." },
+              { id: "unlisted", title: "Unlisted Link-Only", desc: "Excluded from public directory tables; visible only via direct lookup." },
+              { id: "private", title: "Hidden (Owner Only)", desc: "Completely hidden from public API queries & friend profile inspection." }
+            ].map((v) => `
+              <button type="button" class="vis-option ${vis === v.id ? "selected" : ""}" data-vis="${v.id}">
+                <strong>${v.title}</strong>
+                <span>${v.desc}</span>
+              </button>
+            `).join("")}
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><h3>SCOPED STAT RESET &amp; PROFILE DELETION</h3><span class="panel-tag">MONOTONIC EPOCH GUARD</span></div>
+        <div class="panel-body">
+          <p style="font-size:0.83rem;color:var(--text-dim);margin-bottom:10px;">
+            Aero-inspired fresh start: reset individual modes or your full online record cleanly with an incrementing <code>reset_epoch</code> so stale match telemetry cannot resurrect old totals.
+          </p>
+          <div class="reset-actions">
+            <button type="button" class="btn-ghost" data-resetscope="social">Reset Social Playlists</button>
+            <button type="button" class="btn-ghost" data-resetscope="ranked">Reset Ranked</button>
+            <button type="button" class="btn-ghost" data-resetscope="firefight">Reset Firefight</button>
+            <button type="button" class="btn-ghost" data-resetscope="custom">Reset Custom</button>
+            <button type="button" class="btn-danger" data-resetscope="all">Reset Full Career</button>
+          </div>
+          <div class="sub-card crimson-border" style="margin-top:16px;">
+            <strong style="color:#fda4af;">Delete Online HaloStats Record</strong>
+            <p style="font-size:0.78rem;color:var(--text-dim);margin:4px 0 10px;">
+              Removes your stored D1 telemetry row and match attestations while leaving your offline FaberCE save intact.
+            </p>
+            <button type="button" class="btn-danger" id="deleteOnlineProfileBtn">Delete Online Profile</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function bindSrPrivacyHandlers(p) {
+  document.querySelectorAll(".vis-option[data-vis]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const visibility = btn.getAttribute("data-vis");
+      try {
+        const res = await fetch("/api/stats", {
+          method: "POST",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ action: "set_visibility", player_id: p.player_id, visibility })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || "Failed to update visibility");
+        p.visibility = data.visibility;
+        renderServiceRecord();
+        showToast(`Directory visibility set to ${data.visibility.toUpperCase()}`);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+  });
+
+  document.querySelectorAll("[data-resetscope]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const scope = btn.getAttribute("data-resetscope");
+      if (!confirm(`Reset ${scope.toUpperCase()} stats for ${p.gamertag}? This increments your signed reset_epoch.`)) return;
+      try {
+        const res = await fetch("/api/stats", {
+          method: "POST",
+          headers: authHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify({ action: "reset_stats", player_id: p.player_id, scope })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || "Stat reset failed");
+        const updated = normalizePlayerPayload(data.player);
+        upsertRawPlayer(updated);
+        state.activePlayer = updated;
+        renderServiceRecord();
+        showToast(`Reset ${scope.toUpperCase()} stats (epoch v${data.reset_epoch}).`);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    });
+  });
+
+  document.getElementById("deleteOnlineProfileBtn")?.addEventListener("click", async () => {
+    if (!confirm(`Permanently delete ${p.gamertag}'s online HaloStats.cc record? Local game saves are untouched.`)) return;
+    try {
+      const res = await fetch("/api/stats", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ action: "delete_profile", player_id: p.player_id })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || "Delete failed");
+      state.rawPlayers = state.rawPlayers.filter((x) => x.player_id !== p.player_id);
+      state.activePlayer = null;
+      setActiveView("directory");
+      renderDirectory();
+      showToast("Online HaloStats profile removed.");
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+}
+
+function renderChallengesView() {
+  const dayId = currentUtcDayId();
+  const weekId = currentUtcWeekId();
+  const dailyIdx = [0, 1, 2].flatMap((cat) => selectActiveChallengeIndices(cat, 0, dayId));
+  const weeklyIdx = [0, 1, 2].flatMap((cat) => selectActiveChallengeIndices(cat, 1, weekId));
+
+  const ownerPlayer = state.activePlayer ||
+    state.rawPlayers.find((p) => isPlayerOwnedBySession(p)) ||
+    state.rawPlayers[0] ||
+    null;
+  const chData = ownerPlayer?.challenges || {};
+
+  const renderDeckCard = (poolIdx, slotArr) => {
+    const def = CHALLENGE_POOL[poolIdx % CHALLENGE_POOL.length];
+    const progress = Array.isArray(slotArr) ? slotArr.find((entry) => Number(entry?.id) === def.id) : null;
+    const cur = Number(progress?.progress ?? progress?.cur ?? 0);
+    const tgt = Number(progress?.target || def.target || 1);
+    const done = Boolean(progress?.done || cur >= tgt);
+    const pct = Math.min(100, Math.round((cur / Math.max(1, tgt)) * 100));
+    return `
+      <div class="challenge-card ${done ? "is-done" : ""}">
+        <div class="challenge-card-head">
+          <span>${escapeHtml(def.title)}</span>
+          <span class="chal-xp-pill">+${formatNumber(def.xp)} XP</span>
+        </div>
+        <div style="font-size:0.78rem;color:var(--text-dim);">${escapeHtml(def.desc)}</div>
+        <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:0.7rem;color:var(--cyan-bright);">
+          <span>${done ? "COMPLETED" : `${formatNumber(cur)} / ${formatNumber(tgt)}`}</span>
+          <span>${pct}%</span>
+        </div>
+        <div class="bar-track" style="margin-top:2px;"><div class="bar-fill ${done ? "gold" : ""}" style="width:${pct}%;"></div></div>
+      </div>
+    `;
+  };
+
+  const dailyList = document.getElementById("dailyDeckList");
+  const weeklyList = document.getElementById("weeklyDeckList");
+  if (dailyList) dailyList.innerHTML = dailyIdx.map((idx) => renderDeckCard(idx, chData.daily)).join("");
+  if (weeklyList) weeklyList.innerHTML = weeklyIdx.map((idx) => renderDeckCard(idx, chData.weekly)).join("");
+
+  const poolGrid = document.getElementById("chalPoolGrid");
+  if (poolGrid) {
+    const q = state.challengePoolQuery.trim().toLowerCase();
+    const catF = state.challengeCatFilter;
+    const filtered = CHALLENGE_POOL.filter((c) => {
+      if (catF !== "all" && String(c.cat) !== catF) return false;
+      if (q && !c.title.toLowerCase().includes(q) && !c.desc.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    poolGrid.innerHTML = filtered.map((c) => `
+      <div class="challenge-card">
+        <div class="challenge-card-head">
+          <span>${escapeHtml(c.title)}</span>
+          <span class="chal-xp-pill">+${formatNumber(c.xp)} XP</span>
+        </div>
+        <div style="font-size:0.76rem;color:var(--text-dim);">${escapeHtml(c.desc)}</div>
+        <div style="font-family:var(--font-mono);font-size:0.68rem;color:var(--text-muted);">Goal: ${formatNumber(c.target)}</div>
+      </div>
+    `).join("");
+  }
+}
+
+function updateChallengeCountdowns() {
+  const now = new Date();
+  const nextDay = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0);
+  const secDay = Math.max(0, Math.floor((nextDay - now.getTime()) / 1000));
+  const dh = String(Math.floor(secDay / 3600)).padStart(2, "0");
+  const dm = String(Math.floor((secDay % 3600) / 60)).padStart(2, "0");
+  const ds = String(secDay % 60).padStart(2, "0");
+  const dailyEl = document.getElementById("dailyTimerVal");
+  if (dailyEl) dailyEl.textContent = `${dh}:${dm}:${ds} UTC`;
+
+  const dayOfWeek = now.getUTCDay();
+  const daysToMon = (8 - dayOfWeek) % 7 || 7;
+  const nextWeek = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + daysToMon, 0, 0, 0);
+  const secWeek = Math.max(0, Math.floor((nextWeek - now.getTime()) / 1000));
+  const wd = Math.floor(secWeek / 86400);
+  const wh = Math.floor((secWeek % 86400) / 3600);
+  const weeklyEl = document.getElementById("weeklyTimerVal");
+  if (weeklyEl) weeklyEl.textContent = `${wd}d ${wh}h UTC`;
+}
+
+function renderEventsView() {
+  const grid = document.getElementById("eventsGrid");
+  const adminBtn = document.getElementById("openAdminEventsBtn");
+  const isAdmin = Boolean(state.currentAccount && state.currentAccount.is_admin);
+  adminBtn?.classList.toggle("hidden", !isAdmin);
+
+  const liveCount = state.liveEvents.filter((e) => Boolean(e.currently_active)).length;
+  const badge = document.getElementById("eventsNavBadge");
+  if (badge) badge.textContent = liveCount > 0 ? `${liveCount} LIVE` : "SCHED";
+
+  if (!grid) return;
+  grid.innerHTML = state.liveEvents.length
+    ? state.liveEvents.map((ev) => {
+        const isLive = Boolean(ev.currently_active);
+        const npTheme = getNameplateTheme(ev.nameplate_id ?? 56);
+        return `
+          <div class="event-card ${isLive ? "is-live" : ""}">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <span style="font-family:var(--font-display);font-weight:700;font-size:1.1rem;color:${isLive ? "var(--emerald)" : "#fff"};">
+                ${escapeHtml(ev.title || ev.event_id)}
+              </span>
+              <span class="nav-badge ${isLive ? "" : "gold"}">${isLive ? "ACTIVE" : "SCHEDULED"}</span>
+            </div>
+            <p style="font-size:0.82rem;color:var(--text-dim);">${escapeHtml(ev.description || "")}</p>
+            <div class="event-np-preview" style="${buildNameplateBgStyle(npTheme, false)}border:1px solid ${npTheme.border}55;border-left:3px solid ${npTheme.border};">
+              <span style="font-family:var(--font-mono);font-size:0.7rem;color:#fff;text-shadow:0 1px 4px #000;">${escapeHtml(npTheme.name || `Nameplate #${ev.nameplate_id ?? 56}`)}</span>
+            </div>
+            <div style="font-family:var(--font-mono);font-size:0.68rem;color:var(--text-muted);margin-top:auto;">
+              UTC Window: ${escapeHtml(ev.start_utc || "01-01")} &ndash; ${escapeHtml(ev.end_utc || "12-31")}
+            </div>
+          </div>
+        `;
+      }).join("")
+    : `<div class="sub-card">Loading seasonal Halo CE event schedule...</div>`;
+}
+
+function renderCommsView() {
+  const onlineList = state.socialData.online_players || [];
+  const onlineTag = document.getElementById("commsOnlineTag");
+  const onlineCount = Math.max(Number(state.socialData.online_count || 0), onlineList.length);
+  if (onlineTag) onlineTag.textContent = `${onlineCount} ONLINE IN-GAME`;
+
+  const reqBox = document.getElementById("commsRequests");
+  if (reqBox) {
+    const reqs = state.socialData.incoming_requests || [];
+    reqBox.innerHTML = reqs.map((r) => `
+      <div class="sub-card gold-border" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <div><strong>${escapeHtml(r.gamertag || r.player_id)}</strong> sent a friend request</div>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="btn-ghost" data-acceptpid="${escapeHtml(r.player_id)}">Accept</button>
+          <button type="button" class="btn-danger" data-declinepid="${escapeHtml(r.player_id)}">Decline</button>
+        </div>
+      </div>
+    `).join("");
+
+    reqBox.querySelectorAll("[data-acceptpid]").forEach((b) => {
+      b.addEventListener("click", () => handleSocialAction("friend_respond", { from_id: b.getAttribute("data-acceptpid"), accept: true }));
+    });
+    reqBox.querySelectorAll("[data-declinepid]").forEach((b) => {
+      b.addEventListener("click", () => handleSocialAction("friend_respond", { from_id: b.getAttribute("data-declinepid"), accept: false }));
+    });
+  }
+
+  const friendsBox = document.getElementById("commsFriends");
+  if (friendsBox) {
+    const friends = state.socialData.friends || [];
+    friendsBox.innerHTML = friends.length
+      ? friends.map((f) => {
+          const fDot = presenceDotClass(f);
+          const fAway = fDot === "away";
+          return `
+          <div class="sub-card" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <div>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <span class="dot-live ${fDot}" title="${fAway ? "Away" : f.online ? "Online" : "Offline"}"></span>
+                <strong>${escapeHtml(f.gamertag || f.player_id)}</strong>
+                ${fAway ? `<span class="panel-tag" style="font-size:0.65rem;padding:1px 5px;color:var(--amber);border-color:rgba(245,158,11,0.45);">AWAY</span>` : ""}
+              </div>
+              <div style="font-size:0.74rem;color:var(--text-dim);">${escapeHtml(f.activity || f.map_name || (fAway ? "Away" : f.online ? "Online" : "Offline"))}</div>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="btn-ghost" data-inspectpid="${escapeHtml(f.player_id)}">Inspect</button>
+              <button type="button" class="btn-danger" data-removepid="${escapeHtml(f.player_id)}">Remove</button>
+            </div>
+          </div>
+        `;
+        }).join("")
+      : `<div style="font-size:0.82rem;color:var(--text-muted);">Connect your profile key to see your synced friends roster.</div>`;
+
+    friendsBox.querySelectorAll("[data-inspectpid]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const p = state.rawPlayers.find((x) => x.player_id === b.getAttribute("data-inspectpid"));
+        if (p) openServiceRecord(p);
+      });
+    });
+    friendsBox.querySelectorAll("[data-removepid]").forEach((b) => {
+      b.addEventListener("click", () => handleSocialAction("friend_remove", { target_id: b.getAttribute("data-removepid") }));
+    });
+  }
+
+  const onBox = document.getElementById("commsOnlineList");
+  if (onBox) {
+    onBox.innerHTML = onlineList.length
+      ? onlineList.map((o) => {
+          const oDot = presenceDotClass({ ...o, online: true }) || "on";
+          const oAway = oDot === "away";
+          return `
+          <div class="sub-card" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <div>
+              <span class="dot-live ${oDot}" title="${oAway ? "Away" : "Online"}"></span>
+              <strong>${escapeHtml(o.gamertag || o.player_id)}</strong>
+              ${oAway ? `<span class="panel-tag" style="font-size:0.65rem;padding:1px 5px;margin-left:4px;color:var(--amber);border-color:rgba(245,158,11,0.45);">AWAY</span>` : ""}
+              <span style="font-size:0.74rem;color:var(--text-dim);margin-left:6px;">${escapeHtml(o.activity || o.map_name || (oAway ? "Away" : "In Game"))}</span>
+            </div>
+            <button type="button" class="btn-ghost" data-addpid="${escapeHtml(o.player_id)}">+ Friend</button>
+          </div>
+        `;
+        }).join("")
+      : `<div style="font-size:0.82rem;color:var(--text-muted);">No players broadcasting live presence right now.</div>`;
+
+    onBox.querySelectorAll("[data-addpid]").forEach((b) => {
+      b.addEventListener("click", () => handleSocialAction("friend_request", { target: b.getAttribute("data-addpid") }));
+    });
+  }
+
+  const chatBox = document.getElementById("commsChatBox");
+  if (chatBox) {
+    const msgs = state.socialData.chat_messages || [];
+    chatBox.innerHTML = msgs.length
+      ? msgs.map((m) => `
+          <div class="chat-line">
+            <strong style="color:var(--cyan-bright);">${escapeHtml(m.sender_name || m.sender_id)}:</strong>
+            <span>${escapeHtml(m.body ?? m.message ?? "")}</span>
+          </div>
+        `).join("")
+      : `<div style="color:var(--text-muted);font-size:0.82rem;">Global Comms idle. Messages sync directly with FaberCE in-game [F10] Social Drawer.</div>`;
+    chatBox.scrollTop = chatBox.scrollHeight;
+  }
+}
+
+function authHeaders(extra = {}) {
+  const h = { ...extra };
+  if (state.sessionToken) h["Authorization"] = `Bearer ${state.sessionToken}`;
+  return h;
+}
+
+function getActiveOwnedPlayerId() {
+  if (state.currentAccount?.linked_devices?.length) {
+    return String(state.currentAccount.linked_devices[0].device_id || "").toUpperCase();
+  }
+  const owned = state.rawPlayers.find((p) => isPlayerOwnedBySession(p));
+  return owned ? owned.player_id : "";
+}
+
+async function handleSocialAction(action, payload = {}) {
+  const pid = getActiveOwnedPlayerId();
+  if (!pid) {
+    showToast("Connect your profile key first to use Social Comms.", true);
+    openPairModal();
+    return;
+  }
+  try {
+    const res = await fetch("/api/social", {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ action, player_id: pid, ...payload })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || "Social request failed");
+    await pollSocialHub();
+    renderCommsView();
+    showToast("Comms action synced.");
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function fetchLiveStats() {
+  try {
+    const res = await fetch(`/api/stats?t=${Date.now()}`, {
+      cache: "no-store",
+      headers: authHeaders()
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data.presence && typeof data.presence === "object") {
+      const mergedPres = { ...state.presenceByPlayer };
+      for (const [pid, pv] of Object.entries(data.presence)) {
+        if (!pv || typeof pv !== "object") continue;
+        const pidUpper = String(pid).toUpperCase();
+        const st = String(pv.status || (Number(pv.online || 0) > 0 ? "online" : "offline")).toLowerCase();
+        const on = Number(pv.online || 0) > 0 && st !== "offline";
+        mergedPres[pidUpper] = { ...pv, player_id: pidUpper, online: on, status: on ? st : "offline" };
+      }
+      state.presenceByPlayer = mergedPres;
+      state.socialData.online_players = Object.values(mergedPres).filter((x) => x && x.online && x.status !== "offline");
+    }
+    if (Array.isArray(data.players)) {
+      state.rawPlayers = data.players.map((p) => normalizePlayerPayload(p)).filter(Boolean);
+      if (state.activePlayer) {
+        const refreshed = state.rawPlayers.find((x) => x.player_id === state.activePlayer.player_id);
+        if (refreshed) state.activePlayer = refreshed;
+      }
+      if (state.view === "directory") renderDirectory();
+      else if (state.view === "record") renderServiceRecord();
+    }
+  } catch (_) {}
+}
+
+async function pollSocialHub() {
+  try {
+    const pid = getActiveOwnedPlayerId();
+    const qs = pid
+      ? `?action=poll&player_id=${encodeURIComponent(pid)}&since=0&t=${Date.now()}`
+      : `?action=poll&since=0&t=${Date.now()}`;
+    const res = await fetch(`/api/social${qs}`, { cache: "no-store", headers: authHeaders() });
+    if (!res.ok) return;
+    const data = await res.json();
+    const mergedPres = { ...state.presenceByPlayer };
+    const apiOnline = Array.isArray(data.online_players)
+      ? data.online_players.map((p) => {
+          const id = String(p?.player_id || "").toUpperCase();
+          const st = String(p?.status || "online").toLowerCase();
+          const entry = { ...p, player_id: id, online: true, status: st };
+          if (id) mergedPres[id] = { ...(mergedPres[id] || {}), ...entry };
+          return entry;
+        })
+      : null;
+    const friendsList = Array.isArray(data.friends)
+      ? data.friends.map((f) => {
+          const id = String(f?.player_id || "").toUpperCase();
+          const st = String(f?.status || (Number(f?.online || 0) > 0 ? "online" : "offline")).toLowerCase();
+          const on = Number(f?.online || 0) > 0 && st !== "offline";
+          if (id) mergedPres[id] = { ...(mergedPres[id] || {}), ...f, player_id: id, online: on, status: on ? st : "offline" };
+          return { ...f, online: on ? 1 : 0, status: on ? st : "offline" };
+        })
+      : [];
+    state.presenceByPlayer = mergedPres;
+    const onlineFromPres = Object.values(mergedPres).filter((x) => x && x.online && x.status !== "offline");
+    const onlineList = apiOnline !== null ? apiOnline : onlineFromPres;
+    state.socialData = {
+      friends: friendsList,
+      incoming_requests: Array.isArray(data.requests) ? data.requests : [],
+      outgoing_requests: [],
+      online_players: onlineList,
+      online_count: Number(data.online_count ?? onlineList.length ?? 0),
+      chat_messages: Array.isArray(data.messages) ? data.messages : [],
+      invites: Array.isArray(data.invites) ? data.invites : []
+    };
+    renderSummaryKpis();
+    if (state.view === "directory") renderDirectory();
+    if (state.view === "comms") renderCommsView();
+  } catch (_) {}
+}
+
+async function fetchLiveEvents() {
+  try {
+    const res = await fetch(`/api/events?t=${Date.now()}`, { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (Array.isArray(data.events)) {
+      state.liveEvents = data.events;
+      renderEventsView();
+    }
+  } catch (_) {}
+}
+
+function updateHeaderAuthUi() {
+  const connectBtn = document.getElementById("connectBtn");
+  const pillBtn = document.getElementById("profilePillBtn");
+  const pillName = document.getElementById("profilePillName");
+  const pillSub = document.getElementById("profilePillSub");
+  const pillEmb = document.getElementById("profilePillEmblem");
+  const unauthPanel = document.getElementById("authUnauthPanel");
+  const connPanel = document.getElementById("connectedAccountPanel");
+
+  if (state.currentAccount && state.sessionToken) {
+    connectBtn?.classList.add("hidden");
+    pillBtn?.classList.remove("hidden");
+    unauthPanel?.classList.add("hidden");
+    connPanel?.classList.remove("hidden");
+
+    const pid = getActiveOwnedPlayerId();
+    const owned = state.rawPlayers.find((p) => p.player_id === pid);
+    if (pillName) pillName.textContent = owned?.gamertag || state.currentAccount.profile_name || state.currentAccount.username;
+    if (pillSub) pillSub.textContent = owned?.ed25519_pubkey ? "ED25519 VERIFIED" : "SESSION ACTIVE";
+    if (pillEmb) pillEmb.innerHTML = renderCustomEmblemSvg(owned?.emblem_data || { fg: 0, bg: 1, toggle: 1, c1: 6, c2: 0, c3: 3 }, 26);
+
+    const accName = document.getElementById("connectedAccountName");
+    const accKey = document.getElementById("connectedAccountKey");
+    if (accName) accName.textContent = `${state.currentAccount.profile_name || state.currentAccount.username} (${state.currentAccount.username})`;
+    if (accKey) accKey.textContent = owned?.ed25519_pubkey || "Account session active — Ed25519 key synced automatically when FaberCE sends stats.";
+
+    const devsEl = document.getElementById("connectedDevicesList");
+    if (devsEl) {
+      const devs = state.currentAccount.linked_devices || [];
+      devsEl.innerHTML = devs.length
+        ? devs.map((d) => `
+            <div class="sub-card" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <div>
+                <strong>${escapeHtml(d.device_id)}</strong>
+                <div style="font-size:0.74rem;color:var(--text-dim);">${escapeHtml(d.device_label || "FaberCE PC")}</div>
+              </div>
+              <button type="button" class="btn-danger" data-unlinkdev="${escapeHtml(d.device_id)}">Unlink</button>
+            </div>
+          `).join("")
+        : `<div style="font-size:0.8rem;color:var(--text-muted);">No devices linked yet.</div>`;
+
+      devsEl.querySelectorAll("[data-unlinkdev]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const devId = btn.getAttribute("data-unlinkdev");
+          const res = await fetch("/api/stats", {
+            method: "POST",
+            headers: authHeaders({ "Content-Type": "application/json" }),
+            body: JSON.stringify({ action: "unlink_device", device_id: devId })
+          });
+          const data = await res.json();
+          if (res.ok && data.ok) {
+            state.currentAccount = data.account;
+            saveLocalPersistence();
+            updateHeaderAuthUi();
+            await fetchLiveStats();
+            showToast(`Unlinked ${devId}`);
+          }
+        });
+      });
+    }
+  } else {
+    connectBtn?.classList.remove("hidden");
+    pillBtn?.classList.add("hidden");
+    unauthPanel?.classList.remove("hidden");
+    connPanel?.classList.add("hidden");
+  }
+}
+
+function openPairModal() {
+  updateHeaderAuthUi();
+  document.getElementById("pairModal")?.classList.remove("hidden");
+}
+
+function closePairModal() {
+  document.getElementById("pairModal")?.classList.add("hidden");
+}
+
+function bindEvents() {
+  document.getElementById("brandLink")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    setActiveView("directory");
+    renderDirectory();
+  });
+
+  document.querySelectorAll(".nav-link[data-view]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      setActiveView(btn.getAttribute("data-view"));
+      if (state.view === "directory") renderDirectory();
+    });
+  });
+
+  document.getElementById("learnPhilosophyBtn")?.addEventListener("click", () => setActiveView("philosophy"));
+  document.getElementById("backToDirBtn")?.addEventListener("click", () => {
+    setActiveView("directory");
+    renderDirectory();
+  });
+
+  document.getElementById("playerSearchForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    setActiveView("directory");
+    renderDirectory();
+  });
+  document.getElementById("playerSearchInput")?.addEventListener("input", () => {
+    if (state.view === "directory") renderDirectory();
+  });
+
+  document.querySelectorAll(".mode-btn[data-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".mode-btn[data-mode]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.mode = btn.getAttribute("data-mode");
+      renderDirectory();
+    });
+  });
+
+  document.querySelectorAll("#gtStrip .pill[data-gt]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#gtStrip .pill[data-gt]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.mpGametypeFilter = btn.getAttribute("data-gt");
+      renderDirectory();
+    });
+  });
+
+  document.getElementById("mapFilter")?.addEventListener("change", (e) => {
+    state.mapFilter = e.target.value;
+    renderDirectory();
+  });
+  document.getElementById("sortSelect")?.addEventListener("change", (e) => {
+    state.sortMetric = e.target.value;
+    renderDirectory();
+  });
+  document.getElementById("showFlaggedToggle")?.addEventListener("change", (e) => {
+    state.showFlagged = e.target.checked;
+    renderDirectory();
+  });
+
+  document.querySelectorAll(".sr-tab[data-srtab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.srTab = btn.getAttribute("data-srtab");
+      renderServiceRecord();
+    });
+  });
+
+  document.getElementById("srFriendBtn")?.addEventListener("click", () => {
+    if (state.activePlayer) handleSocialAction("friend_request", { target: state.activePlayer.player_id });
+  });
+  document.getElementById("srMessageBtn")?.addEventListener("click", () => {
+    setActiveView("comms");
+  });
+  document.getElementById("srCopyKeyBtn")?.addEventListener("click", async () => {
+    if (!state.activePlayer) return;
+    const text = state.activePlayer.ed25519_pubkey || state.activePlayer.player_id;
+    try { await navigator.clipboard.writeText(text); } catch (_) {}
+    showToast(`Copied: ${text.slice(0, 32)}...`);
+  });
+
+  // Challenge Pool Filters
+  document.querySelectorAll("#chalPoolCats .pill[data-chalcat]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#chalPoolCats .pill[data-chalcat]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.challengeCatFilter = btn.getAttribute("data-chalcat");
+      renderChallengesView();
+    });
+  });
+  document.getElementById("chalPoolSearch")?.addEventListener("input", (e) => {
+    state.challengePoolQuery = e.target.value;
+    renderChallengesView();
+  });
+
+  // Comms Handlers
+  document.getElementById("addFriendForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const target = document.getElementById("addFriendInput")?.value.trim();
+    if (!target) return;
+    handleSocialAction("friend_request", { target });
+    document.getElementById("addFriendInput").value = "";
+  });
+  document.getElementById("commsChatForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const msg = document.getElementById("commsChatInput")?.value.trim();
+    if (!msg) return;
+    const ch = document.getElementById("commsChatChannel")?.value || "global";
+    const pid = getActiveOwnedPlayerId();
+    const owned = state.rawPlayers.find((p) => p.player_id === pid);
+    handleSocialAction("chat_send", {
+      gamertag: owned?.gamertag || state.currentAccount?.profile_name || "Spartan",
+      channel: ch === "global" ? 0 : 2,
+      target_id: ch === "global" ? "" : ch,
+      country_idx: Number(owned?.country_code_idx || 0),
+      body: msg
+    });
+    document.getElementById("commsChatInput").value = "";
+  });
+
+  // Auth Modal Handlers
+  document.getElementById("connectBtn")?.addEventListener("click", openPairModal);
+  document.getElementById("profilePillBtn")?.addEventListener("click", () => {
+    const owned = state.rawPlayers.find((p) => isPlayerOwnedBySession(p));
+    if (owned) openServiceRecord(owned);
+    else openPairModal();
+  });
+  document.getElementById("closePairBtn")?.addEventListener("click", closePairModal);
+  document.getElementById("openMyPrivacyBtn")?.addEventListener("click", () => {
+    closePairModal();
+    const owned = state.rawPlayers.find((p) => isPlayerOwnedBySession(p));
+    if (owned) openServiceRecord(owned, "privacy");
+  });
+  document.getElementById("signOutBtn")?.addEventListener("click", () => {
+    state.currentAccount = null;
+    state.sessionToken = "";
+    saveLocalPersistence();
+    updateHeaderAuthUi();
+    fetchLiveStats();
+    closePairModal();
+    showToast("Signed out of HaloStats.cc.");
+  });
+
+  document.querySelectorAll(".auth-tab-btn[data-authtab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = btn.getAttribute("data-authtab");
+      document.querySelectorAll(".auth-tab-btn[data-authtab]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById("authTabPair")?.classList.toggle("hidden", target !== "pair");
+      document.getElementById("authTabEd25519")?.classList.toggle("hidden", target !== "ed25519");
+      document.getElementById("authTabLegacy")?.classList.toggle("hidden", target !== "legacy");
+    });
+  });
+
+  document.getElementById("pairForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const code = document.getElementById("pairCodeInput")?.value.trim();
+    const statusBox = document.getElementById("pairStatusBox");
+    try {
+      const action = state.sessionToken ? "link_device" : "login_with_code";
+      const res = await fetch("/api/stats", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ action, code })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || "Code link failed");
+      if (data.token) state.sessionToken = data.token;
+      if (data.account) state.currentAccount = data.account;
+      saveLocalPersistence();
+      updateHeaderAuthUi();
+      await fetchLiveStats();
+      closePairModal();
+      showToast(`Paired profile ${data.device_id}!`);
+    } catch (err) {
+      if (statusBox) { statusBox.textContent = err.message; statusBox.style.color = "#fb7185"; }
+    }
+  });
+
+  document.getElementById("edChallengeForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const pubkey = document.getElementById("edPubKeyInput")?.value.trim();
+    const st = document.getElementById("edAuthStatus");
+    try {
+      const res = await fetch("/api/stats", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "ed25519_challenge", pubkey })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || "Challenge failed");
+      state.pendingChallenge = { nonce: data.nonce, challenge: data.challenge, pubkey };
+      document.getElementById("edNonceBox").value = data.challenge;
+      document.getElementById("edSignForm")?.classList.remove("hidden");
+      if (st) { st.textContent = "Challenge ready. Sign the challenge string with your profile Ed25519 key."; st.style.color = "#34d399"; }
+    } catch (err) {
+      if (st) { st.textContent = err.message; st.style.color = "#fb7185"; }
+    }
+  });
+
+  document.getElementById("edSignForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const st = document.getElementById("edAuthStatus");
+    const sig = document.getElementById("edSigInput")?.value.trim();
+    const pub = document.getElementById("edPubKeyInput")?.value.trim() || state.pendingChallenge?.pubkey;
+    if (!state.pendingChallenge) return;
+    try {
+      const res = await fetch("/api/stats", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "ed25519_login",
+          nonce: state.pendingChallenge.nonce,
+          pubkey: pub,
+          signature: sig
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || "Ed25519 signature rejected");
+      state.currentAccount = data.account;
+      state.sessionToken = data.token;
+      saveLocalPersistence();
+      updateHeaderAuthUi();
+      await fetchLiveStats();
+      closePairModal();
+      showToast("Authenticated via Ed25519 Key!");
+    } catch (err) {
+      if (st) { st.textContent = err.message; st.style.color = "#fb7185"; }
+    }
+  });
+
+  document.getElementById("legacyModeSwitch")?.addEventListener("click", () => {
+    state.legacyRegisterMode = !state.legacyRegisterMode;
+    document.getElementById("legacySubmitBtn").textContent = state.legacyRegisterMode ? "Create Handle" : "Sign In";
+    document.getElementById("legacyModeSwitch").textContent = state.legacyRegisterMode ? "Have a handle? Sign In" : "Need an account? Register";
+  });
+
+  document.getElementById("legacyLoginForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const username = document.getElementById("legacyUserInput")?.value.trim();
+    const password = document.getElementById("legacyPassInput")?.value;
+    const st = document.getElementById("legacyAuthStatus");
+    try {
+      const res = await fetch("/api/stats", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: state.legacyRegisterMode ? "register" : "login",
+          username,
+          password
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || "Auth failed");
+      state.currentAccount = data.account;
+      state.sessionToken = data.token;
+      saveLocalPersistence();
+      updateHeaderAuthUi();
+      await fetchLiveStats();
+      showToast(`Signed in as ${data.account.username}`);
+    } catch (err) {
+      if (st) { st.textContent = err.message; st.style.color = "#fb7185"; }
+    }
+  });
+
+  // Admin Event Modal
+  document.getElementById("openAdminEventsBtn")?.addEventListener("click", () => {
+    document.getElementById("adminModal")?.classList.remove("hidden");
+  });
+  document.getElementById("closeAdminBtn")?.addEventListener("click", () => {
+    document.getElementById("adminModal")?.classList.add("hidden");
+  });
+  document.getElementById("adminEventForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const event_id = document.getElementById("adminEventId")?.value;
+    const override_mode = document.getElementById("adminEventOverride")?.value;
+    const existing = state.liveEvents.find((ev) => ev.event_id === event_id) || {};
+    const title = document.getElementById("adminEventTitle")?.value.trim() || existing.title || event_id;
+    const description = document.getElementById("adminEventDesc")?.value.trim() || existing.description || "";
+    const admin_secret = document.getElementById("adminSecretInput")?.value.trim();
+    const hdrs = authHeaders({ "Content-Type": "application/json" });
+    if (admin_secret) hdrs["X-Admin-Key"] = admin_secret;
+    try {
+      const res = await fetch("/api/events", {
+        method: "POST",
+        headers: hdrs,
+        body: JSON.stringify({
+          event_id,
+          override_mode,
+          title,
+          description,
+          nameplate_id: existing.nameplate_id ?? 56,
+          start_utc: existing.start_utc || "01-01",
+          end_utc: existing.end_utc || "12-31",
+          admin_key: admin_secret
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || "Override failed");
+      document.getElementById("adminModal")?.classList.add("hidden");
+      await fetchLiveEvents();
+      showToast("Admin event override pushed.");
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+}
+
+async function initHaloStats() {
+  loadLocalPersistence();
+  loadHalo3EmblemAtlases();
+  bindEvents();
+  updateHeaderAuthUi();
+  renderDirectory();
+  updateChallengeCountdowns();
+  await Promise.all([fetchLiveStats(), fetchLiveEvents(), pollSocialHub()]);
+  setInterval(updateChallengeCountdowns, 1000);
+  setInterval(pollSocialHub, 10000);
+  setInterval(fetchLiveStats, 25000);
+}
+
+document.addEventListener("DOMContentLoaded", initHaloStats);

@@ -1,0 +1,82 @@
+# IDE folders
+.idea/
+.vs/
+
+# Caches
+__pycache__
+.mypy_cache
+.pytest_cache/
+.cache/
+
+# Build files
+build/
+.ninja_*
+build.ninja
+*.zip
+*.lib
+*.dll
+*.dmp
+
+# Runtime FaberSuite / Shared / External trees (never commit)
+MAPS/
+SharedForge/
+Suite/
+External/
+FaberLive_data/
+suite_src/*/build/
+suite_src/*/build.ninja
+suite_src/*/.ninja_*
+suite_src/*/.pytest_cache/
+suite_src/*/dist/
+web/faberlive/.wrangler/
+web/faberlive/node_modules/
+
+# Generated configs
+compile_commands.json
+halo.log
+debug.txt
+gamestate.txt
+stabbed.txt
+device_identity.txt
+config.toml
+launchpad.toml
+fabersuite.toml
+SDL3.dll
+brokers.txt
+masters.txt
+OpenCE Forge/
+forge_maps/
+
+# The January build and the Xbox SDK (tools/xdk_headers.py reads the
+# build's PDB); never commit
+*.exe
+*.pdb
+*.map
+*.yelo
+*.iso
+*.xiso
+*.ofpack
+*.pack
+*.ocreplay
+xbox/
+!source/**/xbox/
+!suite_src/**/source/**/xbox/
+
+# Locally extracted proprietary game data (never commit)
+assets/
+# (but the high-res assets, drawn for the port: tools/hud_assets.py)
+!port/assets/
+!port/forge/assets/
+original/
+maps/
+custom_maps/
+Faber_data/*
+!Faber_data/cosmetics/
+Faber_data/cosmetics/elites/
+Faber_data/hologram_cache/
+saves/
+replays/
+screenshots/
+
+# CI build outputs (tools/ci_build.py)
+dist/
