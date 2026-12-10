@@ -1,0 +1,191 @@
+# FaberLive Overlay Theme (FORERUNNER ABYSS)
+schema_version = 1
+
+[meta]
+name = "FORERUNNER ABYSS"
+short_name = "ABYSS"
+author = "FaberSuite"
+version = "1.0.0"
+description = "Deep obsidian Forerunner slate with hardlight cyan & amber"
+
+[layout]
+corner_radius = 12.0
+panel_padding = 16.0
+tab_height = 30.0
+overlay_alpha = 238
+scanline_alpha = 10
+use_9slice_bitmaps = true
+
+[fonts]
+regular = ""
+bold = ""
+title = ""
+
+[palette]
+bg = "#060A12"
+chrome = "#080D18"
+panel = "#0C1220"
+surface = "#101828"
+border = "#344868"
+primary = "#38BDF8"
+secondary = "#F5A623"
+text = "#FAFCFF"
+muted = "#A5B8D2"
+accent_ok = "#22C55E"
+accent_warn = "#F5A623"
+accent_err = "#EF4444"
+
+[bitmaps.panel_bg]
+file = "bitmaps/panel_bg.png"
+left = 24.0
+right = 24.0
+top = 24.0
+bottom = 24.0
+
+[bitmaps.panel_header]
+file = "bitmaps/panel_header.png"
+left = 24.0
+right = 24.0
+top = 36.0
+bottom = 24.0
+
+[bitmaps.tab_idle]
+file = "bitmaps/tab_idle.png"
+left = 18.0
+right = 18.0
+top = 12.0
+bottom = 12.0
+
+[bitmaps.tab_active]
+file = "bitmaps/tab_active.png"
+left = 18.0
+right = 18.0
+top = 12.0
+bottom = 12.0
+
+[bitmaps.button_idle]
+file = "bitmaps/button_idle.png"
+left = 20.0
+right = 20.0
+top = 12.0
+bottom = 12.0
+
+[bitmaps.button_hover]
+file = "bitmaps/button_hover.png"
+left = 20.0
+right = 20.0
+top = 12.0
+bottom = 12.0
+
+[bitmaps.button_active]
+file = "bitmaps/button_active.png"
+left = 20.0
+right = 20.0
+top = 12.0
+bottom = 12.0
+
+[bitmaps.card_bg]
+file = "bitmaps/card_bg.png"
+left = 24.0
+right = 24.0
+top = 24.0
+bottom = 24.0
+
+[bitmaps.input_bg]
+file = "bitmaps/input_bg.png"
+left = 18.0
+right = 18.0
+top = 12.0
+bottom = 12.0
+
+[bitmaps.divider]
+file = "bitmaps/divider.png"
+left = 12.0
+right = 12.0
+top = 2.0
+bottom = 2.0
+
+[blocks.header_title]
+font = "title"
+font_size = 22
+color = "#FAFCFF"
+
+[blocks.header_status]
+font = "regular"
+font_size = 11
+color = "#A5B8D2"
+
+[blocks.tab_bar]
+font = "bold"
+font_size = 11
+color = "#FAFCFF"
+bg_color = "#0C1220"
+border_color = "#344868"
+radius = 8.0
+
+[blocks.profile_card]
+font = "bold"
+font_size = 14
+color = "#FAFCFF"
+bg_color = "#0C1220"
+border_color = "#38BDF8"
+radius = 12.0
+
+[blocks.friends_list]
+font = "regular"
+font_size = 12
+color = "#FAFCFF"
+bg_color = "#0C1220"
+border_color = "#344868"
+radius = 12.0
+
+[blocks.chat_log]
+font = "regular"
+font_size = 12
+color = "#FAFCFF"
+bg_color = "#0C1220"
+border_color = "#344868"
+radius = 12.0
+
+[blocks.packs_list]
+font = "regular"
+font_size = 12
+color = "#FAFCFF"
+bg_color = "#0C1220"
+border_color = "#344868"
+radius = 12.0
+
+[blocks.customize_panel]
+font = "bold"
+font_size = 12
+color = "#FAFCFF"
+bg_color = "#0C1220"
+border_color = "#344868"
+radius = 12.0
+
+[blocks.theme_picker]
+font = "bold"
+font_size = 12
+color = "#FAFCFF"
+bg_color = "#0C1220"
+border_color = "#38BDF8"
+radius = 12.0
+
+[blocks.footer_bar]
+font = "regular"
+font_size = 11
+color = "#A5B8D2"
+bg_color = "#080D18"
+border_color = "#38BDF8"
+
+[strings]
+title = "FABERLIVE OVERLAY"
+tab_profile = "PROFILE"
+tab_customize = "CUSTOMIZE"
+tab_friends = "FRIENDS"
+tab_packs = "ASSET PACKS"
+tab_stats = "STATS"
+tab_chat = "CHAT"
+tab_themes = "THEMES"
+close_btn = "CLOSE"
+guide_btn = "WEB GUIDE [F1]"

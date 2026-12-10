@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include "fs_config.h"
+#include "fs_custom_games.h"
 #include "fs_importers.h"
 
 #ifdef __cplusplus
@@ -19,12 +20,20 @@ enum fs_edition_id
 	FS_ED_OPENCE = 5,
 	FS_ED_CONTENT_EVOLVED = 6,
 	FS_ED_CHUPATHINGY = 7,
-	FS_EDITION_COUNT = 8
+	FS_ED_MANTLECS = 8,
+	FS_EDITION_COUNT = 9
+};
+
+enum fs_bridge_mode
+{
+	FS_BRIDGE_NONE = 0,
+	FS_BRIDGE_FABERONLINE = 1,
+	FS_BRIDGE_EXCLUSIVE = 2
 };
 
 enum fs_version_scheme
 {
-	FS_VER_SEMVER = 0,      /* vX.Y.Z (FaberSuite / Suite EXEs) */
+	FS_VER_SEMVER = 0,      /* vX.Y.Z (FaberOnline / Suite EXEs) */
 	FS_VER_BUILD_NUM = 1,   /* build-<N> (OpenCE, Content Evolved) */
 	FS_VER_SEMVER_LETTER = 2/* vX.Y.Z[a-z] (ChupathingyCE) */
 };
@@ -36,15 +45,16 @@ struct fs_edition_desc
 	const char *title;
 	const char *subtitle;
 	const char *room_slug;      /* Chat room slug for FaberLive */
-	const char *install_subdir; /* Relative to SuiteRoot, e.g. "Suite\\FaberCE" or "External\\OpenCE" */
-	const char *exe_name;       /* e.g. "FaberCE.exe", "halo.exe", "chupathingy.exe" */
-	const char *default_args;   /* e.g. "--mode faberce" */
-	const char *github_repo;    /* NULL for first-party suite EXEs (updated with FaberSuite) */
+	const char *install_subdir; /* Relative to SuiteRoot, e.g. "Suite\\FaberCore" or "External\\FaberCE" */
+	const char *exe_name;       /* e.g. "FaberCore.exe", "FaberCE.exe", "halo.exe" */
+	const char *default_args;   /* e.g. "--mode xbox" */
+	const char *github_repo;    /* NULL for first-party exclusive EXEs (updated with FaberOnline) */
 	const char *release_asset;  /* Primary ZIP asset filename */
-	const char *fallback_asset; /* Secondary ZIP asset filename */
+	const char *fallback_asset; /* Secondary ZIP asset filename or suffix pattern */
 	int ver_scheme;
-	int is_external;            /* 1 = External/ (zero stat/achievement scoring) */
+	int is_external;            /* 1 = External/ */
 	int always_visible;         /* 1 = xbox & faberce */
+	int bridge_mode;            /* enum fs_bridge_mode */
 };
 
 struct fs_edition_runtime
@@ -53,10 +63,12 @@ struct fs_edition_runtime
 	int exe_present;
 	int data_ready;
 	int visible;
+	int is_linked;
 	char installed_version[64];
 	char latest_version[64];
 	int update_available;
 	char status_label[96];
+	char resolved_dir[600];
 };
 
 const struct fs_edition_desc *fs_editions_get(int index);
@@ -93,17 +105,23 @@ int fs_zip_validate_and_install_edition_ex(
 	size_t err_sz);
 
 int fs_edition_uninstall_external(int edition_idx, const char *suite_root);
+int fs_edition_link_existing(int edition_idx, const char *exe_path, struct fs_config *cfg);
+int fs_edition_unlink(int edition_idx, struct fs_config *cfg);
 
 struct fs_game_session
 {
 	int active;
 	int edition_idx;
 	int is_external;
+	int is_custom;
 	void *process_handle;
 	void *thread_handle;
+	void *job_handle;
 	unsigned long pid;
 	void *game_hwnd;
 	unsigned long overlay_host_pid;
+	char custom_id[32];
+	char custom_title[64];
 	char pend_ret_target[64];
 	char pend_ret_args[256];
 	char handoff_path[600];
@@ -118,6 +136,15 @@ int fs_session_start(
 	unsigned long overlay_host_pid,
 	char *err_buf,
 	size_t err_sz);
+
+int fs_session_start_custom(
+	struct fs_game_session *sess,
+	const struct fs_custom_game *cg,
+	unsigned long overlay_host_pid,
+	char *err_buf,
+	size_t err_sz);
+
+int fs_session_matches_pid(const struct fs_game_session *sess, unsigned long pid);
 
 /* Non-blocking poll: returns 1 while still running (or switched to handoff target), 0 once exited. */
 int fs_session_poll(

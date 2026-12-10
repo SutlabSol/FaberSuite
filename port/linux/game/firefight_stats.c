@@ -2285,8 +2285,8 @@ static void resolve_suite_cosmetics_path(char *out_path, size_t out_sz)
 	char const *env_cos = getenv("HALO_FABER_COSMETICS_FILE");
 	if (!out_path || !out_sz) return;
 	out_path[0] = '\0';
-	/* Only sync FaberCE customization when running in FaberCE (not Xbox/SPV3/Stubbs) */
-	if (mode && mode[0] && strcmp(mode, "faberce") != 0)
+	/* Sync FaberLive nameplate & emblem when running in FaberCE or SPV3 (not Original Xbox) */
+	if (mode && mode[0] && strcmp(mode, "faberce") != 0 && strcmp(mode, "spv3") != 0)
 		return;
 	if (env_cos && env_cos[0])
 	{

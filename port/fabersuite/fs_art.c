@@ -20,19 +20,19 @@
 #endif
 
 static const struct fs_theme_palette k_theme_palettes[FS_THEME_COUNT] = {
-	/* FS_THEME_HALO_CE: Iconic 2001 Combat Evolved cobalt hologram blue & bright cyan HUD */
+	/* FS_THEME_HALO_CE: Iconic 2001 Combat Evolved cobalt sapphire glass & bright cyan HUD */
 	{
 		"HALO CE CLASSIC", "HALO CE",
-		 4, 14, 34,     /* bg */
-		 6, 20, 46,     /* chrome */
-		 8, 26, 56,     /* panel */
-		12, 35, 72,     /* surf */
-		46, 112, 182,   /* border */
-		64, 178, 255,   /* pri */
-		148, 224, 255,  /* sec */
-		240, 249, 255,  /* txt */
-		152, 196, 236,  /* mut */
-		20, 188, 212
+		 3, 13, 34,     /* bg */
+		 5, 22, 52,     /* chrome */
+		 7, 29, 64,     /* panel */
+		12, 42, 86,     /* surf */
+		58, 140, 218,   /* border */
+		74, 192, 255,   /* pri */
+		166, 234, 255,  /* sec */
+		242, 250, 255,  /* txt */
+		160, 206, 244,  /* mut */
+		18, 176, 204
 	},
 	/* FS_THEME_FORERUNNER: Obsidian deep-space slate + cyan/amber */
 	{
@@ -106,6 +106,56 @@ void fs_art_set_theme(struct fs_art_ctx *art, int theme_id)
 		theme_id = FS_THEME_HALO_CE;
 	art->theme_id = theme_id;
 	art->theme = k_theme_palettes[theme_id];
+}
+
+void fs_art_apply_custom_palette(struct fs_art_ctx *art, const struct fs_theme_palette *pal)
+{
+	if (!art || !pal) return;
+	art->theme = *pal;
+}
+
+void fs_art_clear_text_cache(struct fs_art_ctx *art)
+{
+	int i;
+	if (!art) return;
+	for (i = 0; i < FS_TEXT_CACHE_CAP; i++)
+	{
+		if (art->text_cache[i].tex)
+			SDL_DestroyTexture(art->text_cache[i].tex);
+		memset(&art->text_cache[i], 0, sizeof(art->text_cache[i]));
+	}
+}
+
+void fs_art_override_fonts(struct fs_art_ctx *art, void *const info[3], const int ready[3])
+{
+	int i, changed = 0;
+	if (!art) return;
+	for (i = 0; i < 3; i++)
+	{
+		void *want_info = (info && ready && ready[i] && info[i]) ? info[i] : art->base_font_info[i];
+		int want_ready = (info && ready && ready[i] && info[i]) ? 1 : art->base_font_ready[i];
+		if (art->font_info[i] != want_info || art->font_ready[i] != want_ready)
+			changed = 1;
+		art->font_info[i] = want_info;
+		art->font_ready[i] = want_ready;
+	}
+	if (changed)
+		fs_art_clear_text_cache(art);
+}
+
+void fs_art_restore_fonts(struct fs_art_ctx *art)
+{
+	int i, changed = 0;
+	if (!art) return;
+	for (i = 0; i < 3; i++)
+	{
+		if (art->font_info[i] != art->base_font_info[i] || art->font_ready[i] != art->base_font_ready[i])
+			changed = 1;
+		art->font_info[i] = art->base_font_info[i];
+		art->font_ready[i] = art->base_font_ready[i];
+	}
+	if (changed)
+		fs_art_clear_text_cache(art);
 }
 
 const struct fs_theme_palette *fs_art_get_theme(const struct fs_art_ctx *art)
@@ -605,6 +655,9 @@ static SDL_Texture *load_suite_art_asset(SDL_Renderer *ren, const char *suite_ro
 	SDL_Texture *t = NULL;
 	if (suite_root && suite_root[0])
 	{
+		snprintf(p, sizeof(p), "%s\\Suite\\HubAssets\\art\\%s", suite_root, filename);
+		t = load_wic_texture_file(ren, p);
+		if (t) return t;
 		snprintf(p, sizeof(p), "%s\\Suite\\FaberCE\\Faber_data\\suite_art\\%s", suite_root, filename);
 		t = load_wic_texture_file(ren, p);
 		if (t) return t;
@@ -628,12 +681,21 @@ int fs_art_init(struct fs_art_ctx *art, SDL_Renderer *renderer, const char *suit
 		"card_stubbs.jpg",
 		"card_opence.jpg",
 		"card_content_evolved.jpg",
-		"card_chupathingy.jpg"
+		"card_chupathingy.jpg",
+		"card_mantlecs.jpg"
 	};
-	char p_reg[6][600], p_bold[6][600], p_halo[5][600];
-	const char *reg_cands[6];
-	const char *bold_cands[6];
-	const char *halo_cands[5];
+	static const char *const k_preset_files[6] = {
+		"presets\\preset_forerunner.jpg",
+		"presets\\preset_fantasy.jpg",
+		"presets\\preset_modern_city.jpg",
+		"presets\\preset_castle.jpg",
+		"presets\\preset_landscape.jpg",
+		"presets\\preset_space.jpg"
+	};
+	char p_reg[7][600], p_bold[7][600], p_halo[6][600];
+	const char *reg_cands[7];
+	const char *bold_cands[7];
+	const char *halo_cands[6];
 	int i;
 
 	if (!art || !renderer) return 0;
@@ -648,32 +710,35 @@ int fs_art_init(struct fs_art_ctx *art, SDL_Renderer *renderer, const char *suit
 	}
 #endif
 
-	snprintf(p_reg[0], sizeof(p_reg[0]), "%s\\Suite\\FaberCE\\Faber_data\\fonts\\Overpass-750.ttf", suite_root);
-	snprintf(p_reg[1], sizeof(p_reg[1]), "%s\\Faber_data\\fonts\\Overpass-750.ttf", suite_root);
-	snprintf(p_reg[2], sizeof(p_reg[2]), "%s\\port\\assets\\fonts\\Overpass-750.ttf", suite_root);
-	snprintf(p_reg[3], sizeof(p_reg[3]), "%s\\Suite\\FaberCE\\Faber_data\\fonts\\OpenCE-Regular.ttf", suite_root);
-	snprintf(p_reg[4], sizeof(p_reg[4]), "%s\\Faber_data\\fonts\\OpenCE-Regular.ttf", suite_root);
-	snprintf(p_reg[5], sizeof(p_reg[5]), "C:\\Windows\\Fonts\\segoeui.ttf");
-	for (i = 0; i < 6; i++) reg_cands[i] = p_reg[i];
+	snprintf(p_reg[0], sizeof(p_reg[0]), "%s\\Suite\\HubAssets\\fonts\\Overpass-750.ttf", suite_root);
+	snprintf(p_reg[1], sizeof(p_reg[1]), "%s\\Suite\\FaberCore\\Faber_data\\fonts\\Overpass-750.ttf", suite_root);
+	snprintf(p_reg[2], sizeof(p_reg[2]), "%s\\Suite\\FaberCE\\Faber_data\\fonts\\Overpass-750.ttf", suite_root);
+	snprintf(p_reg[3], sizeof(p_reg[3]), "%s\\Faber_data\\fonts\\Overpass-750.ttf", suite_root);
+	snprintf(p_reg[4], sizeof(p_reg[4]), "%s\\port\\assets\\fonts\\Overpass-750.ttf", suite_root);
+	snprintf(p_reg[5], sizeof(p_reg[5]), "%s\\Suite\\HubAssets\\fonts\\OpenCE-Regular.ttf", suite_root);
+	snprintf(p_reg[6], sizeof(p_reg[6]), "C:\\Windows\\Fonts\\segoeui.ttf");
+	for (i = 0; i < 7; i++) reg_cands[i] = p_reg[i];
 
-	snprintf(p_bold[0], sizeof(p_bold[0]), "%s\\Suite\\FaberCE\\Faber_data\\fonts\\Overpass-900.ttf", suite_root);
-	snprintf(p_bold[1], sizeof(p_bold[1]), "%s\\Faber_data\\fonts\\Overpass-900.ttf", suite_root);
-	snprintf(p_bold[2], sizeof(p_bold[2]), "%s\\port\\assets\\fonts\\Overpass-900.ttf", suite_root);
-	snprintf(p_bold[3], sizeof(p_bold[3]), "%s\\Suite\\FaberCE\\Faber_data\\fonts\\Overpass-750.ttf", suite_root);
-	snprintf(p_bold[4], sizeof(p_bold[4]), "%s\\Faber_data\\fonts\\Overpass-750.ttf", suite_root);
-	snprintf(p_bold[5], sizeof(p_bold[5]), "C:\\Windows\\Fonts\\segoeuib.ttf");
-	for (i = 0; i < 6; i++) bold_cands[i] = p_bold[i];
+	snprintf(p_bold[0], sizeof(p_bold[0]), "%s\\Suite\\HubAssets\\fonts\\Overpass-900.ttf", suite_root);
+	snprintf(p_bold[1], sizeof(p_bold[1]), "%s\\Suite\\FaberCore\\Faber_data\\fonts\\Overpass-900.ttf", suite_root);
+	snprintf(p_bold[2], sizeof(p_bold[2]), "%s\\Suite\\FaberCE\\Faber_data\\fonts\\Overpass-900.ttf", suite_root);
+	snprintf(p_bold[3], sizeof(p_bold[3]), "%s\\Faber_data\\fonts\\Overpass-900.ttf", suite_root);
+	snprintf(p_bold[4], sizeof(p_bold[4]), "%s\\port\\assets\\fonts\\Overpass-900.ttf", suite_root);
+	snprintf(p_bold[5], sizeof(p_bold[5]), "%s\\Suite\\HubAssets\\fonts\\Overpass-750.ttf", suite_root);
+	snprintf(p_bold[6], sizeof(p_bold[6]), "C:\\Windows\\Fonts\\segoeuib.ttf");
+	for (i = 0; i < 7; i++) bold_cands[i] = p_bold[i];
 
-	snprintf(p_halo[0], sizeof(p_halo[0]), "%s\\Suite\\FaberCE\\Faber_data\\fonts\\OpenCE-Regular.ttf", suite_root);
-	snprintf(p_halo[1], sizeof(p_halo[1]), "%s\\Faber_data\\fonts\\OpenCE-Regular.ttf", suite_root);
-	snprintf(p_halo[2], sizeof(p_halo[2]), "%s\\port\\assets\\fonts\\OpenCE-Regular.ttf", suite_root);
-	snprintf(p_halo[3], sizeof(p_halo[3]), "%s\\Suite\\FaberCE\\Faber_data\\fonts\\Overpass-900.ttf", suite_root);
-	snprintf(p_halo[4], sizeof(p_halo[4]), "C:\\Windows\\Fonts\\segoeuib.ttf");
-	for (i = 0; i < 5; i++) halo_cands[i] = p_halo[i];
+	snprintf(p_halo[0], sizeof(p_halo[0]), "%s\\Suite\\HubAssets\\fonts\\OpenCE-Regular.ttf", suite_root);
+	snprintf(p_halo[1], sizeof(p_halo[1]), "%s\\Suite\\FaberCore\\Faber_data\\fonts\\OpenCE-Regular.ttf", suite_root);
+	snprintf(p_halo[2], sizeof(p_halo[2]), "%s\\Suite\\FaberCE\\Faber_data\\fonts\\OpenCE-Regular.ttf", suite_root);
+	snprintf(p_halo[3], sizeof(p_halo[3]), "%s\\Faber_data\\fonts\\OpenCE-Regular.ttf", suite_root);
+	snprintf(p_halo[4], sizeof(p_halo[4]), "%s\\port\\assets\\fonts\\OpenCE-Regular.ttf", suite_root);
+	snprintf(p_halo[5], sizeof(p_halo[5]), "C:\\Windows\\Fonts\\segoeuib.ttf");
+	for (i = 0; i < 6; i++) halo_cands[i] = p_halo[i];
 
-	load_font_slot(art, FS_FONT_REGULAR, reg_cands, 6);
-	load_font_slot(art, FS_FONT_BOLD, bold_cands, 6);
-	load_font_slot(art, FS_FONT_HALO, halo_cands, 5);
+	load_font_slot(art, FS_FONT_REGULAR, reg_cands, 7);
+	load_font_slot(art, FS_FONT_BOLD, bold_cands, 7);
+	load_font_slot(art, FS_FONT_HALO, halo_cands, 6);
 
 	art->round_fill_tex = build_sdf_round_fill(renderer);
 	art->round_stroke_tex = build_sdf_round_stroke(renderer);
@@ -687,6 +752,14 @@ int fs_art_init(struct fs_art_ctx *art, SDL_Renderer *renderer, const char *suit
 		if (!art->card_art[i]) art->card_art[i] = build_edition_art(renderer, i);
 	}
 
+	for (i = 0; i < 3; i++)
+	{
+		art->base_font_info[i] = art->font_info[i];
+		art->base_font_ready[i] = art->font_ready[i];
+	}
+	art->mantlecs_icon = load_suite_art_asset(renderer, suite_root, "mantlecs_icon.png");
+	for (i = 0; i < 6; i++)
+		art->preset_tex[i] = load_suite_art_asset(renderer, suite_root, k_preset_files[i]);
 	return 1;
 }
 
@@ -694,6 +767,7 @@ void fs_art_shutdown(struct fs_art_ctx *art)
 {
 	int i;
 	if (!art) return;
+	fs_art_restore_fonts(art);
 	for (i = 0; i < FS_TEXT_CACHE_CAP; i++)
 	{
 		if (art->text_cache[i].tex) SDL_DestroyTexture(art->text_cache[i].tex);
@@ -702,13 +776,18 @@ void fs_art_shutdown(struct fs_art_ctx *art)
 	if (art->round_stroke_tex) SDL_DestroyTexture(art->round_stroke_tex);
 	if (art->round_shadow_tex) SDL_DestroyTexture(art->round_shadow_tex);
 	if (art->bg_tex) SDL_DestroyTexture(art->bg_tex);
+	if (art->mantlecs_icon) SDL_DestroyTexture(art->mantlecs_icon);
+	for (i = 0; i < 6; i++)
+	{
+		if (art->preset_tex[i]) SDL_DestroyTexture(art->preset_tex[i]);
+	}
 	for (i = 0; i < FS_EDITION_COUNT; i++)
 	{
 		if (art->card_art[i]) SDL_DestroyTexture(art->card_art[i]);
 	}
 	for (i = 0; i < 3; i++)
 	{
-		free(art->font_info[i]);
+		free(art->base_font_info[i]);
 		free(art->font_buf[i]);
 	}
 #ifdef _WIN32
@@ -955,6 +1034,64 @@ void fs_art_draw_text_right(
 	tw = fs_art_measure_text(art, font_id, px_size, text);
 	draw_w = (max_w > 0.0f && (float)tw > max_w) ? max_w : (float)tw;
 	fs_art_draw_text(art, font_id, text, right_x - draw_w, y, px_size, r, g, b, a, max_w);
+}
+
+void fs_art_draw_text_vertical(
+	struct fs_art_ctx *art,
+	int font_id,
+	const char *text,
+	float cx,
+	float cy,
+	int px_size,
+	unsigned char r,
+	unsigned char g,
+	unsigned char b,
+	unsigned char a,
+	float max_h)
+{
+	struct fs_text_cache_entry *e;
+	SDL_FRect src, dst;
+	SDL_FPoint center;
+	char clipped[256];
+	const char *use_text = text;
+
+	if (!art || !art->renderer || !text || !text[0]) return;
+	if (strlen(text) >= sizeof(clipped))
+	{
+		memcpy(clipped, text, sizeof(clipped) - 4);
+		strcpy(clipped + sizeof(clipped) - 4, "...");
+		use_text = clipped;
+	}
+	e = get_or_rasterize_text(art, font_id, px_size, use_text);
+	if (!e || !e->tex) return;
+
+	if (max_h > 12.0f && (float)e->w > max_h)
+	{
+		size_t len = strlen(use_text);
+		snprintf(clipped, sizeof(clipped), "%s", use_text);
+		while (len > 4)
+		{
+			len--;
+			strcpy(clipped + len, "...");
+			e = get_or_rasterize_text(art, font_id, px_size, clipped);
+			if (!e || (float)e->w <= max_h) break;
+		}
+		if (!e || !e->tex) return;
+	}
+
+	src.x = 0.0f; src.y = 0.0f;
+	src.w = (max_h > 0.0f && (float)e->w > max_h) ? floorf(max_h) : (float)e->w;
+	src.h = (float)e->h;
+	dst.x = floorf(cx - src.w * 0.5f + 0.5f);
+	dst.y = floorf(cy - src.h * 0.5f + 0.5f);
+	dst.w = src.w;
+	dst.h = src.h;
+	center.x = src.w * 0.5f;
+	center.y = src.h * 0.5f;
+
+	SDL_SetTextureColorMod(e->tex, r, g, b);
+	SDL_SetTextureAlphaMod(e->tex, a);
+	SDL_RenderTextureRotated(art->renderer, e->tex, &src, &dst, -90.0, &center, SDL_FLIP_NONE);
 }
 
 void fs_art_fill_rect(SDL_Renderer *ren, float x, float y, float w, float h, unsigned char r, unsigned char g, unsigned char b, unsigned char a)
@@ -1347,7 +1484,54 @@ void fs_art_edition_accent(int edition_idx, unsigned char *r, unsigned char *g, 
 	case FS_ED_OPENCE:          *r = 148; *g = 163; *b = 184; break; /* Gunmetal Steel */
 	case FS_ED_CONTENT_EVOLVED: *r = 249; *g = 115; *b = 22;  break; /* Evolved Flame */
 	case FS_ED_CHUPATHINGY:     *r = 234; *g = 179; *b = 8;   break; /* Puma Gold */
+	case FS_ED_MANTLECS:        *r = 56;  *g = 189; *b = 248; break; /* Sculpt Cyan */
 	default:                    *r = 56;  *g = 189; *b = 248; break;
+	}
+}
+
+void fs_art_draw_ce_panel(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float radius,
+	unsigned char bg_a, int glow, int scanlines)
+{
+	const struct fs_theme_palette *T = fs_art_get_theme(art);
+	if (!art || w <= 4.0f || h <= 4.0f) return;
+	fs_art_draw_shadow(art, x, y, w, h, glow ? 13.0f : 8.0f, radius, glow ? 148 : 96);
+	fs_art_draw_rounded_box(art, x, y, w, h, radius, T->panel_r, T->panel_g, T->panel_b, bg_a);
+	fs_art_draw_vgrad(art, x + 2.0f, y + 2.0f, w - 4.0f, h * 0.34f, T->pri_r, T->pri_g, T->pri_b, 28, 0);
+	if (scanlines)
+		fs_art_draw_scanlines(art, x + 3.0f, y + 3.0f, w - 6.0f, h - 6.0f, 4.0f, 130);
+	if (w > 18.0f && h > 18.0f)
+		fs_art_draw_rounded_outline(art, x + 4.0f, y + 4.0f, w - 8.0f, h - 8.0f, radius > 3.0f ? radius - 2.0f : 1.0f,
+			T->sec_r, T->sec_g, T->sec_b, 46);
+	fs_art_draw_rounded_outline(art, x, y, w, h, radius,
+		glow ? T->pri_r : T->border_r, glow ? T->pri_g : T->border_g, glow ? T->pri_b : T->border_b, glow ? 235 : 192);
+	if (w > 40.0f)
+	{
+		fs_art_draw_visor_bar(art, x + 16.0f, y + 3.0f, w - 32.0f, 2.5f, T->sec_r, T->sec_g, T->sec_b, glow ? 195 : 95);
+		fs_art_draw_visor_bar(art, x + 16.0f, y + h - 5.5f, w - 32.0f, 2.0f, T->pri_r, T->pri_g, T->pri_b, glow ? 115 : 55);
+	}
+}
+
+void fs_art_draw_ce_focus_pill(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float radius,
+	int active, int hovered,
+	unsigned char acc_r, unsigned char acc_g, unsigned char acc_b)
+{
+	const struct fs_theme_palette *T = fs_art_get_theme(art);
+	unsigned char br = active ? acc_r : (hovered ? T->pri_r : T->border_r);
+	unsigned char bg = active ? acc_g : (hovered ? T->pri_g : T->border_g);
+	unsigned char bb = active ? acc_b : (hovered ? T->pri_b : T->border_b);
+	unsigned char sr = active ? T->surf_r : (hovered ? T->surf_r : T->chrome_r);
+	unsigned char sg = active ? T->surf_g : (hovered ? T->surf_g : T->chrome_g);
+	unsigned char sb = active ? T->surf_b : (hovered ? T->surf_b : T->chrome_b);
+	fs_art_draw_glass_panel(art, x, y, w, h, radius, sr, sg, sb, active ? 245 : (hovered ? 235 : 210),
+		br, bg, bb, active ? 250 : (hovered ? 225 : 170), active);
+	if (active)
+	{
+		fs_art_draw_rounded_outline(art, x - 1.0f, y - 1.0f, w + 2.0f, h + 2.0f, radius + 1.0f, acc_r, acc_g, acc_b, 115);
+		fs_art_fill_rect(art->renderer, x + 6.0f, y + 6.0f, 4.0f, h - 12.0f, acc_r, acc_g, acc_b, 240);
 	}
 }
 
@@ -1379,6 +1563,8 @@ static int draw_styled_button(
 		(hovered || active) ? acc_b : art->theme.border_b,
 		(hovered || active) ? 238 : 178,
 		hovered || active);
+	if (active && w > 24.0f)
+		fs_art_fill_rect(art->renderer, x + rad, y + 2.0f, w - rad * 2.0f, 1.5f, 255, 255, 255, 95);
 
 	if (!label || !label[0]) return 1;
 	fit_px = px_size;

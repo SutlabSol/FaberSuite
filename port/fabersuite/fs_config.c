@@ -17,11 +17,12 @@ void fs_config_set_defaults(struct fs_config *cfg)
 	if (!cfg)
 		return;
 	memset(cfg, 0, sizeof(*cfg));
-	cfg->layout = FS_LAYOUT_GRID;
-	cfg->theme = FS_THEME_HALO_CE;
-	cfg->show_openforge = 0;
+	snprintf(cfg->overlay_theme, sizeof(cfg->overlay_theme), "Halo_CE_Classic");
+	cfg->show_openforge = 1;
 	cfg->show_spv3 = 1;
 	cfg->show_stubbs = 1;
+	cfg->show_mantlecs = 1;
+	snprintf(cfg->mantlecs_channel, sizeof(cfg->mantlecs_channel), "stable");
 	cfg->show_opence = 0;
 	cfg->show_content_evolved = 0;
 	cfg->show_chupathingy = 0;
@@ -32,19 +33,15 @@ void fs_config_set_defaults(struct fs_config *cfg)
 	snprintf(cfg->api_base_url, sizeof(cfg->api_base_url), "https://halostats.cc");
 }
 
-const char *fs_layout_to_string(int layout)
+const char *fs_theme_legacy_to_folder(const char *s)
 {
-	if (layout == FS_LAYOUT_VERTICAL) return "vertical";
-	if (layout == FS_LAYOUT_HORIZONTAL) return "horizontal";
-	return "grid";
-}
-
-int fs_layout_from_string(const char *s)
-{
-	if (!s) return FS_LAYOUT_GRID;
-	if (_stricmp(s, "vertical") == 0) return FS_LAYOUT_VERTICAL;
-	if (_stricmp(s, "horizontal") == 0 || _stricmp(s, "carousel") == 0) return FS_LAYOUT_HORIZONTAL;
-	return FS_LAYOUT_GRID;
+	if (!s || !s[0]) return "Halo_CE_Classic";
+	if (_stricmp(s, "forerunner") == 0 || _stricmp(s, "abyss") == 0) return "Forerunner_Abyss";
+	if (_stricmp(s, "unsc") == 0 || _stricmp(s, "autumn") == 0) return "UNSC_Autumn";
+	if (_stricmp(s, "covenant") == 0 || _stricmp(s, "plasma") == 0) return "Covenant_Plasma";
+	if (_stricmp(s, "cartographer") == 0 || _stricmp(s, "ring") == 0) return "Silent_Cartographer";
+	if (_stricmp(s, "halo_ce") == 0 || _stricmp(s, "halo ce") == 0) return "Halo_CE_Classic";
+	return s;
 }
 
 const char *fs_theme_to_string(int theme)
@@ -116,8 +113,7 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 	long sz;
 	char *buf;
 	toml_result_t res;
-	char layout_buf[32] = "";
-	char theme_buf[32] = "";
+	char theme_buf[64] = "";
 
 	if (!cfg)
 		return 0;
@@ -159,16 +155,19 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 		return 0;
 	}
 
-	read_str_key(res.toptab, "ui.layout", layout_buf, sizeof(layout_buf));
-	if (layout_buf[0])
-		cfg->layout = fs_layout_from_string(layout_buf);
-	read_str_key(res.toptab, "ui.theme", theme_buf, sizeof(theme_buf));
+	read_str_key(res.toptab, "ui.overlay_theme", theme_buf, sizeof(theme_buf));
+	if (!theme_buf[0])
+		read_str_key(res.toptab, "ui.theme", theme_buf, sizeof(theme_buf));
 	if (theme_buf[0])
-		cfg->theme = fs_theme_from_string(theme_buf);
+		snprintf(cfg->overlay_theme, sizeof(cfg->overlay_theme), "%s", fs_theme_legacy_to_folder(theme_buf));
 
 	read_bool_key(res.toptab, "visibility.openforge", &cfg->show_openforge);
 	read_bool_key(res.toptab, "visibility.spv3", &cfg->show_spv3);
 	read_bool_key(res.toptab, "visibility.stubbs", &cfg->show_stubbs);
+	read_bool_key(res.toptab, "visibility.mantlecs", &cfg->show_mantlecs);
+	read_str_key(res.toptab, "tools.mantlecs_channel", cfg->mantlecs_channel, sizeof(cfg->mantlecs_channel));
+	if (_stricmp(cfg->mantlecs_channel, "beta") != 0)
+		snprintf(cfg->mantlecs_channel, sizeof(cfg->mantlecs_channel), "stable");
 	read_bool_key(res.toptab, "visibility.opence", &cfg->show_opence);
 	read_bool_key(res.toptab, "visibility.content_evolved", &cfg->show_content_evolved);
 	read_bool_key(res.toptab, "visibility.chupathingy", &cfg->show_chupathingy);
@@ -179,6 +178,16 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 	read_str_key(res.toptab, "paths.maps_dir", cfg->maps_dir, sizeof(cfg->maps_dir));
 	read_str_key(res.toptab, "paths.shared_forge_dir", cfg->shared_forge_dir, sizeof(cfg->shared_forge_dir));
 	read_str_key(res.toptab, "social.api_base_url", cfg->api_base_url, sizeof(cfg->api_base_url));
+	{
+		static const char *const k_link_keys[9] = {
+			"linked_installs.xbox", "linked_installs.faberce", "linked_installs.openforge",
+			"linked_installs.spv3", "linked_installs.stubbs", "linked_installs.opence",
+			"linked_installs.content_evolved", "linked_installs.chupathingy", "linked_installs.mantlecs"
+		};
+		int li;
+		for (li = 0; li < 9; li++)
+			read_str_key(res.toptab, k_link_keys[li], cfg->linked_exe_path[li], sizeof(cfg->linked_exe_path[li]));
+	}
 
 	toml_free(res);
 
@@ -234,21 +243,47 @@ int fs_config_save(const struct fs_config *cfg, const char *toml_path)
 	f = fopen(tmp_path, "wb");
 	if (!f)
 		return 0;
-	fprintf(f, "# FaberSuite Hub Configuration\n\n");
-	fprintf(f, "[ui]\nlayout = \"%s\"\ntheme = \"%s\"\n\n",
-		fs_layout_to_string(cfg->layout), fs_theme_to_string(cfg->theme));
+	fprintf(f, "# FaberOnline Hub Configuration\n\n");
+	fprintf(f, "[ui]\noverlay_theme = \"%s\"\n\n", cfg->overlay_theme[0] ? cfg->overlay_theme : "Halo_CE_Classic");
 	fprintf(f, "[visibility]\n");
 	fprintf(f, "# Original Xbox and FaberCE are always visible.\n");
 	fprintf(f, "openforge = %s\n", cfg->show_openforge ? "true" : "false");
 	fprintf(f, "spv3 = %s\n", cfg->show_spv3 ? "true" : "false");
 	fprintf(f, "stubbs = %s\n", cfg->show_stubbs ? "true" : "false");
+	fprintf(f, "mantlecs = %s\n", cfg->show_mantlecs ? "true" : "false");
 	fprintf(f, "opence = %s\n", cfg->show_opence ? "true" : "false");
 	fprintf(f, "content_evolved = %s\n", cfg->show_content_evolved ? "true" : "false");
 	fprintf(f, "chupathingy = %s\n\n", cfg->show_chupathingy ? "true" : "false");
+	fprintf(f, "[tools]\nmantlecs_channel = \"%s\"\n\n",
+		(_stricmp(cfg->mantlecs_channel, "beta") == 0) ? "beta" : "stable");
 	fprintf(f, "[paths]\nmaps_dir = \"%s\"\nshared_forge_dir = \"%s\"\n\n", cfg->maps_dir, cfg->shared_forge_dir);
 	fprintf(f, "[updates]\nauto_check = %s\n\n", cfg->auto_check_updates ? "true" : "false");
-	fprintf(f, "[social]\nshow_presence = %s\napi_base_url = \"%s\"\n",
+	fprintf(f, "[social]\nshow_presence = %s\napi_base_url = \"%s\"\n\n",
 		cfg->show_presence ? "true" : "false", cfg->api_base_url);
+	fprintf(f, "[linked_installs]\n");
+	{
+		static const char *const k_link_names[9] = {
+			"xbox", "faberce", "openforge", "spv3", "stubbs",
+			"opence", "content_evolved", "chupathingy", "mantlecs"
+		};
+		int li;
+		for (li = 0; li < 9; li++)
+		{
+			if (cfg->linked_exe_path[li][0])
+			{
+				char esc[1024];
+				size_t si = 0, oi = 0;
+				const char *s = cfg->linked_exe_path[li];
+				while (s[si] && oi + 2 < sizeof(esc))
+				{
+					if (s[si] == '\\' || s[si] == '"') esc[oi++] = '\\';
+					esc[oi++] = s[si++];
+				}
+				esc[oi] = '\0';
+				fprintf(f, "%s = \"%s\"\n", k_link_names[li], esc);
+			}
+		}
+	}
 	fflush(f);
 	fclose(f);
 

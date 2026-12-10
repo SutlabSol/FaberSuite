@@ -162,6 +162,7 @@ struct fs_faberlive_state
 	int linked_device_count;
 	int this_pc_linked;
 	char active_link_code[12];
+	char generated_device_code[12];
 	char auth_feedback[160];
 	int auth_feedback_ok;
 	int auth_busy;
@@ -195,6 +196,9 @@ struct fs_faberlive_state
 	volatile long req_auth_register;
 	volatile long req_auth_link_pc;
 	volatile long req_auth_verify;
+	volatile long req_auth_gen_code;
+	volatile long req_auth_reset_pw;
+	volatile long req_auth_code_login;
 	volatile long req_seasons_sync;
 	volatile long req_season_unlock;
 	volatile long req_cloud_sync;
@@ -210,6 +214,7 @@ struct fs_faberlive_state
 	char pending_auth_user[40];
 	char pending_auth_pass[64];
 	char pending_auth_prof[40];
+	char pending_reset_code[12];
 	unsigned long last_poll_ms;
 	unsigned long last_heartbeat_ms;
 };
@@ -223,6 +228,9 @@ int fs_faberlive_derive_pc_hardware_identity(char *out_player_id, size_t id_sz, 
 int fs_faberlive_restore_pc_hardware_identity(struct fs_faberlive_state *st);
 void fs_faberlive_auth_login(struct fs_faberlive_state *st, const char *username, const char *password);
 void fs_faberlive_auth_register(struct fs_faberlive_state *st, const char *username, const char *profile_name, const char *password);
+void fs_faberlive_auth_generate_device_code(struct fs_faberlive_state *st);
+void fs_faberlive_auth_reset_password_by_code(struct fs_faberlive_state *st, const char *username, const char *code, const char *new_password);
+void fs_faberlive_auth_login_by_code(struct fs_faberlive_state *st, const char *code);
 void fs_faberlive_auth_link_this_pc(struct fs_faberlive_state *st);
 void fs_faberlive_auth_sign_out(struct fs_faberlive_state *st);
 void fs_faberlive_cosmetics_set_defaults(struct fs_faberce_cosmetics *c);

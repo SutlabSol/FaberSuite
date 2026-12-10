@@ -1,6 +1,7 @@
 #include "fs_importers.h"
 #include "xiso.h"
 #include "spv3_extractor.h"
+#include "stubbs_iso.h"
 #include "zlib_prefixed.h"
 
 #include <ctype.h>
@@ -1249,6 +1250,98 @@ int fs_import_spv3(
 	size_t msg_sz)
 {
 	return fs_import_spv3_ex(source_path, suite_root, cfg, NULL, NULL, NULL, msg_buf, msg_sz);
+}
+
+struct imp_stubbs_iso_ctx
+{
+	fs_import_progress_fn cb;
+	void *user;
+};
+
+static void imp_stubbs_iso_progress_adapter(
+	void *ctx_v,
+	const char *stage,
+	const char *file,
+	int files_done,
+	int files_total,
+	unsigned long long bytes_done,
+	unsigned long long bytes_total)
+{
+	struct imp_stubbs_iso_ctx *ctx = (struct imp_stubbs_iso_ctx *)ctx_v;
+	float frac;
+	if (!ctx || !ctx->cb) return;
+	frac = (bytes_total > 0ULL) ? (float)((double)bytes_done / (double)bytes_total) : -1.0f;
+	imp_emit_progress(ctx->cb, ctx->user, stage ? stage : "Extracting Stubbs .ISO...",
+		file ? file : "stubbs_maps", files_done, files_total, bytes_done, bytes_total, frac);
+}
+
+int fs_import_stubbs_iso_ex(
+	const char *iso_path,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	volatile long *cancel_flag,
+	char *msg_buf,
+	size_t msg_sz)
+{
+#ifdef _WIN32
+	char maps_root[600], dst_dir[600], err[256] = "", gk[600];
+	struct imp_stubbs_iso_ctx ctx;
+	int cnt = 0;
+
+	if (!iso_path || !iso_path[0])
+	{
+		if (msg_buf) snprintf(msg_buf, msg_sz, "No Stubbs .iso file specified");
+		return 0;
+	}
+	imp_maps_root(suite_root, cfg, maps_root, sizeof(maps_root));
+	snprintf(dst_dir, sizeof(dst_dir), "%s\\stubbs_maps", maps_root);
+	imp_ensure_dir_tree(maps_root, 0);
+	imp_ensure_dir_tree(dst_dir, 0);
+	snprintf(gk, sizeof(gk), "%s\\.gitkeep", dst_dir);
+	DeleteFileA(gk);
+
+	ctx.cb = progress_cb;
+	ctx.user = progress_user;
+	imp_emit_progress(progress_cb, progress_user, "Reading Stubbs .ISO disc image...", iso_path, 0, 13, 0ULL, 0ULL, -1.0f);
+
+	if (stubbs_iso_extract_maps(iso_path, dst_dir, imp_stubbs_iso_progress_adapter, &ctx, cancel_flag, err, (int)sizeof(err)))
+	{
+		char pat[600];
+		WIN32_FIND_DATAA fd;
+		HANDLE h;
+		snprintf(pat, sizeof(pat), "%s\\*.map", dst_dir);
+		h = FindFirstFileA(pat, &fd);
+		if (h != INVALID_HANDLE_VALUE)
+		{
+			do
+			{
+				if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+					cnt++;
+			} while (FindNextFileA(h, &fd));
+			FindClose(h);
+		}
+		if (msg_buf) snprintf(msg_buf, msg_sz, "Extracted %d Stubbs PC v5 .map file(s) from .ISO into %s", cnt, dst_dir);
+		return cnt > 0 ? 1 : 0;
+	}
+	if (msg_buf) snprintf(msg_buf, msg_sz, "%s", err[0] ? err : "Stubbs .ISO extraction failed.");
+	return 0;
+#else
+	(void)iso_path; (void)suite_root; (void)cfg; (void)progress_cb; (void)progress_user; (void)cancel_flag;
+	if (msg_buf) snprintf(msg_buf, msg_sz, "Windows required");
+	return 0;
+#endif
+}
+
+int fs_import_stubbs_iso(
+	const char *iso_path,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	char *msg_buf,
+	size_t msg_sz)
+{
+	return fs_import_stubbs_iso_ex(iso_path, suite_root, cfg, NULL, NULL, NULL, msg_buf, msg_sz);
 }
 
 int fs_import_stubbs_folder_ex(

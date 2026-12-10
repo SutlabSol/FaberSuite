@@ -432,9 +432,26 @@ static void save_local_profile_prefs(const struct fs_faberlive_state *st)
 	}
 }
 
+static int resolve_shared_user_dir(char *out, size_t cap)
+{
+	if (!out || cap == 0) return 0;
+#ifdef _WIN32
+	{
+		char local_app[512];
+		if (GetEnvironmentVariableA("LOCALAPPDATA", local_app, sizeof(local_app)) > 0)
+		{
+			snprintf(out, cap, "%s\\FaberOnline", local_app);
+			CreateDirectoryA(out, NULL);
+			return 1;
+		}
+	}
+#endif
+	return 0;
+}
+
 static void save_account_session(const struct fs_faberlive_state *st)
 {
-	char suite_dir[600], id_dir[600], sess_path[600];
+	char suite_dir[600], id_dir[600], sess_path[600], shared_dir[600], shared_sess[600];
 	FILE *fp;
 	if (!st || !st->suite_root[0]) return;
 	snprintf(suite_dir, sizeof(suite_dir), "%s\\Suite", st->suite_root);
@@ -447,6 +464,11 @@ static void save_account_session(const struct fs_faberlive_state *st)
 	if (!st->account_signed_in || !st->session_token[0])
 	{
 		remove(sess_path);
+		if (resolve_shared_user_dir(shared_dir, sizeof(shared_dir)))
+		{
+			snprintf(shared_sess, sizeof(shared_sess), "%s\\account_session.txt", shared_dir);
+			remove(shared_sess);
+		}
 		return;
 	}
 	fp = fopen(sess_path, "w");
@@ -458,15 +480,33 @@ static void save_account_session(const struct fs_faberlive_state *st)
 			st->linked_device_count, st->this_pc_linked);
 		fclose(fp);
 	}
+	if (resolve_shared_user_dir(shared_dir, sizeof(shared_dir)))
+	{
+		snprintf(shared_sess, sizeof(shared_sess), "%s\\account_session.txt", shared_dir);
+		fp = fopen(shared_sess, "w");
+		if (fp)
+		{
+			fprintf(fp, "token=%s\nuser_id=%s\nusername=%s\nprofile_name=%s\nprimary_device_id=%s\nlinked_count=%d\nthis_pc_linked=%d\n",
+				st->session_token, st->account_user_id, st->account_username,
+				st->account_profile_name, st->account_primary_device_id,
+				st->linked_device_count, st->this_pc_linked);
+			fclose(fp);
+		}
+	}
 }
 
 static void load_account_session(struct fs_faberlive_state *st)
 {
-	char sess_path[600], line[256];
+	char sess_path[600], shared_dir[600], line[256];
 	FILE *fp;
 	if (!st || !st->suite_root[0]) return;
 	snprintf(sess_path, sizeof(sess_path), "%s\\Suite\\FaberLive_data\\account_session.txt", st->suite_root);
 	fp = fopen(sess_path, "r");
+	if (!fp && resolve_shared_user_dir(shared_dir, sizeof(shared_dir)))
+	{
+		snprintf(sess_path, sizeof(sess_path), "%s\\account_session.txt", shared_dir);
+		fp = fopen(sess_path, "r");
+	}
 	if (!fp) return;
 	while (fgets(line, sizeof(line), fp))
 	{
@@ -556,6 +596,19 @@ static void load_or_create_identity(struct fs_faberlive_state *st)
 		{
 			fprintf(fp, "%s:%s\n", st->player_id, st->stats_key);
 			fclose(fp);
+		}
+	}
+	{
+		char shared_dir[600], shared_id[600];
+		if (resolve_shared_user_dir(shared_dir, sizeof(shared_dir)))
+		{
+			snprintf(shared_id, sizeof(shared_id), "%s\\device_identity.txt", shared_dir);
+			fp = fopen(shared_id, "w");
+			if (fp)
+			{
+				fprintf(fp, "%s:%s\n", st->player_id, st->stats_key);
+				fclose(fp);
+			}
 		}
 	}
 
@@ -663,7 +716,7 @@ static int faberlive_http_request_timeout(
 	if (extra_headers && extra_headers[0])
 		MultiByteToWideChar(CP_UTF8, 0, extra_headers, -1, whdrs, 1024);
 
-	ses = WinHttpOpen(L"FaberSuite/2.33.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+	ses = WinHttpOpen(L"FaberOnline/3.0.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
 	if (!ses) return 0;
 	WinHttpSetTimeouts(ses, 4000, 4000, recv_timeout_ms, recv_timeout_ms);
 	con = WinHttpConnect(ses, whost, port, 0);
@@ -2104,9 +2157,113 @@ static DWORD WINAPI worker_proc(LPVOID param)
 				build_bearer_headers(st, hdrs, sizeof(hdrs));
 				LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 				snprintf(body, sizeof(body),
-					"{\"action\":\"link_device\",\"code\":\"%s\",\"device_label\":\"FaberSuite PC\"}", code_str);
+					"{\"action\":\"link_device\",\"code\":\"%s\",\"device_label\":\"FaberOnline PC\"}", code_str);
 				if (faberlive_http_request(st->api_base_url, "POST", "/api/stats", hdrs, body, resp, 65536))
 					apply_auth_response_json(st, resp, 0, 1);
+			}
+		}
+
+		if (InterlockedExchange(&st->req_auth_gen_code, 0))
+		{
+			char pid[24], gt[64], body[320], hdrs[1024], code_out[16] = "", err_out[128] = "";
+			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			snprintf(pid, sizeof(pid), "%s", st->player_id);
+			json_escape(st->gamertag, gt, sizeof(gt));
+			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			snprintf(body, sizeof(body),
+				"{\"action\":\"generate_device_code\",\"device_id\":\"%s\",\"gamertag\":\"%s\"}",
+				pid, gt[0] ? gt : "Spartan");
+			build_signed_api_headers(st, "/api/stats", body, hdrs, sizeof(hdrs));
+			if (resp && faberlive_http_request(st->api_base_url, "POST", "/api/stats", hdrs, body, resp, 8192))
+			{
+				jsmn_parser jp; jsmntok_t jtok[128];
+				int jr, ji, jpairs, jok = 0;
+				jsmn_init(&jp);
+				jr = jsmn_parse(&jp, resp, strlen(resp), jtok, 128);
+				if (jr >= 1 && jtok[0].type == JSMN_OBJECT)
+				{
+					ji = 1;
+					for (jpairs = 0; jpairs < jtok[0].size && ji < jr; jpairs++)
+					{
+						int jv = ji + 1;
+						if (jsmn_eq(resp, &jtok[ji], "ok")) jok = jsmn_is_true(resp, &jtok[jv]);
+						else if (jsmn_eq(resp, &jtok[ji], "code")) jsmn_copy_str(resp, &jtok[jv], code_out, sizeof(code_out));
+						else if (jsmn_eq(resp, &jtok[ji], "error")) jsmn_copy_str(resp, &jtok[jv], err_out, sizeof(err_out));
+						ji = jsmn_skip(jtok, jv);
+					}
+				}
+				EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+				st->auth_busy = 0;
+				if (jok && code_out[0])
+				{
+					snprintf(st->generated_device_code, sizeof(st->generated_device_code), "%s", code_out);
+					snprintf(st->active_link_code, sizeof(st->active_link_code), "%s", code_out);
+					st->auth_feedback_ok = 1;
+					snprintf(st->auth_feedback, sizeof(st->auth_feedback),
+						"Device Code Ready: %s (valid 10 min for login, reset, or linking).", code_out);
+				}
+				else
+				{
+					st->auth_feedback_ok = 0;
+					snprintf(st->auth_feedback, sizeof(st->auth_feedback), "%s",
+						err_out[0] ? err_out : "Could not generate 6-digit device code.");
+				}
+				LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			}
+			else
+			{
+				EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+				st->auth_busy = 0;
+				st->auth_feedback_ok = 0;
+				snprintf(st->auth_feedback, sizeof(st->auth_feedback), "Unable to reach halostats.cc.");
+				LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			}
+		}
+
+		if (InterlockedExchange(&st->req_auth_reset_pw, 0))
+		{
+			char u[40], c[12], pw[64], ue[96], ce[24], pe[128], body[384];
+			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			snprintf(u, sizeof(u), "%s", st->pending_auth_user);
+			snprintf(c, sizeof(c), "%s", st->pending_reset_code);
+			snprintf(pw, sizeof(pw), "%s", st->pending_auth_pass);
+			memset(st->pending_auth_pass, 0, sizeof(st->pending_auth_pass));
+			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			if (u[0] && c[0] && pw[0] && resp)
+			{
+				json_escape(u, ue, sizeof(ue));
+				json_escape(c, ce, sizeof(ce));
+				json_escape(pw, pe, sizeof(pe));
+				memset(pw, 0, sizeof(pw));
+				snprintf(body, sizeof(body),
+					"{\"action\":\"reset_password_by_code\",\"username\":\"%s\",\"code\":\"%s\",\"new_password\":\"%s\"}",
+					ue, ce, pe);
+				memset(pe, 0, sizeof(pe));
+				if (faberlive_http_request(st->api_base_url, "POST", "/api/stats",
+					"Content-Type: application/json; charset=utf-8\r\n", body, resp, 65536))
+					apply_auth_response_json(st, resp, 0, 0);
+				else
+					apply_auth_response_json(st, "", 0, 0);
+				memset(body, 0, sizeof(body));
+			}
+		}
+
+		if (InterlockedExchange(&st->req_auth_code_login, 0))
+		{
+			char c[12], ce[24], body[256];
+			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			snprintf(c, sizeof(c), "%s", st->pending_reset_code);
+			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			if (c[0] && resp)
+			{
+				json_escape(c, ce, sizeof(ce));
+				snprintf(body, sizeof(body),
+					"{\"action\":\"login_by_code\",\"code\":\"%s\",\"device_label\":\"FaberOnline PC\"}", ce);
+				if (faberlive_http_request(st->api_base_url, "POST", "/api/stats",
+					"Content-Type: application/json; charset=utf-8\r\n", body, resp, 65536))
+					apply_auth_response_json(st, resp, 0, 0);
+				else
+					apply_auth_response_json(st, "", 0, 0);
 			}
 		}
 
@@ -2117,8 +2274,8 @@ static DWORD WINAPI worker_proc(LPVOID param)
 			const char *pstr;
 			struct fs_faberce_cosmetics cos_snap;
 			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
-			json_escape(st->active_game[0] ? st->active_game : "fabersuite", ag, sizeof(ag));
-			json_escape(st->game_detail[0] ? st->game_detail : "In FaberSuite Hub", gd, sizeof(gd));
+			json_escape(st->active_game[0] ? st->active_game : "faberonline", ag, sizeof(ag));
+			json_escape(st->game_detail[0] ? st->game_detail : "In FaberOnline Hub", gd, sizeof(gd));
 			json_escape(st->gamertag, gt, sizeof(gt));
 			snprintf(pid, sizeof(pid), "%s",
 				(st->account_signed_in && st->this_pc_linked && st->account_primary_device_id[0])
@@ -2345,9 +2502,9 @@ int fs_faberlive_init(struct fs_faberlive_state *st, const char *suite_root, con
 	snprintf(st->suite_root, sizeof(st->suite_root), "%s", suite_root ? suite_root : ".");
 	snprintf(st->api_base_url, sizeof(st->api_base_url), "%s",
 		(api_base_url && api_base_url[0]) ? api_base_url : "https://halostats.cc");
-	snprintf(st->active_game, sizeof(st->active_game), "fabersuite");
-	snprintf(st->game_detail, sizeof(st->game_detail), "In FaberSuite Hub");
-	snprintf(st->status_banner, sizeof(st->status_banner), "FaberLive connecting...");
+	snprintf(st->active_game, sizeof(st->active_game), "faberonline");
+	snprintf(st->game_detail, sizeof(st->game_detail), "In FaberOnline Hub");
+	snprintf(st->status_banner, sizeof(st->status_banner), "Offline Local Profile");
 	snprintf(st->cloud_status_msg, sizeof(st->cloud_status_msg),
 		"Sign in to HaloStats.cc to sync saves across PCs.");
 	init_default_stats(st);
@@ -2455,6 +2612,56 @@ void fs_faberlive_auth_register(struct fs_faberlive_state *st, const char *usern
 #endif
 }
 
+void fs_faberlive_auth_generate_device_code(struct fs_faberlive_state *st)
+{
+	if (!st) return;
+#ifdef _WIN32
+	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	st->auth_busy = 1;
+	st->auth_feedback_ok = 1;
+	snprintf(st->auth_feedback, sizeof(st->auth_feedback), "Requesting 6-digit hardware code from halostats.cc...");
+	if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	InterlockedExchange(&st->req_auth_gen_code, 1);
+	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
+#endif
+}
+
+void fs_faberlive_auth_reset_password_by_code(struct fs_faberlive_state *st, const char *username, const char *code, const char *new_password)
+{
+	if (!st || !username || !username[0] || !code || !code[0] || !new_password || !new_password[0]) return;
+#ifdef _WIN32
+	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	snprintf(st->pending_auth_user, sizeof(st->pending_auth_user), "%s", username);
+	snprintf(st->pending_reset_code, sizeof(st->pending_reset_code), "%s", code);
+	snprintf(st->pending_auth_pass, sizeof(st->pending_auth_pass), "%s", new_password);
+	st->auth_busy = 1;
+	st->auth_feedback_ok = 1;
+	snprintf(st->auth_feedback, sizeof(st->auth_feedback), "Verifying hardware code & resetting password...");
+	if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	InterlockedExchange(&st->req_auth_reset_pw, 1);
+	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
+#else
+	(void)username; (void)code; (void)new_password;
+#endif
+}
+
+void fs_faberlive_auth_login_by_code(struct fs_faberlive_state *st, const char *code)
+{
+	if (!st || !code || !code[0]) return;
+#ifdef _WIN32
+	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	snprintf(st->pending_reset_code, sizeof(st->pending_reset_code), "%s", code);
+	st->auth_busy = 1;
+	st->auth_feedback_ok = 1;
+	snprintf(st->auth_feedback, sizeof(st->auth_feedback), "Signing in with 6-digit device code...");
+	if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	InterlockedExchange(&st->req_auth_code_login, 1);
+	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
+#else
+	(void)code;
+#endif
+}
+
 void fs_faberlive_auth_link_this_pc(struct fs_faberlive_state *st)
 {
 	if (!st) return;
@@ -2541,8 +2748,8 @@ void fs_faberlive_set_presence(
 #ifdef _WIN32
 	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 #endif
-	snprintf(st->active_game, sizeof(st->active_game), "%s", (active_game && active_game[0]) ? active_game : "fabersuite");
-	snprintf(st->game_detail, sizeof(st->game_detail), "%s", (detail && detail[0]) ? detail : "In FaberSuite Hub");
+	snprintf(st->active_game, sizeof(st->active_game), "%s", (active_game && active_game[0]) ? active_game : "faberonline");
+	snprintf(st->game_detail, sizeof(st->game_detail), "%s", (detail && detail[0]) ? detail : "In FaberOnline Hub");
 	st->is_external = is_external ? 1 : 0;
 #ifdef _WIN32
 	if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);

@@ -5,13 +5,6 @@
 extern "C" {
 #endif
 
-enum fs_layout_mode
-{
-	FS_LAYOUT_GRID = 0,
-	FS_LAYOUT_VERTICAL = 1,
-	FS_LAYOUT_HORIZONTAL = 2
-};
-
 #define FS_THEME_COUNT 5
 
 enum fs_theme_id
@@ -25,26 +18,27 @@ enum fs_theme_id
 
 struct fs_config
 {
-	int layout;              /* FS_LAYOUT_* */
-	int theme;               /* FS_THEME_* */
-	int show_openforge;      /* default 0 */
-	int show_spv3;           /* default 1 */
-	int show_stubbs;         /* default 1 */
-	int show_opence;         /* default 0 */
-	int show_content_evolved;/* default 0 */
-	int show_chupathingy;    /* default 0 */
-	int auto_check_updates;  /* default 1 */
-	int show_presence;       /* default 1 */
+	char overlay_theme[64];   /* Folder name inside Suite/OverlayThemes/ (overlay only) */
+	int show_openforge;       /* default 1 */
+	int show_spv3;            /* default 1 */
+	int show_stubbs;          /* default 1 */
+	int show_mantlecs;        /* default 1 */
+	char mantlecs_channel[16];/* "stable" or "beta" */
+	int show_opence;          /* default 0 */
+	int show_content_evolved; /* default 0 */
+	int show_chupathingy;     /* default 0 */
+	int auto_check_updates;   /* default 1 */
+	int show_presence;        /* default 1 */
 	char maps_dir[512];
 	char shared_forge_dir[512];
 	char api_base_url[256];
+	char linked_exe_path[9][512]; /* Linked standalone .exe paths by fs_edition_id */
 };
 
 void fs_config_set_defaults(struct fs_config *cfg);
 int fs_config_load(struct fs_config *cfg, const char *toml_path);
 int fs_config_save(const struct fs_config *cfg, const char *toml_path);
-const char *fs_layout_to_string(int layout);
-int fs_layout_from_string(const char *s);
+const char *fs_theme_legacy_to_folder(const char *s);
 const char *fs_theme_to_string(int theme);
 const char *fs_theme_display_name(int theme);
 const char *fs_theme_short_name(int theme);

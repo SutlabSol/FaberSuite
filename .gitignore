@@ -29,6 +29,7 @@ suite_src/*/build.ninja
 suite_src/*/.ninja_*
 suite_src/*/.pytest_cache/
 suite_src/*/dist/
+.wrangler/
 web/faberlive/.wrangler/
 web/faberlive/node_modules/
 

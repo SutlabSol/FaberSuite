@@ -6,6 +6,7 @@ Clean-room C89 background importer for Stubbs the Zombie PC (v5).
 
 #include "cseries.h"
 #include "../src/spv3_inflate.h"
+#include "../src/stubbs_iso.h"
 #include "content_importer.h"
 
 #include <ctype.h>
@@ -115,6 +116,13 @@ static boolean ci_ends_with_zip(const char *path)
 	size_t len = path ? strlen(path) : 0;
 
 	return len > 4 && _stricmp(path + len - 4, ".zip") == 0;
+}
+
+static boolean ci_ends_with_iso(const char *path)
+{
+	size_t len = path ? strlen(path) : 0;
+
+	return len > 4 && _stricmp(path + len - 4, ".iso") == 0;
 }
 
 static boolean ci_zip_path_safe(const char *rel)
@@ -701,7 +709,32 @@ boolean content_import_probe(int target, char const *picked_dir, struct content_
 		return FALSE;
 	}
 
-	if (ci_ends_with_zip(picked_dir))
+	if (ci_ends_with_iso(picked_dir))
+	{
+		struct stubbs_iso_probe_info ip;
+		char ierr[192] = "";
+		int j;
+
+		if (target != CONTENT_IMPORT_STUBBS || !stubbs_iso_probe(picked_dir, &ip, ierr, (int)sizeof(ierr)) || !ip.valid)
+		{
+			snprintf(out_plan->error_message, sizeof(out_plan->error_message),
+				"%s", ierr[0] ? ierr : "No Stubbs PC (v5) .map files found in that .iso.");
+			return FALSE;
+		}
+		out_plan->source_is_iso = TRUE;
+		snprintf(out_plan->source_dir, sizeof(out_plan->source_dir), "%s", picked_dir);
+		out_plan->entry_count = ip.map_count > CONTENT_IMPORT_MAX_ENTRIES ? CONTENT_IMPORT_MAX_ENTRIES : ip.map_count;
+		out_plan->has_ui_map = ip.has_ui_map ? TRUE : FALSE;
+		for (j = 0; j < out_plan->entry_count; j++)
+		{
+			snprintf(out_plan->entries[j].rel_name, sizeof(out_plan->entries[j].rel_name), "%s", ip.map_names[j]);
+			out_plan->entries[j].file_bytes = ip.map_sizes[j];
+			out_plan->remaining_count++;
+			out_plan->remaining_bytes += ip.map_sizes[j];
+			out_plan->total_bytes += ip.map_sizes[j];
+		}
+	}
+	else if (ci_ends_with_zip(picked_dir))
 	{
 		if (!ci_probe_zip(target, picked_dir, out_plan))
 		{
@@ -828,6 +861,28 @@ static boolean ci_extract_one_from_zip(
 	return TRUE;
 }
 
+static void ci_iso_progress_cb(
+	void *ctx_v,
+	const char *stage,
+	const char *file,
+	int files_done,
+	int files_total,
+	unsigned long long bytes_done,
+	unsigned long long bytes_total)
+{
+	(void)ctx_v;
+	EnterCriticalSection(&ci_job.lock);
+	snprintf(ci_job.progress.current_file, sizeof(ci_job.progress.current_file), "%s", file ? file : "");
+	snprintf(ci_job.progress.current_status, sizeof(ci_job.progress.current_status), "%s", stage ? stage : "EXTRACTING .ISO");
+	ci_job.progress.files_done = files_done;
+	if (files_total > 0)
+		ci_job.progress.files_total = files_total;
+	ci_job.progress.bytes_done = bytes_done;
+	if (bytes_total > 0ULL)
+		ci_job.progress.bytes_total = bytes_total;
+	LeaveCriticalSection(&ci_job.lock);
+}
+
 static DWORD WINAPI ci_worker_thread(LPVOID param)
 {
 	struct content_import_plan plan;
@@ -840,6 +895,28 @@ static DWORD WINAPI ci_worker_thread(LPVOID param)
 	LeaveCriticalSection(&ci_job.lock);
 
 	platform_ensure_directory_tree(plan.dest_dir);
+
+	if (plan.source_is_iso)
+	{
+		char ierr[256] = "";
+		if (!stubbs_iso_extract_maps(plan.source_dir, plan.dest_dir, ci_iso_progress_cb, NULL,
+			&ci_job.cancel_requested, ierr, (int)sizeof(ierr)))
+		{
+			EnterCriticalSection(&ci_job.lock);
+			ci_job.progress.state = ci_job.cancel_requested ? CONTENT_IMPORT_CANCELLED : CONTENT_IMPORT_ERROR;
+			if (!ci_job.cancel_requested)
+				snprintf(ci_job.progress.error_message, sizeof(ci_job.progress.error_message),
+					"%s", ierr[0] ? ierr : "Failed extracting Stubbs .ISO");
+			LeaveCriticalSection(&ci_job.lock);
+			return 0;
+		}
+		EnterCriticalSection(&ci_job.lock);
+		ci_job.progress.state = CONTENT_IMPORT_DONE;
+		snprintf(ci_job.progress.current_status, sizeof(ci_job.progress.current_status), "IMPORT COMPLETE");
+		LeaveCriticalSection(&ci_job.lock);
+		return 0;
+	}
+
 	buf = malloc(IMPORT_IO_CHUNK);
 	if (!buf)
 	{

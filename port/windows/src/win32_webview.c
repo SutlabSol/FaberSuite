@@ -174,6 +174,16 @@ static int ensure_loader(void)
 			s_loader_mod = LoadLibraryA(dll_path);
 			if (!s_loader_mod)
 			{
+				snprintf(dll_path, sizeof(dll_path), "%sSuite\\HubAssets\\WebView2Loader.dll", mod_path);
+				s_loader_mod = LoadLibraryA(dll_path);
+			}
+			if (!s_loader_mod)
+			{
+				snprintf(dll_path, sizeof(dll_path), "%sSuite\\FaberCore\\WebView2Loader.dll", mod_path);
+				s_loader_mod = LoadLibraryA(dll_path);
+			}
+			if (!s_loader_mod)
+			{
 				snprintf(dll_path, sizeof(dll_path), "%sSuite\\FaberCE\\WebView2Loader.dll", mod_path);
 				s_loader_mod = LoadLibraryA(dll_path);
 			}
@@ -757,16 +767,27 @@ int win32_overlay_signal_host(int open_guide)
 	char ev_name[96];
 	HANDLE ev;
 	BOOL ok = FALSE;
+	int pass;
 	if (!pid || !pid[0])
 		return 0;
-	snprintf(ev_name, sizeof(ev_name),
-		open_guide ? "Local\\FaberSuite_OverlayGuide_%s" : "Local\\FaberSuite_OverlayToggle_%s",
-		pid);
-	ev = OpenEventA(EVENT_MODIFY_STATE, FALSE, ev_name);
-	if (ev)
+	for (pass = 0; pass < 2; pass++)
 	{
-		ok = SetEvent(ev);
-		CloseHandle(ev);
+		if (pass == 0)
+			snprintf(ev_name, sizeof(ev_name),
+				open_guide ? "Local\\FaberOnline_OverlayGuide_%s" : "Local\\FaberOnline_OverlayToggle_%s",
+				pid);
+		else
+			snprintf(ev_name, sizeof(ev_name),
+				open_guide ? "Local\\FaberSuite_OverlayGuide_%s" : "Local\\FaberSuite_OverlayToggle_%s",
+				pid);
+		ev = OpenEventA(EVENT_MODIFY_STATE, FALSE, ev_name);
+		if (ev)
+		{
+			ok = SetEvent(ev);
+			CloseHandle(ev);
+			if (ok)
+				return 1;
+		}
 	}
-	return ok ? 1 : 0;
+	return 0;
 }

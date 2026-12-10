@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
-struct blade_desc
+struct fs_live_tab_desc
 {
 	const char *name;
 	const char *tag3;
@@ -15,16 +15,18 @@ struct blade_desc
 	unsigned char b;
 };
 
-static const struct blade_desc k_blades[FS_LIVE_BLADE_COUNT] = {
-	{ "PROFILE",   "PRO", "Spartan Identity, Account Sign-In & 4,000G Card",       56, 189, 248 },
-	{ "CUSTOMIZE", "CUS", "FaberCE Exclusive Emblem, Nameplate & Armor Studio",   245, 166,  35 },
-	{ "FRIENDS",   "FRN", "Friends List, Requests & Online Spartans",              34, 197,  94 },
-	{ "GAMES",     "GAM", "Unified Edition Library & Per-Game Scoring",           249, 115,  22 },
-	{ "STATS",     "STA", "Service Record KPIs & 4-Game Progress",                 96, 165, 250 },
-	{ "CHAT",      "CHT", "Multi-Room Comms (#Global & Edition Channels)",        167, 139, 250 }
+static const struct fs_live_tab_desc k_live_tabs[FS_LIVE_TAB_COUNT] = {
+	{ "PROFILE",   "PRO", "Spartan Identity, Account Sign-In & 4,000G Card",        56, 189, 248 },
+	{ "CUSTOMIZE", "CUS", "Emblem, Nameplate & Armor Studio",                   74, 192, 255 },
+	{ "FRIENDS",   "FRN", "Friends List, Requests & Online Spartans",               34, 197,  94 },
+	{ "GAMES",     "GAM", "Unified Edition Library & Per-Game Scoring",            249, 115,  22 },
+	{ "STATS",     "STA", "Service Record KPIs & 4-Game Progress",                  96, 165, 250 },
+	{ "CHAT",      "CHT", "Multi-Room Comms (#Global & Edition Channels)",         167, 139, 250 },
+	{ "PACKS",     "PCK", "SharedForge Community Asset Packs & Review (.ofpack)",   52, 211, 153 },
+	{ "THEMES",    "THM", "Overlay-Only Folder Themes (theme.toml + 9-Slice PNG)", 236,  72, 153 }
 };
 
-struct blade_layout
+struct fs_live_layout
 {
 	float s;
 	float tab_w;
@@ -38,8 +40,9 @@ struct blade_layout
 	float cy;
 	float cw;
 	float ch;
-	SDL_FRect spine[FS_LIVE_BLADE_COUNT];
-	SDL_FRect top_tab[FS_LIVE_BLADE_COUNT];
+	int hub_embed_mode;
+	SDL_FRect spine[FS_LIVE_TAB_COUNT];
+	SDL_FRect top_tab[FS_LIVE_TAB_COUNT];
 	SDL_FRect btn_cr;
 	SDL_FRect btn_sync;
 	SDL_FRect btn_guide;
@@ -69,7 +72,46 @@ static float clampf_lu(float v, float lo, float hi)
 	return v;
 }
 
-static void compute_blade_layout(float x, float y, float w, float h, int active, struct blade_layout *L)
+static void draw_live_panel(
+	const struct fs_live_ui_state *ui,
+	const struct fs_overlay_theme_mgr *ov_themes,
+	struct fs_art_ctx *art,
+	int bmp_slot,
+	float x, float y, float w, float h, float rad,
+	unsigned char bg_r, unsigned char bg_g, unsigned char bg_b, unsigned char bg_a,
+	unsigned char br_r, unsigned char br_g, unsigned char br_b, unsigned char br_a,
+	int glow)
+{
+	if (ui && ui->overlay_active && ov_themes)
+		fs_overlay_theme_draw_9slice(ov_themes, art, bmp_slot, x, y, w, h, rad,
+			bg_r, bg_g, bg_b, bg_a, br_r, br_g, br_b, br_a, glow);
+	else
+		fs_art_draw_glass_panel(art, x, y, w, h, rad, bg_r, bg_g, bg_b, bg_a, br_r, br_g, br_b, br_a, glow);
+}
+
+static void compute_np_grid(
+	float grid_x, float grid_y, float grid_w, float grid_h, float s,
+	int *out_cols, int *out_rows, int *out_per_page,
+	float *out_gap, float *out_cw, float *out_ch)
+{
+	int cols = 2, rows = 5;
+	float gap = floorf(7.0f * s);
+	float cw = floorf((grid_w - gap * (float)(cols - 1)) / (float)cols);
+	float ch = floorf((grid_h - gap * (float)(rows - 1)) / (float)rows);
+	float max_ch = floorf(44.0f * s);
+	(void)grid_x;
+	(void)grid_y;
+	if (ch > max_ch) ch = max_ch;
+	if (ch < floorf(32.0f * s)) ch = floorf(32.0f * s);
+	*out_cols = cols;
+	*out_rows = rows;
+	*out_per_page = cols * rows;
+	*out_gap = gap;
+	*out_cw = cw;
+	*out_ch = ch;
+}
+
+static void compute_fs_live_layout(float x, float y, float w, float h, int active, int hub_embed_mode, struct fs_live_layout *L)
 {
 	float sx = w / 1232.0f;
 	float sy = h / 612.0f;
@@ -79,30 +121,95 @@ static void compute_blade_layout(float x, float y, float w, float h, int active,
 	float pad, tx, avail_tabs, tw, tgap;
 
 	if (active < 0) active = 0;
-	if (active >= FS_LIVE_BLADE_COUNT) active = FS_LIVE_BLADE_COUNT - 1;
+	if (active >= FS_LIVE_TAB_COUNT) active = FS_LIVE_TAB_COUNT - 1;
 
 	memset(L, 0, sizeof(*L));
 	L->s = s;
-	L->tab_w = floorf(42.0f * s);
-	L->gap = floorf(5.0f * s);
+	L->hub_embed_mode = hub_embed_mode;
+	pad = floorf(16.0f * s);
+
+	if (hub_embed_mode == 2)
+	{
+		L->active_x = x;
+		L->active_y = y;
+		L->active_w = w;
+		L->active_h = h;
+		L->top_h = 0.0f;
+		L->cx = x + floorf(10.0f * s);
+		L->cy = y + floorf(8.0f * s);
+		L->cw = w - floorf(20.0f * s);
+		L->ch = h - floorf(16.0f * s);
+		return;
+	}
+
+	if (hub_embed_mode == 1)
+	{
+		static const int hub_tabs[4] = {
+			FS_LIVE_TAB_PROFILE, FS_LIVE_TAB_FRIENDS, FS_LIVE_TAB_STATS, FS_LIVE_TAB_CHAT
+		};
+		float tab_bar_w;
+		L->active_x = x;
+		L->active_y = y;
+		L->active_w = w;
+		L->active_h = h;
+		L->top_h = floorf(52.0f * s);
+		L->cx = x + pad;
+		L->cy = y + L->top_h + floorf(10.0f * s);
+		L->cw = w - pad * 2.0f;
+		L->ch = h - L->top_h - floorf(20.0f * s);
+
+		L->btn_guide.w = floorf(122.0f * s);
+		L->btn_guide.h = floorf(28.0f * s);
+		L->btn_guide.x = x + w - pad - L->btn_guide.w;
+		L->btn_guide.y = y + floorf(12.0f * s);
+
+		L->btn_sync.w = floorf(80.0f * s);
+		L->btn_sync.h = floorf(28.0f * s);
+		L->btn_sync.x = L->btn_guide.x - floorf(7.0f * s) - L->btn_sync.w;
+		L->btn_sync.y = L->btn_guide.y;
+
+		L->btn_cr.w = floorf(98.0f * s);
+		L->btn_cr.h = floorf(28.0f * s);
+		L->btn_cr.x = L->btn_sync.x - floorf(7.0f * s) - L->btn_cr.w;
+		L->btn_cr.y = L->btn_guide.y;
+
+		tab_bar_w = (L->btn_cr.x - L->cx) - floorf(14.0f * s);
+		tgap = floorf(6.0f * s);
+		tw = floorf((tab_bar_w - tgap * 3.0f) / 4.0f);
+		if (tw > floorf(138.0f * s)) tw = floorf(138.0f * s);
+		tx = L->cx;
+		for (i = 0; i < 4; i++)
+		{
+			int tid = hub_tabs[i];
+			L->top_tab[tid].x = tx;
+			L->top_tab[tid].y = y + floorf(11.0f * s);
+			L->top_tab[tid].w = tw;
+			L->top_tab[tid].h = floorf(30.0f * s);
+			tx += tw + tgap;
+		}
+		return;
+	}
+
+	L->tab_w = floorf(34.0f * s);
+	L->gap = floorf(4.0f * s);
 
 	left_n = active;
-	right_n = (FS_LIVE_BLADE_COUNT - 1) - active;
+	right_n = (FS_LIVE_TAB_COUNT - 1) - active;
 	left_w = (float)left_n * (L->tab_w + L->gap);
 	right_w = (float)right_n * (L->tab_w + L->gap);
 
 	for (i = 0; i < active; i++)
 	{
-		float step = (float)(active - i) * floorf(7.0f * s);
+		float step = (float)(active - i) * floorf(6.0f * s);
 		L->spine[i].x = x + (float)i * (L->tab_w + L->gap);
 		L->spine[i].y = y + step;
 		L->spine[i].w = L->tab_w;
 		L->spine[i].h = h - step * 2.0f;
 	}
-	for (i = active + 1; i < FS_LIVE_BLADE_COUNT; i++)
+	for (i = active + 1; i < FS_LIVE_TAB_COUNT; i++)
 	{
 		int r_ord = i - (active + 1);
-		float step = (float)(i - active) * floorf(7.0f * s);
+		float step = (float)(i - active) * floorf(6.0f * s);
 		float r_start = x + w - right_w + L->gap;
 		L->spine[i].x = r_start + (float)r_ord * (L->tab_w + L->gap);
 		L->spine[i].y = y + step;
@@ -119,43 +226,42 @@ static void compute_blade_layout(float x, float y, float w, float h, int active,
 	L->spine[active].w = L->active_w;
 	L->spine[active].h = L->active_h;
 
-	L->top_h = floorf(90.0f * s);
-	pad = floorf(18.0f * s);
+	L->top_h = floorf(88.0f * s);
 	L->cx = L->active_x + pad;
-	L->cy = L->active_y + L->top_h + floorf(12.0f * s);
+	L->cy = L->active_y + L->top_h + floorf(10.0f * s);
 	L->cw = L->active_w - pad * 2.0f;
-	L->ch = L->active_h - L->top_h - floorf(26.0f * s);
+	L->ch = L->active_h - L->top_h - floorf(22.0f * s);
 
-	L->btn_close.w = floorf(108.0f * s);
-	L->btn_close.h = floorf(29.0f * s);
+	L->btn_close.w = floorf(104.0f * s);
+	L->btn_close.h = floorf(28.0f * s);
 	L->btn_close.x = L->active_x + L->active_w - pad - L->btn_close.w;
-	L->btn_close.y = L->active_y + floorf(13.0f * s);
+	L->btn_close.y = L->active_y + floorf(12.0f * s);
 
-	L->btn_guide.w = floorf(132.0f * s);
-	L->btn_guide.h = floorf(29.0f * s);
-	L->btn_guide.x = L->btn_close.x - floorf(7.0f * s) - L->btn_guide.w;
+	L->btn_guide.w = floorf(126.0f * s);
+	L->btn_guide.h = floorf(28.0f * s);
+	L->btn_guide.x = L->btn_close.x - floorf(6.0f * s) - L->btn_guide.w;
 	L->btn_guide.y = L->btn_close.y;
 
-	L->btn_sync.w = floorf(84.0f * s);
-	L->btn_sync.h = floorf(29.0f * s);
-	L->btn_sync.x = L->btn_guide.x - floorf(7.0f * s) - L->btn_sync.w;
+	L->btn_sync.w = floorf(80.0f * s);
+	L->btn_sync.h = floorf(28.0f * s);
+	L->btn_sync.x = L->btn_guide.x - floorf(6.0f * s) - L->btn_sync.w;
 	L->btn_sync.y = L->btn_close.y;
 
-	L->btn_cr.w = floorf(104.0f * s);
-	L->btn_cr.h = floorf(29.0f * s);
-	L->btn_cr.x = L->btn_sync.x - floorf(7.0f * s) - L->btn_cr.w;
+	L->btn_cr.w = floorf(98.0f * s);
+	L->btn_cr.h = floorf(28.0f * s);
+	L->btn_cr.x = L->btn_sync.x - floorf(6.0f * s) - L->btn_cr.w;
 	L->btn_cr.y = L->btn_close.y;
 
 	avail_tabs = L->cw;
-	tgap = floorf(6.0f * s);
-	tw = floorf((avail_tabs - (float)(FS_LIVE_BLADE_COUNT - 1) * tgap) / (float)FS_LIVE_BLADE_COUNT);
+	tgap = floorf(5.0f * s);
+	tw = floorf((avail_tabs - (float)(FS_LIVE_TAB_COUNT - 1) * tgap) / (float)FS_LIVE_TAB_COUNT);
 	tx = L->cx;
-	for (i = 0; i < FS_LIVE_BLADE_COUNT; i++)
+	for (i = 0; i < FS_LIVE_TAB_COUNT; i++)
 	{
 		L->top_tab[i].x = tx;
-		L->top_tab[i].y = L->active_y + floorf(50.0f * s);
+		L->top_tab[i].y = L->active_y + floorf(48.0f * s);
 		L->top_tab[i].w = tw;
-		L->top_tab[i].h = floorf(30.0f * s);
+		L->top_tab[i].h = floorf(29.0f * s);
 		tx += tw + tgap;
 	}
 }
@@ -171,12 +277,13 @@ struct profile_boxes
 	SDL_FRect pres_btn[3];
 	SDL_FRect btn_copy_code, btn_copy_key, btn_open_cust;
 	SDL_FRect btn_restore_hw;
-	SDL_FRect tog_signin, tog_create;
-	SDL_FRect in_user, in_pass, in_prof, btn_auth_submit, btn_link_pc, btn_sync_saves, btn_sign_out;
+	SDL_FRect tog_signin, tog_create, tog_code;
+	SDL_FRect in_user, in_pass, in_prof, in_code, btn_auth_submit, btn_link_pc, btn_sync_saves, btn_sign_out;
+	SDL_FRect c_in_user, c_in_code, c_in_pass, btn_gen_code, btn_copy_dev_code, btn_code_login, btn_code_reset;
 	SDL_FRect btn_jump_games, btn_full_prof;
 };
 
-static void compute_profile_boxes(const struct blade_layout *L, struct profile_boxes *P)
+static void compute_profile_boxes(const struct fs_live_layout *L, struct profile_boxes *P)
 {
 	float s = L->s;
 	int i;
@@ -215,14 +322,35 @@ static void compute_profile_boxes(const struct blade_layout *L, struct profile_b
 		float aw = P->left_w - floorf(32.0f * s);
 		float ay = P->auth_y;
 		float half = floorf((aw - floorf(8.0f * s)) * 0.5f);
+		float cg = floorf(6.0f * s);
 		P->btn_restore_hw = (SDL_FRect){ ax + aw - floorf(128.0f * s), ay + floorf(10.0f * s), floorf(128.0f * s), floorf(24.0f * s) };
-		P->tog_signin = (SDL_FRect){ ax + aw - floorf(184.0f * s), ay + floorf(64.0f * s), floorf(84.0f * s), floorf(24.0f * s) };
-		P->tog_create = (SDL_FRect){ ax + aw - floorf(94.0f * s), ay + floorf(64.0f * s), floorf(94.0f * s), floorf(24.0f * s) };
+		P->tog_code   = (SDL_FRect){ ax + aw - floorf(102.0f * s), ay + floorf(64.0f * s), floorf(102.0f * s), floorf(24.0f * s) };
+		P->tog_create = (SDL_FRect){ P->tog_code.x - floorf(80.0f * s), ay + floorf(64.0f * s), floorf(74.0f * s), floorf(24.0f * s) };
+		P->tog_signin = (SDL_FRect){ P->tog_create.x - floorf(76.0f * s), ay + floorf(64.0f * s), floorf(70.0f * s), floorf(24.0f * s) };
 
 		P->in_user = (SDL_FRect){ ax, ay + floorf(94.0f * s), half, floorf(32.0f * s) };
 		P->in_pass = (SDL_FRect){ ax + half + floorf(8.0f * s), ay + floorf(94.0f * s), aw - half - floorf(8.0f * s), floorf(32.0f * s) };
 		P->in_prof = (SDL_FRect){ ax, ay + floorf(134.0f * s), floorf(aw * 0.45f), floorf(32.0f * s) };
 		P->btn_auth_submit = (SDL_FRect){ ax + floorf(aw * 0.45f) + floorf(8.0f * s), ay + floorf(134.0f * s), aw - floorf(aw * 0.45f) - floorf(8.0f * s), floorf(32.0f * s) };
+
+		/* 6-Digit Hardware Code / Lost Password Reset Mode */
+		{
+			float w_u = floorf(aw * 0.34f);
+			float w_c = floorf(aw * 0.24f);
+			float w_p = aw - w_u - w_c - cg * 2.0f;
+			float b_gen = floorf(aw * 0.32f);
+			float b_cpy = floorf(aw * 0.14f);
+			float b_log = floorf(aw * 0.25f);
+			float b_rst = aw - b_gen - b_cpy - b_log - cg * 3.0f;
+			P->c_in_user = (SDL_FRect){ ax, ay + floorf(94.0f * s), w_u, floorf(32.0f * s) };
+			P->c_in_code = (SDL_FRect){ ax + w_u + cg, ay + floorf(94.0f * s), w_c, floorf(32.0f * s) };
+			P->c_in_pass = (SDL_FRect){ ax + w_u + w_c + cg * 2.0f, ay + floorf(94.0f * s), w_p, floorf(32.0f * s) };
+			P->btn_gen_code      = (SDL_FRect){ ax, ay + floorf(134.0f * s), b_gen, floorf(32.0f * s) };
+			P->btn_copy_dev_code = (SDL_FRect){ ax + b_gen + cg, ay + floorf(134.0f * s), b_cpy, floorf(32.0f * s) };
+			P->btn_code_login    = (SDL_FRect){ ax + b_gen + b_cpy + cg * 2.0f, ay + floorf(134.0f * s), b_log, floorf(32.0f * s) };
+			P->btn_code_reset    = (SDL_FRect){ ax + b_gen + b_cpy + b_log + cg * 3.0f, ay + floorf(134.0f * s), b_rst, floorf(32.0f * s) };
+		}
+
 		/* Signed-in action buttons */
 		{
 			float gap = floorf(6.0f * s);
@@ -244,7 +372,7 @@ static void compute_profile_boxes(const struct blade_layout *L, struct profile_b
 	}
 }
 
-/* ---------- Customize Blade Helpers ---------- */
+/* ---------- Customize Tab Helpers ---------- */
 
 static int collect_emblem_ids(int filter, int out_ids[FS_EMBLEM_FG_COUNT])
 {
@@ -317,7 +445,7 @@ struct custom_boxes
 	SDL_FRect ar_col_btn[3];
 };
 
-static void compute_custom_boxes(const struct blade_layout *L, struct custom_boxes *C, int subtab)
+static void compute_custom_boxes(const struct fs_live_layout *L, struct custom_boxes *C, int subtab)
 {
 	float s = L->s;
 	int i;
@@ -435,7 +563,7 @@ static void compute_custom_boxes(const struct blade_layout *L, struct custom_box
 
 /* ---------- Proportional Chat Room Pills ---------- */
 
-static void compute_chat_room_pills(const struct blade_layout *L, SDL_FRect out_rc[FS_ROOM_COUNT])
+static void compute_chat_room_pills(const struct fs_live_layout *L, SDL_FRect out_rc[FS_ROOM_COUNT])
 {
 	float s = L->s;
 	float gap = floorf(5.0f * s);
@@ -462,7 +590,7 @@ void fs_live_ui_init(struct fs_live_ui_state *ui)
 {
 	if (!ui) return;
 	memset(ui, 0, sizeof(*ui));
-	ui->active_blade = FS_LIVE_BLADE_PROFILE;
+	ui->active_tab = FS_LIVE_TAB_PROFILE;
 	ui->np_preview_id = -1;
 }
 
@@ -517,12 +645,12 @@ static void draw_text_wrapped_2(
 	if (out_lines) *out_lines = lines;
 }
 
-static void render_profile_blade(
+static void render_profile_tab(
 	struct fs_art_ctx *art,
 	struct fs_cosmetics_ctx *cos_ctx,
 	const struct fs_live_ui_state *ui,
 	const struct fs_faberlive_state *live,
-	const struct blade_layout *L,
+	const struct fs_live_layout *L,
 	float mx, float my)
 {
 	const struct fs_theme_palette *T = fs_art_get_theme(art);
@@ -578,7 +706,7 @@ static void render_profile_blade(
 		live->friend_code[0] ? live->friend_code : "FBR-0000",
 		live->stats.mcc_tour > 0 ? live->stats.mcc_tour : 1,
 		live->stats.mcc_rank > 0 ? live->stats.mcc_rank : 1,
-		live->game_detail[0] ? live->game_detail : "In FaberSuite Hub");
+		live->game_detail[0] ? live->game_detail : "In FaberOnline Hub");
 	fs_art_draw_text(art, FS_FONT_REGULAR, line, P.info_x, P.em_y + floorf(32.0f * s), lu_px(12.0f, s),
 		T->mut_r, T->mut_g, T->mut_b, 255, P.info_w);
 
@@ -676,54 +804,105 @@ static void render_profile_blade(
 			for (k = 0; k < plen && k < 28; k++) masked[k] = '*';
 			masked[k] = '\0';
 
-			fs_art_draw_text(art, FS_FONT_BOLD, "CONNECT EXISTING MAIN ACCOUNT",
-				ax, ay + floorf(66.0f * s), lu_px(12.0f, s), T->sec_r, T->sec_g, T->sec_b, 255, aw - floorf(192.0f * s));
+			fs_art_draw_text(art, FS_FONT_BOLD, "OFFLINE LOCAL PROFILE  |  FABERONLINE LOGIN (OPT)",
+				ax, ay + floorf(66.0f * s), lu_px(11.0f, s), T->sec_r, T->sec_g, T->sec_b, 255, P.tog_signin.x - ax - 6.0f * s);
 			fs_art_pill_button(art, P.tog_signin.x, P.tog_signin.y, P.tog_signin.w, P.tog_signin.h,
-				"SIGN IN", pt_in_rc(mx, my, &P.tog_signin), !ui->auth_register_mode, T->pri_r, T->pri_g, T->pri_b, lu_px(10.0f, s));
+				"SIGN IN", pt_in_rc(mx, my, &P.tog_signin), !ui->auth_code_mode && !ui->auth_register_mode, T->pri_r, T->pri_g, T->pri_b, lu_px(9.5f, s));
 			fs_art_pill_button(art, P.tog_create.x, P.tog_create.y, P.tog_create.w, P.tog_create.h,
-				"NEW ACC", pt_in_rc(mx, my, &P.tog_create), ui->auth_register_mode, 245, 166, 35, lu_px(10.0f, s));
+				"NEW ACC", pt_in_rc(mx, my, &P.tog_create), !ui->auth_code_mode && ui->auth_register_mode, 245, 166, 35, lu_px(9.5f, s));
+			fs_art_pill_button(art, P.tog_code.x, P.tog_code.y, P.tog_code.w, P.tog_code.h,
+				"6-DIGIT CODE", pt_in_rc(mx, my, &P.tog_code), ui->auth_code_mode, 34, 197, 94, lu_px(9.5f, s));
 
-			/* Username & Password inputs */
-			fs_art_draw_glass_panel(art, P.in_user.x, P.in_user.y, P.in_user.w, P.in_user.h, 8.0f * s,
-				T->surf_r, T->surf_g, T->surf_b, 245,
-				ui->auth_focus == 1 ? T->pri_r : T->border_r, ui->auth_focus == 1 ? T->pri_g : T->border_g,
-				ui->auth_focus == 1 ? T->pri_b : T->border_b, 220, ui->auth_focus == 1);
-			fs_art_draw_text(art, FS_FONT_REGULAR,
-				ui->auth_user_input[0] ? ui->auth_user_input : "HaloStats Username...",
-				P.in_user.x + 10.0f * s, P.in_user.y + 8.0f * s, lu_px(12.0f, s),
-				ui->auth_user_input[0] ? T->txt_r : T->mut_r, ui->auth_user_input[0] ? T->txt_g : T->mut_g,
-				ui->auth_user_input[0] ? T->txt_b : T->mut_b, 255, P.in_user.w - 20.0f * s);
-
-			fs_art_draw_glass_panel(art, P.in_pass.x, P.in_pass.y, P.in_pass.w, P.in_pass.h, 8.0f * s,
-				T->surf_r, T->surf_g, T->surf_b, 245,
-				ui->auth_focus == 2 ? T->pri_r : T->border_r, ui->auth_focus == 2 ? T->pri_g : T->border_g,
-				ui->auth_focus == 2 ? T->pri_b : T->border_b, 220, ui->auth_focus == 2);
-			fs_art_draw_text(art, FS_FONT_REGULAR,
-				masked[0] ? masked : "Password...",
-				P.in_pass.x + 10.0f * s, P.in_pass.y + 8.0f * s, lu_px(12.0f, s),
-				masked[0] ? T->txt_r : T->mut_r, masked[0] ? T->txt_g : T->mut_g,
-				masked[0] ? T->txt_b : T->mut_b, 255, P.in_pass.w - 20.0f * s);
-
-			if (ui->auth_register_mode)
+			if (ui->auth_code_mode)
 			{
-				fs_art_draw_glass_panel(art, P.in_prof.x, P.in_prof.y, P.in_prof.w, P.in_prof.h, 8.0f * s,
+				char gen_lbl[32];
+				const char *dcode = live->generated_device_code[0] ? live->generated_device_code : live->active_link_code;
+				if (dcode[0]) snprintf(gen_lbl, sizeof(gen_lbl), "CODE: %s", dcode);
+				else snprintf(gen_lbl, sizeof(gen_lbl), "GEN 6-DIGIT CODE");
+
+				fs_art_draw_glass_panel(art, P.c_in_user.x, P.c_in_user.y, P.c_in_user.w, P.c_in_user.h, 8.0f * s,
 					T->surf_r, T->surf_g, T->surf_b, 245,
-					ui->auth_focus == 3 ? 245 : T->border_r, ui->auth_focus == 3 ? 166 : T->border_g,
-					ui->auth_focus == 3 ? 35 : T->border_b, 220, ui->auth_focus == 3);
+					ui->auth_focus == 1 ? T->pri_r : T->border_r, ui->auth_focus == 1 ? T->pri_g : T->border_g,
+					ui->auth_focus == 1 ? T->pri_b : T->border_b, 220, ui->auth_focus == 1);
 				fs_art_draw_text(art, FS_FONT_REGULAR,
-					ui->auth_prof_input[0] ? ui->auth_prof_input : "Display Tag...",
-					P.in_prof.x + 10.0f * s, P.in_prof.y + 8.0f * s, lu_px(12.0f, s),
-					ui->auth_prof_input[0] ? T->txt_r : T->mut_r, ui->auth_prof_input[0] ? T->txt_g : T->mut_g,
-					ui->auth_prof_input[0] ? T->txt_b : T->mut_b, 255, P.in_prof.w - 20.0f * s);
-				fs_art_button(art, P.btn_auth_submit.x, P.btn_auth_submit.y, P.btn_auth_submit.w, P.btn_auth_submit.h,
-					live->auth_busy ? "CONNECTING..." : "CREATE & LINK PC",
-					pt_in_rc(mx, my, &P.btn_auth_submit), 1, 245, 166, 35, lu_px(11.5f, s));
+					ui->auth_user_input[0] ? ui->auth_user_input : "Username (reset)...",
+					P.c_in_user.x + 8.0f * s, P.c_in_user.y + 8.0f * s, lu_px(11.0f, s),
+					ui->auth_user_input[0] ? T->txt_r : T->mut_r, ui->auth_user_input[0] ? T->txt_g : T->mut_g,
+					ui->auth_user_input[0] ? T->txt_b : T->mut_b, 255, P.c_in_user.w - 16.0f * s);
+
+				fs_art_draw_glass_panel(art, P.c_in_code.x, P.c_in_code.y, P.c_in_code.w, P.c_in_code.h, 8.0f * s,
+					T->surf_r, T->surf_g, T->surf_b, 245,
+					ui->auth_focus == 4 ? 34 : T->border_r, ui->auth_focus == 4 ? 197 : T->border_g,
+					ui->auth_focus == 4 ? 94 : T->border_b, 220, ui->auth_focus == 4);
+				fs_art_draw_text(art, FS_FONT_BOLD,
+					ui->auth_code_input[0] ? ui->auth_code_input : "6-Digit Code...",
+					P.c_in_code.x + 8.0f * s, P.c_in_code.y + 8.0f * s, lu_px(11.0f, s),
+					ui->auth_code_input[0] ? 52 : T->mut_r, ui->auth_code_input[0] ? 211 : T->mut_g,
+					ui->auth_code_input[0] ? 153 : T->mut_b, 255, P.c_in_code.w - 16.0f * s);
+
+				fs_art_draw_glass_panel(art, P.c_in_pass.x, P.c_in_pass.y, P.c_in_pass.w, P.c_in_pass.h, 8.0f * s,
+					T->surf_r, T->surf_g, T->surf_b, 245,
+					ui->auth_focus == 2 ? 245 : T->border_r, ui->auth_focus == 2 ? 166 : T->border_g,
+					ui->auth_focus == 2 ? 35 : T->border_b, 220, ui->auth_focus == 2);
+				fs_art_draw_text(art, FS_FONT_REGULAR,
+					masked[0] ? masked : "New Password (reset)...",
+					P.c_in_pass.x + 8.0f * s, P.c_in_pass.y + 8.0f * s, lu_px(11.0f, s),
+					masked[0] ? T->txt_r : T->mut_r, masked[0] ? T->txt_g : T->mut_g,
+					masked[0] ? T->txt_b : T->mut_b, 255, P.c_in_pass.w - 16.0f * s);
+
+				fs_art_button(art, P.btn_gen_code.x, P.btn_gen_code.y, P.btn_gen_code.w, P.btn_gen_code.h,
+					gen_lbl, pt_in_rc(mx, my, &P.btn_gen_code), 1, 34, 197, 94, lu_px(10.0f, s));
+				fs_art_pill_button(art, P.btn_copy_dev_code.x, P.btn_copy_dev_code.y, P.btn_copy_dev_code.w, P.btn_copy_dev_code.h,
+					"COPY", pt_in_rc(mx, my, &P.btn_copy_dev_code), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(10.0f, s));
+				fs_art_button(art, P.btn_code_login.x, P.btn_code_login.y, P.btn_code_login.w, P.btn_code_login.h,
+					"LOGIN CODE", pt_in_rc(mx, my, &P.btn_code_login), 1, T->pri_r, T->pri_g, T->pri_b, lu_px(10.0f, s));
+				fs_art_button(art, P.btn_code_reset.x, P.btn_code_reset.y, P.btn_code_reset.w, P.btn_code_reset.h,
+					"RESET PW", pt_in_rc(mx, my, &P.btn_code_reset), 1, 245, 166, 35, lu_px(10.0f, s));
 			}
 			else
 			{
-				fs_art_button(art, ax, P.in_prof.y, aw, P.btn_auth_submit.h,
-					live->auth_busy ? "SIGNING IN & LINKING THIS PC..." : "SIGN IN & AUTO-LINK THIS PC",
-					pt_in(mx, my, ax, P.in_prof.y, aw, P.btn_auth_submit.h), 1, T->pri_r, T->pri_g, T->pri_b, lu_px(11.5f, s));
+				/* Username & Password inputs */
+				fs_art_draw_glass_panel(art, P.in_user.x, P.in_user.y, P.in_user.w, P.in_user.h, 8.0f * s,
+					T->surf_r, T->surf_g, T->surf_b, 245,
+					ui->auth_focus == 1 ? T->pri_r : T->border_r, ui->auth_focus == 1 ? T->pri_g : T->border_g,
+					ui->auth_focus == 1 ? T->pri_b : T->border_b, 220, ui->auth_focus == 1);
+				fs_art_draw_text(art, FS_FONT_REGULAR,
+					ui->auth_user_input[0] ? ui->auth_user_input : "HaloStats Username...",
+					P.in_user.x + 10.0f * s, P.in_user.y + 8.0f * s, lu_px(12.0f, s),
+					ui->auth_user_input[0] ? T->txt_r : T->mut_r, ui->auth_user_input[0] ? T->txt_g : T->mut_g,
+					ui->auth_user_input[0] ? T->txt_b : T->mut_b, 255, P.in_user.w - 20.0f * s);
+
+				fs_art_draw_glass_panel(art, P.in_pass.x, P.in_pass.y, P.in_pass.w, P.in_pass.h, 8.0f * s,
+					T->surf_r, T->surf_g, T->surf_b, 245,
+					ui->auth_focus == 2 ? T->pri_r : T->border_r, ui->auth_focus == 2 ? T->pri_g : T->border_g,
+					ui->auth_focus == 2 ? T->pri_b : T->border_b, 220, ui->auth_focus == 2);
+				fs_art_draw_text(art, FS_FONT_REGULAR,
+					masked[0] ? masked : "Password...",
+					P.in_pass.x + 10.0f * s, P.in_pass.y + 8.0f * s, lu_px(12.0f, s),
+					masked[0] ? T->txt_r : T->mut_r, masked[0] ? T->txt_g : T->mut_g,
+					masked[0] ? T->txt_b : T->mut_b, 255, P.in_pass.w - 20.0f * s);
+
+				if (ui->auth_register_mode)
+				{
+					fs_art_draw_glass_panel(art, P.in_prof.x, P.in_prof.y, P.in_prof.w, P.in_prof.h, 8.0f * s,
+						T->surf_r, T->surf_g, T->surf_b, 245,
+						ui->auth_focus == 3 ? 245 : T->border_r, ui->auth_focus == 3 ? 166 : T->border_g,
+						ui->auth_focus == 3 ? 35 : T->border_b, 220, ui->auth_focus == 3);
+					fs_art_draw_text(art, FS_FONT_REGULAR,
+						ui->auth_prof_input[0] ? ui->auth_prof_input : "Display Tag...",
+						P.in_prof.x + 10.0f * s, P.in_prof.y + 8.0f * s, lu_px(12.0f, s),
+						ui->auth_prof_input[0] ? T->txt_r : T->mut_r, ui->auth_prof_input[0] ? T->txt_g : T->mut_g,
+						ui->auth_prof_input[0] ? T->txt_b : T->mut_b, 255, P.in_prof.w - 20.0f * s);
+					fs_art_button(art, P.btn_auth_submit.x, P.btn_auth_submit.y, P.btn_auth_submit.w, P.btn_auth_submit.h,
+						live->auth_busy ? "CONNECTING..." : "CREATE & LINK PC",
+						pt_in_rc(mx, my, &P.btn_auth_submit), 1, 245, 166, 35, lu_px(11.5f, s));
+				}
+				else
+				{
+					fs_art_button(art, ax, P.in_prof.y, aw, P.btn_auth_submit.h,
+						live->auth_busy ? "SIGNING IN & LINKING THIS PC..." : "SIGN IN & AUTO-LINK THIS PC",
+						pt_in(mx, my, ax, P.in_prof.y, aw, P.btn_auth_submit.h), 1, T->pri_r, T->pri_g, T->pri_b, lu_px(11.5f, s));
+				}
 			}
 		}
 
@@ -809,12 +988,12 @@ static void render_color_swatches(
 	}
 }
 
-static void render_customize_blade(
+static void render_customize_tab(
 	struct fs_art_ctx *art,
 	struct fs_cosmetics_ctx *cos_ctx,
 	const struct fs_live_ui_state *ui,
 	const struct fs_faberlive_state *live,
-	const struct blade_layout *L,
+	const struct fs_live_layout *L,
 	float mx, float my)
 {
 	const struct fs_theme_palette *T = fs_art_get_theme(art);
@@ -834,7 +1013,7 @@ static void render_customize_blade(
 	{
 		fs_art_pill_button(art, C.subtab[i].x, C.subtab[i].y, C.subtab[i].w, C.subtab[i].h,
 			k_tabs[i], pt_in_rc(mx, my, &C.subtab[i]), ui->custom_subtab == i,
-			(i == 3) ? 56 : 245, (i == 3) ? 189 : 166, (i == 3) ? 248 : 35, lu_px(11.0f, s));
+			T->pri_r, T->pri_g, T->pri_b, lu_px(11.0f, s));
 	}
 	fs_art_button(art, C.btn_save.x, C.btn_save.y, C.btn_save.w, C.btn_save.h,
 		c->dirty_local ? "SAVE & SYNC*" : "SAVE & SYNC",
@@ -853,8 +1032,8 @@ static void render_customize_blade(
 		fs_art_draw_glass_panel(art, px, py, pw, ph, 10.0f * s, T->surf_r, T->surf_g, T->surf_b, 245,
 			disp_locked ? 245 : 245, disp_locked ? 166 : 166, disp_locked ? 35 : 35, 200, 1);
 		if (cos_ctx)
-			fs_cosmetics_draw_nameplate(cos_ctx, disp_np, px + 2.0f, py + 2.0f, pw - 4.0f, ph - 4.0f, disp_locked ? 195 : 235);
-		fs_art_fill_rect(art->renderer, px + 2.0f, py + 2.0f, pw - 4.0f, ph - 4.0f, 6, 10, 18, 95);
+			fs_cosmetics_draw_nameplate(cos_ctx, disp_np, px + 2.0f, py + 2.0f, pw - 4.0f, ph - 4.0f, disp_locked ? 210 : 250);
+		fs_art_fill_rect(art->renderer, px + 2.0f, py + 2.0f, pw - 4.0f, ph - 4.0f, 6, 12, 24, 58);
 		if (cos_ctx)
 		{
 			fs_cosmetics_draw_emblem(cos_ctx, c->fg, c->bg, c->secondary_layer,
@@ -867,15 +1046,15 @@ static void render_customize_blade(
 			snprintf(disp_tag, sizeof(disp_tag), "%s", live->gamertag);
 		fs_art_draw_text(art, FS_FONT_BOLD, disp_tag, px + ems + 18.0f * s, py + 14.0f * s, lu_px(17.0f, s), 255, 255, 255, 255, pw - ems - 26.0f * s);
 		{
-			const char *sub_note = "FABERCE EXCLUSIVE  |  LIVE PREVIEW";
+			const char *sub_note = "FABERONLINE PROFILE  |  LIVE PREVIEW";
 			if (ui->overlay_active)
 				sub_note = ui->overlay_is_external
-					? "FABERCE EXCLUSIVE  |  EXTERNAL UNTOUCHED"
-					: "LIVE SYNCED TO FABERCE";
+					? "FABERONLINE PROFILE  |  OVERLAY ONLY"
+					: "LIVE SYNCED VIA FABERONLINE";
 			fs_art_draw_text(art, FS_FONT_REGULAR,
 				disp_locked ? "SEASONAL PREVIEW  |  LOCKED" : sub_note,
 				px + ems + 18.0f * s, py + 39.0f * s, lu_px(10.5f, s),
-				disp_locked ? 56 : 245, disp_locked ? 189 : 166, disp_locked ? 248 : 35, 255, pw - ems - 26.0f * s);
+				disp_locked ? 56 : 166, disp_locked ? 189 : 234, disp_locked ? 248 : 255, 255, pw - ems - 26.0f * s);
 		}
 
 		snprintf(line, sizeof(line), "%s  |  BG: %s", fs_cosmetics_fg_name(c->fg), fs_cosmetics_bg_name(c->bg));
@@ -961,7 +1140,7 @@ static void render_customize_blade(
 			}
 
 			fs_art_draw_text(art, FS_FONT_REGULAR,
-				"Changes apply ONLY to FaberCE (syncs on launch and via Live presence).",
+				"Syncs across FaberOnline, FaberCE, OpenForge, SPV3 & Stubbs scoreboards.",
 				px, C.body_y + C.body_h - floorf(28.0f * s), lu_px(10.5f, s), T->mut_r, T->mut_g, T->mut_b, 255, pw);
 		}
 		else if (ui->custom_subtab == 2)
@@ -1138,12 +1317,11 @@ static void render_customize_blade(
 		int pk_cnt = fs_cosmetics_pack_count();
 		int tab_cnt = 1 + (pk_cnt > 3 ? 3 : pk_cnt);
 		int pack_tab = (ui->np_pack_tab >= 0 && ui->np_pack_tab < tab_cnt) ? ui->np_pack_tab : 0;
-		int ids[FS_MAX_PACK_NAMEPLATES], total, per_page = 12, pages, pg, cols = 3, rows = 4;
-		float gap = floorf(8.0f * s);
-		float cw = floorf((C.grid_w - gap * (float)(cols - 1)) / (float)cols);
-		float ch = floorf((C.grid_h - gap * (float)(rows - 1)) / (float)rows);
+		int ids[FS_MAX_PACK_NAMEPLATES], total, per_page = 10, pages, pg, cols = 2, rows = 5;
+		float gap, cw, ch;
 		static const char *const k_base_sub[4] = { "ALL (84)", "CORE (16)", "WEAPONS", "FLAGS/EV" };
 		static const char *const k_pack_sub[4] = { "ALL", "LIBRARY", "TERMINALS", "OWNED" };
+		compute_np_grid(C.grid_x, C.grid_y, C.grid_w, C.grid_h, s, &cols, &rows, &per_page, &gap, &cw, &ch);
 
 		for (i = 0; i < tab_cnt; i++)
 		{
@@ -1197,8 +1375,9 @@ static void render_customize_blade(
 			float gx = C.grid_x + (float)col * (cw + gap);
 			float gy = C.grid_y + (float)row * (ch + gap);
 			int np_id, eq, prev, locked, hov;
-			float bh;
+			float strip_w, strip_h, info_x, info_w;
 			const struct fs_pack_nameplate *pinfo;
+			char badge[24];
 			if (idx >= total) break;
 			np_id = ids[idx];
 			eq = (np_id == c->nameplate);
@@ -1206,27 +1385,30 @@ static void render_customize_blade(
 			locked = (np_id >= FS_NAMEPLATE_STOCK_COUNT && !fs_faberlive_np_is_unlocked(live, np_id));
 			pinfo = fs_cosmetics_find_pack_np(np_id);
 			hov = pt_in(mx, my, gx, gy, cw, ch);
-			fs_art_draw_glass_panel(art, gx, gy, cw, ch, 8.0f * s,
+			fs_art_draw_glass_panel(art, gx, gy, cw, ch, 7.0f * s,
 				(eq || prev) ? T->surf_r : T->chrome_r, (eq || prev) ? T->surf_g : T->chrome_g, (eq || prev) ? T->surf_b : T->chrome_b, 232,
 				eq ? 245 : (prev ? 56 : (hov ? T->pri_r : T->border_r)),
 				eq ? 166 : (prev ? 189 : (hov ? T->pri_g : T->border_g)),
 				eq ? 35 : (prev ? 248 : (hov ? T->pri_b : T->border_b)),
 				(eq || prev) ? 255 : 175, eq || prev);
-			bh = ch - floorf(24.0f * s);
+			strip_h = ch - floorf(8.0f * s);
+			strip_w = floorf(strip_h * 5.2f);
+			if (strip_w > cw - floorf(104.0f * s)) strip_w = cw - floorf(104.0f * s);
 			if (cos_ctx)
-				fs_cosmetics_draw_nameplate(cos_ctx, np_id, gx + 4.0f * s, gy + 4.0f * s, cw - 8.0f * s, bh, locked ? 150 : 255);
-			if (locked && pinfo)
-			{
-				char cstr[24];
-				snprintf(cstr, sizeof(cstr), "%d cR", pinfo->cost_cr);
-				fs_art_draw_rounded_box(art, gx + cw - 52.0f * s, gy + 6.0f * s, 46.0f * s, 16.0f * s, 4.0f * s, 10, 16, 28, 220);
-				fs_art_draw_text_right(art, FS_FONT_BOLD, cstr, gx + cw - 9.0f * s, gy + 7.5f * s,
-					lu_px(9.0f, s), 245, 166, 35, 255, 42.0f * s);
-			}
+				fs_cosmetics_draw_nameplate(cos_ctx, np_id, gx + 4.0f * s, gy + 4.0f * s, strip_w, strip_h, locked ? 150 : 255);
+			info_x = gx + strip_w + floorf(8.0f * s);
+			info_w = (gx + cw - floorf(6.0f * s)) - info_x;
+			if (eq) snprintf(badge, sizeof(badge), "EQUIPPED");
+			else if (locked && pinfo) snprintf(badge, sizeof(badge), "%d cR", pinfo->cost_cr);
+			else snprintf(badge, sizeof(badge), "OWNED");
 			fs_art_draw_text(art, FS_FONT_BOLD, fs_cosmetics_nameplate_name(np_id),
-				gx + 6.0f * s, gy + ch - floorf(18.0f * s), lu_px(10.0f, s),
+				info_x, gy + floorf(5.0f * s), lu_px(9.5f, s),
 				eq ? 245 : (locked ? T->mut_r : T->txt_r), eq ? 166 : (locked ? T->mut_g : T->txt_g), eq ? 35 : (locked ? T->mut_b : T->txt_b),
-				255, cw - 12.0f * s);
+				255, info_w);
+			fs_art_draw_text(art, FS_FONT_BOLD, badge,
+				info_x, gy + floorf(20.0f * s), lu_px(9.0f, s),
+				eq ? 245 : (locked ? 245 : 52), eq ? 166 : (locked ? 166 : 211), eq ? 35 : (locked ? 35 : 153),
+				255, info_w);
 		}
 	}
 	else if (ui->custom_subtab == 2)
@@ -1285,10 +1467,9 @@ static void render_customize_blade(
 	else
 	{
 		static const char *const k_tfilt[6] = { "ALL", "T1:50", "T2:75", "T3:100", "T4:150", "T5:200" };
-		int ids[FS_MAX_PACK_NAMEPLATES], total, per_page = 12, pages, pg, cols = 3, rows = 4;
-		float gap = floorf(8.0f * s);
-		float cw = floorf((C.grid_w - gap * (float)(cols - 1)) / (float)cols);
-		float ch = floorf((C.grid_h - gap * (float)(rows - 1)) / (float)rows);
+		int ids[FS_MAX_PACK_NAMEPLATES], total, per_page = 10, pages, pg, cols = 2, rows = 5;
+		float gap, cw, ch;
+		compute_np_grid(C.grid_x, C.grid_y, C.grid_w, C.grid_h, s, &cols, &rows, &per_page, &gap, &cw, &ch);
 
 		for (i = 0; i < 6; i++)
 		{
@@ -1329,37 +1510,45 @@ static void render_customize_blade(
 			pinfo = fs_cosmetics_find_pack_np(np_id);
 			hov = pt_in(mx, my, gx, gy, cw, ch);
 
-			fs_art_draw_glass_panel(art, gx, gy, cw, ch, 8.0f * s,
+			fs_art_draw_glass_panel(art, gx, gy, cw, ch, 7.0f * s,
 				(eq || prev) ? T->surf_r : T->chrome_r, (eq || prev) ? T->surf_g : T->chrome_g, (eq || prev) ? T->surf_b : T->chrome_b, 232,
 				eq ? 245 : (prev ? 56 : (hov ? T->pri_r : T->border_r)),
 				eq ? 166 : (prev ? 189 : (hov ? T->pri_g : T->border_g)),
 				eq ? 35 : (prev ? 248 : (hov ? T->pri_b : T->border_b)),
 				(eq || prev) ? 255 : 175, eq || prev);
-			bh = ch - floorf(24.0f * s);
-			if (cos_ctx)
-				fs_cosmetics_draw_nameplate(cos_ctx, np_id, gx + 4.0f * s, gy + 4.0f * s, cw - 8.0f * s, bh, unl ? 255 : 170);
+			{
+				float strip_h = ch - floorf(8.0f * s);
+				float strip_w = floorf(strip_h * 5.2f);
+				float info_x, info_w;
+				if (strip_w > cw - floorf(104.0f * s)) strip_w = cw - floorf(104.0f * s);
+				if (cos_ctx)
+					fs_cosmetics_draw_nameplate(cos_ctx, np_id, gx + 4.0f * s, gy + 4.0f * s, strip_w, strip_h, unl ? 255 : 170);
 
-			if (eq) snprintf(badge, sizeof(badge), "EQUIPPED");
-			else if (unl) snprintf(badge, sizeof(badge), "OWNED");
-			else snprintf(badge, sizeof(badge), "%d cR", pinfo ? pinfo->cost_cr : 50);
+				if (eq) snprintf(badge, sizeof(badge), "EQUIPPED");
+				else if (unl) snprintf(badge, sizeof(badge), "OWNED");
+				else snprintf(badge, sizeof(badge), "%d cR", pinfo ? pinfo->cost_cr : 50);
 
-			fs_art_draw_text(art, FS_FONT_BOLD, fs_cosmetics_nameplate_name(np_id),
-				gx + 6.0f * s, gy + ch - floorf(18.0f * s), lu_px(9.5f, s),
-				eq ? 245 : (unl ? T->txt_r : T->mut_r), eq ? 166 : (unl ? T->txt_g : T->mut_g), eq ? 35 : (unl ? T->txt_b : T->mut_b),
-				255, cw - 66.0f * s);
-			fs_art_draw_text_right(art, FS_FONT_BOLD, badge, gx + cw - 6.0f * s, gy + ch - floorf(18.0f * s),
-				lu_px(9.5f, s),
-				eq ? 245 : (unl ? 52 : 56), eq ? 166 : (unl ? 211 : 189), eq ? 35 : (unl ? 153 : 248),
-				255, 58.0f * s);
+				info_x = gx + strip_w + floorf(8.0f * s);
+				info_w = (gx + cw - floorf(6.0f * s)) - info_x;
+				fs_art_draw_text(art, FS_FONT_BOLD, fs_cosmetics_nameplate_name(np_id),
+					info_x, gy + floorf(5.0f * s), lu_px(9.5f, s),
+					eq ? 245 : (unl ? T->txt_r : T->mut_r), eq ? 166 : (unl ? T->txt_g : T->mut_g), eq ? 35 : (unl ? T->txt_b : T->mut_b),
+					255, info_w);
+				fs_art_draw_text(art, FS_FONT_BOLD, badge,
+					info_x, gy + floorf(20.0f * s), lu_px(9.0f, s),
+					eq ? 245 : (unl ? 52 : 56), eq ? 166 : (unl ? 211 : 189), eq ? 35 : (unl ? 153 : 248),
+					255, info_w);
+			}
+			(void)bh;
 		}
 	}
 }
 
-static void render_friends_blade(
+static void render_friends_tab(
 	struct fs_art_ctx *art,
 	const struct fs_live_ui_state *ui,
 	const struct fs_faberlive_state *live,
-	const struct blade_layout *L,
+	const struct fs_live_layout *L,
 	float mx, float my)
 {
 	const struct fs_theme_palette *T = fs_art_get_theme(art);
@@ -1471,12 +1660,12 @@ static void render_friends_blade(
 	}
 }
 
-static void render_games_blade(
+static void render_games_tab(
 	struct fs_art_ctx *art,
 	const struct fs_live_ui_state *ui,
 	const struct fs_edition_runtime rt[FS_EDITION_COUNT],
 	const struct fs_setup_state *setup,
-	const struct blade_layout *L,
+	const struct fs_live_layout *L,
 	float mx, float my)
 {
 	const struct fs_theme_palette *T = fs_art_get_theme(art);
@@ -1489,7 +1678,7 @@ static void render_games_blade(
 	int i;
 	char foot[256];
 
-	for (i = 0; i < FS_EDITION_COUNT; i++)
+	for (i = 0; i < FS_ED_MANTLECS; i++)
 	{
 		const struct fs_edition_desc *ed = fs_editions_get(i);
 		const struct fs_edition_runtime *r = &rt[i];
@@ -1542,10 +1731,10 @@ static void render_games_blade(
 		L->cx + 14.0f * s, L->cy + L->ch - foot_h + floorf(9.0f * s), lu_px(11.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, L->cw - 28.0f * s);
 }
 
-static void render_stats_blade(
+static void render_stats_tab(
 	struct fs_art_ctx *art,
 	const struct fs_faberlive_state *live,
-	const struct blade_layout *L,
+	const struct fs_live_layout *L,
 	float mx, float my)
 {
 	const struct fs_theme_palette *T = fs_art_get_theme(art);
@@ -1639,11 +1828,11 @@ static void render_stats_blade(
 	}
 }
 
-static void render_chat_blade(
+static void render_chat_tab(
 	struct fs_art_ctx *art,
 	const struct fs_live_ui_state *ui,
 	const struct fs_faberlive_state *live,
-	const struct blade_layout *L,
+	const struct fs_live_layout *L,
 	float mx, float my)
 {
 	const struct fs_theme_palette *T = fs_art_get_theme(art);
@@ -1728,9 +1917,101 @@ static void render_chat_blade(
 	}
 }
 
+static void render_themes_tab(
+	struct fs_art_ctx *art,
+	const struct fs_live_ui_state *ui,
+	const struct fs_overlay_theme_mgr *ov_themes,
+	const struct fs_config *cfg,
+	const struct fs_live_layout *L,
+	float mx, float my)
+{
+	const struct fs_theme_palette *T = fs_art_get_theme(art);
+	float s = L->s;
+	float top_h = floorf(38.0f * s);
+	float row_h = floorf(66.0f * s);
+	float list_y = L->cy + top_h + floorf(8.0f * s);
+	float list_h = L->ch - top_h - floorf(8.0f * s);
+	int count = ov_themes ? ov_themes->count : 0;
+	int max_vis = (int)((list_h - 12.0f * s) / row_h);
+	int start, i;
+	char hdr[200];
+
+	draw_live_panel(ui, ov_themes, art, FS_OV_BMP_CARD_BG, L->cx, L->cy, L->cw, top_h, 9.0f * s,
+		T->panel_r, T->panel_g, T->panel_b, 232, T->border_r, T->border_g, T->border_b, 180, 0);
+	snprintf(hdr, sizeof(hdr),
+		"OVERLAY THEMES FOLDER (Suite\\OverlayThemes\\)  |  Active: %s  |  Applies strictly to [Alt+F1] Overlay",
+		(cfg && cfg->overlay_theme[0]) ? cfg->overlay_theme : "Halo_CE_Classic");
+	fs_art_draw_text(art, FS_FONT_BOLD, hdr, L->cx + 12.0f * s, L->cy + 11.0f * s,
+		lu_px(11.0f, s), T->sec_r, T->sec_g, T->sec_b, 255, L->cw - floorf(300.0f * s));
+	fs_art_pill_button(art, L->cx + L->cw - floorf(284.0f * s), L->cy + 5.0f * s, floorf(122.0f * s), floorf(28.0f * s),
+		"RESCAN FOLDERS", pt_in(mx, my, L->cx + L->cw - floorf(284.0f * s), L->cy + 5.0f * s, floorf(122.0f * s), floorf(28.0f * s)),
+		0, T->pri_r, T->pri_g, T->pri_b, lu_px(10.0f, s));
+	fs_art_pill_button(art, L->cx + L->cw - floorf(154.0f * s), L->cy + 5.0f * s, floorf(144.0f * s), floorf(28.0f * s),
+		"OPEN THEMES FOLDER", pt_in(mx, my, L->cx + L->cw - floorf(154.0f * s), L->cy + 5.0f * s, floorf(144.0f * s), floorf(28.0f * s)),
+		0, 236, 72, 153, lu_px(10.0f, s));
+
+	draw_live_panel(ui, ov_themes, art, FS_OV_BMP_CARD_BG, L->cx, list_y, L->cw, list_h, 10.0f * s,
+		T->panel_r, T->panel_g, T->panel_b, 232, T->border_r, T->border_g, T->border_b, 185, 0);
+	if (count == 0)
+	{
+		fs_art_draw_text(art, FS_FONT_REGULAR, "No theme folders found in Suite\\OverlayThemes\\. Click OPEN THEMES FOLDER or RESCAN FOLDERS.",
+			L->cx + 16.0f * s, list_y + 20.0f * s, lu_px(12.5f, s), T->mut_r, T->mut_g, T->mut_b, 255, L->cw - 32.0f * s);
+		return;
+	}
+
+	start = ui->themes_scroll;
+	if (start > count - max_vis) start = count - max_vis;
+	if (start < 0) start = 0;
+
+	for (i = 0; i < max_vis && (start + i) < count; i++)
+	{
+		int tidx = start + i;
+		const struct fs_overlay_theme_entry *th = fs_overlay_theme_get(ov_themes, tidx);
+		float ry = list_y + 8.0f * s + (float)i * row_h;
+		float rw = L->cw - 16.0f * s;
+		float rh = row_h - 6.0f * s;
+		int is_act = (ov_themes->active_idx == tidx);
+		int hov = pt_in(mx, my, L->cx + 8.0f * s, ry, rw, rh);
+		char meta[220];
+		float sw_x;
+		if (!th) continue;
+
+		draw_live_panel(ui, ov_themes, art, is_act ? FS_OV_BMP_BTN_ACTIVE : FS_OV_BMP_CARD_BG,
+			L->cx + 8.0f * s, ry, rw, rh, 9.0f * s,
+			is_act ? T->surf_r : T->chrome_r, is_act ? T->surf_g : T->chrome_g, is_act ? T->surf_b : T->chrome_b, 235,
+			is_act ? th->palette.pri_r : (hov ? T->sec_r : T->border_r),
+			is_act ? th->palette.pri_g : (hov ? T->sec_g : T->border_g),
+			is_act ? th->palette.pri_b : (hov ? T->sec_b : T->border_b),
+			is_act ? 255 : 175, is_act);
+
+		sw_x = L->cx + 18.0f * s;
+		fs_art_draw_rounded_box(art, sw_x, ry + 8.0f * s, floorf(22.0f * s), rh - 16.0f * s, 4.0f * s,
+			th->palette.bg_r, th->palette.bg_g, th->palette.bg_b, 255);
+		fs_art_draw_rounded_box(art, sw_x + floorf(26.0f * s), ry + 8.0f * s, floorf(12.0f * s), rh - 16.0f * s, 3.0f * s,
+			th->palette.pri_r, th->palette.pri_g, th->palette.pri_b, 255);
+		fs_art_draw_rounded_box(art, sw_x + floorf(42.0f * s), ry + 8.0f * s, floorf(8.0f * s), rh - 16.0f * s, 2.0f * s,
+			th->palette.sec_r, th->palette.sec_g, th->palette.sec_b, 255);
+
+		snprintf(meta, sizeof(meta), "%s  (%s)", th->name, th->folder);
+		fs_art_draw_text(art, FS_FONT_BOLD, meta,
+			sw_x + floorf(60.0f * s), ry + 8.0f * s, lu_px(13.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, rw - floorf(230.0f * s));
+		snprintf(meta, sizeof(meta), "v%s by %s  |  %s%s",
+			th->version, th->author, th->description, th->use_9slice_bitmaps ? "  [9-SLICE PNG + theme.toml]" : "  [theme.toml]");
+		fs_art_draw_text(art, FS_FONT_REGULAR, meta,
+			sw_x + floorf(60.0f * s), ry + 29.0f * s, lu_px(10.5f, s), T->mut_r, T->mut_g, T->mut_b, 255, rw - floorf(230.0f * s));
+
+		fs_art_button(art, L->cx + 8.0f * s + rw - floorf(138.0f * s), ry + floorf(14.0f * s), floorf(124.0f * s), floorf(30.0f * s),
+			is_act ? "ACTIVE THEME" : "APPLY THEME",
+			pt_in(mx, my, L->cx + 8.0f * s + rw - floorf(138.0f * s), ry + floorf(14.0f * s), floorf(124.0f * s), floorf(30.0f * s)),
+			is_act, th->palette.pri_r, th->palette.pri_g, th->palette.pri_b, lu_px(10.5f, s));
+	}
+}
+
 void fs_live_ui_render(
 	struct fs_art_ctx *art,
 	struct fs_cosmetics_ctx *cos_ctx,
+	struct fs_overlay_theme_mgr *ov_themes,
+	struct fs_pack_workshop_state *packs,
 	const struct fs_live_ui_state *ui,
 	const struct fs_faberlive_state *live,
 	const struct fs_config *cfg,
@@ -1739,106 +2020,157 @@ void fs_live_ui_render(
 	float x, float y, float w, float h,
 	float mx, float my)
 {
-	struct blade_layout L;
+	struct fs_live_layout L;
 	const struct fs_theme_palette *T = fs_art_get_theme(art);
 	int i;
-	const struct blade_desc *act;
-	(void)cfg;
+	const struct fs_live_tab_desc *act;
+	const struct fs_overlay_theme_entry *ov_act = (ui && ui->overlay_active && ov_themes) ? fs_overlay_theme_active(ov_themes) : NULL;
 
 	if (!art || !ui || !live) return;
-	compute_blade_layout(x, y, w, h, ui->active_blade, &L);
-	act = &k_blades[ui->active_blade];
+	compute_fs_live_layout(x, y, w, h, ui->active_tab, ui->hub_embed_mode, &L);
+	act = &k_live_tabs[ui->active_tab];
 
-	/* 1. Stacked Xbox 360 Side Spines */
-	for (i = 0; i < FS_LIVE_BLADE_COUNT; i++)
+	if (ui->hub_embed_mode == 2)
 	{
-		const SDL_FRect *rc = &L.spine[i];
-		const struct blade_desc *bd = &k_blades[i];
-		int hov;
-		char num_str[4];
-		if (i == ui->active_blade) continue;
-		hov = pt_in_rc(mx, my, rc);
-		fs_art_draw_glass_panel(art, rc->x, rc->y, rc->w, rc->h, 11.0f * L.s,
-			T->chrome_r, T->chrome_g, T->chrome_b, hov ? 244 : 228,
-			bd->r, bd->g, bd->b, hov ? 235 : 165, hov);
-		fs_art_draw_rounded_box(art, rc->x + floorf(3.0f * L.s), rc->y + floorf(12.0f * L.s),
-			floorf(3.0f * L.s), rc->h - floorf(24.0f * L.s), 1.5f * L.s, bd->r, bd->g, bd->b, 230);
-		snprintf(num_str, sizeof(num_str), "%d", i + 1);
-		fs_art_draw_text(art, FS_FONT_HALO, num_str,
-			rc->x + floorf(14.0f * L.s), rc->y + floorf(16.0f * L.s), lu_px(19.0f, L.s), bd->r, bd->g, bd->b, 255, rc->w - 10.0f * L.s);
-		fs_art_draw_text(art, FS_FONT_BOLD, bd->tag3,
-			rc->x + floorf(8.0f * L.s), rc->y + rc->h * 0.5f - floorf(8.0f * L.s), lu_px(11.5f, L.s),
-			hov ? 255 : T->txt_r, hov ? 255 : T->txt_g, hov ? 255 : T->txt_b, 255, rc->w - 10.0f * L.s);
+		render_customize_tab(art, cos_ctx, ui, live, &L, mx, my);
+		return;
 	}
 
-	/* 2. Active Central Blade Frame */
-	fs_art_draw_glass_panel(art, L.active_x, L.active_y, L.active_w, L.active_h, 14.0f * L.s,
-		T->chrome_r, T->chrome_g, T->chrome_b, 246, act->r, act->g, act->b, 225, 1);
-	fs_art_draw_scanlines(art, L.active_x + 4.0f, L.active_y + 4.0f, L.active_w - 8.0f, L.top_h, 3.0f, 150);
-	fs_art_draw_ce_brackets(art, L.active_x + 6.0f * L.s, L.active_y + 6.0f * L.s, L.active_w - 12.0f * L.s, L.active_h - 12.0f * L.s,
-		18.0f * L.s, 2.0f * L.s, T->sec_r, T->sec_g, T->sec_b, 175);
-
-	/* Active Blade Header */
+	if (ui->hub_embed_mode == 0)
 	{
-		char title[96], cr_lbl[32];
-		int title_px = lu_px(21.0f, L.s);
-		float title_w, sub_x, sub_max;
-		snprintf(title, sizeof(title), "FABERLIVE // %s", act->name);
-		title_w = (float)fs_art_measure_text(art, FS_FONT_HALO, title_px, title);
-		if (title_w > L.btn_cr.x - L.cx - floorf(14.0f * L.s))
-			title_w = L.btn_cr.x - L.cx - floorf(14.0f * L.s);
-		fs_art_draw_text(art, FS_FONT_HALO, title,
-			L.cx, L.active_y + floorf(12.0f * L.s), title_px, act->r, act->g, act->b, 255, title_w + floorf(8.0f * L.s));
-		sub_x = L.cx + floorf(title_w) + floorf(14.0f * L.s);
-		sub_max = L.btn_cr.x - floorf(14.0f * L.s) - sub_x;
-		if (sub_max >= 72.0f * L.s)
+		/* 1. Stepped Guide Side Spines */
+		for (i = 0; i < FS_LIVE_TAB_COUNT; i++)
 		{
-			fs_art_draw_text(art, FS_FONT_REGULAR, act->sub,
-				sub_x, L.active_y + floorf(17.0f * L.s), lu_px(11.5f, L.s), T->mut_r, T->mut_g, T->mut_b, 255, sub_max);
+			const SDL_FRect *rc = &L.spine[i];
+			const struct fs_live_tab_desc *bd = &k_live_tabs[i];
+			int hov;
+			char num_str[4];
+			if (i == ui->active_tab) continue;
+			hov = pt_in_rc(mx, my, rc);
+			draw_live_panel(ui, ov_themes, art, FS_OV_BMP_TAB_IDLE, rc->x, rc->y, rc->w, rc->h, 11.0f * L.s,
+				T->chrome_r, T->chrome_g, T->chrome_b, hov ? 244 : 228,
+				bd->r, bd->g, bd->b, hov ? 235 : 165, hov);
+			fs_art_draw_rounded_box(art, rc->x + floorf(3.0f * L.s), rc->y + floorf(12.0f * L.s),
+				floorf(3.0f * L.s), rc->h - floorf(24.0f * L.s), 1.5f * L.s, bd->r, bd->g, bd->b, 230);
+			snprintf(num_str, sizeof(num_str), "%d", i + 1);
+			fs_art_draw_text(art, FS_FONT_HALO, num_str,
+				rc->x + floorf(10.0f * L.s), rc->y + floorf(16.0f * L.s), lu_px(17.0f, L.s), bd->r, bd->g, bd->b, 255, rc->w - 8.0f * L.s);
+			fs_art_draw_text(art, FS_FONT_BOLD, bd->tag3,
+				rc->x + floorf(5.0f * L.s), rc->y + rc->h * 0.5f - floorf(8.0f * L.s), lu_px(10.0f, L.s),
+				hov ? 255 : T->txt_r, hov ? 255 : T->txt_g, hov ? 255 : T->txt_b, 255, rc->w - 6.0f * L.s);
 		}
 
+		/* 2. Active Central Overlay Frame */
+		draw_live_panel(ui, ov_themes, art, FS_OV_BMP_PANEL_BG, L.active_x, L.active_y, L.active_w, L.active_h, 14.0f * L.s,
+			T->chrome_r, T->chrome_g, T->chrome_b, 246, act->r, act->g, act->b, 225, 1);
+		fs_art_draw_scanlines(art, L.active_x + 4.0f, L.active_y + 4.0f, L.active_w - 8.0f, L.top_h, 3.0f, ov_act ? ov_act->scanline_alpha : 150);
+		fs_art_draw_ce_brackets(art, L.active_x + 6.0f * L.s, L.active_y + 6.0f * L.s, L.active_w - 12.0f * L.s, L.active_h - 12.0f * L.s,
+			18.0f * L.s, 2.0f * L.s, T->sec_r, T->sec_g, T->sec_b, 175);
+
+		/* Active Panel Header */
+		{
+			char title[96], cr_lbl[32];
+			int title_px = lu_px(20.0f, L.s);
+			float title_w, sub_x, sub_max;
+			const char *hdr_prefix = (ov_act && ov_act->strings.title[0]) ? ov_act->strings.title : "FABERLIVE";
+			snprintf(title, sizeof(title), "%s // %s", hdr_prefix, act->name);
+			title_w = (float)fs_art_measure_text(art, FS_FONT_HALO, title_px, title);
+			if (title_w > L.btn_cr.x - L.cx - floorf(14.0f * L.s))
+				title_w = L.btn_cr.x - L.cx - floorf(14.0f * L.s);
+			fs_art_draw_text(art, FS_FONT_HALO, title,
+				L.cx, L.active_y + floorf(12.0f * L.s), title_px, act->r, act->g, act->b, 255, title_w + floorf(8.0f * L.s));
+			sub_x = L.cx + floorf(title_w) + floorf(14.0f * L.s);
+			sub_max = L.btn_cr.x - floorf(14.0f * L.s) - sub_x;
+			if (sub_max >= 72.0f * L.s)
+			{
+				fs_art_draw_text(art, FS_FONT_REGULAR, act->sub,
+					sub_x, L.active_y + floorf(17.0f * L.s), lu_px(11.0f, L.s), T->mut_r, T->mut_g, T->mut_b, 255, sub_max);
+			}
+
+			snprintf(cr_lbl, sizeof(cr_lbl), "%d cR", live->seasons.credits_balance);
+			fs_art_pill_button(art, L.btn_cr.x, L.btn_cr.y, L.btn_cr.w, L.btn_cr.h, cr_lbl,
+				pt_in_rc(mx, my, &L.btn_cr), (ui->active_tab == FS_LIVE_TAB_CUSTOMIZE && ui->custom_subtab == 3),
+				245, 166, 35, lu_px(10.5f, L.s));
+			fs_art_pill_button(art, L.btn_sync.x, L.btn_sync.y, L.btn_sync.w, L.btn_sync.h, "SYNC",
+				pt_in_rc(mx, my, &L.btn_sync), 0, act->r, act->g, act->b, lu_px(10.5f, L.s));
+			fs_art_pill_button(art, L.btn_guide.x, L.btn_guide.y, L.btn_guide.w, L.btn_guide.h,
+				(ov_act && ov_act->strings.guide_btn[0]) ? ov_act->strings.guide_btn : "WEB GUIDE [F1]",
+				pt_in_rc(mx, my, &L.btn_guide), 0, T->sec_r, T->sec_g, T->sec_b, lu_px(10.5f, L.s));
+			fs_art_pill_button(art, L.btn_close.x, L.btn_close.y, L.btn_close.w, L.btn_close.h,
+				ui->overlay_active ? ((ov_act && ov_act->strings.close_btn[0]) ? ov_act->strings.close_btn : "RESUME [ESC]") : "CLOSE [ESC]",
+				pt_in_rc(mx, my, &L.btn_close), 0, 239, 68, 68, lu_px(10.5f, L.s));
+		}
+
+		/* 3. Horizontal Tab Switcher + Visor Bar */
+		for (i = 0; i < FS_LIVE_TAB_COUNT; i++)
+		{
+			const struct fs_live_tab_desc *bd = &k_live_tabs[i];
+			const SDL_FRect *tr = &L.top_tab[i];
+			const char *lbl = bd->name;
+			if (ov_act)
+			{
+				if (i == FS_LIVE_TAB_PROFILE && ov_act->strings.tab_profile[0]) lbl = ov_act->strings.tab_profile;
+				else if (i == FS_LIVE_TAB_CUSTOMIZE && ov_act->strings.tab_customize[0]) lbl = ov_act->strings.tab_customize;
+				else if (i == FS_LIVE_TAB_FRIENDS && ov_act->strings.tab_friends[0]) lbl = ov_act->strings.tab_friends;
+				else if (i == FS_LIVE_TAB_PACKS && ov_act->strings.tab_packs[0]) lbl = ov_act->strings.tab_packs;
+				else if (i == FS_LIVE_TAB_STATS && ov_act->strings.tab_stats[0]) lbl = ov_act->strings.tab_stats;
+				else if (i == FS_LIVE_TAB_CHAT && ov_act->strings.tab_chat[0]) lbl = ov_act->strings.tab_chat;
+				else if (i == FS_LIVE_TAB_THEMES && ov_act->strings.tab_themes[0]) lbl = ov_act->strings.tab_themes;
+			}
+			fs_art_pill_button(art, tr->x, tr->y, tr->w, tr->h, lbl,
+				pt_in_rc(mx, my, tr), i == ui->active_tab, bd->r, bd->g, bd->b, lu_px(10.5f, L.s));
+		}
+		fs_art_draw_visor_bar(art, L.cx, L.active_y + L.top_h - 3.0f * L.s, L.cw, 2.5f * L.s, act->r, act->g, act->b, 175);
+	}
+	else
+	{
+		/* Hub 02 FABERLIVE Embedded Sub-Tab Bar */
+		static const int hub_tabs[4] = { FS_LIVE_TAB_PROFILE, FS_LIVE_TAB_FRIENDS, FS_LIVE_TAB_STATS, FS_LIVE_TAB_CHAT };
+		char cr_lbl[32];
+		for (i = 0; i < 4; i++)
+		{
+			int tid = hub_tabs[i];
+			const struct fs_live_tab_desc *bd = &k_live_tabs[tid];
+			const SDL_FRect *tr = &L.top_tab[tid];
+			fs_art_pill_button(art, tr->x, tr->y, tr->w, tr->h, bd->name,
+				pt_in_rc(mx, my, tr), tid == ui->active_tab, bd->r, bd->g, bd->b, lu_px(11.0f, L.s));
+		}
 		snprintf(cr_lbl, sizeof(cr_lbl), "%d cR", live->seasons.credits_balance);
 		fs_art_pill_button(art, L.btn_cr.x, L.btn_cr.y, L.btn_cr.w, L.btn_cr.h, cr_lbl,
-			pt_in_rc(mx, my, &L.btn_cr), (ui->active_blade == FS_LIVE_BLADE_CUSTOMIZE && ui->custom_subtab == 3),
-			245, 166, 35, lu_px(11.0f, L.s));
+			pt_in_rc(mx, my, &L.btn_cr), 0, 245, 166, 35, lu_px(10.5f, L.s));
 		fs_art_pill_button(art, L.btn_sync.x, L.btn_sync.y, L.btn_sync.w, L.btn_sync.h, "SYNC",
-			pt_in_rc(mx, my, &L.btn_sync), 0, act->r, act->g, act->b, lu_px(11.0f, L.s));
+			pt_in_rc(mx, my, &L.btn_sync), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(10.5f, L.s));
 		fs_art_pill_button(art, L.btn_guide.x, L.btn_guide.y, L.btn_guide.w, L.btn_guide.h, "WEB GUIDE [F1]",
-			pt_in_rc(mx, my, &L.btn_guide), 0, T->sec_r, T->sec_g, T->sec_b, lu_px(11.0f, L.s));
-		fs_art_pill_button(art, L.btn_close.x, L.btn_close.y, L.btn_close.w, L.btn_close.h,
-			ui->overlay_active ? "RESUME [ESC]" : "CLOSE [ESC]",
-			pt_in_rc(mx, my, &L.btn_close), 0, 239, 68, 68, lu_px(11.0f, L.s));
+			pt_in_rc(mx, my, &L.btn_guide), 0, T->sec_r, T->sec_g, T->sec_b, lu_px(10.5f, L.s));
+		fs_art_draw_visor_bar(art, L.cx, L.active_y + L.top_h - 3.0f * L.s, L.cw, 2.0f * L.s, T->pri_r, T->pri_g, T->pri_b, 150);
 	}
 
-	/* 3. Horizontal Blade Switcher Tabs + Visor Bar */
-	for (i = 0; i < FS_LIVE_BLADE_COUNT; i++)
-	{
-		const struct blade_desc *bd = &k_blades[i];
-		const SDL_FRect *tr = &L.top_tab[i];
-		fs_art_pill_button(art, tr->x, tr->y, tr->w, tr->h, bd->name,
-			pt_in_rc(mx, my, tr), i == ui->active_blade, bd->r, bd->g, bd->b, lu_px(11.5f, L.s));
-	}
-	fs_art_draw_visor_bar(art, L.cx, L.active_y + L.top_h - 3.0f * L.s, L.cw, 2.5f * L.s, act->r, act->g, act->b, 175);
-
-	/* 4. Active Blade Body */
-	if (ui->active_blade == FS_LIVE_BLADE_PROFILE)
-		render_profile_blade(art, cos_ctx, ui, live, &L, mx, my);
-	else if (ui->active_blade == FS_LIVE_BLADE_CUSTOMIZE)
-		render_customize_blade(art, cos_ctx, ui, live, &L, mx, my);
-	else if (ui->active_blade == FS_LIVE_BLADE_FRIENDS)
-		render_friends_blade(art, ui, live, &L, mx, my);
-	else if (ui->active_blade == FS_LIVE_BLADE_GAMES)
-		render_games_blade(art, ui, rt, setup, &L, mx, my);
-	else if (ui->active_blade == FS_LIVE_BLADE_STATS)
-		render_stats_blade(art, live, &L, mx, my);
-	else
-		render_chat_blade(art, ui, live, &L, mx, my);
+	/* 4. Active Panel Body */
+	if (ui->active_tab == FS_LIVE_TAB_PROFILE)
+		render_profile_tab(art, cos_ctx, ui, live, &L, mx, my);
+	else if (ui->active_tab == FS_LIVE_TAB_CUSTOMIZE)
+		render_customize_tab(art, cos_ctx, ui, live, &L, mx, my);
+	else if (ui->active_tab == FS_LIVE_TAB_FRIENDS)
+		render_friends_tab(art, ui, live, &L, mx, my);
+	else if (ui->active_tab == FS_LIVE_TAB_GAMES)
+		render_games_tab(art, ui, rt, setup, &L, mx, my);
+	else if (ui->active_tab == FS_LIVE_TAB_STATS)
+		render_stats_tab(art, live, &L, mx, my);
+	else if (ui->active_tab == FS_LIVE_TAB_CHAT)
+		render_chat_tab(art, ui, live, &L, mx, my);
+	else if (ui->active_tab == FS_LIVE_TAB_PACKS && packs)
+		fs_pack_workshop_render(art, ui->overlay_active ? ov_themes : NULL, packs, live, L.cx, L.cy, L.cw, L.ch, mx, my);
+	else if (ui->active_tab == FS_LIVE_TAB_THEMES)
+		render_themes_tab(art, ui, ov_themes, cfg, &L, mx, my);
 }
 
 int fs_live_ui_handle_click(
 	struct fs_live_ui_state *ui,
 	struct fs_faberlive_state *live,
-	const struct fs_config *cfg,
+	struct fs_overlay_theme_mgr *ov_themes,
+	struct fs_pack_workshop_state *packs,
+	struct fs_config *cfg,
+	const char *toml_path,
 	const struct fs_edition_runtime rt[FS_EDITION_COUNT],
 	float mx, float my,
 	float x, float y, float w, float h,
@@ -1846,52 +2178,62 @@ int fs_live_ui_handle_click(
 	char *out_toast,
 	size_t toast_sz)
 {
-	struct blade_layout L;
+	struct fs_live_layout L;
 	int i;
-	(void)cfg;
 
 	if (out_edition_idx) *out_edition_idx = -1;
 	if (out_toast && toast_sz) out_toast[0] = '\0';
 	if (!ui || !live) return FS_LIVE_ACT_NONE;
 
-	compute_blade_layout(x, y, w, h, ui->active_blade, &L);
+	compute_fs_live_layout(x, y, w, h, ui->active_tab, ui->hub_embed_mode, &L);
 
-	if (pt_in_rc(mx, my, &L.btn_close))
-		return FS_LIVE_ACT_CLOSE;
-	if (pt_in_rc(mx, my, &L.btn_guide))
-		return FS_LIVE_ACT_OPEN_GUIDE;
-	if (pt_in_rc(mx, my, &L.btn_cr))
+	if (ui->hub_embed_mode == 0)
 	{
-		ui->active_blade = FS_LIVE_BLADE_CUSTOMIZE;
-		ui->custom_subtab = 3;
-		fs_faberlive_seasons_sync_async(live);
-		return FS_LIVE_ACT_NONE;
+		if (pt_in_rc(mx, my, &L.btn_close))
+			return FS_LIVE_ACT_CLOSE;
 	}
-	if (pt_in_rc(mx, my, &L.btn_sync))
+	if (ui->hub_embed_mode != 2)
 	{
-		fs_faberlive_poll_async(live);
-		fs_faberlive_refresh_stats_async(live);
-		if (live->account_signed_in)
-			fs_faberlive_cloud_sync_async(live);
-		if (out_toast) snprintf(out_toast, toast_sz,
-			live->account_signed_in ? "Syncing FaberLive profile, stats & cloud saves..." : "Syncing FaberLive profile, roster, stats & Credits...");
-		return FS_LIVE_ACT_TOAST;
-	}
-
-	for (i = 0; i < FS_LIVE_BLADE_COUNT; i++)
-	{
-		if (pt_in_rc(mx, my, &L.top_tab[i]) || (i != ui->active_blade && pt_in_rc(mx, my, &L.spine[i])))
+		if (pt_in_rc(mx, my, &L.btn_guide))
+			return FS_LIVE_ACT_OPEN_GUIDE;
+		if (pt_in_rc(mx, my, &L.btn_cr))
 		{
-			ui->active_blade = i;
-			ui->editing_tag = 0;
-			ui->editing_clan = 0;
-			ui->auth_focus = 0;
-			ui->friend_input_focus = 0;
+			ui->active_tab = FS_LIVE_TAB_CUSTOMIZE;
+			ui->custom_subtab = 3;
+			fs_faberlive_seasons_sync_async(live);
 			return FS_LIVE_ACT_NONE;
+		}
+		if (pt_in_rc(mx, my, &L.btn_sync))
+		{
+			fs_faberlive_poll_async(live);
+			fs_faberlive_refresh_stats_async(live);
+			if (live->account_signed_in)
+				fs_faberlive_cloud_sync_async(live);
+			if (out_toast) snprintf(out_toast, toast_sz,
+				live->account_signed_in ? "Syncing FaberLive profile, stats & cloud saves..." : "Syncing FaberLive profile, roster, stats & Credits...");
+			return FS_LIVE_ACT_TOAST;
+		}
+
+		for (i = 0; i < FS_LIVE_TAB_COUNT; i++)
+		{
+			int hit = pt_in_rc(mx, my, &L.top_tab[i]);
+			if (!hit && ui->hub_embed_mode == 0 && i != ui->active_tab)
+				hit = pt_in_rc(mx, my, &L.spine[i]);
+			if (hit)
+			{
+				ui->active_tab = i;
+				ui->editing_tag = 0;
+				ui->editing_clan = 0;
+				ui->auth_focus = 0;
+				ui->friend_input_focus = 0;
+				if (i == FS_LIVE_TAB_PACKS && packs && !packs->catalog_loaded)
+					fs_pack_workshop_refresh_async(packs, live);
+				return FS_LIVE_ACT_NONE;
+			}
 		}
 	}
 
-	if (ui->active_blade == FS_LIVE_BLADE_PROFILE)
+	if (ui->active_tab == FS_LIVE_TAB_PROFILE)
 	{
 		struct profile_boxes P;
 		compute_profile_boxes(&L, &P);
@@ -1941,7 +2283,7 @@ int fs_live_ui_handle_click(
 		}
 		if (pt_in_rc(mx, my, &P.btn_open_cust))
 		{
-			ui->active_blade = FS_LIVE_BLADE_CUSTOMIZE;
+			ui->active_tab = FS_LIVE_TAB_CUSTOMIZE;
 			return FS_LIVE_ACT_NONE;
 		}
 		if (pt_in_rc(mx, my, &P.btn_restore_hw))
@@ -1980,37 +2322,97 @@ int fs_live_ui_handle_click(
 		}
 		else
 		{
-			if (pt_in_rc(mx, my, &P.tog_signin)) { ui->auth_register_mode = 0; return FS_LIVE_ACT_NONE; }
-			if (pt_in_rc(mx, my, &P.tog_create)) { ui->auth_register_mode = 1; return FS_LIVE_ACT_NONE; }
-			if (pt_in_rc(mx, my, &P.in_user)) { ui->auth_focus = 1; ui->editing_tag = 0; return FS_LIVE_ACT_NONE; }
-			if (pt_in_rc(mx, my, &P.in_pass)) { ui->auth_focus = 2; ui->editing_tag = 0; return FS_LIVE_ACT_NONE; }
-			if (ui->auth_register_mode && pt_in_rc(mx, my, &P.in_prof))
+			if (pt_in_rc(mx, my, &P.tog_signin)) { ui->auth_code_mode = 0; ui->auth_register_mode = 0; ui->auth_focus = 0; return FS_LIVE_ACT_NONE; }
+			if (pt_in_rc(mx, my, &P.tog_create)) { ui->auth_code_mode = 0; ui->auth_register_mode = 1; ui->auth_focus = 0; return FS_LIVE_ACT_NONE; }
+			if (pt_in_rc(mx, my, &P.tog_code))   { ui->auth_code_mode = 1; ui->auth_focus = 0; return FS_LIVE_ACT_NONE; }
+
+			if (ui->auth_code_mode)
 			{
-				ui->auth_focus = 3; ui->editing_tag = 0; return FS_LIVE_ACT_NONE;
-			}
-			ui->auth_focus = 0;
-			if ((ui->auth_register_mode && pt_in_rc(mx, my, &P.btn_auth_submit)) ||
-				(!ui->auth_register_mode && pt_in(mx, my, L.cx + floorf(16.0f * L.s), P.in_prof.y, P.left_w - floorf(32.0f * L.s), P.btn_auth_submit.h)))
-			{
-				if (!ui->auth_user_input[0] || !ui->auth_pass_input[0])
+				if (pt_in_rc(mx, my, &P.c_in_user)) { ui->auth_focus = 1; ui->editing_tag = 0; return FS_LIVE_ACT_NONE; }
+				if (pt_in_rc(mx, my, &P.c_in_code)) { ui->auth_focus = 4; ui->editing_tag = 0; return FS_LIVE_ACT_NONE; }
+				if (pt_in_rc(mx, my, &P.c_in_pass)) { ui->auth_focus = 2; ui->editing_tag = 0; return FS_LIVE_ACT_NONE; }
+				ui->auth_focus = 0;
+				if (pt_in_rc(mx, my, &P.btn_gen_code))
 				{
-					if (out_toast) snprintf(out_toast, toast_sz, "Enter your HaloStats.cc Username and Password first.");
+					fs_faberlive_auth_generate_device_code(live);
+					if (out_toast) snprintf(out_toast, toast_sz, "Generating 6-digit hardware device code...");
 					return FS_LIVE_ACT_TOAST;
 				}
-				if (ui->auth_register_mode)
-					fs_faberlive_auth_register(live, ui->auth_user_input, ui->auth_prof_input, ui->auth_pass_input);
-				else
-					fs_faberlive_auth_login(live, ui->auth_user_input, ui->auth_pass_input);
-				memset(ui->auth_pass_input, 0, sizeof(ui->auth_pass_input));
-				ui->auth_pass_cursor = 0;
-				return FS_LIVE_ACT_NONE;
+				if (pt_in_rc(mx, my, &P.btn_copy_dev_code))
+				{
+					const char *dcode = live->generated_device_code[0] ? live->generated_device_code : live->active_link_code;
+					if (dcode[0])
+					{
+						SDL_SetClipboardText(dcode);
+						snprintf(ui->auth_code_input, sizeof(ui->auth_code_input), "%s", dcode);
+						ui->auth_code_cursor = (int)strlen(ui->auth_code_input);
+						if (out_toast) snprintf(out_toast, toast_sz, "Copied 6-digit code %s.", dcode);
+					}
+					else if (out_toast)
+					{
+						snprintf(out_toast, toast_sz, "Click GEN 6-DIGIT CODE first.");
+					}
+					return FS_LIVE_ACT_TOAST;
+				}
+				if (pt_in_rc(mx, my, &P.btn_code_login))
+				{
+					const char *use_c = ui->auth_code_input[0] ? ui->auth_code_input
+						: (live->generated_device_code[0] ? live->generated_device_code : live->active_link_code);
+					if (!use_c[0])
+					{
+						if (out_toast) snprintf(out_toast, toast_sz, "Enter or generate a 6-digit code first.");
+						return FS_LIVE_ACT_TOAST;
+					}
+					fs_faberlive_auth_login_by_code(live, use_c);
+					return FS_LIVE_ACT_NONE;
+				}
+				if (pt_in_rc(mx, my, &P.btn_code_reset))
+				{
+					const char *use_c = ui->auth_code_input[0] ? ui->auth_code_input
+						: (live->generated_device_code[0] ? live->generated_device_code : live->active_link_code);
+					if (!ui->auth_user_input[0] || !use_c[0] || !ui->auth_pass_input[0])
+					{
+						if (out_toast) snprintf(out_toast, toast_sz, "Enter Username, 6-Digit Code, and New Password.");
+						return FS_LIVE_ACT_TOAST;
+					}
+					fs_faberlive_auth_reset_password_by_code(live, ui->auth_user_input, use_c, ui->auth_pass_input);
+					memset(ui->auth_pass_input, 0, sizeof(ui->auth_pass_input));
+					ui->auth_pass_cursor = 0;
+					return FS_LIVE_ACT_NONE;
+				}
+			}
+			else
+			{
+				if (pt_in_rc(mx, my, &P.in_user)) { ui->auth_focus = 1; ui->editing_tag = 0; return FS_LIVE_ACT_NONE; }
+				if (pt_in_rc(mx, my, &P.in_pass)) { ui->auth_focus = 2; ui->editing_tag = 0; return FS_LIVE_ACT_NONE; }
+				if (ui->auth_register_mode && pt_in_rc(mx, my, &P.in_prof))
+				{
+					ui->auth_focus = 3; ui->editing_tag = 0; return FS_LIVE_ACT_NONE;
+				}
+				ui->auth_focus = 0;
+				if ((ui->auth_register_mode && pt_in_rc(mx, my, &P.btn_auth_submit)) ||
+					(!ui->auth_register_mode && pt_in(mx, my, L.cx + floorf(16.0f * L.s), P.in_prof.y, P.left_w - floorf(32.0f * L.s), P.btn_auth_submit.h)))
+				{
+					if (!ui->auth_user_input[0] || !ui->auth_pass_input[0])
+					{
+						if (out_toast) snprintf(out_toast, toast_sz, "Enter your HaloStats.cc Username and Password first.");
+						return FS_LIVE_ACT_TOAST;
+					}
+					if (ui->auth_register_mode)
+						fs_faberlive_auth_register(live, ui->auth_user_input, ui->auth_prof_input, ui->auth_pass_input);
+					else
+						fs_faberlive_auth_login(live, ui->auth_user_input, ui->auth_pass_input);
+					memset(ui->auth_pass_input, 0, sizeof(ui->auth_pass_input));
+					ui->auth_pass_cursor = 0;
+					return FS_LIVE_ACT_NONE;
+				}
 			}
 		}
 
-		if (pt_in_rc(mx, my, &P.btn_jump_games)) { ui->active_blade = FS_LIVE_BLADE_GAMES; return FS_LIVE_ACT_NONE; }
+		if (pt_in_rc(mx, my, &P.btn_jump_games)) { ui->active_tab = FS_LIVE_TAB_GAMES; return FS_LIVE_ACT_NONE; }
 		if (pt_in_rc(mx, my, &P.btn_full_prof)) return FS_LIVE_ACT_OPEN_GUIDE;
 	}
-	else if (ui->active_blade == FS_LIVE_BLADE_CUSTOMIZE)
+	else if (ui->active_tab == FS_LIVE_TAB_CUSTOMIZE)
 	{
 		struct custom_boxes C;
 		struct fs_faberce_cosmetics *c = &live->cosmetics;
@@ -2095,12 +2497,11 @@ int fs_live_ui_handle_click(
 			int pk_cnt = fs_cosmetics_pack_count();
 			int tab_cnt = 1 + (pk_cnt > 3 ? 3 : pk_cnt);
 			int pack_tab = (ui->np_pack_tab >= 0 && ui->np_pack_tab < tab_cnt) ? ui->np_pack_tab : 0;
-			int ids[FS_MAX_PACK_NAMEPLATES], total, per_page = 12, pages, pg, cols = 3, rows = 4;
-			float gap = floorf(8.0f * s);
-			float cw = floorf((C.grid_w - gap * (float)(cols - 1)) / (float)cols);
-			float ch = floorf((C.grid_h - gap * (float)(rows - 1)) / (float)rows);
+			int ids[FS_MAX_PACK_NAMEPLATES], total, per_page = 10, pages, pg, cols = 2, rows = 5;
+			float gap, cw, ch;
 			int disp_np = (ui->np_preview_id >= 0) ? ui->np_preview_id : c->nameplate;
 			int disp_locked = (disp_np >= FS_NAMEPLATE_STOCK_COUNT && !fs_faberlive_np_is_unlocked(live, disp_np));
+			compute_np_grid(C.grid_x, C.grid_y, C.grid_w, C.grid_h, s, &cols, &rows, &per_page, &gap, &cw, &ch);
 
 			if (disp_locked)
 			{
@@ -2234,12 +2635,11 @@ int fs_live_ui_handle_click(
 		}
 		else
 		{
-			int ids[FS_MAX_PACK_NAMEPLATES], total, per_page = 12, pages, pg, cols = 3, rows = 4;
-			float gap = floorf(8.0f * s);
-			float cw = floorf((C.grid_w - gap * (float)(cols - 1)) / (float)cols);
-			float ch = floorf((C.grid_h - gap * (float)(rows - 1)) / (float)rows);
+			int ids[FS_MAX_PACK_NAMEPLATES], total, per_page = 10, pages, pg, cols = 2, rows = 5;
+			float gap, cw, ch;
 			int disp_np = (ui->np_preview_id >= 0) ? ui->np_preview_id : c->nameplate;
 			int disp_locked = (disp_np >= FS_NAMEPLATE_STOCK_COUNT && !fs_faberlive_np_is_unlocked(live, disp_np));
+			compute_np_grid(C.grid_x, C.grid_y, C.grid_w, C.grid_h, s, &cols, &rows, &per_page, &gap, &cw, &ch);
 
 			if (pt_in_rc(mx, my, &C.btn_season_sync))
 			{
@@ -2294,7 +2694,7 @@ int fs_live_ui_handle_click(
 			}
 		}
 	}
-	else if (ui->active_blade == FS_LIVE_BLADE_FRIENDS)
+	else if (ui->active_tab == FS_LIVE_TAB_FRIENDS)
 	{
 		float s = L.s;
 		float add_h = floorf(42.0f * s), add_btn_w = floorf(146.0f * s);
@@ -2344,7 +2744,7 @@ int fs_live_ui_handle_click(
 				float rw = half_w - 28.0f * s;
 				if (pt_in(mx, my, L.cx + 14.0f * s + rw - 88.0f * s, ry + 10.0f * s, 78.0f * s, 26.0f * s))
 				{
-					ui->active_blade = FS_LIVE_BLADE_CHAT;
+					ui->active_tab = FS_LIVE_TAB_CHAT;
 					return FS_LIVE_ACT_NONE;
 				}
 			}
@@ -2368,14 +2768,14 @@ int fs_live_ui_handle_click(
 			}
 		}
 	}
-	else if (ui->active_blade == FS_LIVE_BLADE_GAMES)
+	else if (ui->active_tab == FS_LIVE_TAB_GAMES)
 	{
 		float s = L.s;
 		float gap = floorf(12.0f * s), foot_h = floorf(34.0f * s);
 		float grid_h = L.ch - foot_h - floorf(10.0f * s);
 		float cw = floorf((L.cw - gap * 3.0f) / 4.0f);
 		float ch = floorf((grid_h - gap) * 0.5f);
-		for (i = 0; i < FS_EDITION_COUNT; i++)
+		for (i = 0; i < FS_ED_MANTLECS; i++)
 		{
 			int col = i % 4, row = i / 4;
 			float gx = L.cx + (float)col * (cw + gap);
@@ -2396,7 +2796,7 @@ int fs_live_ui_handle_click(
 			}
 		}
 	}
-	else if (ui->active_blade == FS_LIVE_BLADE_STATS)
+	else if (ui->active_tab == FS_LIVE_TAB_STATS)
 	{
 		float s = L.s, bot_h = floorf(42.0f * s);
 		float ay = L.cy + L.ch - bot_h + floorf(4.0f * s);
@@ -2409,7 +2809,7 @@ int fs_live_ui_handle_click(
 		if (pt_in(mx, my, L.cx + floorf(208.0f * s), ay, floorf(276.0f * s), floorf(36.0f * s)))
 			return FS_LIVE_ACT_OPEN_GUIDE;
 	}
-	else if (ui->active_blade == FS_LIVE_BLADE_CHAT)
+	else if (ui->active_tab == FS_LIVE_TAB_CHAT)
 	{
 		float s = L.s, room_h = floorf(30.0f * s);
 		float left_w = floorf(L.cw * 0.71f);
@@ -2439,17 +2839,68 @@ int fs_live_ui_handle_click(
 			return FS_LIVE_ACT_NONE;
 		}
 	}
+	else if (ui->active_tab == FS_LIVE_TAB_PACKS && packs)
+	{
+		if (fs_pack_workshop_handle_click(packs, live, mx, my, L.cx, L.cy, L.cw, L.ch, out_toast, toast_sz))
+			return (out_toast && out_toast[0]) ? FS_LIVE_ACT_TOAST : FS_LIVE_ACT_NONE;
+	}
+	else if (ui->active_tab == FS_LIVE_TAB_THEMES && ov_themes)
+	{
+		float s = L.s;
+		float top_h = floorf(38.0f * s);
+		float row_h = floorf(66.0f * s);
+		float list_y = L.cy + top_h + floorf(8.0f * s);
+		float list_h = L.ch - top_h - floorf(8.0f * s);
+		int max_vis = (int)((list_h - 12.0f * s) / row_h);
+		int start = ui->themes_scroll;
+
+		if (pt_in(mx, my, L.cx + L.cw - floorf(284.0f * s), L.cy + 5.0f * s, floorf(122.0f * s), floorf(28.0f * s)))
+		{
+			fs_overlay_theme_rescan(ov_themes, cfg ? cfg->overlay_theme : "Halo_CE_Classic");
+			if (out_toast) snprintf(out_toast, toast_sz, "Rescanned Suite\\OverlayThemes (%d found).", ov_themes->count);
+			return FS_LIVE_ACT_TOAST;
+		}
+		if (pt_in(mx, my, L.cx + L.cw - floorf(154.0f * s), L.cy + 5.0f * s, floorf(144.0f * s), floorf(28.0f * s)))
+		{
+			fs_overlay_theme_open_folder(ov_themes);
+			return FS_LIVE_ACT_NONE;
+		}
+
+		if (start > ov_themes->count - max_vis) start = ov_themes->count - max_vis;
+		if (start < 0) start = 0;
+		for (i = 0; i < max_vis && (start + i) < ov_themes->count; i++)
+		{
+			int tidx = start + i;
+			float ry = list_y + 8.0f * s + (float)i * row_h;
+			float rw = L.cw - 16.0f * s;
+			float rh = row_h - 6.0f * s;
+			if (pt_in(mx, my, L.cx + 8.0f * s, ry, rw, rh))
+			{
+				const struct fs_overlay_theme_entry *th = fs_overlay_theme_get(ov_themes, tidx);
+				fs_overlay_theme_select_index(ov_themes, tidx);
+				if (th && cfg)
+				{
+					snprintf(cfg->overlay_theme, sizeof(cfg->overlay_theme), "%s", th->folder);
+					if (toml_path && toml_path[0])
+						fs_config_save(cfg, toml_path);
+					if (out_toast) snprintf(out_toast, toast_sz, "Overlay theme set to %s (Overlay only).", th->name);
+				}
+				return FS_LIVE_ACT_THEME_CHANGED;
+			}
+		}
+	}
 
 	return FS_LIVE_ACT_NONE;
 }
 
-int fs_live_ui_text_active(const struct fs_live_ui_state *ui)
+int fs_live_ui_text_active(const struct fs_live_ui_state *ui, const struct fs_pack_workshop_state *packs)
 {
 	if (!ui) return 0;
-	if (ui->active_blade == FS_LIVE_BLADE_PROFILE && (ui->editing_tag || ui->auth_focus != 0)) return 1;
-	if (ui->active_blade == FS_LIVE_BLADE_CUSTOMIZE && ui->editing_clan) return 1;
-	if (ui->active_blade == FS_LIVE_BLADE_FRIENDS && ui->friend_input_focus) return 1;
-	if (ui->active_blade == FS_LIVE_BLADE_CHAT) return 1;
+	if (ui->active_tab == FS_LIVE_TAB_PROFILE && (ui->editing_tag || ui->auth_focus != 0)) return 1;
+	if (ui->active_tab == FS_LIVE_TAB_CUSTOMIZE && ui->editing_clan) return 1;
+	if (ui->active_tab == FS_LIVE_TAB_FRIENDS && ui->friend_input_focus) return 1;
+	if (ui->active_tab == FS_LIVE_TAB_CHAT) return 1;
+	if (ui->active_tab == FS_LIVE_TAB_PACKS && packs) return fs_pack_workshop_text_active(packs);
 	return 0;
 }
 
@@ -2470,10 +2921,15 @@ static void append_chars(char *buf, int *cursor, int cap, const char *text, int 
 	buf[*cursor] = '\0';
 }
 
-void fs_live_ui_handle_text_input(struct fs_live_ui_state *ui, const char *text)
+void fs_live_ui_handle_text_input(struct fs_live_ui_state *ui, struct fs_pack_workshop_state *packs, const char *text)
 {
 	if (!ui || !text) return;
-	if (ui->active_blade == FS_LIVE_BLADE_PROFILE)
+	if (ui->active_tab == FS_LIVE_TAB_PACKS && packs)
+	{
+		fs_pack_workshop_handle_text(packs, text);
+		return;
+	}
+	if (ui->active_tab == FS_LIVE_TAB_PROFILE)
 	{
 		if (ui->editing_tag)
 			append_chars(ui->tag_input, &ui->tag_cursor, (int)sizeof(ui->tag_input), text, 0);
@@ -2483,59 +2939,84 @@ void fs_live_ui_handle_text_input(struct fs_live_ui_state *ui, const char *text)
 			append_chars(ui->auth_pass_input, &ui->auth_pass_cursor, (int)sizeof(ui->auth_pass_input), text, 0);
 		else if (ui->auth_focus == 3)
 			append_chars(ui->auth_prof_input, &ui->auth_prof_cursor, (int)sizeof(ui->auth_prof_input), text, 0);
+		else if (ui->auth_focus == 4)
+			append_chars(ui->auth_code_input, &ui->auth_code_cursor, 7, text, 1);
 	}
-	else if (ui->active_blade == FS_LIVE_BLADE_CUSTOMIZE && ui->editing_clan)
+	else if (ui->active_tab == FS_LIVE_TAB_CUSTOMIZE && ui->editing_clan)
 	{
 		append_chars(ui->clan_input, &ui->clan_cursor, 5, text, 1);
 	}
-	else if (ui->active_blade == FS_LIVE_BLADE_FRIENDS && ui->friend_input_focus)
+	else if (ui->active_tab == FS_LIVE_TAB_FRIENDS && ui->friend_input_focus)
 	{
 		append_chars(ui->friend_input, &ui->friend_cursor, (int)sizeof(ui->friend_input), text, 0);
 	}
-	else if (ui->active_blade == FS_LIVE_BLADE_CHAT)
+	else if (ui->active_tab == FS_LIVE_TAB_CHAT)
 	{
 		append_chars(ui->chat_input, &ui->chat_cursor, (int)sizeof(ui->chat_input), text, 0);
 	}
 }
 
-void fs_live_ui_handle_backspace(struct fs_live_ui_state *ui)
+void fs_live_ui_handle_backspace(struct fs_live_ui_state *ui, struct fs_pack_workshop_state *packs)
 {
 	if (!ui) return;
-	if (ui->active_blade == FS_LIVE_BLADE_PROFILE)
+	if (ui->active_tab == FS_LIVE_TAB_PACKS && packs)
+	{
+		fs_pack_workshop_handle_backspace(packs);
+		return;
+	}
+	if (ui->active_tab == FS_LIVE_TAB_PROFILE)
 	{
 		if (ui->editing_tag && ui->tag_cursor > 0) ui->tag_input[--ui->tag_cursor] = '\0';
 		else if (ui->auth_focus == 1 && ui->auth_user_cursor > 0) ui->auth_user_input[--ui->auth_user_cursor] = '\0';
 		else if (ui->auth_focus == 2 && ui->auth_pass_cursor > 0) ui->auth_pass_input[--ui->auth_pass_cursor] = '\0';
 		else if (ui->auth_focus == 3 && ui->auth_prof_cursor > 0) ui->auth_prof_input[--ui->auth_prof_cursor] = '\0';
+		else if (ui->auth_focus == 4 && ui->auth_code_cursor > 0) ui->auth_code_input[--ui->auth_code_cursor] = '\0';
 	}
-	else if (ui->active_blade == FS_LIVE_BLADE_CUSTOMIZE && ui->editing_clan && ui->clan_cursor > 0)
+	else if (ui->active_tab == FS_LIVE_TAB_CUSTOMIZE && ui->editing_clan && ui->clan_cursor > 0)
 		ui->clan_input[--ui->clan_cursor] = '\0';
-	else if (ui->active_blade == FS_LIVE_BLADE_FRIENDS && ui->friend_input_focus && ui->friend_cursor > 0)
+	else if (ui->active_tab == FS_LIVE_TAB_FRIENDS && ui->friend_input_focus && ui->friend_cursor > 0)
 		ui->friend_input[--ui->friend_cursor] = '\0';
-	else if (ui->active_blade == FS_LIVE_BLADE_CHAT && ui->chat_cursor > 0)
+	else if (ui->active_tab == FS_LIVE_TAB_CHAT && ui->chat_cursor > 0)
 		ui->chat_input[--ui->chat_cursor] = '\0';
 }
 
-void fs_live_ui_handle_tab(struct fs_live_ui_state *ui)
+void fs_live_ui_handle_tab(struct fs_live_ui_state *ui, struct fs_pack_workshop_state *packs)
 {
-	if (!ui || ui->active_blade != FS_LIVE_BLADE_PROFILE || ui->auth_focus == 0) return;
+	if (!ui) return;
+	if (ui->active_tab == FS_LIVE_TAB_PACKS && packs)
+	{
+		fs_pack_workshop_handle_tab(packs);
+		return;
+	}
+	if (ui->active_tab != FS_LIVE_TAB_PROFILE || ui->auth_focus == 0) return;
 	if (ui->auth_register_mode)
 		ui->auth_focus = (ui->auth_focus % 3) + 1;
 	else
 		ui->auth_focus = (ui->auth_focus == 1) ? 2 : 1;
 }
 
-void fs_live_ui_handle_paste(struct fs_live_ui_state *ui, const char *clip)
+void fs_live_ui_handle_paste(struct fs_live_ui_state *ui, struct fs_pack_workshop_state *packs, const char *clip)
 {
 	if (!ui || !clip || !clip[0]) return;
-	fs_live_ui_handle_text_input(ui, clip);
+	fs_live_ui_handle_text_input(ui, packs, clip);
 }
 
-void fs_live_ui_handle_wheel(struct fs_live_ui_state *ui, int wheel_y)
+void fs_live_ui_handle_wheel(struct fs_live_ui_state *ui, struct fs_pack_workshop_state *packs, int wheel_y)
 {
 	int d = (wheel_y > 0) ? -1 : (wheel_y < 0 ? 1 : 0);
 	if (!ui || d == 0) return;
-	if (ui->active_blade == FS_LIVE_BLADE_CUSTOMIZE)
+	if (ui->active_tab == FS_LIVE_TAB_PACKS && packs)
+	{
+		fs_pack_workshop_handle_wheel(packs, wheel_y);
+		return;
+	}
+	if (ui->active_tab == FS_LIVE_TAB_THEMES)
+	{
+		ui->themes_scroll += d;
+		if (ui->themes_scroll < 0) ui->themes_scroll = 0;
+		return;
+	}
+	if (ui->active_tab == FS_LIVE_TAB_CUSTOMIZE)
 	{
 		if (ui->custom_subtab == 0)
 		{
@@ -2556,12 +3037,12 @@ void fs_live_ui_handle_wheel(struct fs_live_ui_state *ui, int wheel_y)
 			if (ui->season_page > 16) ui->season_page = 16;
 		}
 	}
-	else if (ui->active_blade == FS_LIVE_BLADE_FRIENDS)
+	else if (ui->active_tab == FS_LIVE_TAB_FRIENDS)
 	{
 		ui->friends_scroll += d;
 		if (ui->friends_scroll < 0) ui->friends_scroll = 0;
 	}
-	else if (ui->active_blade == FS_LIVE_BLADE_CHAT)
+	else if (ui->active_tab == FS_LIVE_TAB_CHAT)
 	{
 		ui->chat_scroll += d;
 		if (ui->chat_scroll < 0) ui->chat_scroll = 0;
@@ -2571,7 +3052,7 @@ void fs_live_ui_handle_wheel(struct fs_live_ui_state *ui, int wheel_y)
 int fs_live_ui_handle_return(struct fs_live_ui_state *ui, struct fs_faberlive_state *live)
 {
 	if (!ui || !live) return 0;
-	if (ui->active_blade == FS_LIVE_BLADE_PROFILE)
+	if (ui->active_tab == FS_LIVE_TAB_PROFILE)
 	{
 		if (ui->editing_tag)
 		{
@@ -2591,7 +3072,7 @@ int fs_live_ui_handle_return(struct fs_live_ui_state *ui, struct fs_faberlive_st
 			return 1;
 		}
 	}
-	if (ui->active_blade == FS_LIVE_BLADE_CUSTOMIZE && ui->editing_clan)
+	if (ui->active_tab == FS_LIVE_TAB_CUSTOMIZE && ui->editing_clan)
 	{
 		ui->editing_clan = 0;
 		snprintf(live->cosmetics.clan_tag, sizeof(live->cosmetics.clan_tag), "%s", ui->clan_input);
@@ -2599,7 +3080,7 @@ int fs_live_ui_handle_return(struct fs_live_ui_state *ui, struct fs_faberlive_st
 		fs_faberlive_cosmetics_save(live);
 		return 1;
 	}
-	if (ui->active_blade == FS_LIVE_BLADE_FRIENDS && ui->friend_input_focus && ui->friend_input[0])
+	if (ui->active_tab == FS_LIVE_TAB_FRIENDS && ui->friend_input_focus && ui->friend_input[0])
 	{
 		fs_faberlive_friend_add(live, ui->friend_input);
 		ui->friend_input[0] = '\0';
@@ -2607,7 +3088,7 @@ int fs_live_ui_handle_return(struct fs_live_ui_state *ui, struct fs_faberlive_st
 		ui->friend_input_focus = 0;
 		return 1;
 	}
-	if (ui->active_blade == FS_LIVE_BLADE_CHAT && ui->chat_input[0])
+	if (ui->active_tab == FS_LIVE_TAB_CHAT && ui->chat_input[0])
 	{
 		fs_faberlive_send_chat(live, live->selected_room, ui->chat_input);
 		ui->chat_input[0] = '\0';

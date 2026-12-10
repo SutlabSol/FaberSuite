@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Configure, build, and stage a sister FaberSuite subproject (openforge or stubbs)."""
+"""Configure, build, and stage the sister FaberOnline subproject (stubbs)."""
 
 import argparse
 import os
@@ -34,43 +34,9 @@ def sync_third_party_cache(sub_root: Path) -> None:
         shutil.copytree(src_sdl, dst_sdl)
 
 
-def stage_openforge(sub_root: Path) -> None:
-    sub_build = sub_root / "build" / "windows"
-    dst = BUILD_WIN / "Suite" / "OpenForge"
-    dst.mkdir(parents=True, exist_ok=True)
-    exe = sub_build / "OpenForge.exe"
-    if exe.is_file():
-        shutil.move(str(exe), str(dst / "OpenForge.exe"))
-    for fname in ("SDL3.dll", "brokers.txt", "masters.txt", "talking-timer.bin"):
-        s = sub_build / fname
-        if s.is_file():
-            shutil.copy2(s, dst / fname)
-    of_src = sub_build / "OpenForge"
-    if of_src.is_dir():
-        of_dst = dst / "OpenForge"
-        shutil.copytree(of_src, of_dst, dirs_exist_ok=True)
-    # Remove any accidental .map / user saves inside staged template dirs
-    for junk in (dst / "OpenForge").glob("**/*.ofproj"):
-        if junk.is_file():
-            junk.unlink()
-
-
-def stage_stubbs(sub_root: Path) -> None:
-    sub_build = sub_root / "build" / "windows"
-    dst = BUILD_WIN / "Suite" / "Stubbs"
-    dst.mkdir(parents=True, exist_ok=True)
-    exe = sub_build / "Stubbs.exe"
-    if exe.is_file():
-        shutil.move(str(exe), str(dst / "Stubbs.exe"))
-    for fname in ("SDL3.dll", "brokers.txt", "masters.txt"):
-        s = sub_build / fname
-        if s.is_file():
-            shutil.copy2(s, dst / fname)
-
-
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("target", choices=("openforge", "stubbs"))
+    parser.add_argument("target", choices=("stubbs",))
     parser.add_argument("--release", action="store_true", default=True)
     parser.add_argument("--debug", action="store_true")
     parser.add_argument("--lto", default="off")
@@ -92,10 +58,7 @@ def main() -> int:
     print("+", "ninja windows", f"(in {sub_root})", flush=True)
     subprocess.run(["ninja", "windows"], cwd=sub_root, env=env, check=True)
 
-    if args.target == "openforge":
-        stage_openforge(sub_root)
-    else:
-        stage_stubbs(sub_root)
+    stage_stubbs(sub_root)
     return 0
 
 

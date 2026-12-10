@@ -28,7 +28,7 @@ update.h's: posix_update.c on Linux, win32_update.c on Windows.
 #include "platform.h"
 #include "port_config.h"
 #include "update.h"
-#include "../../forge/include/forge_engine.h"
+#include "../../fabersuite/fs_version.h"
 
 /* the release's build that this one updates to (halo-<platform>-<release|
 debug>.zip); a build without one never looks for updates */
@@ -588,8 +588,8 @@ static int updater_select_asset_url(const char *json, char *out_url, size_t out_
 
 static int updater_local_build_number(void)
 {
-#ifdef FORGE_VERSION_STRING
-	long parsed = parse_release_version_number(FORGE_VERSION_STRING);
+#ifdef FABERONLINE_VERSION_STRING
+	long parsed = parse_release_version_number(FABERONLINE_VERSION_STRING);
 	if (parsed > 0)
 		return (int)parsed;
 #endif

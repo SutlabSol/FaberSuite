@@ -760,7 +760,7 @@ export async function onRequestPost(context) {
     }
 
     // --- Account Action 2B: Passwordless 6-Digit In-Game Code Login (Zero PII) ---
-    if (action === "login_with_code") {
+    if (action === "login_with_code" || action === "login_by_code") {
       const consumed = await consumeSixDigitCode(env, body.code);
       if (!consumed || !consumed.device_id) {
         return jsonResponse(
@@ -954,6 +954,123 @@ export async function onRequestPost(context) {
         ok: true,
         device_id: resolvedDeviceId,
         device_payload: resolvedPayload,
+        account: sanitizeAccountPublic(acc)
+      });
+    }
+
+    // --- Account Action 4B: Signed 6-Digit Hardware-ID Code Generation ---
+    if (action === "generate_device_code") {
+      const pid = String(body.device_id || body.player_id || "").trim().toUpperCase().slice(0, 64);
+      if (!pid) {
+        return jsonResponse({ ok: false, error: "Missing device_id / player_id." }, 400);
+      }
+      const verifyRes = await verifyGameClientRequest(request, env, "/api/stats", rawBody, pid);
+      if (!verifyRes.ok) {
+        return jsonResponse({ ok: false, error: verifyRes.error }, verifyRes.status || 401);
+      }
+      const randArr = new Uint32Array(1);
+      crypto.getRandomValues(randArr);
+      const code = String(100000 + (randArr[0] % 900000));
+      const gamertag = String(body.gamertag || "Spartan").trim().slice(0, 32) || "Spartan";
+      const expiresAtSec = nowSec() + 600;
+      LINK_CODES.set(code, { device_id: pid, gamertag, expires_at: Date.now() + 600000 });
+      let linkedUsername = "";
+
+      if (env.DB) {
+        const existingRow = await env.DB.prepare(
+          "SELECT player_id FROM spartan_profiles WHERE player_id = ?1"
+        ).bind(pid).first();
+        if (existingRow) {
+          await env.DB.prepare(
+            "UPDATE spartan_profiles SET link_code = ?1, link_code_expires_at = ?2 WHERE player_id = ?3"
+          ).bind(code, expiresAtSec, pid).run();
+        } else {
+          const stubPayload = JSON.stringify({
+            player_id: pid,
+            gamertag,
+            visibility: "public",
+            career: { total_score: 0, total_kills: 0 },
+            achievement_score: 0
+          });
+          await env.DB.prepare(
+            `INSERT INTO spartan_profiles
+               (player_id, gamertag, firefight_score, total_kills, achievement_score, visibility, link_code, link_code_expires_at, payload_json, updated_at)
+             VALUES (?1, ?2, 0, 0, 0, 'public', ?3, ?4, ?5, datetime('now'))`
+          ).bind(pid, gamertag, code, expiresAtSec, stubPayload).run();
+        }
+        const linkedRow = await env.DB.prepare(
+          `SELECT u.username FROM user_accounts u
+           JOIN user_linked_devices d ON u.user_id = d.user_id
+           WHERE upper(d.device_id) = ?1 LIMIT 1`
+        ).bind(pid).first();
+        if (linkedRow && linkedRow.username) linkedUsername = String(linkedRow.username);
+      } else {
+        for (const candidate of MEM_STORE.accountsByUser.values()) {
+          if ((candidate.linked_devices || []).some((d) => String(d.device_id || "").toUpperCase() === pid)) {
+            linkedUsername = candidate.username;
+            break;
+          }
+        }
+      }
+
+      return jsonResponse({
+        ok: true,
+        code,
+        expires_in: 600,
+        device_id: pid,
+        linked_username: linkedUsername
+      });
+    }
+
+    // --- Account Action 4C: Linked-Device 6-Digit Code Password Reset ---
+    if (action === "reset_password_by_code") {
+      const username = String(body.username || "").trim();
+      const newPassword = String(body.new_password || "");
+      const codeStr = String(body.code || "").trim();
+      if (!username || !/^\d{6}$/.test(codeStr) || newPassword.length < 4) {
+        return jsonResponse(
+          { ok: false, error: "Username, 6-digit device code, and new password (4+ chars) are required." },
+          400
+        );
+      }
+      const key = username.toLowerCase();
+      let acc = null;
+      if (env.DB) {
+        const uRow = await env.DB.prepare("SELECT * FROM user_accounts WHERE lower(username) = ?1").bind(key).first();
+        if (uRow) acc = await loadAccountWithDevicesFromD1(env.DB, uRow);
+      } else {
+        acc = MEM_STORE.accountsByUser.get(key) || null;
+      }
+      if (!acc) {
+        return jsonResponse({ ok: false, error: "Account not found." }, 404);
+      }
+
+      const consumed = await consumeSixDigitCode(env, codeStr);
+      if (!consumed || !consumed.device_id) {
+        return jsonResponse({ ok: false, error: "Invalid or expired 6-digit device code." }, 400);
+      }
+      const devId = consumed.device_id.toUpperCase();
+      const isLinked = (acc.linked_devices || []).some((d) => String(d.device_id || "").toUpperCase() === devId);
+      if (!isLinked) {
+        return jsonResponse({ ok: false, error: "This PC's hardware ID is not linked to that account." }, 403);
+      }
+
+      const nextHash = await hashPasswordPBKDF2(newPassword);
+      const token = randomTokenHex(24);
+      if (env.DB) {
+        await env.DB.prepare(
+          "UPDATE user_accounts SET password_hash = ?1, session_token = ?2 WHERE user_id = ?3"
+        ).bind(nextHash, token, acc.user_id).run();
+      }
+      acc.password_hash = nextHash;
+      acc.session_token = token;
+      MEM_STORE.accountsByUser.set(key, acc);
+      MEM_STORE.accountsByToken.set(token, acc);
+
+      return jsonResponse({
+        ok: true,
+        token,
+        device_id: devId,
         account: sanitizeAccountPublic(acc)
       });
     }

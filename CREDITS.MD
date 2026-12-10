@@ -1,4 +1,4 @@
-# Source Code, Transitive Lineage & Asset Credits (`CREDITS.MD` — FaberSuite v2.33.0)
+# Source Code, Transitive Lineage & Asset Credits (`CREDITS.MD` — FaberSuite v3.3.0)
 
 This document is generated automatically from `port/fabersuite/credits_manifest.json`.
 It tracks both direct dependencies and full transitive upstream ancestry across every first-party engine and optional external client supported by **FaberSuite**.
@@ -7,7 +7,7 @@ It tracks both direct dependencies and full transitive upstream ancestry across 
 
 | Component | Origin & Transitive Chain | Author(s) | License | Upstream Link |
 | --- | --- | --- | --- | --- |
-| FaberSuite Hub Launcher (port/fabersuite/) | FaberSuite Monorepo (v2.33.0) built over SDL3 + WebView2 | Mota-Lev / FaberSuite Contributors | AGPL-3.0-or-later | <https://github.com/SutlabSol/FaberSuite> |
+| FaberSuite Hub Launcher (port/fabersuite/) | FaberOnline / FaberSuite (v3.3.0) built over SDL3 + Clean-Room Assets (ASSET_PROVENANCE.json) | Mota-Lev / FaberSuite Contributors | AGPL-3.0-or-later | <https://github.com/SutlabSol/FaberSuite> |
 | FaberCE (Suite/FaberCE/FaberCE.exe) | FaberSuite <- OpenCE (OpenCommunityEdition/OpenCE) | Mota-Lev / FaberCE Contributors | AGPL-3.0-or-later | <https://github.com/OpenCommunityEdition/OpenCE> |
 | OpenForge Map Studio (Suite/OpenForge/OpenForge.exe) | FaberSuite <- OpenForge <- OpenCE | Mota-Lev / OpenForge Contributors | AGPL-3.0-or-later | <https://github.com/OpenCommunityEdition/OpenCE> |
 | Stubbs the Zombie Mode (Suite/Stubbs/Stubbs.exe) | FaberSuite <- OpenCE Confluence <- Aspyr / Wideload Halo Engine | Mota-Lev (Confluence), Wideload Games / Aspyr | AGPL-3.0-or-later | <https://github.com/OpenCommunityEdition/OpenCE> |
@@ -30,6 +30,7 @@ It tracks both direct dependencies and full transitive upstream ancestry across 
 | OpenCE (Upstream Edition) | Xbox 2342 -> punpckhdq/halo -> bnunu/halo-1 -> OpenCommunityEdition/OpenCE | OpenCE Contributors | AGPL-3.0-or-later | <https://github.com/OpenCommunityEdition/OpenCE> |
 | Halo: Content Evolved | OpenCE -> thelinkin3000 -> Watanoge/halo-content-evolved | Watanoge, thelinkin3000 & OpenCE Contributors | AGPL-3.0-or-later | <https://github.com/Watanoge/halo-content-evolved> |
 | ChupathingyCE | OpenCE -> ChupathingyCE/chupathingyce | ChupathingyCE Contributors | AGPL-3.0-or-later | <https://github.com/ChupathingyCE/chupathingyce> |
+| Mantle CS (Portable 3D World, BSP & Tag Studio) | Sutlab Solutions -> Mantle CS Portable (Stable / Beta) | Sutlab Solutions / Mantle CS Contributors | Freeware (Zero DRM, Portable Distribution) | <https://mantlecs.com/#downloads> |
 
 ## 4. Community & Art
 
@@ -42,6 +43,8 @@ It tracks both direct dependencies and full transitive upstream ancestry across 
 | Main Menu Halo Vector Logo (port/assets/menus/svg) | AUTHORS.md -> OpenCE -> FaberSuite | NinjaMilez | OpenCE Project | <https://github.com/OpenCommunityEdition/OpenCE/blob/main/AUTHORS.md> |
 | Switch Shared Shader Keys & Gamepad Pack | AUTHORS.md & Third-Party Art -> OpenCE -> FaberSuite | puginatux (keys.dkk), Al. Lopez (Gamepad Asset Pack) | OpenCE Project / MIT | <https://github.com/OpenCommunityEdition/OpenCE/blob/main/AUTHORS.md> |
 | Surge AI Profanity Wordlist & English Words | Surge AI / dwyl -> OpenCE -> FaberSuite | Surge AI, dwyl & Contributors | MIT / Unlicense | <https://huggingface.co/datasets/mmathys/profanity> |
+| FaberSuite Hub Screenshots (FaberCE & Content Evolved) | Community Contributor -> FaberSuite (port/fabersuite/art/) | LittleHelper | Supplied for FaberSuite | <https://github.com/SutlabSol/FaberSuite> |
+| Authentic Edition Art & Custom Game Presets | Halopedia / HaloSPV3 / Steam App 7800 / ChupathingyCE / Wikimedia / NASA | Halopedia, HaloSPV3, Wideload Games, ChupathingyCE, Wikimedia Commons & NASA/STScI | CC-BY-SA / Public Domain / Official Press Media | <https://commons.wikimedia.org/> |
 
 ## 5. 3Rd-Party Libs
 

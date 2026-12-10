@@ -135,7 +135,7 @@ const MODE_META = {
     desc: "Non-repeating 4-period deck cycling through 96 Campaign, Firefight, and Multiplayer challenges — synced live with your Service Record."
   },
   social: {
-    eyebrow: "FABERCE SOCIAL NETWORK // SYNCED WITH IN-GAME [F10] & [T]",
+    eyebrow: "FABERCE SOCIAL NETWORK // SYNCED WITH IN-GAME [Alt+F1] & [T]",
     title: "SPARTAN FRIENDS & GLOBAL COMMS",
     desc: "Add friends by Friend Code, track live Halo CE/Firefight presence, chat in Global/DM channels across in-game and web, and inspect full dossiers."
   },
@@ -143,6 +143,11 @@ const MODE_META = {
     eyebrow: "FABERCE SEASONAL OPERATIONS // HALOSTATS.CC ADMIN LIVE CONTROL",
     title: "LIMITED-TIME SEASONAL EVENTS",
     desc: "Unlock seasonal nameplates during UTC event windows or admin-activated live overrides. Offline play validates deterministic UTC dates cleanly."
+  },
+  packs: {
+    eyebrow: "SHAREDFORGE ASSET PACKS // GITHUB RELEASES UP TO 2 GB",
+    title: "COMMUNITY .OFPACK WORKSHOP & REVIEW QUEUE",
+    desc: "Browse SHA-256 verified SharedForge .ofpack asset libraries, subscribe cleanly inside FaberSuite, or submit your GitHub Release pack for review."
   }
 };
 
@@ -515,7 +520,7 @@ function getNameplateTheme(rawNpId) {
     };
   }
   const animated = npId >= 10 && npId <= 15;
-  const img = (npId < 16 || npId >= 56) ? `nameplates/np_${String(npId).padStart(2, "0")}.png` : "";
+  const img = `nameplates/np_${String(npId).padStart(2, "0")}.png`;
   if (npId < MCC_NAMEPLATE_THEMES.length) {
     const t = MCC_NAMEPLATE_THEMES[npId];
     return { id: npId, name: t.name, bg: t.bg, border: t.border, accent: t.border, animated, img };
@@ -550,7 +555,7 @@ function getNameplateTheme(rawNpId) {
     border: tier[2],
     accent: tier[2],
     animated: false,
-    img: ""
+    img
   };
 }
 
@@ -1177,6 +1182,13 @@ let state = {
     unread_counts: {}
   },
   liveEvents: [],
+  assetPacksData: {
+    packs: [],
+    subscribed_ids: [],
+    my_submissions: [],
+    pending_packs: [],
+    is_admin: false
+  },
   currentAccount: null,
   sessionToken: "",
   activePlayer: null,
@@ -1815,6 +1827,7 @@ function setActiveView(viewName) {
     record: "viewRecord",
     challenges: "viewChallenges",
     events: "viewEvents",
+    packs: "viewPacks",
     comms: "viewComms",
     philosophy: "viewPhilosophy"
   };
@@ -1827,6 +1840,7 @@ function setActiveView(viewName) {
 
   if (viewName === "challenges") renderChallengesView();
   if (viewName === "events") renderEventsView();
+  if (viewName === "packs") renderPacksView();
   if (viewName === "comms") renderCommsView();
 }
 
@@ -2544,10 +2558,11 @@ function renderEventsView() {
 function formatGameBadge(activeGame) {
   const g = String(activeGame || "").trim().toLowerCase();
   if (!g) return "";
-  const isExt = g === "opence" || g === "content_evolved" || g === "chupathingy";
+  const isExt = g === "opence" || g === "content_evolved" || g === "chupathingy" || g === "mantlecs" || g === "custom";
   const label = {
     fabersuite: "HUB", xbox: "XBOX", faberce: "FABERCE", openforge: "OPENFORGE",
-    spv3: "SPV3", stubbs: "STUBBS", opence: "OPENCE", content_evolved: "CEVOLVED", chupathingy: "CHUPA"
+    spv3: "SPV3", stubbs: "STUBBS", opence: "OPENCE", content_evolved: "CEVOLVED", chupathingy: "CHUPA",
+    mantlecs: "MANTLE CS", custom: "CUSTOM"
   }[g] || g.toUpperCase();
   return `<span class="game-presence-badge ${isExt ? "ext" : ""}">[${label}]</span>`;
 }
@@ -2787,6 +2802,150 @@ async function fetchLiveEvents() {
     }
   } catch (_) {}
 }
+
+function formatPackBytes(bytes) {
+  const b = Number(bytes || 0);
+  if (b >= 1073741824) return `${(b / 1073741824).toFixed(2)} GB`;
+  if (b >= 1048576) return `${(b / 1048576).toFixed(1)} MB`;
+  if (b >= 1024) return `${Math.round(b / 1024)} KB`;
+  return `${b} B`;
+}
+
+async function fetchAssetPacks() {
+  try {
+    const res = await fetch(`/api/packs?t=${Date.now()}`, {
+      headers: authHeaders({}),
+      cache: "no-store"
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && data.ok) {
+      state.assetPacksData = {
+        packs: Array.isArray(data.packs) ? data.packs : [],
+        subscribed_ids: Array.isArray(data.subscribed_ids) ? data.subscribed_ids : [],
+        my_submissions: Array.isArray(data.my_submissions) ? data.my_submissions : [],
+        pending_packs: Array.isArray(data.pending_packs) ? data.pending_packs : [],
+        is_admin: Boolean(data.is_admin || (state.currentAccount && state.currentAccount.is_admin))
+      };
+      renderPacksView();
+    }
+  } catch (_) {}
+}
+
+async function togglePackSubscription(packId, subscribe) {
+  if (!state.sessionToken) {
+    showToast("Sign in with your FaberLive account first.", true);
+    return;
+  }
+  try {
+    const res = await fetch("/api/packs", {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ action: subscribe ? "subscribe" : "unsubscribe", pack_id: packId })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || "Subscription update failed");
+    await fetchAssetPacks();
+    showToast(subscribe ? `Subscribed to ${packId}` : `Unsubscribed from ${packId}`);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function reviewPendingPack(packId, decision) {
+  const notes = decision === "rejected"
+    ? (window.prompt(`Rejection reason for ${packId}:`, "Invalid release link or digest") || "")
+    : "Approved via HaloStats Admin Queue";
+  try {
+    const res = await fetch("/api/packs", {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ action: "review", pack_id: packId, decision, review_notes: notes })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || "Review failed");
+    await fetchAssetPacks();
+    showToast(`Pack ${packId} ${decision}.`);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+function renderPacksView() {
+  const pd = state.assetPacksData || {};
+  const packs = pd.packs || [];
+  const subSet = new Set(pd.subscribed_ids || []);
+  const grid = document.getElementById("packsApprovedGrid");
+  const badge = document.getElementById("packsNavBadge");
+  if (badge) badge.textContent = packs.length > 0 ? `${packs.length}` : "OFPK";
+
+  if (grid) {
+    grid.innerHTML = packs.length
+      ? packs.map((p) => {
+          const isSub = subSet.has(p.pack_id);
+          return `
+            <div class="sub-card ${isSub ? "emerald-border" : ""}" style="display:flex;flex-direction:column;gap:8px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <span style="font-family:var(--font-display);font-weight:700;font-size:1.05rem;color:#fff;">${escapeHtml(p.title)}</span>
+                <span class="nav-badge ${isSub ? "" : "gold"}">${escapeHtml(String(p.category || "props").toUpperCase())}</span>
+              </div>
+              <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--cyan-bright);">
+                ${escapeHtml(p.pack_id)} &bull; v${escapeHtml(p.version)} &bull; by ${escapeHtml(p.author_name)}
+              </div>
+              <p style="font-size:0.82rem;color:var(--text-dim);margin:0;">${escapeHtml(p.description || "SharedForge .ofpack asset library")}</p>
+              <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text-muted);margin-top:auto;">
+                Size: ${formatPackBytes(p.size_bytes)} &bull; Tags: ${Number(p.tag_count || 0)} &bull; Subs: ${Number(p.subscriber_count || 0)}
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+                <button class="btn-ghost" type="button" onclick="window.__togglePackSub('${escapeHtml(p.pack_id)}', ${isSub ? "false" : "true"})"
+                  style="border-color:${isSub ? "#f59e0b" : "var(--emerald)"};color:${isSub ? "#f59e0b" : "var(--emerald)"};">
+                  ${isSub ? "Unsubscribe" : "Subscribe"}
+                </button>
+                <a class="btn-ghost" href="${escapeHtml(p.download_url)}" target="_blank" rel="noopener">Download .ofpack</a>
+              </div>
+            </div>
+          `;
+        }).join("")
+      : `<div class="sub-card" style="grid-column:1 / -1;">No approved community .ofpack packs yet. Sign in below to submit the first GitHub Release asset pack!</div>`;
+  }
+
+  const adminPanel = document.getElementById("packsAdminPanel");
+  const pendingList = document.getElementById("packsPendingList");
+  const isAdmin = Boolean(pd.is_admin || (state.currentAccount && state.currentAccount.is_admin));
+  adminPanel?.classList.toggle("hidden", !isAdmin);
+  if (isAdmin && pendingList) {
+    const pend = pd.pending_packs || [];
+    pendingList.innerHTML = pend.length
+      ? pend.map((p) => `
+          <div class="sub-card gold-border" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <div>
+              <div style="font-family:var(--font-display);font-weight:700;color:#fff;">${escapeHtml(p.title)} <span style="font-family:var(--font-mono);font-size:0.75rem;color:var(--gold);">[${escapeHtml(p.pack_id)} v${escapeHtml(p.version)}]</span></div>
+              <div style="font-size:0.78rem;color:var(--text-dim);">By ${escapeHtml(p.author_name)} &bull; ${formatPackBytes(p.size_bytes)} &bull; SHA-256: <code>${escapeHtml(p.sha256.slice(0, 16))}...</code></div>
+              <div style="font-size:0.76rem;color:var(--cyan-bright);">${escapeHtml(p.download_url)}</div>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button class="btn-ghost" type="button" onclick="window.__reviewPack('${escapeHtml(p.pack_id)}','approved')" style="border-color:var(--emerald);color:var(--emerald);">Approve</button>
+              <button class="btn-ghost" type="button" onclick="window.__reviewPack('${escapeHtml(p.pack_id)}','rejected')" style="border-color:#fb7185;color:#fb7185;">Reject</button>
+            </div>
+          </div>
+        `).join("")
+      : `<div class="sub-card">No pending asset pack submissions in queue.</div>`;
+  }
+
+  const ownBox = document.getElementById("packsOwnSubmissions");
+  if (ownBox) {
+    const own = pd.my_submissions || [];
+    ownBox.innerHTML = own.map((p) => `
+      <div class="sub-card" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <div><strong>${escapeHtml(p.title)}</strong> (<code>${escapeHtml(p.pack_id)}</code>) &mdash; Status: <span style="color:var(--gold);">${escapeHtml(p.status.toUpperCase())}</span></div>
+        <span style="font-size:0.78rem;color:var(--text-dim);">${escapeHtml(p.review_notes || "Awaiting moderator review")}</span>
+      </div>
+    `).join("");
+  }
+}
+
+window.__togglePackSub = togglePackSubscription;
+window.__reviewPack = reviewPendingPack;
 
 function updateHeaderAuthUi() {
   const connectBtn = document.getElementById("connectBtn");
@@ -3198,6 +3357,41 @@ function bindEvents() {
       showToast(err.message, true);
     }
   });
+
+  // Asset Pack Submission Form
+  document.getElementById("submitPackForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById("packSubmitMsg");
+    if (!state.sessionToken) {
+      if (msg) { msg.textContent = "Sign in first to submit an asset pack."; msg.style.color = "#fb7185"; }
+      return;
+    }
+    try {
+      const res = await fetch("/api/packs", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          action: "submit",
+          pack_id: document.getElementById("packSubmitId")?.value.trim(),
+          title: document.getElementById("packSubmitTitle")?.value.trim(),
+          version: document.getElementById("packSubmitVersion")?.value.trim(),
+          category: document.getElementById("packSubmitCategory")?.value,
+          download_url: document.getElementById("packSubmitUrl")?.value.trim(),
+          sha256: document.getElementById("packSubmitSha256")?.value.trim(),
+          size_bytes: Number(document.getElementById("packSubmitSizeBytes")?.value || 0),
+          tag_count: Number(document.getElementById("packSubmitTags")?.value || 0),
+          description: document.getElementById("packSubmitDesc")?.value.trim()
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || "Submission failed");
+      if (msg) { msg.textContent = data.message || "Submitted for review!"; msg.style.color = "#34d399"; }
+      e.target.reset();
+      await fetchAssetPacks();
+    } catch (err) {
+      if (msg) { msg.textContent = err.message; msg.style.color = "#fb7185"; }
+    }
+  });
 }
 
 async function initHaloStats() {
@@ -3207,7 +3401,7 @@ async function initHaloStats() {
   updateHeaderAuthUi();
   renderDirectory();
   updateChallengeCountdowns();
-  await Promise.all([fetchLiveStats(), fetchLiveEvents(), pollSocialHub()]);
+  await Promise.all([fetchLiveStats(), fetchLiveEvents(), fetchAssetPacks(), pollSocialHub()]);
   setInterval(updateChallengeCountdowns, 1000);
   setInterval(pollSocialHub, 10000);
   setInterval(fetchLiveStats, 25000);

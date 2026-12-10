@@ -1,0 +1,73 @@
+# FaberOnline Cross-Repo Protocol Contract (`v3.0.0`)
+
+This document is the canonical interoperability contract shared by:
+- **`FaberOnline`** (`SutlabSol/FaberOnline` — Hub, `[Alt+F1]` Overlay, `FaberOnlineLite.dll`, `FaberCore.exe`, `Stubbs.exe`, and `halostats.cc`)
+- **`FaberCE`** (`SutlabSol/OpenCE-Faber` — standalone Multiplayer Forge, Firefight 2.0, Theater & 128P Co-Op)
+- **`OpenForge`** (`SutlabSol/OpenForge` — standalone Campaign/Map Studio, Logic Wiring & `.ofpack` Builder)
+
+Any external repo fixing game-specific bugs leaves `FaberOnlineLite.dll` and `halostats.cc` untouched. Only changes to this file bump the cross-repo ABI.
+
+---
+
+## 1. Environment Variables Passed by `FaberOnline.exe`
+
+| Variable | Value Passed | Required Client Behavior |
+| :--- | :--- | :--- |
+| `HALO_FABERLIVE_OVERLAY` | `"1"` | Set for `FaberOnline`-bridged apps (`FaberCE`, `OpenForge`, `FaberCore`, `Stubbs`). Child **must** keep `FaberOnlineLite.dll` dormant, hide duplicate corner nameplates, and forward Guide hotkeys to host overlay events. |
+| `HALO_FABERLIVE_OVERLAY_PID` | `<uint32 pid>` | Host PID for signaling `Local\FaberOnline_OverlayGuide_<pid>` or `Local\FaberOnline_OverlayToggle_<pid>` (hosts also create legacy `Local\FaberSuite_*` events). |
+| `HALO_UPDATE_AUTO` | `"false"` | Honored natively by `OpenCE`, `Content Evolved`, `Chupathingy CE`, `FaberCE`, and `OpenForge` (`port_config.c`) to disable in-game self-update prompts when managed by `FaberOnline`'s **Downloads** tab. |
+| `HALO_DISABLE_SELF_UPDATE` | `"1"` | Explicit opt-out guard checked in `FaberCE` / `OpenForge` `updater.c`. |
+| `HALO_EXTERNAL_LAUNCHPAD` | `"1"` | Instructs `FaberCE` / `FaberCore` to skip internal multi-title launchpad screens and exit cleanly (`exit(0)`) back to `FaberOnline`. |
+| `HALO_DATA_ROOT` | `<abs path>` | Shared maps root (`GAME MAPS\`). Standalone children must NEVER rearrange or migrate external `HALO_DATA_ROOT`. |
+| `HALO_SAVE_ROOT` | `<abs path>` | App-specific save/profile root. |
+| `HALO_LOG_ROOT` / `HALO_CACHE_ROOT` | `<abs path>` | App-specific logs and caches. |
+| `HALO_FORGE_SHARED_ROOT` | `<abs path>` | Shared vault (`Suite\SharedForge\`) for `.ofpack` packs, `xbox_cache\`, `stock_index_v1.bin`, and `custom_tags\`. When unset or absent standalone, `FaberCE` uses `Faber_data\` and `OpenForge` uses `OpenForge\`. |
+| `HALO_FABER_IDENTITY_FILE` | `<abs path>` | Shared `device_identity.txt` (`<PLAYER_ID>:<STATS_KEY>`). |
+| `HALO_FABER_GAMERTAG` / `_PROFILE_NAME` / `_PROFILE_FILE` | strings / path | Synchronized profile name & pointer. |
+| `HALO_FABER_COSMETICS_FILE` / `_DIR` | paths | Synchronized equipped cosmetics & `%LOCALAPPDATA%\FaberOnline\cosmetics_cache\`. |
+| `HALO_NAMEPLATE_ENABLED` | `"false"` | Disables child corner nameplate while keeping scoreboard nameplates enabled. |
+
+---
+
+## 2. Shared Per-User Local Storage (`%LOCALAPPDATA%\FaberOnline\`)
+
+| Path | Owner | Purpose |
+| :--- | :--- | :--- |
+| `%LOCALAPPDATA%\FaberOnline\device_identity.txt` | Shared | Local Ed25519/HMAC hardware identity (`PLAYER_ID:STATS_KEY`). |
+| `%LOCALAPPDATA%\FaberOnline\account_session.txt` | Shared | Signed-in Username + Password Bearer token (`token`, `user_id`, `username`, `profile_name`, `primary_device_id`). Allows 1x login across `FaberOnline` and all standalone branch-offs. |
+| `%LOCALAPPDATA%\FaberOnline\cosmetics_cache\` | `FaberOnline` & `FaberOnlineLite.dll` | On-demand cosmetic PNG cache (`emblems_fg_atlas.png`, `emblems_bg_atlas.png`, plus only equipped/observed `np_<id>.png` files — 0 bytes downloaded when offline). |
+| `%LOCALAPPDATA%\FaberOnline\runtime\FaberOnlineLite.dll` | `FaberOnline` | Self-updatable Lite runtime checked by `port/faberlite_sdk/faber_lite_loader.c` before falling back to `<exe_dir>\FaberOnlineLite.dll`. |
+
+*(Portable installations may mirror/override `device_identity.txt` & `account_session.txt` inside `<HubRoot>\Suite\FaberLive_data\`.)*
+
+---
+
+## 3. Frozen `FaberOnlineLite.dll` ABI v1 (`port/faberlite_sdk/faber_lite_loader.h`)
+
+- `FABER_LITE_ABI_VERSION = 1U`
+- Exported entry point: `const struct fl_api_v1 * __cdecl faber_lite_query_api(unsigned int abi_version)`
+- When `HALO_FABERLIVE_OVERLAY=1`: `faber_lite_loader.c` keeps `FaberOnlineLite.dll` unloaded/dormant and forwards UI requests to the `FaberOnline.exe` host event.
+- Offline safety: if not signed in or `FaberOnlineLite.dll` is missing, games launch and run locally with zero popups or network stalls.
+
+---
+
+## 4. Authoritative `halostats.cc` Contract (`web/faberlive/`)
+
+- **`FaberOnline/web/faberlive/`** is the sole Cloudflare Pages deployment source for `https://halostats.cc`.
+- Clients send `X-Faber-Client: <app>-lite/<ver>` or `FaberOnline/<ver>`.
+- Key Account & Recovery Actions (`POST /api/stats`):
+  - `register` (`{ username, profile_name, password }`)
+  - `login` (`{ username, password }`)
+  - `generate_device_code` *(signed via `verifyGameClientRequest`)* → issues single-use 10-minute 6-digit code bound to `device_id`.
+  - `reset_password_by_code` (`{ username, code, new_password }`) → requires `device_id` to already exist in `user_linked_devices` for `username`.
+  - `login_with_code` / `login_by_code` (`{ code, device_label }`)
+  - `link_device` *(Bearer token + 6-digit code)*
+- Manifest Endpoint (`GET /api/lite-manifest`): publishes current `FaberOnlineLite.dll` version/URL, cosmetic atlas versions/URLs, nameplate URL template, and official SPV3.3 ModDB URL.
+
+---
+
+## 5. Standalone Directory Auto-Migrator Schema
+
+1. Standalone installs store schema integer in `Faber_data/layout_version.txt` (`FaberCE`) or `OpenForge/layout_version.txt` (`OpenForge`); Hub stores `Suite/FaberLive_data/layout_version.txt`.
+2. Missing cookie = schema `1` (legacy). Upgrades run before map/tag/profile scans.
+3. Non-destructive invariants: file-by-file merge with atomic `MoveFileExA` (cross-volume copy+verify+delete fallback), never delete `maps/`, `custom_maps/`, `mcc_maps/`, `saves/`, `config.toml`, `forge_maps/`, or `projects/`, rename differing collisions to `<name>.pre_v<ver>.bak`, log every move in `migration_v<N>.log`, and skip `HALO_DATA_ROOT` when managed by `FaberOnline`.

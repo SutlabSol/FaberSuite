@@ -1724,10 +1724,9 @@ void faber_social_update(void)
 	f8_down  = input_key_is_down(_key_f8);
 	esc_down = input_key_is_down(_key_escape);
 
-	if (f10_down && !s_prev_f10)
-	{
-		faber_social_toggle_drawer();
-	}
+	/* port: F10 is reserved exclusively for screenshots; FaberLive Overlay uses [Alt+F1]. */
+	(void)f10_down;
+	(void)s_prev_f10;
 	/* [T] opens chat in menus; [U] toggles Multi-Channel Global/Clan/Friends/In-Game/Team chat ANYWHERE */
 	if ((u_down && !s_prev_u) || (t_down && !s_prev_t && faber_social_is_main_menu()))
 	{

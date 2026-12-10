@@ -1,0 +1,191 @@
+# FaberLive Overlay Theme (UNSC AUTUMN)
+schema_version = 1
+
+[meta]
+name = "UNSC AUTUMN"
+short_name = "UNSC"
+author = "FaberSuite"
+version = "1.0.0"
+description = "Pillar of Autumn armored olive with tactical emerald & gold"
+
+[layout]
+corner_radius = 12.0
+panel_padding = 16.0
+tab_height = 30.0
+overlay_alpha = 238
+scanline_alpha = 14
+use_9slice_bitmaps = true
+
+[fonts]
+regular = ""
+bold = ""
+title = ""
+
+[palette]
+bg = "#080E0A"
+chrome = "#0B140E"
+panel = "#0F1B13"
+surface = "#14241A"
+border = "#3E684C"
+primary = "#4ADE80"
+secondary = "#FBBF24"
+text = "#F0FCF4"
+muted = "#9AC2A8"
+accent_ok = "#22C55E"
+accent_warn = "#F5A623"
+accent_err = "#EF4444"
+
+[bitmaps.panel_bg]
+file = "bitmaps/panel_bg.png"
+left = 24.0
+right = 24.0
+top = 24.0
+bottom = 24.0
+
+[bitmaps.panel_header]
+file = "bitmaps/panel_header.png"
+left = 24.0
+right = 24.0
+top = 36.0
+bottom = 24.0
+
+[bitmaps.tab_idle]
+file = "bitmaps/tab_idle.png"
+left = 18.0
+right = 18.0
+top = 12.0
+bottom = 12.0
+
+[bitmaps.tab_active]
+file = "bitmaps/tab_active.png"
+left = 18.0
+right = 18.0
+top = 12.0
+bottom = 12.0
+
+[bitmaps.button_idle]
+file = "bitmaps/button_idle.png"
+left = 20.0
+right = 20.0
+top = 12.0
+bottom = 12.0
+
+[bitmaps.button_hover]
+file = "bitmaps/button_hover.png"
+left = 20.0
+right = 20.0
+top = 12.0
+bottom = 12.0
+
+[bitmaps.button_active]
+file = "bitmaps/button_active.png"
+left = 20.0
+right = 20.0
+top = 12.0
+bottom = 12.0
+
+[bitmaps.card_bg]
+file = "bitmaps/card_bg.png"
+left = 24.0
+right = 24.0
+top = 24.0
+bottom = 24.0
+
+[bitmaps.input_bg]
+file = "bitmaps/input_bg.png"
+left = 18.0
+right = 18.0
+top = 12.0
+bottom = 12.0
+
+[bitmaps.divider]
+file = "bitmaps/divider.png"
+left = 12.0
+right = 12.0
+top = 2.0
+bottom = 2.0
+
+[blocks.header_title]
+font = "title"
+font_size = 22
+color = "#F0FCF4"
+
+[blocks.header_status]
+font = "regular"
+font_size = 11
+color = "#9AC2A8"
+
+[blocks.tab_bar]
+font = "bold"
+font_size = 11
+color = "#F0FCF4"
+bg_color = "#0F1B13"
+border_color = "#3E684C"
+radius = 8.0
+
+[blocks.profile_card]
+font = "bold"
+font_size = 14
+color = "#F0FCF4"
+bg_color = "#0F1B13"
+border_color = "#4ADE80"
+radius = 12.0
+
+[blocks.friends_list]
+font = "regular"
+font_size = 12
+color = "#F0FCF4"
+bg_color = "#0F1B13"
+border_color = "#3E684C"
+radius = 12.0
+
+[blocks.chat_log]
+font = "regular"
+font_size = 12
+color = "#F0FCF4"
+bg_color = "#0F1B13"
+border_color = "#3E684C"
+radius = 12.0
+
+[blocks.packs_list]
+font = "regular"
+font_size = 12
+color = "#F0FCF4"
+bg_color = "#0F1B13"
+border_color = "#3E684C"
+radius = 12.0
+
+[blocks.customize_panel]
+font = "bold"
+font_size = 12
+color = "#F0FCF4"
+bg_color = "#0F1B13"
+border_color = "#3E684C"
+radius = 12.0
+
+[blocks.theme_picker]
+font = "bold"
+font_size = 12
+color = "#F0FCF4"
+bg_color = "#0F1B13"
+border_color = "#4ADE80"
+radius = 12.0
+
+[blocks.footer_bar]
+font = "regular"
+font_size = 11
+color = "#9AC2A8"
+bg_color = "#0B140E"
+border_color = "#4ADE80"
+
+[strings]
+title = "FABERLIVE OVERLAY"
+tab_profile = "PROFILE"
+tab_customize = "CUSTOMIZE"
+tab_friends = "FRIENDS"
+tab_packs = "ASSET PACKS"
+tab_stats = "STATS"
+tab_chat = "CHAT"
+tab_themes = "THEMES"
+close_btn = "CLOSE"
+guide_btn = "WEB GUIDE [F1]"

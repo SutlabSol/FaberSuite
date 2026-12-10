@@ -28,15 +28,15 @@ export const MEM_STORE = {
 };
 
 export const FIRST_PARTY_GAME_IDS = ["faberce", "openforge", "spv3", "stubbs"];
-export const EXTERNAL_GAME_IDS = ["opence", "content_evolved", "chupathingy"];
+export const EXTERNAL_GAME_IDS = ["opence", "content_evolved", "chupathingy", "mantlecs", "custom"];
 export const NON_SCORING_GAME_IDS = [...EXTERNAL_GAME_IDS, "xbox", "original_xbox"];
 export const VALID_PRESENCE_GAMES = [
   "fabersuite", "xbox", "faberce", "openforge", "spv3", "stubbs",
-  "opence", "content_evolved", "chupathingy"
+  "opence", "content_evolved", "chupathingy", "mantlecs", "custom"
 ];
 export const VALID_CHAT_ROOMS = [
   "global", "faberce", "openforge", "spv3", "stubbs", "xbox",
-  "opence", "content_evolved", "chupathingy"
+  "opence", "content_evolved", "chupathingy", "mantlecs", "custom"
 ];
 
 export function normalizeGameId(raw) {
@@ -48,6 +48,8 @@ export function normalizeGameId(raw) {
   if (s === "opence") return "opence";
   if (s === "content_evolved" || s === "contentevolved") return "content_evolved";
   if (s === "chupathingy" || s === "chupathingyce") return "chupathingy";
+  if (s === "mantlecs" || s === "mantle_cs") return "mantlecs";
+  if (s === "custom" || s === "custom_exe") return "custom";
   if (s === "xbox" || s === "original_xbox" || s === "originalxbox") return "xbox";
   return s || "faberce";
 }

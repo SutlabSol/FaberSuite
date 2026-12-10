@@ -22,14 +22,12 @@ import zipfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from .linux_build import (EXPAT_SOURCES as LINUX_EXPAT_SOURCES, GAME_BASE_FLAGS, LINUX_PROFILE, MBEDTLS_DIR,
+from .linux_build import (EXPAT_SOURCES as LINUX_EXPAT_SOURCES, GAME_BASE_FLAGS, MBEDTLS_DIR,
                           MINIUPNPC_DIR, MONOCYPHER_DIR, MONOCYPHER_SOURCES, OPTIMISATION, PLATFORM_WARNING_FLAGS,
-                          THIRD_PARTY_INCLUDES, TOML_DIR, WINDOWS_PROFILE, XDK_INCLUDE, ZLIB_DEFINES, ZLIB_DIR,
-                          ZLIB_SOURCES, _default_faber_build_number, build_repository,
-                          common_third_party_objects, compile_launcher, configuration_defines,
-                          game_defines_and_includes, game_sources, lto_mode, march_flag, mbedtls_sources,
-                          miniupnpc_sources, pgo_mode, pgo_profile, profile_use_flags, quote_path, updater_defines,
-                          xdk_headers)
+                          THIRD_PARTY_INCLUDES, TOML_DIR, XDK_INCLUDE, ZLIB_DEFINES, ZLIB_DIR,
+                          ZLIB_SOURCES, _default_faber_build_number, common_third_party_objects, compile_launcher,
+                          configuration_defines, game_defines_and_includes, game_sources, march_flag, mbedtls_sources,
+                          miniupnpc_sources, quote_path, updater_defines, xdk_headers)
 from .embed_assets import hud_assets_build, hud_configure_inputs, server_ui_build
 from .ninja_syntax import Writer
 from .server_ui_embed import inputs as server_ui_configure_inputs
@@ -38,122 +36,12 @@ from .windows_cross_build import cross_toolchain_prefix
 
 LINUX_DIR = Path("port/linux")
 PORT_DIR = Path("port/windows")
-FORGE_DIR = Path("port/forge")
 SHARED_FORGE_DIR = Path("port/shared_forge")
 ZSTD_DIR = Path("port/third_party/zstd")
 PORT_CONFIG = PORT_DIR / "port.json"
 FABERSUITE_DIR = Path("port/fabersuite")
 BUILD = Path("build/windows")
 WORK = Path("build/windows_work")
-
-FORGE_OBJCOPY_REDEFINES: Dict[str, List[str]] = {
-    "port/linux/game/menu_functions.c": [
-        "--redefine-sym", "_pc_menu_event_function_invoke=_orig_pc_menu_event_function_invoke",
-        "--redefine-sym", "_pc_menu_game_data_function_invoke=_orig_pc_menu_game_data_function_invoke",
-        "--redefine-sym", "_custom_edition_maps_count=_forge_menu_custom_edition_maps_count",
-        "--redefine-sym", "_custom_edition_maps_display_index_of=_forge_menu_custom_edition_maps_display_index_of",
-        "--redefine-sym", "_custom_edition_maps_look_again=_forge_menu_custom_edition_maps_look_again",
-        "--redefine-sym", "_ui_widget_port_multiplayer_maps=_forge_menu_multiplayer_maps",
-        "--redefine-sym", "_ui_widget_port_multiplayer_map_choose=_forge_menu_multiplayer_map_choose",
-        "--redefine-sym", "_player_profile_get=_forge_player_profile_get",
-    ],
-    "port/linux/game/network_chat.c": [
-        "--redefine-sym", "_network_chat_update=_orig_network_chat_update",
-        "--redefine-sym", "_network_chat_draw=_orig_network_chat_draw",
-        "--redefine-sym", "_network_chat_typing=_orig_network_chat_typing",
-        "--redefine-sym", "_network_chat_handle_up=_orig_network_chat_handle_up",
-        "--redefine-sym", "_network_chat_handle_down=_orig_network_chat_handle_down",
-    ],
-    "port/linux/game/network_objects.c": [
-        "--redefine-sym", "_network_objects_handle_changes=_orig_network_objects_handle_changes",
-    ],
-    "source/camera/director.c": [
-        "--redefine-sym", "_director_update=_orig_director_update",
-        "--redefine-sym", "_director_get_perspective=_orig_director_get_perspective",
-    ],
-    "port/linux/game/render_interpolation.c": [
-        "--redefine-sym", "_render_interpolation_camera=_orig_render_interpolation_camera",
-    ],
-    "source/main/main.c": [
-        "--redefine-sym", "_main_framerate_render=_orig_main_framerate_render",
-    ],
-    "source/interface/first_person_weapons.c": [
-        "--redefine-sym", "_first_person_weapon_draw=_orig_first_person_weapon_draw",
-    ],
-    "source/interface/hud_draw.c": [
-        "--redefine-sym", "_hud_draw_bitmap_direct=_orig_hud_draw_bitmap_direct",
-        "--redefine-sym", "_hud_draw_numbers=_orig_hud_draw_numbers",
-        "--redefine-sym", "_real_argb_color_to_pixel32=_orig_real_argb_color_to_pixel32",
-    ],
-    "source/interface/hud_weapon.c": [
-        "--redefine-sym", "_hud_render_weapon_interface=_orig_hud_render_weapon_interface",
-    ],
-    "source/hs/hs.c": [
-        "--redefine-sym", "_hs_compile_and_evaluate=_orig_hs_compile_and_evaluate",
-    ],
-    "source/hs/hs_runtime.c": [
-        "--redefine-sym", "_hs_runtime_update=_orig_hs_runtime_update",
-    ],
-    "port/linux/game/mod_sounds.c": [
-        "--redefine-sym", "_mod_sounds_read=_orig_mod_sounds_read",
-    ],
-    "port/linux/src/sdl_platform.c": [
-        "--redefine-sym", "_platform_next_keystroke=_orig_platform_next_keystroke",
-        "--redefine-sym", "_platform_ui_pointer_read=_orig_platform_ui_pointer_read",
-        "--redefine-sym", "_platform_input_read=_orig_platform_input_read",
-    ],
-    "port/linux/src/xinput_sdl.c": [
-        "--redefine-sym", "_XInputGetState@8=_orig_XInputGetState@8",
-    ],
-    "source/cutscene/cinematics.c": [
-        "--redefine-sym", "_cinematic_start=_orig_cinematic_start",
-    ],
-    "source/scenario/scenario.c": [
-        "--redefine-sym", "_scenario_trigger_volume_test_object=_orig_scenario_trigger_volume_test_object",
-    ],
-    "source/models/models.c": [
-        "--redefine-sym", "_render_model=_orig_render_model",
-    ],
-    "source/game/game_engine.c": [
-        "--redefine-sym", "_game_engine_post_rasterize_objects=_orig_game_engine_post_rasterize_objects",
-        "--redefine-sym", "_game_engine_remap_object_definition=_orig_game_engine_remap_object_definition",
-    ],
-    "port/linux/game/menu_tags.c": [
-        "--redefine-sym", "_menu_tags_loaded=_orig_menu_tags_loaded",
-        "--redefine-sym", "_menu_tags_unloaded=_orig_menu_tags_unloaded",
-    ],
-    "port/linux/game/custom_edition_cache.c": [
-        "--redefine-sym", "_file_reference_create_from_path=_forge_ce_file_reference_create_from_path",
-        "--redefine-sym", "_halo_windows_fopen=_forge_ce_fopen",
-        "--redefine-sym", "_halo_xbox_fopen=_forge_ce_fopen",
-        "--redefine-sym", "_fopen=_forge_ce_fopen",
-        "--redefine-sym", "_halo_xbox_FindFirstFileA@8=_forge_ce_FindFirstFileA@8",
-        "--redefine-sym", "_halo_xbox_FindNextFileA@8=_forge_ce_FindNextFileA@8",
-        "--redefine-sym", "_halo_xbox_CloseHandle@4=_forge_ce_CloseHandle@4",
-    ],
-    "port/linux/game/custom_edition_maps.c": [
-        "--redefine-sym", "_file_reference_create_from_path=_forge_ce_file_reference_create_from_path",
-        "--redefine-sym", "_halo_windows_fopen=_forge_ce_fopen",
-        "--redefine-sym", "_halo_xbox_fopen=_forge_ce_fopen",
-        "--redefine-sym", "_fopen=_forge_ce_fopen",
-        "--redefine-sym", "_halo_xbox_FindFirstFileA@8=_forge_ce_FindFirstFileA@8",
-        "--redefine-sym", "_halo_xbox_FindNextFileA@8=_forge_ce_FindNextFileA@8",
-        "--redefine-sym", "_halo_xbox_CloseHandle@4=_forge_ce_CloseHandle@4",
-        "--redefine-sym", "_fread=_forge_ce_fread",
-        "--redefine-sym", "_fseek=_forge_ce_fseek",
-        "--redefine-sym", "_ftell=_forge_ce_ftell",
-        "--redefine-sym", "_fclose=_forge_ce_fclose",
-    ],
-    "port/linux/game/map_share_files.c": [
-        "--redefine-sym", "_file_reference_create_from_path=_forge_ce_file_reference_create_from_path",
-        "--redefine-sym", "_halo_windows_fopen=_forge_ce_fopen",
-        "--redefine-sym", "_halo_xbox_fopen=_forge_ce_fopen",
-        "--redefine-sym", "_fopen=_forge_ce_fopen",
-        "--redefine-sym", "_halo_xbox_FindFirstFileA@8=_forge_ce_FindFirstFileA@8",
-        "--redefine-sym", "_halo_xbox_FindNextFileA@8=_forge_ce_FindNextFileA@8",
-        "--redefine-sym", "_halo_xbox_CloseHandle@4=_forge_ce_CloseHandle@4",
-    ],
-}
 
 # (as tools/android_build.py's SDL_TAG and tools/linux_sysroot.py's SDL_VERSION)
 SDL_VERSION = "3.4.16"
@@ -246,8 +134,7 @@ def windows_configure_inputs() -> List[Path]:
         # (copied into build/windows by windows_resources)
         PORT_DIR / "halo.rc",
         PORT_DIR / "src",
-        FORGE_DIR / "include" / "forge_engine.h",
-        FORGE_DIR / "src",
+        FABERSUITE_DIR / "fs_version.h",
         SHARED_FORGE_DIR,
         LINUX_DIR / "src",
         LINUX_DIR / "game",
@@ -320,17 +207,15 @@ PROFILE_RUNTIME_HEADERS = [
 
 
 def windows_resources() -> Path:
-    """port/windows/halo.rc with OpenCE : Faber's SemVer from forge_engine.h
-    and build number (HALO_BUILD_NUMBER, or derived from FORGE_VERSION_STRING)
-    written into build/windows (only when it changes): llvm-rc runs with
-    /no-preprocess, so placeholders are expanded here."""
+    """port/windows/halo.rc with FaberOnline's SemVer from fs_version.h
+    and build number written into build/windows_work (llvm-rc runs with /no-preprocess)."""
     number = os.environ.get("HALO_BUILD_NUMBER", "") or _default_faber_build_number()
     if not number.isdigit():
         number = _default_faber_build_number()
-    major, minor, patch, version = "1", "0", "0", "1.0.0"
-    hdr = FORGE_DIR / "include" / "forge_engine.h"
+    major, minor, patch, version = "3", "0", "1", "3.0.1"
+    hdr = FABERSUITE_DIR / "fs_version.h"
     if hdr.is_file():
-        m = re.search(r'#define\s+FORGE_VERSION_STRING\s+"(\d+)\.(\d+)\.(\d+)"',
+        m = re.search(r'#define\s+FABERONLINE_VERSION_STRING\s+"(\d+)\.(\d+)\.(\d+)"',
                       hdr.read_text(encoding="utf-8", errors="ignore"))
         if m:
             major, minor, patch = m.group(1), m.group(2), m.group(3)
@@ -358,14 +243,6 @@ def windows_rc(cc: str) -> str:
     if path.parent == Path("."):
         return "llvm-rc"
     return str(path.with_name("llvm-rc" + path.suffix))
-
-
-def windows_objcopy(cc: str) -> str:
-    """LLVM's objcopy beside the clang named cc, else the one on the PATH"""
-    path = Path(cc)
-    if path.parent == Path("."):
-        return "llvm-objcopy"
-    return str(path.with_name("llvm-objcopy" + path.suffix))
 
 
 def clang_release(cc: str) -> Optional[str]:
@@ -444,11 +321,6 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
     config = _load_config()
 
     tags_header = WORK / "halo_msvc_tags.h"
-    obj_dir = WORK / "obj"
-    suite_fce_dir = BUILD / "Suite" / "FaberCE"
-    suite_fce_exe = suite_fce_dir / "FaberCE.exe"
-    sdl_dll = suite_fce_dir / "SDL3.dll"
-    webview2_dll = suite_fce_dir / "WebView2Loader.dll"
     webview2_lic = BUILD / "Documentation" / "WebView2-LICENSE.txt"
     cc = getattr(sln, "windows_cc", None) or "clang"
     prefix_header = PORT_DIR / "include" / "halo_windows_prefix.h"
@@ -475,20 +347,6 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
         name="windows_cc",
         command=f"{cross_prefix}{compile_launcher(sln)}$windows_cc -MMD -MF $out.d $cflags -c $in -o $out",
         description="WINDOWS CC $out",
-        depfile="$out.d",
-        deps="gcc",
-    )
-    n.variable("windows_objcopy", windows_objcopy(cc))
-    redefine_cmd = (
-        f"{cross_prefix}{compile_launcher(sln)}$windows_cc -MMD -MF $out.d $cflags -c $in -o $out "
-        "&& $windows_objcopy $redefines $out"
-    )
-    if sys.platform == "win32":
-        redefine_cmd = f'cmd /c "{redefine_cmd}"'
-    n.rule(
-        name="windows_cc_redefine",
-        command=redefine_cmd,
-        description="WINDOWS CC+WRAP $out",
         depfile="$out.d",
         deps="gcc",
     )
@@ -563,55 +421,34 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
              extra_objects: List[Path], implicit_inputs: List[Path]) -> None:
         """the objects and the executable, with the given extra flags"""
         extra = " ".join(extra_cflags)
-        extra_no_lto = " ".join(f for f in extra_cflags if not f.startswith("-flto"))
         objects: List[Path] = []
 
         def add_object(source: Path, cflags: str) -> None:
             obj = obj_dir / source.with_suffix(".o")
             objects.append(obj)
             compiled = inline_export_wrapper(source)
-            redefines = FORGE_OBJCOPY_REDEFINES.get(source.as_posix())
-            if redefines:
-                n.build(
-                    outputs=obj,
-                    rule="windows_cc_redefine",
-                    inputs=compiled,
-                    implicit=[*xdk_headers(), prefix_header, tags_header, source, *implicit_inputs],
-                    variables={"cflags": f"{cflags} {extra_no_lto}", "redefines": " ".join(redefines)},
-                )
-            else:
-                n.build(
-                    outputs=obj,
-                    rule="windows_cc",
-                    inputs=compiled,
-                    implicit=[*xdk_headers(), prefix_header, tags_header, source, *implicit_inputs],
-                    variables={"cflags": f"{cflags} {extra}"},
-                )
+            n.build(
+                outputs=obj,
+                rule="windows_cc",
+                inputs=compiled,
+                implicit=[*xdk_headers(), prefix_header, tags_header, source, *implicit_inputs],
+                variables={"cflags": f"{cflags} {extra}"},
+            )
 
         game_cflags = " ".join([
             abi,
             " ".join(GAME_FLAGS),
+            "-DHALO_FABER_NO_FORGE",
             f"-include {prefix_header}",
             f"-include {tags_header}",
             f"-I{crt_include}",
             f"-I{PORT_DIR / 'include'}",
-            # the shared port headers (halo_port_window.h and the capacity
-            # limits they build on) are reached by a quoted include, as below
-            # for the platform sources: -I would shadow the Windows SDK's own
-            # headers of the same names. The game's own units include the
-            # port's headers (halo_keyboard.h, halo_menus.h), but not the
-            # Linux build's C runtime wrappers next to them, which is why the
-            # whole directory is offered rather than the individual headers
             f"-iquote {LINUX_DIR / 'include'}",
-            # the headers of the port's own game units (port/linux/game), for
-            # the game sources that call them
             f"-iquote {Path(linux_config['game_sources'])}",
             game_defines_and_includes(linux_config),
-            # the Xbox SDK declarations (port/include/xdk) come before the
-            # Windows SDK, which has headers of the same names
             f"-I{XDK_INCLUDE}",
         ])
-        forge_net_override = FORGE_DIR / "include" / "forge_net_override.h"
+        forge_net_override = LINUX_DIR / "include" / "faber_net_override.h"
         for source in game_sources(linux_config):
             # The halt screen and version command identify this native build.
             flags = game_cflags
@@ -626,32 +463,12 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
             ):
                 flags += f" -include {forge_net_override}"
             add_object(source, flags)
-        # the port's own game units (port/linux/game) also reach its POSIX
-        # shims (port/windows/include/posix), after the game's headers
         port_game_cflags = f"{game_cflags} -idirafter {posix_include}"
         for source in sorted(Path(linux_config["game_sources"]).glob("*.c")):
             flags = port_game_cflags
             if source.name == "menu_functions.c":
                 flags += f" -include {forge_net_override}"
             add_object(source, flags)
-        forge_cflags = f"{game_cflags} -I{FORGE_DIR / 'include'} -I{SHARED_FORGE_DIR} -I{ZLIB_DIR} -DHALO_RELEASE"
-        for source in sorted((FORGE_DIR / "src").glob("*.c")):
-            add_object(source, forge_cflags)
-        shared_forge_cflags = " ".join([
-            abi,
-            f"-I{crt_include}",
-            f"-I{posix_include}",
-            f"-I{SHARED_FORGE_DIR}",
-            f"-I{ZLIB_DIR}",
-            f"-I{ZSTD_DIR / 'lib'}",
-            f"-I{ZSTD_DIR / 'lib' / 'common'}",
-            f"-I{PORT_DIR / 'include'}",
-            f"-I{LINUX_DIR / 'src'}",
-            "-DHALO_RELEASE",
-            "-w",
-        ])
-        for source in sorted(SHARED_FORGE_DIR.glob("*.c")):
-            add_object(source, shared_forge_cflags)
 
         linux_platform = Path(linux_config["platform_sources"])
         platform_cflags = " ".join([
@@ -730,103 +547,88 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
             },
         )
 
-    # Profile-guided optimisation: with the committed Windows profile (or
-    # the Linux one, which matches most of the game), or with --pgo=train
-    # one that an instrumented build records while playing
-    # (tools/pgo_train.py). A profile is trained once: code changed since
-    # simply goes without, and deleting it trains a new one.
-    profile = pgo_profile(sln, WINDOWS_PROFILE, [LINUX_PROFILE], cc)
-    if pgo_mode(sln) == "train" and profile == WINDOWS_PROFILE:
-        release = clang_release(cc)
-        if not release:
-            sys.exit(f"cannot tell the release of {cc}, whose profile runtime the instrumented build needs")
-        runtime = fetch_profile_runtime(release)
-        runtime_cflags = " ".join([
-            "--target=i686-pc-windows-msvc", OPTIMISATION, "-g", "-gcodeview", "-w",
-            "-D_CRT_SECURE_NO_WARNINGS", "-DCOMPILER_RT_HAS_ATOMICS=1",
-            f"-I{quote_path(runtime / 'include')}", f"-I{quote_path(runtime / 'lib' / 'profile')}",
-        ])
-        generate_dir = WORK / "pgo-generate"
-        runtime_objects: List[Path] = []
-        for name in PROFILE_RUNTIME_SOURCES:
-            obj = generate_dir / "profile_runtime" / name.replace(".c", ".o")
-            n.build(outputs=obj, rule="windows_cc", inputs=runtime / "lib" / "profile" / name,
-                    variables={"cflags": runtime_cflags})
-            runtime_objects.append(obj)
-        # the runtime's start-up, which LLVM writes in C++
-        obj = generate_dir / "profile_runtime" / "halo_profile_runtime.o"
-        n.build(outputs=obj, rule="windows_cc", inputs=PORT_DIR / "pgo" / "halo_profile_runtime.c",
-                variables={"cflags": runtime_cflags})
-        runtime_objects.append(obj)
-        instrumented = generate_dir / "FaberCE.exe"
-        instrumented_dll = generate_dir / "SDL3.dll"
-        # instrumented objects ask for LLVM's own runtime library, which
-        # these objects replace
-        emit(generate_dir / "obj", instrumented, ["-fprofile-generate"],
-             ["-Wl,/NODEFAULTLIB:clang_rt.profile.lib"], runtime_objects, [])
-        n.build(outputs=instrumented_dll, rule="windows_copy", inputs=SDL_DIR / "lib" / "x86" / "SDL3.dll")
-        n.rule(
-            name="windows_pgo_train",
-            command="$python tools/pgo_train.py --binary $binary --work $work --output $out",
-            description="WINDOWS PGO TRAINING: playing levels in the instrumented build",
-            pool="console",
-        )
-        n.build(
-            outputs=profile,
-            rule="windows_pgo_train",
-            order_only=[instrumented, instrumented_dll],
-            variables={"binary": str(instrumented), "work": str(sln.build_dir / "pgo" / "windows")},
-        )
-
-    # link-time optimisation (configure.py --lto)
-    suite_fce_dir.mkdir(parents=True, exist_ok=True)
-    lto = lto_mode(sln)
-    lto_cflags = [] if lto == "off" else ["-flto=thin" if lto == "thin" else "-flto=full"]
-    fce_extra_ldflags = (lto_cflags + [OPTIMISATION] if lto_cflags else []) + [
-        f"-Wl,/PDB:{(WORK / 'FaberCE.pdb').as_posix()}",
-        f"-Wl,/IMPLIB:{(WORK / 'FaberCE.lib').as_posix()}",
-    ]
-    emit(obj_dir, suite_fce_exe, lto_cflags + profile_use_flags(profile),
-         fce_extra_ldflags, [], [profile] if profile else [])
-    n.build(outputs=sdl_dll, rule="windows_copy", inputs=SDL_DIR / "lib" / "x86" / "SDL3.dll")
-    n.build(outputs=webview2_dll, rule="windows_copy", inputs=WEBVIEW2_DIR / "build" / "native" / "x86" / "WebView2Loader.dll")
-    n.build(outputs=webview2_lic, rule="windows_copy", inputs=WEBVIEW2_DIR / "LICENSE.txt")
-    # internet play's MQTT brokers and Custom Edition master servers, files
-    # beside the game (network.brokers_file, network.masters_file)
-    brokers = suite_fce_dir / "brokers.txt"
-    n.build(outputs=brokers, rule="windows_copy", inputs=Path("port/assets/network/brokers.txt"))
-    masters = suite_fce_dir / "masters.txt"
-    n.build(outputs=masters, rule="windows_copy", inputs=Path("port/assets/network/masters.txt"))
     timer = talking_timer_pack.build(n, "windows", WORK)
-    # FaberCE isolated runtime inside build/windows/Suite/FaberCE/ (never duplicates
-    # FaberCE.exe or FaberCE's Faber_data/ at build/windows/ root).
-    faber_marker = suite_fce_dir / "Faber_data" / "credits.md"
-    n.rule(
-        name="windows_faber_package",
-        command="$python -m tools.windows_build --stage-package",
-        description="WINDOWS FABER PACKAGE build/windows/Suite/FaberCE/",
-    )
-    n.build(outputs=faber_marker, rule="windows_faber_package", inputs=[suite_fce_exe, sdl_dll, webview2_dll, webview2_lic, brokers, masters, timer])
-    n.build(outputs="windows", rule="phony", inputs=[suite_fce_exe, faber_marker])
-    n.newline()
-    n.rule(
-        name="suite_subproject_openforge",
-        command="$python tools/build_suite_subproject.py openforge",
-        description="SUITE BUILD OpenForge.exe + stage Suite/OpenForge/",
-        pool="console",
-    )
-    n.build(outputs=BUILD / "Suite" / "OpenForge" / "OpenForge.exe", rule="suite_subproject_openforge", order_only=[sdl_dll])
-    n.build(outputs="openforge_windows", rule="phony", inputs=[BUILD / "Suite" / "OpenForge" / "OpenForge.exe"])
+    n.build(outputs=webview2_lic, rule="windows_copy", inputs=WEBVIEW2_DIR / "LICENSE.txt")
+
+    # Lean Forge-free FaberCore.exe (Original Xbox + Halo SPV3 inside FaberOnline)
+    suite_core_dir = BUILD / "Suite" / "FaberCore"
+    suite_core_dir.mkdir(parents=True, exist_ok=True)
+    suite_core_exe = suite_core_dir / "FaberCore.exe"
+    core_sdl_dll = suite_core_dir / "SDL3.dll"
+    core_wv2_dll = suite_core_dir / "WebView2Loader.dll"
+    core_brokers = suite_core_dir / "brokers.txt"
+    core_masters = suite_core_dir / "masters.txt"
+    core_timer = suite_core_dir / "talking-timer.bin"
+    core_ldflags = [
+        f"-Wl,/PDB:{(WORK / 'FaberCore.pdb').as_posix()}",
+        f"-Wl,/IMPLIB:{(WORK / 'FaberCore.lib').as_posix()}",
+    ]
+    emit(WORK / "core_obj", suite_core_exe, [], core_ldflags, [], [])
+    n.build(outputs=core_sdl_dll, rule="windows_copy", inputs=SDL_DIR / "lib" / "x86" / "SDL3.dll")
+    n.build(outputs=core_wv2_dll, rule="windows_copy", inputs=WEBVIEW2_DIR / "build" / "native" / "x86" / "WebView2Loader.dll")
+    n.build(outputs=core_brokers, rule="windows_copy", inputs=Path("port/assets/network/brokers.txt"))
+    n.build(outputs=core_masters, rule="windows_copy", inputs=Path("port/assets/network/masters.txt"))
+    n.build(outputs=core_timer, rule="windows_copy", inputs=timer)
+    n.build(outputs="fabercore_windows", rule="phony",
+            inputs=[suite_core_exe, core_sdl_dll, core_wv2_dll, core_brokers, core_masters, core_timer])
+
     n.rule(
         name="suite_subproject_stubbs",
         command="$python tools/build_suite_subproject.py stubbs",
         description="SUITE BUILD Stubbs.exe + stage Suite/Stubbs/",
         pool="console",
     )
-    n.build(outputs=BUILD / "Suite" / "Stubbs" / "Stubbs.exe", rule="suite_subproject_stubbs", order_only=[sdl_dll])
+    n.build(outputs=BUILD / "Suite" / "Stubbs" / "Stubbs.exe", rule="suite_subproject_stubbs", order_only=[core_sdl_dll])
     n.build(outputs="stubbs_windows", rule="phony", inputs=[BUILD / "Suite" / "Stubbs" / "Stubbs.exe"])
 
-    # FaberSuite Thin Launchpad Hub & Process Supervisor (build/windows/FaberSuite.exe)
+    # Centralized FaberOnlineLite.dll (owned by FaberOnline, loaded by standalone branch-offs)
+    lite_obj_dir = WORK / "faberlite_obj"
+    lite_cflags = " ".join([
+        abi,
+        "-std=gnu11",
+        "-DWIN32_LEAN_AND_MEAN",
+        "-DNOMINMAX",
+        "-D_WIN32_WINNT=0x0A00",
+        "-D_CRT_SECURE_NO_WARNINGS",
+        f"-I{posix_include}",
+        f"-I{LINUX_DIR / 'src'}",
+        f"-I{MONOCYPHER_DIR}",
+        "-Iport/faberlite_sdk",
+        "-Wall", "-Wextra", "-Wno-unused-parameter",
+    ])
+    lite_third_cflags = " ".join([abi, "-D_CRT_SECURE_NO_WARNINGS", f"-I{MONOCYPHER_DIR}", "-w"])
+    lite_objs: List[Path] = []
+    for src in sorted(Path("port/faberlite").glob("*.c")):
+        o = lite_obj_dir / (src.stem + ".o")
+        n.build(outputs=o, rule="windows_cc", inputs=src,
+                implicit=[Path("port/faberlite_sdk/faber_lite_loader.h"), *sorted(Path("port/faberlite").glob("*.h"))],
+                variables={"cflags": lite_cflags})
+        lite_objs.append(o)
+    for src in (LINUX_DIR / "src" / "sha256.c", *(MONOCYPHER_DIR / m for m in MONOCYPHER_SOURCES)):
+        o = lite_obj_dir / (src.stem + ".o")
+        n.build(outputs=o, rule="windows_cc", inputs=src, variables={"cflags": lite_third_cflags})
+        lite_objs.append(o)
+    lite_dll = BUILD / "FaberOnlineLite.dll"
+    lite_ldflags = " ".join([
+        "--target=i686-pc-windows-msvc",
+        "-fuse-ld=lld",
+        "-shared",
+        "-g",
+        f"-Wl,/PDB:{(WORK / 'FaberOnlineLite.pdb').as_posix()}",
+        f"-Wl,/IMPLIB:{(WORK / 'FaberOnlineLite.lib').as_posix()}",
+    ])
+    lite_libs = "-lwinhttp -lbcrypt -ladvapi32 -luser32 -lshell32 -lole32 -lgdi32"
+    n.build(outputs=lite_dll, rule="windows_link", inputs=lite_objs,
+            variables={"ldflags": lite_ldflags, "libs": lite_libs, "rsp": str(WORK / "FaberOnlineLite.dll.rsp")})
+    n.build(outputs="faberonline_lite", rule="phony", inputs=[lite_dll])
+
+    # FaberOnline Thin Launchpad Hub & Process Supervisor (build/windows/FaberOnline.exe)
+    hub_assets_dir = BUILD / "Suite" / "HubAssets"
+    hub_sdl_dll = hub_assets_dir / "SDL3.dll"
+    hub_wv2_dll = hub_assets_dir / "WebView2Loader.dll"
+    n.build(outputs=hub_sdl_dll, rule="windows_copy", inputs=SDL_DIR / "lib" / "x86" / "SDL3.dll")
+    n.build(outputs=hub_wv2_dll, rule="windows_copy", inputs=WEBVIEW2_DIR / "build" / "native" / "x86" / "WebView2Loader.dll")
+
     credits_header = WORK / "generated" / "fs_credits_generated.h"
     n.rule(
         name="fabersuite_credits",
@@ -848,6 +650,7 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
         "-DHALO_EXTRACTOR_STANDALONE",
         *ZLIB_DEFINES,
         f"-I{FABERSUITE_DIR}",
+        f"-I{SHARED_FORGE_DIR}",
         f"-I{WORK / 'generated'}",
         f"-I{posix_include}",
         f"-I{LINUX_DIR / 'src'}",
@@ -861,6 +664,17 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
         "-Wall",
         "-Wextra",
         "-Wno-unused-parameter",
+    ])
+    fs_sf_cflags = " ".join([
+        abi,
+        "-D_CRT_SECURE_NO_WARNINGS",
+        *ZLIB_DEFINES,
+        f"-I{SHARED_FORGE_DIR}",
+        f"-I{LINUX_DIR / 'src'}",
+        f"-I{ZLIB_DIR}",
+        f"-I{ZSTD_DIR / 'lib'}",
+        f"-I{ZSTD_DIR / 'lib' / 'common'}",
+        "-w",
     ])
     fs_platform_cflags = " ".join([
         abi,
@@ -901,6 +715,14 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
                 implicit=[credits_header, *sorted(FABERSUITE_DIR.glob("*.h"))],
                 variables={"cflags": fs_cflags})
         fs_objs.append(o)
+    for src in (
+        SHARED_FORGE_DIR / "shared_forge_paths.c",
+        SHARED_FORGE_DIR / "shared_forge_zstd.c",
+        SHARED_FORGE_DIR / "shared_forge_packs.c",
+    ):
+        o = fs_obj_dir / (src.stem + ".o")
+        n.build(outputs=o, rule="windows_cc", inputs=src, variables={"cflags": fs_sf_cflags})
+        fs_objs.append(o)
     for src in (PORT_DIR / "src" / "win32_webview.c", PORT_DIR / "src" / "win32_files.c"):
         o = fs_obj_dir / (src.stem + ".o")
         n.build(outputs=o, rule="windows_cc", inputs=src, variables={"cflags": fs_win32_cflags})
@@ -909,6 +731,7 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
         LINUX_DIR / "src" / "xiso.c",
         LINUX_DIR / "src" / "spv3_extractor.c",
         LINUX_DIR / "src" / "spv3_inflate.c",
+        LINUX_DIR / "src" / "stubbs_iso.c",
         LINUX_DIR / "src" / "sha256.c",
     ):
         o = fs_obj_dir / (src.stem + ".o")
@@ -924,14 +747,14 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
         n.build(outputs=o, rule="windows_cc", inputs=src, variables={"cflags": fs_third_cflags})
         fs_objs.append(o)
 
-    fs_exe = BUILD / "FaberSuite.exe"
+    fs_exe = BUILD / "FaberOnline.exe"
     fs_ldflags = " ".join([
         "--target=i686-pc-windows-msvc",
         "-fuse-ld=lld",
         "-g",
         "-Wl,/DELAYLOAD:SDL3.dll",
-        f"-Wl,/PDB:{(WORK / 'FaberSuite.pdb').as_posix()}",
-        f"-Wl,/IMPLIB:{(WORK / 'FaberSuite.lib').as_posix()}",
+        f"-Wl,/PDB:{(WORK / 'FaberOnline.pdb').as_posix()}",
+        f"-Wl,/IMPLIB:{(WORK / 'FaberOnline.lib').as_posix()}",
         "-Wl,/LARGEADDRESSAWARE",
         "-Wl,/SUBSYSTEM:WINDOWS",
         "-Wl,/ENTRY:mainCRTStartup",
@@ -941,21 +764,24 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
         "-ldelayimp", "-lwinhttp", "-lcomdlg32", "-lshell32", "-lole32", "-luser32", "-lgdi32", "-ladvapi32", "-lws2_32", "-lbcrypt", "-lwindowscodecs", "-luuid",
     ])
     n.build(outputs=fs_exe, rule="windows_link", inputs=fs_objs + [fs_res],
-            variables={"ldflags": fs_ldflags, "libs": fs_libs, "rsp": str(WORK / "FaberSuite.exe.rsp")})
-    n.build(outputs="fabersuite", rule="phony", inputs=[fs_exe, sdl_dll, webview2_dll, webview2_lic, brokers, masters, credits_header])
+            variables={"ldflags": fs_ldflags, "libs": fs_libs, "rsp": str(WORK / "FaberOnline.exe.rsp")})
+    n.build(outputs="faberonline", rule="phony", inputs=[fs_exe, lite_dll, hub_sdl_dll, hub_wv2_dll, webview2_lic, credits_header])
+    n.build(outputs="fabersuite", rule="phony", inputs=["faberonline"])
 
     suite_stage_marker = WORK / "suite_stage.stamp"
     n.rule(
         name="suite_stage_rule",
         command="$python -m tools.windows_build --stage-suite",
-        description="SUITE STAGE Suite/ + FaberSuite root + fonts/art + GAME MAPS/",
+        description="SUITE STAGE Suite/HubAssets + FaberOnline root + fonts/art + GAME MAPS/",
     )
     n.build(outputs=suite_stage_marker, rule="suite_stage_rule",
-            inputs=[suite_fce_exe, faber_marker, fs_exe, sdl_dll, webview2_dll, webview2_lic, brokers, masters,
-                    BUILD / "Suite" / "OpenForge" / "OpenForge.exe", BUILD / "Suite" / "Stubbs" / "Stubbs.exe"])
+            inputs=[fs_exe, lite_dll, suite_core_exe, core_sdl_dll, core_wv2_dll, core_brokers, core_masters, core_timer,
+                    hub_sdl_dll, hub_wv2_dll, webview2_lic, BUILD / "Suite" / "Stubbs" / "Stubbs.exe"])
     n.build(outputs="suite_stage", rule="phony", inputs=[suite_stage_marker])
-    n.build(outputs="fabersuite_all", rule="phony",
-            inputs=["windows", "openforge_windows", "stubbs_windows", "fabersuite", "suite_stage"])
+    n.build(outputs="faberonline_all", rule="phony",
+            inputs=["fabercore_windows", "stubbs_windows", "faberonline_lite", "faberonline", "suite_stage"])
+    n.build(outputs="fabersuite_all", rule="phony", inputs=["faberonline_all"])
+    n.build(outputs="windows", rule="phony", inputs=["faberonline_all"])
     n.newline()
 
 
@@ -1021,153 +847,15 @@ def stage_windows_companion_files(target_dir: Path, root: Path = Path(".")) -> N
         shutil.copy2(wv_lic, target_dir / "WebView2-LICENSE.txt")
 
 
-def stage_windows_release_faber_data(target_dir: Path, root: Path = Path(".")) -> None:
-    """Stage ONLY clean redistributable Faber_data assets for a release package."""
-    import shutil
-    faber_data = target_dir / "Faber_data"
-    if faber_data.exists():
-        shutil.rmtree(faber_data)
-    faber_data.mkdir(parents=True, exist_ok=True)
-    for sub in ("ui", "cached_tags/markers"):
-        src_sub = root / "port/forge/assets" / sub
-        if src_sub.is_dir():
-            shutil.copytree(src_sub, faber_data / sub, dirs_exist_ok=True)
-    catalog_src = root / "port/forge/assets/cached_tags/xbox_catalog.txt"
-    if catalog_src.is_file():
-        (faber_data / "cached_tags").mkdir(parents=True, exist_ok=True)
-        shutil.copy2(catalog_src, faber_data / "cached_tags" / "xbox_catalog.txt")
-    (faber_data / "custom_tags").mkdir(parents=True, exist_ok=True)
-    credits_src = root / "port/forge/assets/credits.md"
-    if credits_src.is_file():
-        shutil.copy2(credits_src, faber_data / "credits.md")
-    np_src = root / "Faber_data/cosmetics/nameplates"
-    if np_src.is_dir():
-        np_dst = faber_data / "cosmetics/nameplates"
-        np_dst.mkdir(parents=True, exist_ok=True)
-        for item in sorted(np_src.glob("np_*.fnp")):
-            if item.is_file():
-                shutil.copy2(item, np_dst / item.name)
-    packs_src = root / "Faber_data/cosmetics/packs"
-    if packs_src.is_dir():
-        packs_dst = faber_data / "cosmetics/packs"
-        packs_dst.mkdir(parents=True, exist_ok=True)
-        for pack_dir in sorted(packs_src.iterdir()):
-            if pack_dir.is_dir():
-                dst_p = packs_dst / pack_dir.name
-                dst_p.mkdir(parents=True, exist_ok=True)
-                for item in sorted(pack_dir.iterdir()):
-                    if item.is_file() and item.suffix.lower() in (".fnp", ".txt", ".json"):
-                        shutil.copy2(item, dst_p / item.name)
-    cos_dst = faber_data / "cosmetics"
-    cos_dst.mkdir(parents=True, exist_ok=True)
-    for atlas_name in ("emblems_fg_atlas.png", "emblems_bg_atlas.png"):
-        src_atlas = root / "web/faberlive" / atlas_name
-        if src_atlas.is_file():
-            shutil.copy2(src_atlas, cos_dst / atlas_name)
-    armor_readme = root / "Faber_data/cosmetics/armor_packs/README.txt"
-    if armor_readme.is_file():
-        armor_dst = faber_data / "cosmetics/armor_packs"
-        armor_dst.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(armor_readme, armor_dst / "README.txt")
-    studio_src = root / "tools/ui_theme_studio"
-    if studio_src.is_dir():
-        studio_dst = faber_data / "tools/ui_theme_studio"
-        studio_dst.mkdir(parents=True, exist_ok=True)
-        for fname in ("server.py", "index.html", "style.css", "app.js", "Launch_UI_Studio.bat"):
-            f = studio_src / fname
-            if f.is_file():
-                shutil.copy2(f, studio_dst / fname)
-        (target_dir / "Launch_UI_Studio.bat").write_text(
-            "@echo off\r\ncall \"%~dp0Faber_data\\tools\\ui_theme_studio\\Launch_UI_Studio.bat\" %*\r\n",
-            encoding="utf-8",
-        )
-    (faber_data / "themes").mkdir(parents=True, exist_ok=True)
-
-
-def stage_windows_package(root: Path = Path(".")) -> None:
-    """Populate build/windows/Suite/FaberCE/ cleanly without duplicating FaberCE at build/windows/ root."""
-    import shutil
-    build = root / BUILD
-    work = root / WORK
-    suite_fce = build / "Suite" / "FaberCE"
-    suite_fce.mkdir(parents=True, exist_ok=True)
-
-    # Remove any legacy/duplicate files from build/windows/ and repo root
-    for stale in (
-        build / "OpenCE - Faber.exe",
-        build / "OpenCE - Faber.exe.old",
-        build / "OpenCE - Genesis.exe",
-        build / "OpenCE - Genesis.exe.old",
-        build / "FaberCE.exe",
-        build / "FaberCE.exe.old",
-        build / "halo.exe",
-        build / "halo.pdb",
-        build / "FaberCE.pdb",
-        build / "FaberCE.lib",
-        build / "FaberCE.exp",
-        build / "FaberSuite.pdb",
-        build / "FaberSuite.lib",
-        build / "FaberSuite.exp",
-        build / "talking-timer.bin",
-        build / "Launch_UI_Studio.bat",
-        work / "FaberCE.exe",
-        work / "FaberSuite.exe",
-        root / "OpenCE - Faber.exe",
-        root / "FaberCE.exe",
-        root / "FaberSuite.exe",
-        root / "halo.exe",
-    ):
-        if stale.is_file():
-            try:
-                stale.unlink()
-            except OSError:
-                pass
-    stale_opence_forge = build / "OpenCE Forge"
-    if stale_opence_forge.is_dir():
-        shutil.rmtree(stale_opence_forge, ignore_errors=True)
-
-    timer_src = work / "talking-timer.bin"
-    if timer_src.is_file():
-        shutil.copy2(timer_src, suite_fce / "talking-timer.bin")
-
-    stage_windows_release_faber_data(suite_fce, root)
-    fce_fonts = suite_fce / "Faber_data" / "fonts"
-    fce_fonts.mkdir(parents=True, exist_ok=True)
-    for fname in ("Overpass-750.ttf", "Overpass-900.ttf", "OpenCE-Regular.ttf"):
-        src_f = root / "port/assets/fonts" / fname
-        if src_f.is_file():
-            shutil.copy2(src_f, fce_fonts / fname)
-    fce_art = suite_fce / "Faber_data" / "suite_art"
-    fce_art.mkdir(parents=True, exist_ok=True)
-    for jpg in sorted((root / "port/fabersuite/art").glob("*.jpg")):
-        if jpg.is_file():
-            shutil.copy2(jpg, fce_art / jpg.name)
-
-    # Ensure ZERO loose license/doc files sit inside Suite/FaberCE/ (matching OpenForge & Stubbs)
-    for stray_doc in (
-        "WebView2-LICENSE.txt", "LICENSE.txt", "CHANGELOG.md", "README.md", "AUTHORS.md", "CREDITS.MD",
-        "init.txt.example", "bcdec-LICENSE.txt", "dualsense-TriggerEffectGenerator-LICENSE.txt",
-        "dualsense-SDL-LICENSE.txt", "expat-COPYING.txt", "jsmn-LICENSE.txt", "lua54-LICENSE.txt",
-        "lucide-LICENSE.txt", "mbedtls-LICENSE.txt", "miniupnpc-LICENSE.txt", "opus-COPYING.txt",
-        "OpenCE-OFL.txt", "Overpass-OFL.txt", "Gamepad-Asset-Pack-LICENSE.txt",
-        "talking-timer-voice-LICENSE.txt", "zlib-LICENSE.txt",
-    ):
-        p = suite_fce / stray_doc
-        if p.is_file():
-            p.unlink()
-    if (suite_fce / "gametypes").is_dir():
-        shutil.rmtree(suite_fce / "gametypes", ignore_errors=True)
-
-
 def stage_suite_fonts_and_faberce(root: Path = Path(".")) -> None:
-    """Stage spotless build/windows/: FaberSuite.exe + Documentation/ + External/ + GAME MAPS/ + Suite/{FaberCE,OpenForge,Stubbs,SharedForge}."""
+    """Stage spotless build/windows/: FaberOnline.exe + FaberOnlineLite.dll + Documentation/ + External/ + GAME MAPS/ + Suite/."""
     import shutil
     build = root / BUILD
     work = root / WORK
     map_subs = ("maps", "custom_maps", "mcc_maps", "stubbs_maps", "yelo_maps", "spv3_maps")
 
-    # 0. Keep build/windows/ root spotless: only FaberSuite.exe, Documentation/, External/, GAME MAPS/, Suite/
-    allowed_root = {"FaberSuite.exe", "Documentation", "External", "GAME MAPS", "Suite"}
+    # 0. Keep build/windows/ root & Suite/ spotless (remove retired embedded FaberCE/OpenForge dirs)
+    allowed_root = {"FaberOnline.exe", "FaberOnlineLite.dll", "Documentation", "External", "GAME MAPS", "Suite"}
     if build.is_dir():
         for entry in list(build.iterdir()):
             if entry.name in allowed_root:
@@ -1179,10 +867,14 @@ def stage_suite_fonts_and_faberce(root: Path = Path(".")) -> None:
                     entry.unlink()
                 except OSError:
                     pass
-    for stray_work_exe in (work / "FaberCE.exe", work / "FaberSuite.exe"):
-        if stray_work_exe.is_file():
+    for stale_suite_dir in (build / "Suite" / "FaberCE", build / "Suite" / "OpenForge"):
+        if stale_suite_dir.is_dir():
+            shutil.rmtree(stale_suite_dir, ignore_errors=True)
+    for stale_work_exe in (work / "FaberCE.exe", work / "FaberSuite.exe", work / "FaberOnline.exe"):
+        if stale_work_exe.is_file():
             try:
-                stray_work_exe.unlink()
+                stray = stale_work_exe
+                stray.unlink()
             except OSError:
                 pass
 
@@ -1190,6 +882,8 @@ def stage_suite_fonts_and_faberce(root: Path = Path(".")) -> None:
     for root_stray in (
         root / "FaberCE.exe",
         root / "FaberSuite.exe",
+        root / "FaberOnline.exe",
+        root / "FaberOnlineLite.dll",
         root / "SDL3.dll",
         root / "WebView2Loader.dll",
         root / "WebView2-LICENSE.txt",
@@ -1210,7 +904,43 @@ def stage_suite_fonts_and_faberce(root: Path = Path(".")) -> None:
         if root_dir_stray.is_dir():
             shutil.rmtree(root_dir_stray, ignore_errors=True)
 
-    # 1. Stage Documentation/, External/, GAME MAPS/, and Suite/SharedForge/packs/
+    # 1. Stage HubAssets (fonts, card art, presets, tiny 126 KB emblem atlases — NEVER bundle 101 online nameplates)
+    hub_assets = build / "Suite" / "HubAssets"
+    hub_fonts = hub_assets / "fonts"
+    hub_art = hub_assets / "art"
+    hub_cos = hub_assets / "cosmetics"
+    hub_fonts.mkdir(parents=True, exist_ok=True)
+    hub_art.mkdir(parents=True, exist_ok=True)
+    hub_cos.mkdir(parents=True, exist_ok=True)
+    for fname in ("Overpass-750.ttf", "Overpass-900.ttf", "OpenCE-Regular.ttf"):
+        src_f = root / "port/assets/fonts" / fname
+        if src_f.is_file():
+            shutil.copy2(src_f, hub_fonts / fname)
+    for asset_pat in ("*.jpg", "*.png"):
+        for img in sorted((root / "port/fabersuite/art").glob(asset_pat)):
+            if img.is_file():
+                shutil.copy2(img, hub_art / img.name)
+    presets_src = root / "port/fabersuite/art/presets"
+    if presets_src.is_dir():
+        presets_dst = hub_art / "presets"
+        presets_dst.mkdir(parents=True, exist_ok=True)
+        for img in sorted(presets_src.glob("*.jpg")):
+            if img.is_file():
+                shutil.copy2(img, presets_dst / img.name)
+    for atlas_name in ("emblems_fg_atlas.png", "emblems_bg_atlas.png"):
+        src_atlas = root / "web/faberlive" / atlas_name
+        if src_atlas.is_file():
+            shutil.copy2(src_atlas, hub_cos / atlas_name)
+
+    # Ensure FaberCore runtime folder also has fonts
+    core_fonts = build / "Suite" / "FaberCore" / "Faber_data" / "fonts"
+    core_fonts.mkdir(parents=True, exist_ok=True)
+    for fname in ("Overpass-750.ttf", "Overpass-900.ttf", "OpenCE-Regular.ttf"):
+        src_f = root / "port/assets/fonts" / fname
+        if src_f.is_file():
+            shutil.copy2(src_f, core_fonts / fname)
+
+    # 2. Stage Documentation/, External/, GAME MAPS/, Suite/SharedForge/packs/, and OverlayThemes/
     stage_windows_docs(build / "Documentation", root)
     (build / "External").mkdir(parents=True, exist_ok=True)
     gm_root = build / "GAME MAPS"
@@ -1218,13 +948,35 @@ def stage_suite_fonts_and_faberce(root: Path = Path(".")) -> None:
     for sub in map_subs:
         (gm_root / sub).mkdir(parents=True, exist_ok=True)
     (build / "Suite" / "SharedForge" / "packs").mkdir(parents=True, exist_ok=True)
+    themes_src = root / "port/fabersuite/overlay_themes"
+    themes_dst = build / "Suite" / "OverlayThemes"
+    themes_dst.mkdir(parents=True, exist_ok=True)
+    if themes_src.is_dir():
+        spec_src = themes_src / "THEME_SPEC.md"
+        if spec_src.is_file():
+            shutil.copy2(spec_src, themes_dst / "THEME_SPEC.md")
+        for sub in sorted(themes_src.iterdir()):
+            if sub.is_dir():
+                shutil.copytree(sub, themes_dst / sub.name, dirs_exist_ok=True)
+
+    # Mirror FaberOnlineLite.dll to %LOCALAPPDATA%\FaberOnline\runtime so standalone FaberCE & OpenForge load the latest overlay immediately
+    local_app = os.environ.get("LOCALAPPDATA", "").strip()
+    lite_src = build / "FaberOnlineLite.dll"
+    if local_app and lite_src.is_file():
+        try:
+            rt_dir = Path(local_app) / "FaberOnline" / "runtime"
+            rt_dir.mkdir(parents=True, exist_ok=True)
+            rt_dst = rt_dir / "FaberOnlineLite.dll"
+            rt_tmp = rt_dir / "FaberOnlineLite.dll.tmp"
+            shutil.copy2(lite_src, rt_tmp)
+            os.replace(rt_tmp, rt_dst)
+        except OSError:
+            pass
 
     stamp = work / "suite_stage.stamp"
     stamp.parent.mkdir(parents=True, exist_ok=True)
     stamp.write_text("ok\n", encoding="utf-8")
 
 
-if __name__ == "__main__" and "--stage-package" in sys.argv[1:]:
-    stage_windows_package()
-elif __name__ == "__main__" and "--stage-suite" in sys.argv[1:]:
+if __name__ == "__main__" and "--stage-suite" in sys.argv[1:]:
     stage_suite_fonts_and_faberce()

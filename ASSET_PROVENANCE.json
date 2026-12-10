@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "product": "FaberOnline / FaberSuite",
+  "version": "3.3.0",
+  "clean_room_policy": "Zero copyrighted Halo/Bungie/343i/Stubbs game textures, screenshots, audio clips, or extracted tag meshes shipped.",
+  "assets": [
+    {
+      "path_glob": "opence-icon*.png, port/windows/opence-icon.ico, port/web/site/icons/*",
+      "provenance": "original_generated",
+      "generator": "tools/app_icon.py",
+      "description": "Geometric hexagonal shield + F + orbital ring icon"
+    },
+    {
+      "path_glob": "port/fabersuite/art/bg_forerunner.jpg, card_*.jpg, presets/preset_forerunner.jpg",
+      "provenance": "original_generated",
+      "description": "Clean-room sci-fi key art & launcher backdrops (no Halo screenshots, no watermarks)"
+    },
+    {
+      "path_glob": "web/faberlive/emblems_fg_atlas.png, emblems_bg_atlas.png, port/linux/game/mcc_emblem_nameplate_data.h",
+      "provenance": "original_generated",
+      "generator": "tools/generate_original_emblems.py",
+      "description": "164 procedural 2-tone emblems + 16 procedural emblem backgrounds (64x64)"
+    },
+    {
+      "path_glob": "web/faberlive/h3_ranked_sheet.png, mcc_ranks_sheet.png, port/linux/game/mcc_rank_icons_data.h",
+      "provenance": "original_generated",
+      "generator": "tools/generate_original_ranks.py",
+      "description": "42 geometric skill rank badges + 330 tour shields (128x128)"
+    },
+    {
+      "path_glob": "web/faberlive/nameplates/np_*.png",
+      "provenance": "original_generated + open_flags",
+      "generator": "tools/generate_original_nameplates.py",
+      "description": "117 procedural nameplate banners (np_00..59, np_100..156) + 24 public-domain national flags (np_60..83)"
+    },
+    {
+      "path_glob": "port/assets/medals/*.png, port/assets/skulls/*.png, port/assets/menus/ce/port/{medals,skulls}/*.png",
+      "provenance": "original_generated",
+      "generator": "tools/generate_original_medals_skulls.py",
+      "description": "38 original Firefight/MP medals and 45 original cyber-skulls (96x96 RGBA)"
+    },
+    {
+      "path_glob": "port/assets/sounds/{grunt_birthday_party,skull_sfx1..3}.wav",
+      "provenance": "original_synthesized",
+      "generator": "tools/generate_original_sounds.py",
+      "description": "Procedural 22050Hz 16-bit mono PCM sound effects"
+    }
+  ]
+}

@@ -54,12 +54,16 @@ struct fs_art_ctx
 	size_t font_sz[3];
 	void *font_info[3]; /* stbtt_fontinfo* */
 	int font_ready[3];
+	void *base_font_info[3];
+	int base_font_ready[3];
 
 	int theme_id;
 	struct fs_theme_palette theme;
 
 	SDL_Texture *bg_tex;
 	SDL_Texture *card_art[FS_EDITION_COUNT];
+	SDL_Texture *mantlecs_icon;
+	SDL_Texture *preset_tex[6];
 	SDL_Texture *round_fill_tex;
 	SDL_Texture *round_stroke_tex;
 	SDL_Texture *round_shadow_tex;
@@ -71,6 +75,10 @@ struct fs_art_ctx
 
 int fs_art_init(struct fs_art_ctx *art, SDL_Renderer *renderer, const char *suite_root);
 void fs_art_set_theme(struct fs_art_ctx *art, int theme_id);
+void fs_art_apply_custom_palette(struct fs_art_ctx *art, const struct fs_theme_palette *pal);
+void fs_art_clear_text_cache(struct fs_art_ctx *art);
+void fs_art_override_fonts(struct fs_art_ctx *art, void *const info[3], const int ready[3]);
+void fs_art_restore_fonts(struct fs_art_ctx *art);
 const struct fs_theme_palette *fs_art_get_theme(const struct fs_art_ctx *art);
 const struct fs_theme_palette *fs_art_theme_palette_by_id(int theme_id);
 void fs_art_shutdown(struct fs_art_ctx *art);
@@ -102,6 +110,18 @@ void fs_art_draw_text_right(
 	unsigned char b,
 	unsigned char a,
 	float max_w);
+void fs_art_draw_text_vertical(
+	struct fs_art_ctx *art,
+	int font_id,
+	const char *text,
+	float cx,
+	float cy,
+	int px_size,
+	unsigned char r,
+	unsigned char g,
+	unsigned char b,
+	unsigned char a,
+	float max_h);
 
 void fs_art_fill_rect(SDL_Renderer *ren, float x, float y, float w, float h, unsigned char r, unsigned char g, unsigned char b, unsigned char a);
 void fs_art_draw_rect(SDL_Renderer *ren, float x, float y, float w, float h, unsigned char r, unsigned char g, unsigned char b, unsigned char a);
@@ -156,6 +176,15 @@ void fs_art_draw_glass_panel(
 	unsigned char bg_r, unsigned char bg_g, unsigned char bg_b, unsigned char bg_a,
 	unsigned char br_r, unsigned char br_g, unsigned char br_b, unsigned char br_a,
 	int glow);
+void fs_art_draw_ce_panel(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float radius,
+	unsigned char bg_a, int glow, int scanlines);
+void fs_art_draw_ce_focus_pill(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float radius,
+	int active, int hovered,
+	unsigned char acc_r, unsigned char acc_g, unsigned char acc_b);
 void fs_art_draw_pill(
 	struct fs_art_ctx *art,
 	float x, float y, float w, float h,

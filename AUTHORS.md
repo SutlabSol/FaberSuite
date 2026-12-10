@@ -36,3 +36,16 @@
 
 - **Additional controller button styles**: supplied by the contributor
   (`port/assets/controller_buttons`); original artist attribution is unverified.
+
+- **FaberSuite Hub Screenshots (FaberCE & Content Evolved hero cards)**:
+  supplied by **LittleHelper** (`port/fabersuite/art/card_faberce.jpg` and
+  `port/fabersuite/art/card_content_evolved.jpg`).
+
+- **Mantle CS Hub Media & Emblem**: supplied by Sutlab Solutions / Mantle CS
+  ([mantlecs.com](https://mantlecs.com), `port/fabersuite/art/card_mantlecs.jpg`
+  and `port/fabersuite/art/mantlecs_icon.png`).
+
+- **Custom Game Preset Backdrops (`port/fabersuite/art/presets/`)**:
+  Halopedia (Forerunner), Wikimedia Commons / Geograph CC-BY-SA-2.0 (Forest),
+  Wikimedia Commons (Tokyo Tower / Moraine Lake / Neuschwanstein Castle),
+  and NASA/ESA/CSA STScI Public Domain (JWST Pillars of Creation).

@@ -229,3 +229,35 @@ CREATE TABLE IF NOT EXISTS cloud_save_chunks (
 );
 
 CREATE INDEX IF NOT EXISTS idx_cloud_saves_owner ON cloud_saves(owner_id, updated_at DESC);
+
+-- v2.34.0 SharedForge Community Asset Pack Catalog & Subscriptions (GitHub Releases <= 2 GB)
+CREATE TABLE IF NOT EXISTS asset_packs (
+  pack_id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  author_name TEXT NOT NULL,
+  author_user_id TEXT NOT NULL,
+  description TEXT DEFAULT '',
+  version TEXT DEFAULT '1.0.0',
+  category TEXT DEFAULT 'props',
+  download_url TEXT NOT NULL,
+  sha256 TEXT NOT NULL,
+  size_bytes INTEGER DEFAULT 0,
+  tag_count INTEGER DEFAULT 0,
+  entry_count INTEGER DEFAULT 0,
+  status TEXT DEFAULT 'pending',
+  review_notes TEXT DEFAULT '',
+  reviewer_user_id TEXT DEFAULT '',
+  subscriber_count INTEGER DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS asset_pack_subscriptions (
+  user_id TEXT NOT NULL,
+  pack_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, pack_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_asset_packs_status ON asset_packs(status, subscriber_count DESC, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_asset_pack_subs_user ON asset_pack_subscriptions(user_id, created_at DESC);

@@ -11,6 +11,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <shellapi.h>
 #endif
 
 static int count_maps_in_dir(const char *dir)
@@ -180,6 +181,10 @@ static DWORD WINAPI setup_worker_proc(LPVOID param)
 		ok = fs_import_stubbs_folder_ex(args->source_path, args->suite_root, &args->cfg,
 			setup_worker_progress_cb, st, &st->job_cancel, msg, sizeof(msg));
 		break;
+	case FS_JOB_STUBBS_ISO:
+		ok = fs_import_stubbs_iso_ex(args->source_path, args->suite_root, &args->cfg,
+			setup_worker_progress_cb, st, &st->job_cancel, msg, sizeof(msg));
+		break;
 	case FS_JOB_EXT_ZIP:
 	{
 		char err[200] = "";
@@ -199,6 +204,16 @@ static DWORD WINAPI setup_worker_proc(LPVOID param)
 	case FS_JOB_EXT_CHECK:
 		ok = fs_updater_check_and_install_edition_ex(args->edition_idx, args->suite_root, 0,
 			&args->rt_item, setup_worker_progress_cb, st, &st->job_cancel, msg, sizeof(msg));
+		break;
+	case FS_JOB_MANTLECS_INSTALL:
+		ok = fs_updater_check_and_install_mantlecs_ex(args->suite_root,
+			_stricmp(args->cfg.mantlecs_channel, "beta") == 0 ? 1 : 0,
+			1, &args->rt_item, setup_worker_progress_cb, st, &st->job_cancel, msg, sizeof(msg));
+		break;
+	case FS_JOB_MANTLECS_CHECK:
+		ok = fs_updater_check_and_install_mantlecs_ex(args->suite_root,
+			_stricmp(args->cfg.mantlecs_channel, "beta") == 0 ? 1 : 0,
+			0, &args->rt_item, setup_worker_progress_cb, st, &st->job_cancel, msg, sizeof(msg));
 		break;
 	default:
 		break;
@@ -324,7 +339,7 @@ int fs_setup_tick(
 	st->status_ok = ok;
 	snprintf(st->status_msg, sizeof(st->status_msg), "%s", msg[0] ? msg : (ok ? "Operation completed." : "Operation failed."));
 
-	if (ok && (kind == FS_JOB_EXT_ZIP || kind == FS_JOB_EXT_DOWNLOAD) &&
+	if (ok && (kind == FS_JOB_EXT_ZIP || kind == FS_JOB_EXT_DOWNLOAD || kind == FS_JOB_MANTLECS_INSTALL) &&
 		ed_idx >= 0 && ed_idx < FS_EDITION_COUNT && cfg)
 	{
 		fs_edition_set_visible(ed_idx, cfg, 1);
@@ -385,7 +400,7 @@ struct fs_setup_layout
 	float sec1_h;
 	float sec2_y;
 	float sec2_h;
-	float bx, bw, bw_full, bh1, bh3, by1, by2, by3;
+	float bx, bw, bw_full, bh1, bh3, by1, by2, by3, by4;
 	float tx, ty, toggle_row_h;
 	float row_base_y, row_step, row_h, btn_w, btn_h;
 };
@@ -399,44 +414,45 @@ static int su_px(float base, float s)
 static void compute_setup_layout(float x, float y, float w, float h, struct fs_setup_layout *L)
 {
 	float sx = w / 1168.0f;
-	float sy = h / 590.0f;
+	float sy = h / 610.0f;
 	float s = sx < sy ? sx : sy;
 	if (s < 0.85f) s = 0.85f;
 	if (s > 1.85f) s = 1.85f;
 
 	L->s = s;
-	L->pad = 20.0f * s;
+	L->pad = 18.0f * s;
 	L->inner_w = w - L->pad * 2.0f;
-	L->col_w = (L->inner_w - 16.0f * s) * 0.5f;
+	L->col_w = (L->inner_w - 14.0f * s) * 0.5f;
 	L->left_x = x + L->pad;
-	L->right_x = L->left_x + L->col_w + 16.0f * s;
-	L->theme_y = y + 50.0f * s;
-	L->theme_h = 36.0f * s;
-	L->sec1_y = L->theme_y + L->theme_h + 10.0f * s;
-	L->sec1_h = h * 0.40f;
-	if (L->sec1_h < 224.0f * s) L->sec1_h = 224.0f * s;
-	L->sec2_y = L->sec1_y + L->sec1_h + 12.0f * s;
-	L->sec2_h = h - (L->sec2_y - y) - 46.0f * s;
+	L->right_x = L->left_x + L->col_w + 14.0f * s;
+	L->theme_y = y + 48.0f * s;
+	L->theme_h = 34.0f * s;
+	L->sec1_y = L->theme_y + L->theme_h + 8.0f * s;
+	L->sec1_h = h * 0.37f;
+	if (L->sec1_h < 216.0f * s) L->sec1_h = 216.0f * s;
+	L->sec2_y = L->sec1_y + L->sec1_h + 8.0f * s;
+	L->sec2_h = h - (L->sec2_y - y) - 42.0f * s;
 
 	L->bx = L->left_x + 14.0f * s;
 	L->bw_full = L->col_w - 28.0f * s;
 	L->bw = (L->bw_full - 10.0f * s) * 0.5f;
-	L->bh1 = 31.0f * s;
-	L->bh3 = 31.0f * s;
-	L->by1 = L->sec1_y + 98.0f * s;
-	L->by2 = L->by1 + 37.0f * s;
-	L->by3 = L->by2 + 37.0f * s;
+	L->bh1 = 26.0f * s;
+	L->bh3 = 26.0f * s;
+	L->by1 = L->sec1_y + 92.0f * s;
+	L->by2 = L->by1 + 30.0f * s;
+	L->by3 = L->by2 + 30.0f * s;
+	L->by4 = L->by3 + 30.0f * s;
 
 	L->tx = L->right_x + 14.0f * s;
-	L->ty = L->sec1_y + 40.0f * s;
-	L->toggle_row_h = (L->sec1_h - 46.0f * s) / 6.0f;
+	L->ty = L->sec1_y + 36.0f * s;
+	L->toggle_row_h = (L->sec1_h - 42.0f * s) / 7.0f;
 
-	L->row_base_y = L->sec2_y + 38.0f * s;
-	L->row_step = (L->sec2_h - 44.0f * s) / 3.0f;
-	L->row_h = L->row_step - 8.0f * s;
-	if (L->row_h < 40.0f * s) L->row_h = 40.0f * s;
-	L->btn_w = 110.0f * s;
-	L->btn_h = 29.0f * s;
+	L->row_base_y = L->sec2_y + 34.0f * s;
+	L->row_step = (L->sec2_h - 38.0f * s) / 4.0f;
+	L->row_h = L->row_step - 5.0f * s;
+	if (L->row_h < 34.0f * s) L->row_h = 34.0f * s;
+	L->btn_w = 104.0f * s;
+	L->btn_h = 26.0f * s;
 }
 
 static void compute_progress_card_rect(
@@ -467,6 +483,109 @@ static void compute_progress_card_rect(
 	if (out_cbh) *out_cbh = cbh;
 }
 
+int fs_setup_start_mantlecs_job(
+	struct fs_setup_state *st,
+	int download_and_install,
+	int is_beta,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	const struct fs_edition_runtime *rt_item)
+{
+#ifdef _WIN32
+	struct fs_config local_cfg;
+	if (cfg) local_cfg = *cfg;
+	else fs_config_set_defaults(&local_cfg);
+	snprintf(local_cfg.mantlecs_channel, sizeof(local_cfg.mantlecs_channel), "%s", is_beta ? "beta" : "stable");
+	return start_async_job(st,
+		download_and_install ? FS_JOB_MANTLECS_INSTALL : FS_JOB_MANTLECS_CHECK,
+		FS_ED_MANTLECS,
+		download_and_install ? (is_beta ? "DOWNLOADING MANTLE CS (BETA PORTABLE)" : "DOWNLOADING MANTLE CS (STABLE PORTABLE)") : "CHECKING MANTLE CS UPDATES",
+		"", suite_root, &local_cfg, rt_item);
+#else
+	(void)st; (void)download_and_install; (void)is_beta; (void)suite_root; (void)cfg; (void)rt_item;
+	return 0;
+#endif
+}
+
+int fs_setup_start_ext_job(
+	struct fs_setup_state *st,
+	int edition_idx,
+	int download_and_install,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	const struct fs_edition_runtime *rt_item)
+{
+#ifdef _WIN32
+	const struct fs_edition_desc *ed = fs_editions_get(edition_idx);
+	char title_buf[96];
+	if (edition_idx == FS_ED_MANTLECS)
+		return fs_setup_start_mantlecs_job(st, download_and_install,
+			(cfg && _stricmp(cfg->mantlecs_channel, "beta") == 0), suite_root, cfg, rt_item);
+	snprintf(title_buf, sizeof(title_buf), "%s %s",
+		download_and_install ? "DOWNLOADING" : "CHECKING UPDATES:",
+		ed ? ed->title : "Client");
+	return start_async_job(st,
+		download_and_install ? FS_JOB_EXT_DOWNLOAD : FS_JOB_EXT_CHECK,
+		edition_idx, title_buf, "", suite_root, cfg, rt_item);
+#else
+	(void)st; (void)edition_idx; (void)download_and_install; (void)suite_root; (void)cfg; (void)rt_item;
+	return 0;
+#endif
+}
+
+int fs_setup_start_ext_zip_job(
+	struct fs_setup_state *st,
+	int edition_idx,
+	const char *suite_root,
+	const struct fs_config *cfg)
+{
+#ifdef _WIN32
+	const struct fs_edition_desc *ed = fs_editions_get(edition_idx);
+	char picked[600], title_buf[96];
+	if (!fs_pick_file_dialog("Release Archive (*.zip)\0*.zip\0All Files (*.*)\0*.*\0", "Select External Release .ZIP", picked, sizeof(picked)))
+		return 0;
+	snprintf(title_buf, sizeof(title_buf), "INSTALLING %s (.ZIP)", ed ? ed->title : "CLIENT");
+	return start_async_job(st, FS_JOB_EXT_ZIP, edition_idx, title_buf, picked, suite_root, cfg, NULL);
+#else
+	(void)st; (void)edition_idx; (void)suite_root; (void)cfg;
+	return 0;
+#endif
+}
+
+int fs_setup_start_import_job(
+	struct fs_setup_state *st,
+	int job_kind,
+	const char *suite_root,
+	const struct fs_config *cfg)
+{
+#ifdef _WIN32
+	char picked[600];
+	switch (job_kind)
+	{
+	case FS_JOB_XBOX_FOLDER:
+		if (!fs_pick_folder_dialog("Select Halo Xbox maps Folder (containing ui.map or maps\\ui.map)", picked, sizeof(picked))) return 0;
+		return start_async_job(st, FS_JOB_XBOX_FOLDER, -1, "IMPORTING XBOX MAPS FOLDER", picked, suite_root, cfg, NULL);
+	case FS_JOB_XBOX_ISO:
+		if (!fs_pick_file_dialog("Xbox ISO (*.iso)\0*.iso\0All Files (*.*)\0*.*\0", "Select Halo: Combat Evolved Xbox .ISO", picked, sizeof(picked))) return 0;
+		return start_async_job(st, FS_JOB_XBOX_ISO, -1, "EXTRACTING HALO XBOX .ISO", picked, suite_root, cfg, NULL);
+	case FS_JOB_SPV3:
+		if (!fs_pick_file_dialog("SPV3 Archive (*.zip)\0*.zip\0All Files (*.*)\0*.*\0", "Select Halo SPV3 .ZIP Archive", picked, sizeof(picked))) return 0;
+		return start_async_job(st, FS_JOB_SPV3, -1, "IMPORTING HALO SPV3 (.ZIP)", picked, suite_root, cfg, NULL);
+	case FS_JOB_STUBBS:
+		if (!fs_pick_folder_dialog("Select Stubbs PC Game Folder", picked, sizeof(picked))) return 0;
+		return start_async_job(st, FS_JOB_STUBBS, -1, "IMPORTING STUBBS PC MAPS", picked, suite_root, cfg, NULL);
+	case FS_JOB_STUBBS_ISO:
+		if (!fs_pick_file_dialog("Stubbs PC Disc Image (*.iso)\0*.iso\0All Files (*.*)\0*.*\0", "Select Stubbs the Zombie PC .ISO", picked, sizeof(picked))) return 0;
+		return start_async_job(st, FS_JOB_STUBBS_ISO, -1, "EXTRACTING STUBBS PC .ISO", picked, suite_root, cfg, NULL);
+	default:
+		return 0;
+	}
+#else
+	(void)st; (void)job_kind; (void)suite_root; (void)cfg;
+	return 0;
+#endif
+}
+
 int fs_setup_handle_click(
 	struct fs_setup_state *st,
 	float mx, float my,
@@ -491,59 +610,43 @@ int fs_setup_handle_click(
 		return 1;
 	}
 
-	/* Theme Strip: 5 Launcher Themes */
+	/* Overlay Themes Strip (Strict Overlay-Only Themes) */
 	{
-		float lbl_w = 152.0f * L.s;
-		float gap = 8.0f * L.s;
-		float pw = (L.inner_w - lbl_w - 20.0f * L.s - (float)(FS_THEME_COUNT - 1) * gap) / (float)FS_THEME_COUNT;
-		float py = L.theme_y + 4.0f * L.s;
-		float ph = L.theme_h - 8.0f * L.s;
-		for (i = 0; i < FS_THEME_COUNT; i++)
+		float open_w = 186.0f * L.s;
+		float open_x = L.left_x + L.inner_w - open_w - 8.0f * L.s;
+		float open_y = L.theme_y + 4.0f * L.s;
+		float open_h = L.theme_h - 8.0f * L.s;
+		if (pt_in(mx, my, open_x, open_y, open_w, open_h))
 		{
-			float px = L.left_x + lbl_w + (float)i * (pw + gap);
-			if (pt_in(mx, my, px, py, pw, ph))
-			{
-				cfg->theme = i;
-				fs_config_save(cfg, toml_path);
-				snprintf(st->status_msg, sizeof(st->status_msg), "Launcher theme set to %s.", fs_theme_display_name(i));
-				st->status_ok = 1;
-				return 1;
-			}
+#ifdef _WIN32
+			char themes_dir[600];
+			snprintf(themes_dir, sizeof(themes_dir), "%s\\Suite\\OverlayThemes", suite_root);
+			CreateDirectoryA(themes_dir, NULL);
+			ShellExecuteA(NULL, "open", themes_dir, NULL, NULL, SW_SHOWNORMAL);
+#endif
+			snprintf(st->status_msg, sizeof(st->status_msg), "Opened Suite\\OverlayThemes\\ folder (customize theme.toml + bitmaps/ + fonts/).");
+			st->status_ok = 1;
+			return 1;
 		}
 	}
 
-	/* Left Section 1: Shared GAME MAPS/ & Importers (2x3 symmetrical grid) */
+	/* Left Section 1: Shared GAME MAPS/ & Importers (2x4 grid) */
 	{
 		char picked[600];
 
 		if (pt_in(mx, my, L.bx, L.by1, L.bw, L.bh1))
 		{
-			if (fs_pick_folder_dialog("Select Halo Xbox maps Folder (containing ui.map or maps\\ui.map)", picked, sizeof(picked)))
-			{
-#ifdef _WIN32
-				start_async_job(st, FS_JOB_XBOX_FOLDER, -1, "IMPORTING XBOX MAPS FOLDER", picked, suite_root, cfg, NULL);
-#endif
-			}
+			fs_setup_start_import_job(st, FS_JOB_XBOX_FOLDER, suite_root, cfg);
 			return 1;
 		}
 		if (pt_in(mx, my, L.bx + L.bw + 10.0f * L.s, L.by1, L.bw, L.bh1))
 		{
-			if (fs_pick_file_dialog("Xbox ISO (*.iso)\0*.iso\0All Files (*.*)\0*.*\0", "Select Halo: Combat Evolved Xbox .ISO", picked, sizeof(picked)))
-			{
-#ifdef _WIN32
-				start_async_job(st, FS_JOB_XBOX_ISO, -1, "EXTRACTING HALO XBOX .ISO", picked, suite_root, cfg, NULL);
-#endif
-			}
+			fs_setup_start_import_job(st, FS_JOB_XBOX_ISO, suite_root, cfg);
 			return 1;
 		}
 		if (pt_in(mx, my, L.bx, L.by2, L.bw, L.bh1))
 		{
-			if (fs_pick_file_dialog("SPV3 Archive (*.zip)\0*.zip\0All Files (*.*)\0*.*\0", "Select Halo SPV3 .ZIP Archive", picked, sizeof(picked)))
-			{
-#ifdef _WIN32
-				start_async_job(st, FS_JOB_SPV3, -1, "IMPORTING HALO SPV3 (.ZIP)", picked, suite_root, cfg, NULL);
-#endif
-			}
+			fs_setup_start_import_job(st, FS_JOB_SPV3, suite_root, cfg);
 			return 1;
 		}
 		if (pt_in(mx, my, L.bx + L.bw + 10.0f * L.s, L.by2, L.bw, L.bh1))
@@ -558,21 +661,25 @@ int fs_setup_handle_click(
 		}
 		if (pt_in(mx, my, L.bx, L.by3, L.bw, L.bh3))
 		{
-			if (fs_pick_folder_dialog("Select Stubbs PC Game Folder", picked, sizeof(picked)))
-			{
-#ifdef _WIN32
-				start_async_job(st, FS_JOB_STUBBS, -1, "IMPORTING STUBBS PC MAPS", picked, suite_root, cfg, NULL);
-#endif
-			}
+			fs_setup_start_import_job(st, FS_JOB_STUBBS, suite_root, cfg);
 			return 1;
 		}
 		if (pt_in(mx, my, L.bx + L.bw + 10.0f * L.s, L.by3, L.bw, L.bh3))
+		{
+			fs_setup_start_import_job(st, FS_JOB_STUBBS_ISO, suite_root, cfg);
+			return 1;
+		}
+		if (pt_in(mx, my, L.bx, L.by4, L.bw, L.bh3))
 		{
 			int moved = 0, skipped = 0;
 			st->status_ok = fs_migrate_legacy_maps_to_root(suite_root, cfg, &moved, &skipped, st->status_msg, sizeof(st->status_msg));
 			fs_setup_refresh_counts(st, suite_root, cfg);
 			fs_editions_refresh_status(suite_root, cfg, rt);
 			return 1;
+		}
+		if (pt_in(mx, my, L.bx + L.bw + 10.0f * L.s, L.by4, L.bw, L.bh3))
+		{
+			return 2; /* Signal caller (fs_main.c) to open + ADD CUSTOM .EXE modal */
 		}
 	}
 
@@ -588,7 +695,7 @@ int fs_setup_handle_click(
 				fs_edition_set_visible(i, cfg, !cur);
 				fs_config_save(cfg, toml_path);
 				fs_editions_refresh_status(suite_root, cfg, rt);
-				snprintf(st->status_msg, sizeof(st->status_msg), "%s card %s on Launchpad.",
+				snprintf(st->status_msg, sizeof(st->status_msg), "%s card %s on Hub.",
 					fs_editions_get(i)->title, !cur ? "shown" : "hidden");
 				st->status_ok = 1;
 				return 1;
@@ -597,45 +704,76 @@ int fs_setup_handle_click(
 		}
 	}
 
-	/* Bottom Section 3: External Clients Manager */
-	for (i = 0; i < 3; i++)
+	/* Bottom Section 3: External Clients & Modding Tools Manager (OpenCE, Content Evolved, ChupathingyCE, Mantle CS) */
+	for (i = 0; i < 4; i++)
 	{
 		int ed_idx = FS_ED_OPENCE + i;
 		const struct fs_edition_desc *ed = fs_editions_get(ed_idx);
 		float row_y = L.row_base_y + (float)i * L.row_step;
 		float btn_y = row_y + (L.row_h - L.btn_h) * 0.5f;
-		float gap = 8.0f * L.s;
-		float b1 = x + w - L.pad - 16.0f * L.s - L.btn_w * 4.0f - gap * 3.0f;
+		float gap = 6.0f * L.s;
+		float b1 = L.left_x + 14.0f * L.s + (L.inner_w - 28.0f * L.s) - 14.0f * L.s - L.btn_w * 4.0f - gap * 3.0f;
 		float b2 = b1 + L.btn_w + gap;
 		float b3 = b2 + L.btn_w + gap;
 		float b4 = b3 + L.btn_w + gap;
-		char picked[600], title_buf[96];
+
+		if (ed_idx == FS_ED_MANTLECS)
+		{
+			float ch_x = L.left_x + 356.0f * L.s;
+			float ch_w = 114.0f * L.s;
+			if (pt_in(mx, my, ch_x, btn_y, ch_w, L.btn_h))
+			{
+				int cur_beta = (_stricmp(cfg->mantlecs_channel, "beta") == 0);
+				snprintf(cfg->mantlecs_channel, sizeof(cfg->mantlecs_channel), "%s", cur_beta ? "stable" : "beta");
+				fs_config_save(cfg, toml_path);
+				snprintf(st->status_msg, sizeof(st->status_msg), "Mantle CS channel switched to %s Portable.",
+					cur_beta ? "Stable" : "Beta");
+				st->status_ok = 1;
+				return 1;
+			}
+			if (pt_in(mx, my, b1, btn_y, L.btn_w, L.btn_h))
+			{
+				int is_beta = (_stricmp(cfg->mantlecs_channel, "beta") == 0);
+				fs_setup_start_mantlecs_job(st, 1, is_beta, suite_root, cfg, &rt[ed_idx]);
+				return 1;
+			}
+			if (pt_in(mx, my, b2, btn_y, L.btn_w, L.btn_h))
+			{
+				int is_beta = (_stricmp(cfg->mantlecs_channel, "beta") == 0);
+				fs_setup_start_mantlecs_job(st, 0, is_beta, suite_root, cfg, &rt[ed_idx]);
+				return 1;
+			}
+			if (pt_in(mx, my, b3, btn_y, L.btn_w, L.btn_h))
+			{
+#ifdef _WIN32
+				ShellExecuteA(NULL, "open", "https://mantlecs.com/#downloads", NULL, NULL, SW_SHOWNORMAL);
+#endif
+				return 1;
+			}
+			if (rt[ed_idx].installed && pt_in(mx, my, b4, btn_y, L.btn_w, L.btn_h))
+			{
+				fs_edition_uninstall_external(ed_idx, suite_root);
+				fs_editions_refresh_status(suite_root, cfg, rt);
+				snprintf(st->status_msg, sizeof(st->status_msg), "Removed Mantle CS Portable.");
+				st->status_ok = 1;
+				return 1;
+			}
+			continue;
+		}
 
 		if (pt_in(mx, my, b1, btn_y, L.btn_w, L.btn_h))
 		{
-			if (fs_pick_file_dialog("Release Archive (*.zip)\0*.zip\0All Files (*.*)\0*.*\0", "Select External Release .ZIP", picked, sizeof(picked)))
-			{
-#ifdef _WIN32
-				snprintf(title_buf, sizeof(title_buf), "INSTALLING %s (.ZIP)", ed->title);
-				start_async_job(st, FS_JOB_EXT_ZIP, ed_idx, title_buf, picked, suite_root, cfg, &rt[ed_idx]);
-#endif
-			}
+			fs_setup_start_ext_zip_job(st, ed_idx, suite_root, cfg);
 			return 1;
 		}
 		if (pt_in(mx, my, b2, btn_y, L.btn_w, L.btn_h))
 		{
-#ifdef _WIN32
-			snprintf(title_buf, sizeof(title_buf), "DOWNLOADING %s", ed->title);
-			start_async_job(st, FS_JOB_EXT_DOWNLOAD, ed_idx, title_buf, "", suite_root, cfg, &rt[ed_idx]);
-#endif
+			fs_setup_start_ext_job(st, ed_idx, 1, suite_root, cfg, &rt[ed_idx]);
 			return 1;
 		}
 		if (pt_in(mx, my, b3, btn_y, L.btn_w, L.btn_h))
 		{
-#ifdef _WIN32
-			snprintf(title_buf, sizeof(title_buf), "CHECKING %s UPDATES", ed->title);
-			start_async_job(st, FS_JOB_EXT_CHECK, ed_idx, title_buf, "", suite_root, cfg, &rt[ed_idx]);
-#endif
+			fs_setup_start_ext_job(st, ed_idx, 0, suite_root, cfg, &rt[ed_idx]);
 			return 1;
 		}
 		if (rt[ed_idx].installed && pt_in(mx, my, b4, btn_y, L.btn_w, L.btn_h))
@@ -672,30 +810,27 @@ void fs_setup_render(
 	/* Glass Modal frame */
 	fs_art_draw_glass_panel(art, x, y, w, h, 14.0f * L.s, T->chrome_r, T->chrome_g, T->chrome_b, 246, T->pri_r, T->pri_g, T->pri_b, 200, 1);
 	fs_art_draw_ce_brackets(art, x + 6.0f * L.s, y + 6.0f * L.s, w - 12.0f * L.s, h - 12.0f * L.s, 18.0f * L.s, 2.0f * L.s, T->sec_r, T->sec_g, T->sec_b, 180);
-	fs_art_draw_text(art, FS_FONT_HALO, "CONTENT SETUP & APPEARANCE",
+	fs_art_draw_text(art, FS_FONT_HALO, "SYSTEM, MAPS & VISIBILITY",
 		x + L.pad, y + 12.0f * L.s, su_px(22.0f, L.s), T->pri_r, T->pri_g, T->pri_b, 255, w - 200.0f * L.s);
 	fs_art_pill_button(art, x + w - L.pad - 116.0f * L.s, y + 13.0f * L.s, 116.0f * L.s, 28.0f * L.s, "CLOSE [ESC]",
 		pt_in(mx, my, x + w - L.pad - 116.0f * L.s, y + 13.0f * L.s, 116.0f * L.s, 28.0f * L.s), 0, T->pri_r, T->pri_g, T->pri_b, su_px(11.0f, L.s));
 
-	/* 5-Theme Switcher Strip */
+	/* Overlay Themes Info Bar (Strict [Alt+F1] Overlay Only) */
 	{
-		float lbl_w = 152.0f * L.s;
-		float gap = 8.0f * L.s;
-		float pw = (L.inner_w - lbl_w - 20.0f * L.s - (float)(FS_THEME_COUNT - 1) * gap) / (float)FS_THEME_COUNT;
-		float py = L.theme_y + 4.0f * L.s;
-		float ph = L.theme_h - 8.0f * L.s;
+		float open_w = 186.0f * L.s;
+		float open_x = L.left_x + L.inner_w - open_w - 8.0f * L.s;
+		float open_y = L.theme_y + 4.0f * L.s;
+		float open_h = L.theme_h - 8.0f * L.s;
+		char ov_txt[180];
 		fs_art_draw_glass_panel(art, L.left_x, L.theme_y, L.inner_w, L.theme_h, 9.0f * L.s,
 			T->panel_r, T->panel_g, T->panel_b, 235, T->border_r, T->border_g, T->border_b, 190, 0);
-		fs_art_draw_text(art, FS_FONT_BOLD, "LAUNCHER THEME:",
-			L.left_x + 12.0f * L.s, L.theme_y + 10.0f * L.s, su_px(12.0f, L.s), T->sec_r, T->sec_g, T->sec_b, 255, lbl_w - 16.0f * L.s);
-		for (i = 0; i < FS_THEME_COUNT; i++)
-		{
-			const struct fs_theme_palette *tp = fs_art_theme_palette_by_id(i);
-			float px = L.left_x + lbl_w + (float)i * (pw + gap);
-			fs_art_pill_button(art, px, py, pw, ph, tp->name,
-				pt_in(mx, my, px, py, pw, ph), cfg->theme == i,
-				tp->pri_r, tp->pri_g, tp->pri_b, su_px(10.5f, L.s));
-		}
+		snprintf(ov_txt, sizeof(ov_txt),
+			"OVERLAY THEMES (Suite\\OverlayThemes\\):   Active: %s   |   Themes style [Alt+F1] Overlay only",
+			(cfg && cfg->overlay_theme[0]) ? cfg->overlay_theme : "Halo_CE_Classic");
+		fs_art_draw_text(art, FS_FONT_BOLD, ov_txt,
+			L.left_x + 12.0f * L.s, L.theme_y + 9.0f * L.s, su_px(11.5f, L.s), T->sec_r, T->sec_g, T->sec_b, 255, open_x - L.left_x - 20.0f * L.s);
+		fs_art_pill_button(art, open_x, open_y, open_w, open_h, "OPEN THEMES FOLDER",
+			pt_in(mx, my, open_x, open_y, open_w, open_h), 0, T->pri_r, T->pri_g, T->pri_b, su_px(10.5f, L.s));
 	}
 
 	/* Section 1: Shared GAME MAPS/ & Importers */
@@ -703,37 +838,41 @@ void fs_setup_render(
 	fs_art_draw_glass_panel(art, L.left_x, L.sec1_y, L.col_w, L.sec1_h, 10.0f * L.s,
 		T->panel_r, T->panel_g, T->panel_b, 232, T->border_r, T->border_g, T->border_b, 190, 0);
 	fs_art_draw_text(art, FS_FONT_BOLD, "SHARED GAME MAPS\\ DIRECTORY & IMPORTERS",
-		L.left_x + 14.0f * L.s, L.sec1_y + 10.0f * L.s, su_px(13.5f, L.s), T->sec_r, T->sec_g, T->sec_b, 255, L.col_w - 28.0f * L.s);
+		L.left_x + 14.0f * L.s, L.sec1_y + 9.0f * L.s, su_px(13.0f, L.s), T->sec_r, T->sec_g, T->sec_b, 255, L.col_w - 28.0f * L.s);
 	snprintf(line, sizeof(line), "Root: %s", maps_root);
 	fs_art_draw_text(art, FS_FONT_REGULAR, line,
-		L.left_x + 14.0f * L.s, L.sec1_y + 32.0f * L.s, su_px(12.0f, L.s), T->mut_r, T->mut_g, T->mut_b, 255, L.col_w - 28.0f * L.s);
+		L.left_x + 14.0f * L.s, L.sec1_y + 29.0f * L.s, su_px(11.5f, L.s), T->mut_r, T->mut_g, T->mut_b, 255, L.col_w - 28.0f * L.s);
 	snprintf(line, sizeof(line), "maps/: %d   |   custom_maps/: %d   |   mcc_maps/: %d",
 		st->xbox_maps_count, st->custom_maps_count, st->mcc_maps_count);
 	fs_art_draw_text(art, FS_FONT_REGULAR, line,
-		L.left_x + 14.0f * L.s, L.sec1_y + 53.0f * L.s, su_px(12.0f, L.s), T->pri_r, T->pri_g, T->pri_b, 255, L.col_w - 28.0f * L.s);
+		L.left_x + 14.0f * L.s, L.sec1_y + 49.0f * L.s, su_px(11.5f, L.s), T->pri_r, T->pri_g, T->pri_b, 255, L.col_w - 28.0f * L.s);
 	snprintf(line, sizeof(line), "stubbs_maps/: %d   |   yelo_maps/: %d   |   spv3_maps/: %d",
 		st->stubbs_maps_count, st->yelo_maps_count, st->spv3_maps_count);
 	fs_art_draw_text(art, FS_FONT_REGULAR, line,
-		L.left_x + 14.0f * L.s, L.sec1_y + 73.0f * L.s, su_px(12.0f, L.s), 52, 211, 153, 255, L.col_w - 28.0f * L.s);
+		L.left_x + 14.0f * L.s, L.sec1_y + 68.0f * L.s, su_px(11.5f, L.s), 52, 211, 153, 255, L.col_w - 28.0f * L.s);
 
 	fs_art_button(art, L.bx, L.by1, L.bw, L.bh1, "IMPORT MAPS FOLDER",
-		pt_in(mx, my, L.bx, L.by1, L.bw, L.bh1), 0, T->pri_r, T->pri_g, T->pri_b, su_px(11.0f, L.s));
+		pt_in(mx, my, L.bx, L.by1, L.bw, L.bh1), 0, T->pri_r, T->pri_g, T->pri_b, su_px(10.5f, L.s));
 	fs_art_button(art, L.bx + L.bw + 10.0f * L.s, L.by1, L.bw, L.bh1, "IMPORT XBOX .ISO",
-		pt_in(mx, my, L.bx + L.bw + 10.0f * L.s, L.by1, L.bw, L.bh1), 0, 34, 197, 94, su_px(11.0f, L.s));
+		pt_in(mx, my, L.bx + L.bw + 10.0f * L.s, L.by1, L.bw, L.bh1), 0, 34, 197, 94, su_px(10.5f, L.s));
 	fs_art_button(art, L.bx, L.by2, L.bw, L.bh1, "IMPORT SPV3 (.ZIP)",
-		pt_in(mx, my, L.bx, L.by2, L.bw, L.bh1), 0, 167, 139, 250, su_px(11.0f, L.s));
+		pt_in(mx, my, L.bx, L.by2, L.bw, L.bh1), 0, 167, 139, 250, su_px(10.5f, L.s));
 	fs_art_button(art, L.bx + L.bw + 10.0f * L.s, L.by2, L.bw, L.bh1, "IMPORT SPV3 FOLDER",
-		pt_in(mx, my, L.bx + L.bw + 10.0f * L.s, L.by2, L.bw, L.bh1), 0, 192, 132, 252, su_px(11.0f, L.s));
+		pt_in(mx, my, L.bx + L.bw + 10.0f * L.s, L.by2, L.bw, L.bh1), 0, 192, 132, 252, su_px(10.5f, L.s));
 	fs_art_button(art, L.bx, L.by3, L.bw, L.bh3, "IMPORT STUBBS PC",
-		pt_in(mx, my, L.bx, L.by3, L.bw, L.bh3), 0, 20, 184, 166, su_px(11.0f, L.s));
-	fs_art_button(art, L.bx + L.bw + 10.0f * L.s, L.by3, L.bw, L.bh3, "MIGRATE LEGACY MAPS",
-		pt_in(mx, my, L.bx + L.bw + 10.0f * L.s, L.by3, L.bw, L.bh3), 0, T->sec_r, T->sec_g, T->sec_b, su_px(11.0f, L.s));
+		pt_in(mx, my, L.bx, L.by3, L.bw, L.bh3), 0, 20, 184, 166, su_px(10.5f, L.s));
+	fs_art_button(art, L.bx + L.bw + 10.0f * L.s, L.by3, L.bw, L.bh3, "IMPORT STUBBS .ISO",
+		pt_in(mx, my, L.bx + L.bw + 10.0f * L.s, L.by3, L.bw, L.bh3), 1, 52, 211, 153, su_px(10.5f, L.s));
+	fs_art_button(art, L.bx, L.by4, L.bw, L.bh3, "MIGRATE LEGACY MAPS",
+		pt_in(mx, my, L.bx, L.by4, L.bw, L.bh3), 0, T->sec_r, T->sec_g, T->sec_b, su_px(10.5f, L.s));
+	fs_art_button(art, L.bx + L.bw + 10.0f * L.s, L.by4, L.bw, L.bh3, "+ ADD CUSTOM .EXE",
+		pt_in(mx, my, L.bx + L.bw + 10.0f * L.s, L.by4, L.bw, L.bh3), 0, 245, 166, 35, su_px(10.5f, L.s));
 
-	/* Section 2: Launchpad Visibility Toggles */
+	/* Section 2: Hub Card Visibility Toggles */
 	fs_art_draw_glass_panel(art, L.right_x, L.sec1_y, L.col_w, L.sec1_h, 10.0f * L.s,
 		T->panel_r, T->panel_g, T->panel_b, 232, T->border_r, T->border_g, T->border_b, 190, 0);
-	fs_art_draw_text(art, FS_FONT_BOLD, "LAUNCHPAD CARD VISIBILITY (FABERSUITE.TOML)",
-		L.right_x + 14.0f * L.s, L.sec1_y + 10.0f * L.s, su_px(13.5f, L.s), T->sec_r, T->sec_g, T->sec_b, 255, L.col_w - 28.0f * L.s);
+	fs_art_draw_text(art, FS_FONT_BOLD, "GAMES & TOOLS VISIBILITY (FABERSUITE.TOML)",
+		L.right_x + 14.0f * L.s, L.sec1_y + 9.0f * L.s, su_px(13.0f, L.s), T->sec_r, T->sec_g, T->sec_b, 255, L.col_w - 28.0f * L.s);
 	{
 		int row_idx = 0;
 		for (i = FS_ED_OPENFORGE; i < FS_EDITION_COUNT; i++)
@@ -744,27 +883,27 @@ void fs_setup_render(
 			float rh = L.toggle_row_h - 3.0f * L.s;
 			int hov = pt_in(mx, my, L.tx, ry, L.col_w - 28.0f * L.s, rh);
 			unsigned char ar, ag, ab;
-			float tg_h = 17.0f * L.s;
+			float tg_h = 15.0f * L.s;
 			fs_art_edition_accent(i, &ar, &ag, &ab);
 			fs_art_draw_rounded_box(art, L.tx, ry, L.col_w - 28.0f * L.s, rh, 6.0f * L.s,
 				hov ? T->surf_r : T->chrome_r, hov ? T->surf_g : T->chrome_g, hov ? T->surf_b : T->chrome_b, 224);
-			fs_art_draw_toggle(art, L.tx + 6.0f * L.s, ry + (rh - tg_h) * 0.5f, 32.0f * L.s, tg_h, vis, hov, ar, ag, ab);
+			fs_art_draw_toggle(art, L.tx + 6.0f * L.s, ry + (rh - tg_h) * 0.5f, 30.0f * L.s, tg_h, vis, hov, ar, ag, ab);
 			fs_art_draw_text(art, FS_FONT_REGULAR, ed->title,
-				L.tx + 46.0f * L.s, ry + (rh - 14.0f * L.s) * 0.5f - 1.0f, su_px(12.5f, L.s), T->txt_r, T->txt_g, T->txt_b, 255, L.col_w - 150.0f * L.s);
+				L.tx + 44.0f * L.s, ry + (rh - 13.0f * L.s) * 0.5f - 1.0f, su_px(12.0f, L.s), T->txt_r, T->txt_g, T->txt_b, 255, L.col_w - 146.0f * L.s);
 			fs_art_draw_text(art, FS_FONT_BOLD, vis ? "SHOWN" : "HIDDEN",
-				L.right_x + L.col_w - 78.0f * L.s, ry + (rh - 12.0f * L.s) * 0.5f - 1.0f, su_px(11.0f, L.s),
+				L.right_x + L.col_w - 78.0f * L.s, ry + (rh - 11.0f * L.s) * 0.5f - 1.0f, su_px(10.5f, L.s),
 				vis ? 52 : T->mut_r, vis ? 211 : T->mut_g, vis ? 153 : T->mut_b, 255, 64.0f * L.s);
 			row_idx++;
 		}
 	}
 
-	/* Section 3: External Clients Manager */
+	/* Section 3: External Clients & Modding Tools Manager */
 	fs_art_draw_glass_panel(art, L.left_x, L.sec2_y, L.inner_w, L.sec2_h, 10.0f * L.s,
 		T->panel_r, T->panel_g, T->panel_b, 232, T->border_r, T->border_g, T->border_b, 190, 0);
-	fs_art_draw_text(art, FS_FONT_BOLD, "EXTERNAL COMMUNITY CLIENTS (SHARED GAME MAPS/ - ZERO FABERLIVE STAT / ACHIEVEMENT SCORING)",
-		L.left_x + 14.0f * L.s, L.sec2_y + 10.0f * L.s, su_px(12.5f, L.s), T->sec_r, T->sec_g, T->sec_b, 255, L.inner_w - 28.0f * L.s);
+	fs_art_draw_text(art, FS_FONT_BOLD, "EXTERNAL CLIENTS & MODDING TOOLS (ZERO FABERLIVE STAT / ACHIEVEMENT SCORING)",
+		L.left_x + 14.0f * L.s, L.sec2_y + 9.0f * L.s, su_px(12.0f, L.s), T->sec_r, T->sec_g, T->sec_b, 255, L.inner_w - 28.0f * L.s);
 
-	for (i = 0; i < 3; i++)
+	for (i = 0; i < 4; i++)
 	{
 		int ed_idx = FS_ED_OPENCE + i;
 		const struct fs_edition_desc *ed = fs_editions_get(ed_idx);
@@ -772,8 +911,8 @@ void fs_setup_render(
 		float row_y = L.row_base_y + (float)i * L.row_step;
 		float row_w = L.inner_w - 28.0f * L.s;
 		float btn_y = row_y + (L.row_h - L.btn_h) * 0.5f;
-		float gap = 8.0f * L.s;
-		float b1 = L.left_x + 14.0f * L.s + row_w - 16.0f * L.s - L.btn_w * 4.0f - gap * 3.0f;
+		float gap = 6.0f * L.s;
+		float b1 = L.left_x + 14.0f * L.s + row_w - 14.0f * L.s - L.btn_w * 4.0f - gap * 3.0f;
 		float b2 = b1 + L.btn_w + gap;
 		float b3 = b2 + L.btn_w + gap;
 		float b4 = b3 + L.btn_w + gap;
@@ -781,26 +920,48 @@ void fs_setup_render(
 		char meta[192];
 
 		fs_art_edition_accent(ed_idx, &ar, &ag, &ab);
-		fs_art_draw_glass_panel(art, L.left_x + 14.0f * L.s, row_y, row_w, L.row_h, 10.0f * L.s,
+		fs_art_draw_glass_panel(art, L.left_x + 14.0f * L.s, row_y, row_w, L.row_h, 9.0f * L.s,
 			T->surf_r, T->surf_g, T->surf_b, 235, ar, ag, ab, 155, 0);
 		fs_art_draw_text(art, FS_FONT_BOLD, ed->title,
-			L.left_x + 28.0f * L.s, row_y + 6.0f * L.s, su_px(14.5f, L.s), T->txt_r, T->txt_g, T->txt_b, 255, 220.0f * L.s);
-		fs_art_draw_pill(art, L.left_x + 245.0f * L.s, row_y + 6.0f * L.s, 106.0f * L.s, 20.0f * L.s,
+			L.left_x + 26.0f * L.s, row_y + 4.0f * L.s, su_px(13.5f, L.s), T->txt_r, T->txt_g, T->txt_b, 255, 204.0f * L.s);
+		fs_art_draw_pill(art, L.left_x + 236.0f * L.s, row_y + 4.0f * L.s, 108.0f * L.s, 18.0f * L.s,
 			r->installed ? "READY" : "NOT INSTALLED",
 			T->chrome_r, T->chrome_g, T->chrome_b, 230,
 			r->installed ? 34 : 110, r->installed ? 197 : 128, r->installed ? 94 : 150, 210,
-			r->installed ? 52 : T->mut_r, r->installed ? 211 : T->mut_g, r->installed ? 153 : T->mut_b, 1, su_px(10.0f, L.s));
-		snprintf(meta, sizeof(meta), "Installed: %s  |  Repo: %s",
-			r->installed_version[0] ? r->installed_version : "none",
-			ed->github_repo ? ed->github_repo : "");
-		fs_art_draw_text(art, FS_FONT_REGULAR, meta,
-			L.left_x + 28.0f * L.s, row_y + L.row_h * 0.54f, su_px(11.5f, L.s), T->mut_r, T->mut_g, T->mut_b, 255, b1 - L.left_x - 36.0f * L.s);
+			r->installed ? 52 : T->mut_r, r->installed ? 211 : T->mut_g, r->installed ? 153 : T->mut_b, 1, su_px(9.5f, L.s));
 
-		fs_art_button(art, b1, btn_y, L.btn_w, L.btn_h, "IMPORT .ZIP", pt_in(mx, my, b1, btn_y, L.btn_w, L.btn_h), 0, ar, ag, ab, su_px(11.0f, L.s));
-		fs_art_button(art, b2, btn_y, L.btn_w, L.btn_h, "DOWNLOAD", pt_in(mx, my, b2, btn_y, L.btn_w, L.btn_h), 0, T->pri_r, T->pri_g, T->pri_b, su_px(11.0f, L.s));
-		fs_art_button(art, b3, btn_y, L.btn_w, L.btn_h, "CHECK UPDATE", pt_in(mx, my, b3, btn_y, L.btn_w, L.btn_h), 0, T->sec_r, T->sec_g, T->sec_b, su_px(11.0f, L.s));
-		if (r->installed)
-			fs_art_button(art, b4, btn_y, L.btn_w, L.btn_h, "UNINSTALL", pt_in(mx, my, b4, btn_y, L.btn_w, L.btn_h), 0, 239, 68, 68, su_px(11.0f, L.s));
+		if (ed_idx == FS_ED_MANTLECS)
+		{
+			int is_beta = (cfg && _stricmp(cfg->mantlecs_channel, "beta") == 0);
+			float ch_x = L.left_x + 356.0f * L.s;
+			float ch_w = 114.0f * L.s;
+			snprintf(meta, sizeof(meta), "Portable .exe (%s)  |  Installed: %s",
+				is_beta ? "Beta" : "Stable",
+				r->installed_version[0] ? r->installed_version : "none");
+			fs_art_draw_text(art, FS_FONT_REGULAR, meta,
+				L.left_x + 26.0f * L.s, row_y + L.row_h * 0.56f, su_px(11.0f, L.s), T->mut_r, T->mut_g, T->mut_b, 255, b1 - L.left_x - 36.0f * L.s);
+			fs_art_pill_button(art, ch_x, btn_y, ch_w, L.btn_h, is_beta ? "CH: BETA" : "CH: STABLE",
+				pt_in(mx, my, ch_x, btn_y, ch_w, L.btn_h), is_beta, ar, ag, ab, su_px(10.0f, L.s));
+			fs_art_button(art, b1, btn_y, L.btn_w, L.btn_h, "DOWNLOAD", pt_in(mx, my, b1, btn_y, L.btn_w, L.btn_h), 0, T->pri_r, T->pri_g, T->pri_b, su_px(10.0f, L.s));
+			fs_art_button(art, b2, btn_y, L.btn_w, L.btn_h, "CHECK UPDATE", pt_in(mx, my, b2, btn_y, L.btn_w, L.btn_h), 0, T->sec_r, T->sec_g, T->sec_b, su_px(10.0f, L.s));
+			fs_art_button(art, b3, btn_y, L.btn_w, L.btn_h, "WEBSITE", pt_in(mx, my, b3, btn_y, L.btn_w, L.btn_h), 0, ar, ag, ab, su_px(10.0f, L.s));
+			if (r->installed)
+				fs_art_button(art, b4, btn_y, L.btn_w, L.btn_h, "UNINSTALL", pt_in(mx, my, b4, btn_y, L.btn_w, L.btn_h), 0, 239, 68, 68, su_px(10.0f, L.s));
+		}
+		else
+		{
+			snprintf(meta, sizeof(meta), "Installed: %s  |  Repo: %s",
+				r->installed_version[0] ? r->installed_version : "none",
+				ed->github_repo ? ed->github_repo : "");
+			fs_art_draw_text(art, FS_FONT_REGULAR, meta,
+				L.left_x + 26.0f * L.s, row_y + L.row_h * 0.56f, su_px(11.0f, L.s), T->mut_r, T->mut_g, T->mut_b, 255, b1 - L.left_x - 36.0f * L.s);
+
+			fs_art_button(art, b1, btn_y, L.btn_w, L.btn_h, "IMPORT .ZIP", pt_in(mx, my, b1, btn_y, L.btn_w, L.btn_h), 0, ar, ag, ab, su_px(10.0f, L.s));
+			fs_art_button(art, b2, btn_y, L.btn_w, L.btn_h, "DOWNLOAD", pt_in(mx, my, b2, btn_y, L.btn_w, L.btn_h), 0, T->pri_r, T->pri_g, T->pri_b, su_px(10.0f, L.s));
+			fs_art_button(art, b3, btn_y, L.btn_w, L.btn_h, "CHECK UPDATE", pt_in(mx, my, b3, btn_y, L.btn_w, L.btn_h), 0, T->sec_r, T->sec_g, T->sec_b, su_px(10.0f, L.s));
+			if (r->installed)
+				fs_art_button(art, b4, btn_y, L.btn_w, L.btn_h, "UNINSTALL", pt_in(mx, my, b4, btn_y, L.btn_w, L.btn_h), 0, 239, 68, 68, su_px(10.0f, L.s));
+		}
 	}
 
 	/* Status banner */

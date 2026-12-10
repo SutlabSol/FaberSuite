@@ -3842,7 +3842,7 @@ static boolean content_setup_ui_browse(void)
 	content_import_poll(&p);
 	if (p.state == CONTENT_IMPORT_RUNNING)
 		return TRUE;
-	if (!platform_pick_file("Stubbs Archive", "zip", NULL, picked, sizeof(picked)))
+	if (!platform_pick_file("Stubbs .ISO or .ZIP", "iso;zip", NULL, picked, sizeof(picked)))
 		return TRUE;
 	content_setup_ui.stubbs_probed = TRUE;
 	content_import_probe(CONTENT_IMPORT_STUBBS, picked, &content_setup_ui.stubbs_plan);
@@ -4092,7 +4092,7 @@ static boolean stubbs_import_ui_browse(void)
 	content_import_poll(&p);
 	if (p.state == CONTENT_IMPORT_RUNNING)
 		return TRUE;
-	if (!platform_pick_file("Stubbs Archive", "zip", NULL, picked, sizeof(picked)))
+	if (!platform_pick_file("Stubbs .ISO or .ZIP", "iso;zip", NULL, picked, sizeof(picked)))
 		return TRUE;
 	content_setup_ui.stubbs_probed = TRUE;
 	content_import_probe(CONTENT_IMPORT_STUBBS, picked, &content_setup_ui.stubbs_plan);

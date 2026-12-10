@@ -16,9 +16,12 @@ enum fs_setup_job_kind
 	FS_JOB_XBOX_ISO = 2,
 	FS_JOB_SPV3 = 3,
 	FS_JOB_STUBBS = 4,
+	FS_JOB_STUBBS_ISO = 8,
 	FS_JOB_EXT_ZIP = 5,
 	FS_JOB_EXT_DOWNLOAD = 6,
-	FS_JOB_EXT_CHECK = 7
+	FS_JOB_EXT_CHECK = 7,
+	FS_JOB_MANTLECS_INSTALL = 9,
+	FS_JOB_MANTLECS_CHECK = 10
 };
 
 struct fs_setup_state
@@ -70,6 +73,30 @@ int fs_setup_tick(
 	size_t toast_sz);
 
 void fs_setup_refresh_counts(struct fs_setup_state *st, const char *suite_root, const struct fs_config *cfg);
+int fs_setup_start_mantlecs_job(
+	struct fs_setup_state *st,
+	int download_and_install,
+	int is_beta,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	const struct fs_edition_runtime *rt_item);
+int fs_setup_start_ext_job(
+	struct fs_setup_state *st,
+	int edition_idx,
+	int download_and_install,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	const struct fs_edition_runtime *rt_item);
+int fs_setup_start_ext_zip_job(
+	struct fs_setup_state *st,
+	int edition_idx,
+	const char *suite_root,
+	const struct fs_config *cfg);
+int fs_setup_start_import_job(
+	struct fs_setup_state *st,
+	int job_kind,
+	const char *suite_root,
+	const struct fs_config *cfg);
 
 int fs_setup_handle_click(
 	struct fs_setup_state *st,

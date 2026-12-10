@@ -294,28 +294,224 @@ const struct fs_pack_nameplate *fs_cosmetics_find_pack_np(int np_id)
 
 static unsigned char *load_cosmetic_rgba(const char *suite_root, const char *filename, int *out_w, int *out_h)
 {
-	char paths[4][600];
-	int i;
+	char paths[6][600], cache_dir[600];
+	int i, n = 0;
+	if (fs_cosmetics_resolve_cache_dir(cache_dir, sizeof(cache_dir)))
+		snprintf(paths[n++], sizeof(paths[0]), "%s\\%s", cache_dir, filename);
 	if (suite_root && suite_root[0])
 	{
-		snprintf(paths[0], sizeof(paths[0]), "%s\\Suite\\FaberCE\\Faber_data\\cosmetics\\%s", suite_root, filename);
-		snprintf(paths[1], sizeof(paths[1]), "%s\\Faber_data\\cosmetics\\%s", suite_root, filename);
-		snprintf(paths[2], sizeof(paths[2]), "%s\\web\\faberlive\\%s", suite_root, filename);
-		snprintf(paths[3], sizeof(paths[3]), "web\\faberlive\\%s", filename);
+		snprintf(paths[n++], sizeof(paths[0]), "%s\\Suite\\HubAssets\\cosmetics\\%s", suite_root, filename);
+		snprintf(paths[n++], sizeof(paths[0]), "%s\\Suite\\FaberCE\\Faber_data\\cosmetics\\%s", suite_root, filename);
+		snprintf(paths[n++], sizeof(paths[0]), "%s\\Faber_data\\cosmetics\\%s", suite_root, filename);
+		snprintf(paths[n++], sizeof(paths[0]), "%s\\web\\faberlive\\%s", suite_root, filename);
 	}
 	else
 	{
-		snprintf(paths[0], sizeof(paths[0]), "Suite\\FaberCE\\Faber_data\\cosmetics\\%s", filename);
-		snprintf(paths[1], sizeof(paths[1]), "Faber_data\\cosmetics\\%s", filename);
-		snprintf(paths[2], sizeof(paths[2]), "web\\faberlive\\%s", filename);
-		snprintf(paths[3], sizeof(paths[3]), "%s", filename);
+		snprintf(paths[n++], sizeof(paths[0]), "Suite\\HubAssets\\cosmetics\\%s", filename);
+		snprintf(paths[n++], sizeof(paths[0]), "web\\faberlive\\%s", filename);
 	}
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < n; i++)
 	{
 		unsigned char *buf = fs_art_load_image_rgba(paths[i], out_w, out_h);
 		if (buf) return buf;
 	}
 	return NULL;
+}
+
+int fs_cosmetics_resolve_cache_dir(char *out_dir, size_t cap)
+{
+	if (!out_dir || cap == 0) return 0;
+#ifdef _WIN32
+	{
+		char local_app[512], base[600];
+		if (GetEnvironmentVariableA("LOCALAPPDATA", local_app, sizeof(local_app)) > 0)
+		{
+			snprintf(base, sizeof(base), "%s\\FaberOnline", local_app);
+			CreateDirectoryA(base, NULL);
+			snprintf(out_dir, cap, "%s\\cosmetics_cache", base);
+			CreateDirectoryA(out_dir, NULL);
+			return 1;
+		}
+	}
+#endif
+	snprintf(out_dir, cap, "cosmetics_cache");
+	return 1;
+}
+
+static int is_valid_png_file(const char *path)
+{
+	static const unsigned char k_sig[8] = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+	unsigned char hdr[8];
+	FILE *fp;
+	size_t nr;
+	if (!path || !path[0]) return 0;
+	fp = fopen(path, "rb");
+	if (!fp) return 0;
+	nr = fread(hdr, 1, sizeof(hdr), fp);
+	fclose(fp);
+	return (nr == sizeof(hdr) && memcmp(hdr, k_sig, sizeof(hdr)) == 0) ? 1 : 0;
+}
+
+void fs_cosmetics_request_remote_np(struct fs_cosmetics_ctx *ctx, const char *api_base_url, int np_id, int signed_in)
+{
+	char cache_dir[600], local[600], tmp[600], url[320];
+	if (!signed_in || np_id < 0 || np_id > FS_NAMEPLATE_MAX_ID)
+		return;
+	if (!fs_cosmetics_resolve_cache_dir(cache_dir, sizeof(cache_dir)))
+		return;
+	snprintf(local, sizeof(local), "%s\\np_%02d.png", cache_dir, np_id);
+	if (is_valid_png_file(local))
+	{
+		if (ctx)
+		{
+			ctx->np_dl_state[np_id] = 2;
+#ifdef _WIN32
+			InterlockedIncrement(&ctx->np_ready_gen);
+#endif
+		}
+		return;
+	}
+#ifdef _WIN32
+	if (GetFileAttributesA(local) != INVALID_FILE_ATTRIBUTES)
+		DeleteFileA(local);
+#endif
+	{
+		extern int fs_updater_download_to_file(const char *url, const char *dest_path, char *err_buf, size_t err_sz);
+		char err[96];
+		snprintf(tmp, sizeof(tmp), "%s.part", local);
+		snprintf(url, sizeof(url), "%s/nameplates/np_%02d.png",
+			(api_base_url && api_base_url[0]) ? api_base_url : "https://halostats.cc", np_id);
+		if (fs_updater_download_to_file(url, tmp, err, sizeof(err)) && is_valid_png_file(tmp))
+		{
+#ifdef _WIN32
+			MoveFileExA(tmp, local, MOVEFILE_REPLACE_EXISTING);
+			if (ctx)
+			{
+				ctx->np_dl_state[np_id] = 2;
+				InterlockedIncrement(&ctx->np_ready_gen);
+			}
+#else
+			rename(tmp, local);
+			if (ctx) ctx->np_dl_state[np_id] = 2;
+#endif
+		}
+		else
+		{
+			remove(tmp);
+			if (ctx) ctx->np_dl_state[np_id] = 3;
+		}
+	}
+}
+
+void fs_cosmetics_ensure_emblem_atlases(struct fs_cosmetics_ctx *ctx, const char *api_base_url, int signed_in)
+{
+	static const char *const k_atlases[2] = { "emblems_fg_atlas.png", "emblems_bg_atlas.png" };
+	char cache_dir[600], local[600], tmp[600], url[320], err[96];
+	int i;
+	if (!signed_in) return;
+	if (!fs_cosmetics_resolve_cache_dir(cache_dir, sizeof(cache_dir)))
+		return;
+	for (i = 0; i < 2; i++)
+	{
+		snprintf(local, sizeof(local), "%s\\%s", cache_dir, k_atlases[i]);
+		if (!is_valid_png_file(local))
+		{
+			extern int fs_updater_download_to_file(const char *url, const char *dest_path, char *err_buf, size_t err_sz);
+			remove(local);
+			snprintf(tmp, sizeof(tmp), "%s.part", local);
+			snprintf(url, sizeof(url), "%s/%s",
+				(api_base_url && api_base_url[0]) ? api_base_url : "https://halostats.cc", k_atlases[i]);
+			if (fs_updater_download_to_file(url, tmp, err, sizeof(err)) && is_valid_png_file(tmp))
+			{
+#ifdef _WIN32
+				MoveFileExA(tmp, local, MOVEFILE_REPLACE_EXISTING);
+#else
+				rename(tmp, local);
+#endif
+			}
+			else
+			{
+				remove(tmp);
+			}
+		}
+	}
+	if (ctx)
+	{
+		if (!ctx->fg_atlas) ctx->fg_atlas = load_cosmetic_rgba(ctx->suite_root, "emblems_fg_atlas.png", &ctx->fg_w, &ctx->fg_h);
+		if (!ctx->bg_atlas) ctx->bg_atlas = load_cosmetic_rgba(ctx->suite_root, "emblems_bg_atlas.png", &ctx->bg_w, &ctx->bg_h);
+	}
+}
+
+#ifdef _WIN32
+static DWORD WINAPI cosmetics_dl_worker(LPVOID param)
+{
+	struct fs_cosmetics_ctx *ctx = (struct fs_cosmetics_ctx *)param;
+	CRITICAL_SECTION *cs = (CRITICAL_SECTION *)ctx->dl_lock;
+	while (!ctx->dl_stop)
+	{
+		int np_id = -1;
+		if (cs) EnterCriticalSection(cs);
+		if (ctx->dl_q_head != ctx->dl_q_tail)
+		{
+			np_id = ctx->dl_queue[ctx->dl_q_head];
+			ctx->dl_q_head = (ctx->dl_q_head + 1) % 64;
+		}
+		if (cs) LeaveCriticalSection(cs);
+		if (np_id < 0)
+		{
+			WaitForSingleObject((HANDLE)ctx->dl_ev, 500);
+			continue;
+		}
+		if (ctx->dl_stop) break;
+		fs_cosmetics_request_remote_np(ctx, ctx->api_base_url, np_id, 1);
+	}
+	return 0;
+}
+
+static void cosmetics_enqueue_remote_np(struct fs_cosmetics_ctx *ctx, int np_id)
+{
+	CRITICAL_SECTION *cs;
+	int next_tail;
+	if (!ctx || !ctx->allow_remote_fetch || !ctx->dl_thread || !ctx->dl_lock) return;
+	if (np_id < 0 || np_id > FS_NAMEPLATE_MAX_ID) return;
+	if (ctx->np_dl_state[np_id] != 0) return;
+	cs = (CRITICAL_SECTION *)ctx->dl_lock;
+	EnterCriticalSection(cs);
+	if (ctx->np_dl_state[np_id] == 0)
+	{
+		next_tail = (ctx->dl_q_tail + 1) % 64;
+		if (next_tail != ctx->dl_q_head)
+		{
+			ctx->np_dl_state[np_id] = 1;
+			ctx->dl_queue[ctx->dl_q_tail] = np_id;
+			ctx->dl_q_tail = next_tail;
+			if (ctx->dl_ev) SetEvent((HANDLE)ctx->dl_ev);
+		}
+	}
+	LeaveCriticalSection(cs);
+}
+#endif
+
+void fs_cosmetics_set_api_url(struct fs_cosmetics_ctx *ctx, const char *api_base_url, int allow_remote_fetch)
+{
+	if (!ctx) return;
+	snprintf(ctx->api_base_url, sizeof(ctx->api_base_url), "%s",
+		(api_base_url && api_base_url[0]) ? api_base_url : "https://halostats.cc");
+	ctx->allow_remote_fetch = allow_remote_fetch ? 1 : 0;
+#ifdef _WIN32
+	if (ctx->allow_remote_fetch && !ctx->dl_thread)
+	{
+		CRITICAL_SECTION *cs = (CRITICAL_SECTION *)calloc(1, sizeof(CRITICAL_SECTION));
+		if (cs)
+		{
+			InitializeCriticalSection(cs);
+			ctx->dl_lock = cs;
+			ctx->dl_ev = (void *)CreateEventA(NULL, FALSE, FALSE, NULL);
+			ctx->dl_stop = 0;
+			ctx->dl_thread = (void *)CreateThread(NULL, 0, cosmetics_dl_worker, ctx, 0, NULL);
+		}
+	}
+#endif
 }
 
 int fs_cosmetics_init(struct fs_cosmetics_ctx *ctx, SDL_Renderer *renderer, const char *suite_root)
@@ -324,6 +520,7 @@ int fs_cosmetics_init(struct fs_cosmetics_ctx *ctx, SDL_Renderer *renderer, cons
 	memset(ctx, 0, sizeof(*ctx));
 	ctx->renderer = renderer;
 	snprintf(ctx->suite_root, sizeof(ctx->suite_root), "%s", suite_root ? suite_root : ".");
+	snprintf(ctx->api_base_url, sizeof(ctx->api_base_url), "https://halostats.cc");
 	fs_cosmetics_scan_packs(ctx->suite_root);
 	ctx->fg_atlas = load_cosmetic_rgba(ctx->suite_root, "emblems_fg_atlas.png", &ctx->fg_w, &ctx->fg_h);
 	ctx->bg_atlas = load_cosmetic_rgba(ctx->suite_root, "emblems_bg_atlas.png", &ctx->bg_w, &ctx->bg_h);
@@ -334,6 +531,23 @@ void fs_cosmetics_shutdown(struct fs_cosmetics_ctx *ctx)
 {
 	int i;
 	if (!ctx) return;
+#ifdef _WIN32
+	if (ctx->dl_thread)
+	{
+		InterlockedExchange(&ctx->dl_stop, 1);
+		if (ctx->dl_ev) SetEvent((HANDLE)ctx->dl_ev);
+		WaitForSingleObject((HANDLE)ctx->dl_thread, 3000);
+		CloseHandle((HANDLE)ctx->dl_thread);
+		ctx->dl_thread = NULL;
+	}
+	if (ctx->dl_ev) { CloseHandle((HANDLE)ctx->dl_ev); ctx->dl_ev = NULL; }
+	if (ctx->dl_lock)
+	{
+		DeleteCriticalSection((CRITICAL_SECTION *)ctx->dl_lock);
+		free(ctx->dl_lock);
+		ctx->dl_lock = NULL;
+	}
+#endif
 	for (i = 0; i < FS_EM_CACHE_CAP; i++)
 	{
 		if (ctx->em_cache[i].tex) SDL_DestroyTexture(ctx->em_cache[i].tex);
@@ -671,12 +885,13 @@ static SDL_Texture *build_synthetic_nameplate(struct fs_cosmetics_ctx *ctx, int 
 	return tex;
 }
 
-static SDL_Texture *build_nameplate_texture(struct fs_cosmetics_ctx *ctx, int np_id)
+static SDL_Texture *build_nameplate_texture(struct fs_cosmetics_ctx *ctx, int np_id, int *out_is_synthetic)
 {
-	char paths[5][640];
+	char paths[6][640];
 	unsigned char *rgba = NULL;
 	int w = 0, h = 0, i, npaths = 0;
 	SDL_Texture *tex = NULL;
+	if (out_is_synthetic) *out_is_synthetic = 0;
 
 	if (np_id >= FS_NAMEPLATE_STOCK_COUNT)
 	{
@@ -712,28 +927,45 @@ static SDL_Texture *build_nameplate_texture(struct fs_cosmetics_ctx *ctx, int np
 		}
 	}
 
-	/* Also check web PNG fallback if .fnp isn't staged */
-	snprintf(paths[0], sizeof(paths[0]), "%s\\web\\faberlive\\nameplates\\np_%02d.png", ctx->suite_root, np_id);
-	snprintf(paths[1], sizeof(paths[1]), "web\\faberlive\\nameplates\\np_%02d.png", np_id);
-	for (i = 0; i < 2; i++)
+	/* Check per-user on-demand cosmetics cache first, then staged/web PNG fallbacks */
 	{
-		rgba = fs_art_load_image_rgba(paths[i], &w, &h);
-		if (rgba && w > 0 && h > 0)
+		char cache_dir[600];
+		int pn = 0;
+		if (fs_cosmetics_resolve_cache_dir(cache_dir, sizeof(cache_dir)))
 		{
-			tex = SDL_CreateTexture(ctx->renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, w, h);
-			if (tex)
+			snprintf(paths[pn], sizeof(paths[0]), "%s\\np_%02d.png", cache_dir, np_id);
+			if (is_valid_png_file(paths[pn]))
+				pn++;
+			else
+				remove(paths[pn]);
+		}
+		snprintf(paths[pn++], sizeof(paths[0]), "%s\\web\\faberlive\\nameplates\\np_%02d.png", ctx->suite_root, np_id);
+		snprintf(paths[pn++], sizeof(paths[0]), "%s\\..\\..\\web\\faberlive\\nameplates\\np_%02d.png", ctx->suite_root, np_id);
+		snprintf(paths[pn++], sizeof(paths[0]), "web\\faberlive\\nameplates\\np_%02d.png", np_id);
+		for (i = 0; i < pn; i++)
+		{
+			rgba = fs_art_load_image_rgba(paths[i], &w, &h);
+			if (rgba && w > 0 && h > 0)
 			{
-				SDL_UpdateTexture(tex, NULL, rgba, w * 4);
-				SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
-				SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
+				tex = SDL_CreateTexture(ctx->renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, w, h);
+				if (tex)
+				{
+					SDL_UpdateTexture(tex, NULL, rgba, w * 4);
+					SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+					SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
+				}
+				free(rgba);
+				if (tex) return tex;
 			}
 			free(rgba);
-			if (tex) return tex;
+			rgba = NULL;
 		}
-		free(rgba);
-		rgba = NULL;
 	}
 
+	if (out_is_synthetic) *out_is_synthetic = 1;
+#ifdef _WIN32
+	cosmetics_enqueue_remote_np(ctx, np_id);
+#endif
 	return build_synthetic_nameplate(ctx, np_id);
 }
 
@@ -743,7 +975,7 @@ void fs_cosmetics_draw_nameplate(
 	float x, float y, float w, float h,
 	unsigned char alpha)
 {
-	int i, empty = -1, lru = 0;
+	int i, empty = -1, lru = 0, is_syn = 0;
 	unsigned long oldest = 0xFFFFFFFFUL;
 	SDL_Texture *tex = NULL;
 	SDL_FRect dst;
@@ -755,6 +987,14 @@ void fs_cosmetics_draw_nameplate(
 	{
 		if (ctx->np_cache[i].tex && ctx->np_cache[i].id == np_id)
 		{
+			if (ctx->np_cache[i].is_synthetic && ctx->np_dl_state[np_id] == 2)
+			{
+				SDL_DestroyTexture(ctx->np_cache[i].tex);
+				ctx->np_cache[i].tex = NULL;
+				ctx->np_cache[i].is_synthetic = 0;
+				if (empty < 0) empty = i;
+				break;
+			}
 			ctx->np_cache[i].last_used = ctx->frame_tick;
 			tex = ctx->np_cache[i].tex;
 			break;
@@ -769,7 +1009,7 @@ void fs_cosmetics_draw_nameplate(
 
 	if (!tex)
 	{
-		tex = build_nameplate_texture(ctx, np_id);
+		tex = build_nameplate_texture(ctx, np_id, &is_syn);
 		if (tex)
 		{
 			int slot = (empty >= 0) ? empty : lru;
@@ -777,6 +1017,7 @@ void fs_cosmetics_draw_nameplate(
 			ctx->np_cache[slot].id = np_id;
 			ctx->np_cache[slot].tex = tex;
 			ctx->np_cache[slot].last_used = ctx->frame_tick;
+			ctx->np_cache[slot].is_synthetic = is_syn;
 		}
 	}
 

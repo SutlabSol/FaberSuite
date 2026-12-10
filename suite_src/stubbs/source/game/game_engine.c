@@ -605,6 +605,7 @@ struct network_game *network_game_server_get_game(struct network_game_server *se
 #include "latency_meter.h" /* port: port/linux/game/latency_meter.c */
 #include "spv3_coop.h" /* port: port/linux/game/spv3_coop.h */
 #include "touch_postgame.h" /* port: port/linux/game/touch_postgame.c */
+#include "stubbs_faber_cosmetics.h" /* port: port/linux/game/stubbs_faber_cosmetics.c */
 
 /* network_game_globals.c's */
 boolean network_game_distributed_client(void);
@@ -2538,7 +2539,19 @@ static void game_engine_rasterize_scoreboard(
 			row_string[NUMBEROF(row_string) - 1] = 0;
 			row_color = &color;
 
-			if (player_index == entry->player_index)
+			if (player->local_player_index != NONE)
+			{
+				/* port: draw local FaberLive nameplate backdrop + emblem in Stubbs co-op scoreboard */
+				rectangle2d row_rect;
+				short ic_sz, ic_y, em_x;
+
+				scoreboard_rectangle(&row_rect, bounds.x0, top, line_height, row_left, col_width, 2 + row, 1);
+				ic_sz = (short)PIN((long)((row_rect.y1 - row_rect.y0) - 3), 10L, 14L);
+				ic_y = (short)(row_rect.y0 + ((row_rect.y1 - row_rect.y0) - ic_sz) / 2);
+				em_x = (short)(row_rect.x0 + (short)(SCOREBOARD_PLACE_WIDTH * SCOREBOARD_SCALE) - ic_sz - 3);
+				stubbs_faber_scoreboard_draw_row(row_rect.x0, row_rect.y0, row_rect.x1, row_rect.y1, em_x, ic_y, ic_sz, alpha);
+			}
+			else if (player_index == entry->player_index)
 			{
 				rectangle2d hi;
 				long hi_alpha = (long)(68.0f * PIN(alpha, 0.0f, 1.0f));
@@ -2680,6 +2693,19 @@ static void game_engine_rasterize_scoreboard(
 				scoreboard_menu.ban_picked = FALSE;
 				clicked = FALSE;
 			}
+		}
+		/* port: draw local FaberLive nameplate backdrop + emblem in Stubbs scoreboard */
+		if (player->local_player_index != NONE)
+		{
+			rectangle2d row_rect;
+			short row_left = (short)(left + column * (col_width + SCOREBOARD_COLUMN_GAP));
+			short ic_sz, ic_y, em_x;
+
+			scoreboard_rectangle(&row_rect, bounds.x0, top, line_height, row_left, col_width, 2 + row, 1);
+			ic_sz = (short)PIN((long)((row_rect.y1 - row_rect.y0) - 3), 10L, 14L);
+			ic_y = (short)(row_rect.y0 + ((row_rect.y1 - row_rect.y0) - ic_sz) / 2);
+			em_x = (short)(row_rect.x0 + (short)(SCOREBOARD_PLACE_WIDTH * SCOREBOARD_SCALE) - ic_sz - 3);
+			stubbs_faber_scoreboard_draw_row(row_rect.x0, row_rect.y0, row_rect.x1, row_rect.y1, em_x, ic_y, ic_sz, alpha);
 		}
 		scoreboard_draw_row(
 			row_string,

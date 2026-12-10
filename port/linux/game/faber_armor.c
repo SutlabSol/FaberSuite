@@ -31,7 +31,14 @@
 #include "faber_armor.h"
 #include "launchpad_mode.h"
 #include "halo_firefight.h"
-#include "../../forge/include/forge_engine.h"
+
+int forge_get_readable_donor_map_path(char const *leaf_map, char *out_buf, unsigned long out_sz);
+int forge_extract_tag_from_donor_map_to_ocetags(
+	char const *donor_map_path,
+	unsigned long group_tag,
+	char const *tag_path,
+	char const *label_opt);
+long forge_resolve_engine_tag(unsigned long group_tag, char const *tag_path, char const *fallback_donor);
 
 void platform_log(char const *format, ...);
 

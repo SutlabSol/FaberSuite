@@ -17401,92 +17401,28 @@ void menu_functions_post_render(void *active_widget, boolean at_main_menu)
 			card_h = np_h;
 		}
 
-		if (np_enabled && cached_valid)
+		/* port: persistent corner menu_nameplate removed from game main menus (lives in FaberSuite Hub & [Alt+F1] Overlay) */
+		(void)np_enabled;
+		(void)np_corner;
+		(void)card_w;
+		(void)card_h;
+		(void)card_x0;
+		(void)card_x1;
+		(void)card_y0;
+		(void)card_y1;
+		(void)default_card_y1;
+		(void)ov_np;
+
+		/* Top-Right FABER logo (hidden in Original Xbox mode so 2001 UI stays pure) */
+		if (launchpad_active_title() != _launchpad_title_xbox)
 		{
-			hud_theme_record_rect("menu_nameplate", 1, card_x0, card_y0, card_x1, card_y1);
+			faber_tag = tag_loaded(BITMAP_GROUP_TAG, "pc\\main_menu\\faber_logo");
+			faber_bmp = (faber_tag != NONE) ? bitmap_group_try_and_get_bitmap(faber_tag, 0) : NULL;
 		}
-
-		if (np_enabled && cached_valid && !(ov_np && ov_np->hidden))
+		else
 		{
-			struct firefight_mcc_rank_info rank_info;
-			struct firefight_emblem_info emblem;
-			real_rgb_color armor_rgb = player_profile_get_rgb_color(
-				PIN(cached_profile.primary_color_index, 0, COLOR_COUNT - 1));
-			pixel32 accent_col = (0xFFU << 24) |
-				((unsigned long)(PIN((long)(armor_rgb.red * 255.0f + 0.5f), 0L, 255L)) << 16) |
-				((unsigned long)(PIN((long)(armor_rgb.green * 255.0f + 0.5f), 0L, 255L)) << 8) |
-				(unsigned long)(PIN((long)(armor_rgb.blue * 255.0f + 0.5f), 0L, 255L));
-			real_argb_color name_col = { 1.0f, 0.95f, 0.98f, 1.0f };
-
-			if (ov_np && ov_np->has_text)
-			{
-				name_col.alpha = (real)((ov_np->text_argb >> 24) & 0xFFu) / 255.0f;
-				name_col.red = (real)((ov_np->text_argb >> 16) & 0xFFu) / 255.0f;
-				name_col.green = (real)((ov_np->text_argb >> 8) & 0xFFu) / 255.0f;
-				name_col.blue = (real)(ov_np->text_argb & 0xFFu) / 255.0f;
-			}
-
-			if (cached_stats_index != cached_index || now_ms - cached_stats_time > 1500)
-			{
-				memset(&cached_rank_info, 0, sizeof(cached_rank_info));
-				memset(&cached_h3_ranked, 0, sizeof(cached_h3_ranked));
-				firefight_stats_get_mcc_rank(cached_index, &cached_rank_info);
-				firefight_stats_get_h3_ranked(cached_index, &cached_h3_ranked);
-				firefight_stats_get_emblem(cached_index, &cached_emblem);
-				cached_stats_index = cached_index;
-				cached_stats_time = now_ms;
-			}
-			rank_info = cached_rank_info;
-			if ((profile_list.step == PROFILE_STEP_EMBLEM ||
-				 profile_list.step == PROFILE_STEP_EMBLEM_GRID ||
-				 profile_list.step == PROFILE_STEP_NAMEPLATE) &&
-				profile_list.chosen >= 0 && profile_list.chosen < profile_list.count &&
-				profile_list.indices[profile_list.chosen] == cached_index)
-			{
-				emblem = profile_list.emblem;
-			}
-			else
-			{
-				firefight_stats_get_emblem(cached_index, &emblem);
-				cached_emblem = emblem;
-			}
-
-			{
-				short icon_sz = (short)PIN((long)card_h - 8L, 14L, 48L);
-				short icon_y = (short)(card_y0 + (card_h - icon_sz) / 2);
-				short icon_step = (short)(icon_sz + 4);
-				short text_x0 = (short)(card_x0 + 8 + icon_step * 3);
-				short text_x1 = (short)(card_x1 - 8);
-				real card_mid_y = 0.5f * (real)(card_y0 + card_y1);
-
-				/* MCC Nameplate Card frame & armor color stripe */
-				firefight_draw_mcc_nameplate(card_x0, card_y0, card_x1, card_y1, emblem.nameplate, accent_col, 1.0f);
-
-				/* Custom Emblem (left) + MCC Shield & Level Icon (middle) + Halo 3 Ranked Emblem (right of shield) */
-				firefight_draw_player_emblem((short)(card_x0 + 8), icon_y, icon_sz, &emblem, 1.0f);
-				firefight_draw_mcc_rank_icon((short)(card_x0 + 8 + icon_step), icon_y, icon_sz,
-					rank_info.tour_number, rank_info.rank_in_tour, 1.0f);
-				firefight_draw_h3_ranked_icon((short)(card_x0 + 8 + icon_step * 2), icon_y, icon_sz,
-					cached_h3_ranked.rank_index, 1.0f);
-
-				/* Player Name slightly smaller (0.80x) and vertically centered on the nameplate backdrop */
-				if (text_x1 > text_x0 + 8)
-				{
-					menu_draw_unicode_text_scaled_vcentered(
-						text_x0,
-						text_x1,
-						card_mid_y,
-						large_font,
-						0.80f,
-						&name_col,
-						cached_profile.player_name);
-				}
-			}
+			faber_bmp = NULL;
 		}
-
-		/* Top-Right FABER logo: right under nameplate in top-right, else snaps right up to top-right corner */
-		faber_tag = tag_loaded(BITMAP_GROUP_TAG, "pc\\main_menu\\faber_logo");
-		faber_bmp = (faber_tag != NONE) ? bitmap_group_try_and_get_bitmap(faber_tag, 0) : NULL;
 		if (faber_bmp)
 		{
 			short logo_w = (ov_logo && ov_logo->has_w && ov_logo->w >= 24) ? ov_logo->w : (short)104;
@@ -17497,9 +17433,7 @@ void menu_functions_post_render(void *active_widget, boolean at_main_menu)
 
 			logo_rect.x1 = (short)(screen_right - 8);
 			logo_rect.x0 = (short)(logo_rect.x1 - logo_w);
-			logo_rect.y0 = (np_enabled && cached_valid && np_corner == _np_corner_top_right)
-				? (short)(default_card_y1 + 4)
-				: (short)8;
+			logo_rect.y0 = 8;
 			logo_rect.y1 = (short)(logo_rect.y0 + logo_h);
 			if (ov_logo)
 			{
@@ -17533,7 +17467,7 @@ void menu_functions_post_render(void *active_widget, boolean at_main_menu)
 	/* 2. Profiles -> SELECT PROFILE nameplate rows & EDIT PROFILE / CUSTOMISE EMBLEM / CHANGE COLOUR overlays */
 	if (named(screen, "profile_manager_select_list_2", 0))
 	{
-		if (profile_list.step == PROFILE_STEP_SELECT)
+		if (profile_list.step == PROFILE_STEP_SELECT && launchpad_active_title() != _launchpad_title_xbox)
 		{
 			static struct
 			{
@@ -17650,12 +17584,6 @@ void menu_functions_post_render(void *active_widget, boolean at_main_menu)
 
 			menu_draw_unicode_text(35, 14, 420, 48, large_font, 0, &hdr_col, hdr_text);
 			menu_draw_quad_rect(35, 38, 360, 40, 0xCC2896FF);
-			if (profile_list.step == PROFILE_STEP_EDIT_MENU)
-			{
-				real_argb_color tip_col = { 0.92f, 0.72f, 0.84f, 1.0f };
-				menu_draw_unicode_text(35, 290, 420, 330, small_font, 0, &tip_col,
-					L"Emblem, Nameplate & Armor: Customize in FaberSuite Live");
-			}
 		}
 
 		if (profile_list.chosen >= 0 && profile_list.chosen < profile_list.count)

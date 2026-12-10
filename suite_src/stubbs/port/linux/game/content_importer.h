@@ -48,6 +48,7 @@ struct content_import_plan
 	char dest_dir[512];
 	boolean valid;
 	boolean source_is_zip;
+	boolean source_is_iso;
 	char error_message[256];
 	int entry_count;
 	int already_present_count;

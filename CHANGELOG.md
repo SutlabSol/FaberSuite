@@ -1,5 +1,45 @@
 # Changelog
 
+## [3.3.0] - FaberOnline v3.3.0
+- **Clean-Room Branding, Key Art & Asset Provenance (`ASSET_PROVENANCE.json`):** Replaced the hexagonal Chief app icon (`tools/app_icon.py`) and all 11 launcher artwork pieces (`bg_forerunner.jpg`, `presets/preset_forerunner.jpg`, and 9 game/suite cards in `port/fabersuite/art/`) with 100% original clean-room visuals free of Halo/Stubbs screenshots and watermarks.
+- **Clean-Room Centralized Cosmetics & Cache Invalidation (`halostats.cc`, `FaberOnlineLite.dll` v3.3.0):** Replaced Halo 3/4 emblems, skill ranks, tour shields, nameplate banners (`np_00..59`, `np_100..156`, preserving 24 public-domain national flags), 38 Firefight medals, 45 cyber-skulls, and 4 sound effects with original clean-room assets (`tools/generate_original_{emblems,ranks,nameplates,medals_skulls,sounds}.py`); stripped legacy `.fnp` files and ripped Halo emblem sheets; and added `fl_purge_stale_cosmetics_cache()` (`cosmetics_cache\cache_version.txt`) so upgrading `FaberOnlineLite.dll` to `3.3.0` automatically refreshes stale cached atlases/plates.
+
+## [3.2.1] - FaberOnline v3.2.1
+- Passed `HALO_FABER_COSMETICS_FILE`, `HALO_FABER_COSMETICS_DIR` (`%LOCALAPPDATA%\FaberOnline\cosmetics_cache`), and `HALO_NAMEPLATE_ENABLED=false` when launching `OpenForge` (`v1.14.2+`) from `FaberOnline`, syncing Hub cosmetics cleanly into OpenForge's in-game scoreboard & emblem renderer.
+
+## [3.2.0] - FaberOnline v3.2.0
+- Replaced `card_openforge.jpg` with the updated Warthog Forge wireframe scene (`1280x720`).
+- Baked and deployed all 40 missing Weapon Mastery nameplate PNGs (`np_16.png`–`np_55.png`) to `halostats.cc/nameplates/` and updated `web/faberlive/app.js` + `/api/lite-manifest` (`3.2.0`).
+- Fixed on-demand nameplate streaming in `fs_cosmetics.c` and `FaberOnlineLite.dll`: added strict 8-byte PNG header validation before committing `.part` files (auto-evicting any invalid cache files), added an async background nameplate downloader thread that immediately replaces temporary fallback textures when real PNGs arrive, and enabled hardware-linked nameplate sync at Hub runtime.
+- Updated stepped Hub tabs to render full vertical Halo CE titles (`GAMES & TOOLS`, `DOWNLOADS`, `FABERLIVE`, `ASSET PACKS`, `CUSTOMIZE`, `SYSTEM`), refined the `HALO CE CLASSIC` cobalt/sapphire palette with double-hairline glass panels, and cleaned up stale `"FABERCE EXCLUSIVE"` customization labels into unified FaberOnline labels.
+
+## [3.1.0] - FaberOnline v3.1.0
+- Built the native Halo CE-styled **FaberOnline Lite Overlay** (`[Alt+F1]` / `[Shift+Tab]` / Guide API) inside `FaberOnlineLite.dll`, giving standalone `FaberCE` and `OpenForge` builds the full in-game Account & Profile (username/password sign-in, account creation, and 6-digit hardware recovery codes), Friends & Chat, and Service Record tabs over `%LOCALAPPDATA%\FaberOnline\` without needing `FaberOnline.exe` running.
+- Mirrored `FaberOnlineLite.dll` to `%LOCALAPPDATA%\FaberOnline\runtime\FaberOnlineLite.dll` during staging and Hub startup so standalone builds immediately pick up the centralized Lite Overlay.
+
+## [3.0.1] - FaberOnline v3.0.1
+- Cleared the retired `--mode faberce` launch flag when spawning standalone `FaberCE v3.0.0`.
+- Retired embedded `port/forge/` and `suite_src/openforge/` copies and their legacy build rules now that `FaberCE v3.0.0` (`SutlabSol/OpenCE-Faber`) and `OpenForge v1.14.0` (`SutlabSol/OpenForge`) ship standalone via GitHub Releases.
+
+## [3.0.0] - FaberOnline v3.0.0
+- Rebranded the stepped Halo CE launchpad to **FaberOnline** (`FaberOnline.exe`, 6 stepped panels: `01 GAMES & TOOLS`, `02 DOWNLOADS`, `03 FABERLIVE`, `04 ASSET PACKS`, `05 CUSTOMIZE`, `06 SYSTEM`).
+- Built lean Forge-free `Suite/FaberCore/FaberCore.exe` to host Original Xbox (`--mode xbox`) and Halo SPV3 (`--mode spv3`) alongside `Suite/Stubbs/Stubbs.exe`.
+- Decoupled FaberCE and OpenForge back to external standalone GitHub releases (`External/FaberCE/`, `External/OpenForge/`) with 1-click install, `LINK EXISTING .EXE...` support, `FaberOnline` overlay/identity bridge handoff, and automatic standalone in-game updater suppression (`HALO_UPDATE_AUTO=false`, `HALO_DISABLE_SELF_UPDATE=1`) while managed by FaberOnline.
+- Added the **Steam-style `02 DOWNLOADS` Manager** with live 48-sample network & disk MB/s telemetry, Pause/Resume (`Range`) and Cancel support, installed-only external GitHub update checks, bottom-bar active transfer pill, and a dedicated **HALO SPV3.3** acquisition/import card (`GET SPV3.3.0 (MODDB)` + local `.zip`/`.exe`/folder import).
+- Added centralized **`FaberOnlineLite.dll`** (`port/faberlite_sdk/` C ABI v1) sharing `%LOCALAPPDATA%\FaberOnline\` credentials, on-demand cosmetics caching (126 KB emblem atlases + equipped/viewed `np_<id>.png` only — no bundled 101-plate archives), and 1-click **6-digit hardware recovery codes** (`generate_device_code`, `reset_password_by_code`, `login_by_code`) for optional HaloStats.cc login.
+- Added an automatic non-destructive directory layout migrator (`fs_migrator`) preserving user maps, saves, and projects with `.pre_v<ver>.bak` backups and migration logs.
+
+## FaberSuite v2.34.0
+- Rounded Halo CE stepped 5-panel Hub (`01 GAMES & TOOLS`, `02 FABERLIVE`, `03 ASSET PACKS`, `04 CUSTOMIZE`, `05 SYSTEM`) with compact 2x5 horizontal Nameplates (10 per page).
+- Authentic community hero artwork across all editions, crediting `LittleHelper` for FaberCE and Content Evolved artwork.
+- Stubbs the Zombie PC `.ISO` extractor (streaming ISO9660/Joliet and spanned `Data1.cab`–`Data11.cab` MSZIP extraction) in both `FaberSuite.exe` and `Stubbs.exe`.
+- Removed persistent main-menu corner nameplates and kept Original Xbox mode pure 2001 while showing your FaberLive nameplate, emblem, and rank inside FaberCE, SPV3, and Stubbs scoreboards.
+- Switched the FaberLive in-game overlay toggle to `Alt+F1` (+ `Shift+Tab`, Guide), freeing `F10` for screenshots and keeping `F12` for mouse release.
+- Folder-based custom themes under `Suite/OverlayThemes/` (`theme.toml`, 9-slice `bitmaps/*.png`, `fonts/*.ttf`) styling the `[Alt+F1]` Overlay only while the Desktop Hub stays Halo CE Classic blue.
+- Added toggleable Mantle CS Portable modding tool integration (Stable & Beta channels, automatic `hub.mantlecs.com` portable `.exe` download, and website link).
+- Added Custom `.EXE` shortcut management (presets, randomizer, custom image, or solid color) launching games with pure overlay support and `"Custom"` FaberLive presence with zero stat tracking.
+- SharedForge Community `.ofpack` Asset Pack Browser, subscriptions, and GitHub Release (`<= 2 GB`, SHA-256 verified) review workflow across FaberSuite and HaloStats.cc.
+
 ## FaberCE v2.26.1
 - **SPV3 Weapon Pickup Icon Alignment (`source/interface/hud_messaging.c`):** When halving unclipped `>= 128px`-wide Custom Edition / SPV3 interface pickup bitmaps (`pickup_icons_v5`) inside `render_state_bitmap()`, shift `point.y` up by `(short)(bitmap->height * bitmap_scale * 0.5f + 0.5f)` so weapon icons center cleanly on the pickup prompt line instead of sitting too low.
 - **SPV3 `cheat_all_weapons` Bluescreen Crash Fix (`source/game/cheats.c`, `source/camera/dead_camera.c`):** Added `spv3_cheat_weapon_skip()` gated by `custom_edition_cache_spv3_loaded()` to skip SPV3 anti-cheat trap, dummy, vehicle, sprint, and cinematic `weap` tags (`cheat_all_weapons`, `empty_weapon_*`, `a_crash`, `\crash`, `\suicide\`, etc.), guarded null `globals`, and added `dead_camera_point_valid()` / `dead_camera_sanitize_point()` bounds checks (`±5000.f` and finite) in `dead_camera_new()` / `dead_camera_update()`.

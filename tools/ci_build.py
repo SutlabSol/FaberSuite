@@ -33,20 +33,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from tools.windows_build import stage_windows_companion_files, stage_windows_docs, stage_windows_release_faber_data  # noqa: E402
+from tools.windows_build import stage_windows_docs  # noqa: E402
 
 # what each port's build leaves, and what goes into dist/
 OUTPUTS = {
     # (and the SDL3 the portable build brings, tools/linux_build.py, with its
     # zlib license, as the release carries the other libraries')
     "linux": ["build/linux/halo", "build/linux/libSDL3.so.0", "build/linux/SDL3-LICENSE.txt"],
-    "windows": [
-        "build/windows/Suite/FaberCE/FaberCE.exe",
-        "build/windows/Suite/FaberCE/SDL3.dll",
-        "build/windows/Suite/FaberCE/WebView2Loader.dll",
-        "build/windows/Suite/FaberCE/talking-timer.bin",
-    ],
-    "fabersuite": ["build/windows/FaberSuite.exe"],
+    "windows": ["build/windows/FaberOnline.exe", "build/windows/FaberOnlineLite.dll"],
+    "faberonline": ["build/windows/FaberOnline.exe", "build/windows/FaberOnlineLite.dll"],
+    "fabersuite": ["build/windows/FaberOnline.exe", "build/windows/FaberOnlineLite.dll"],
     "android": [],  # the APK, below
     "web": [],  # the site, below
 }
@@ -104,8 +100,8 @@ def main() -> int:
         shutil.copytree(ROOT / "build/web/site", dist)
         print(f"build/web/site -> {dist.relative_to(ROOT)}", flush=True)
         return 0
-    if args.platform == "fabersuite":
-        run(["ninja", "fabersuite_all"])
+    if args.platform in ("faberonline", "fabersuite", "windows"):
+        run(["ninja", "faberonline_all"])
         outputs = OUTPUTS[args.platform]
     elif args.platform == "android":
         # the native part, then the app around it (Gradle's variant of the
@@ -119,10 +115,8 @@ def main() -> int:
         run(["ninja", args.platform])
         outputs = OUTPUTS[args.platform]
 
-    if args.platform == "fabersuite":
-        dist_name = f"FaberSuite-windows-{args.config}"
-    elif args.platform == "windows":
-        dist_name = f"FaberCE-windows-{args.config}"
+    if args.platform in ("faberonline", "fabersuite", "windows"):
+        dist_name = f"FaberOnline-windows-{args.config}"
     else:
         dist_name = f"halo-{args.platform}-{args.config}"
     dist = ROOT / "dist" / dist_name
@@ -132,40 +126,16 @@ def main() -> int:
     for output in outputs:
         shutil.copy2(ROOT / output, dist)
         print(f"{output} -> {dist.relative_to(ROOT)}", flush=True)
-    if args.platform == "fabersuite":
+    if args.platform in ("faberonline", "fabersuite", "windows"):
         stage_windows_docs(dist / "Documentation", ROOT)
 
-        # Stage isolated Suite/FaberCE, Suite/OpenForge, Suite/Stubbs runtime folders (zero loose licenses in engine dirs)
-        suite_fce = dist / "Suite" / "FaberCE"
-        suite_fce.mkdir(parents=True, exist_ok=True)
-        for fname in ("FaberCE.exe", "SDL3.dll", "WebView2Loader.dll",
+        suite_core = dist / "Suite" / "FaberCore"
+        suite_core.mkdir(parents=True, exist_ok=True)
+        for fname in ("FaberCore.exe", "SDL3.dll", "WebView2Loader.dll",
                       "brokers.txt", "masters.txt", "talking-timer.bin"):
-            src = ROOT / "build/windows/Suite/FaberCE" / fname
+            src = ROOT / "build/windows/Suite/FaberCore" / fname
             if src.is_file():
-                shutil.copy2(src, suite_fce / fname)
-        stage_windows_release_faber_data(suite_fce, ROOT)
-        fce_fonts = suite_fce / "Faber_data" / "fonts"
-        fce_fonts.mkdir(parents=True, exist_ok=True)
-        for fname in ("Overpass-750.ttf", "Overpass-900.ttf", "OpenCE-Regular.ttf"):
-            src_f = ROOT / "port/assets/fonts" / fname
-            if src_f.is_file():
-                shutil.copy2(src_f, fce_fonts / fname)
-        fce_art = suite_fce / "Faber_data" / "suite_art"
-        fce_art.mkdir(parents=True, exist_ok=True)
-        for jpg in sorted((ROOT / "port/fabersuite/art").glob("*.jpg")):
-            if jpg.is_file():
-                shutil.copy2(jpg, fce_art / jpg.name)
-
-        suite_of = dist / "Suite" / "OpenForge"
-        suite_of.mkdir(parents=True, exist_ok=True)
-        for fname in ("OpenForge.exe", "SDL3.dll", "brokers.txt", "masters.txt", "talking-timer.bin"):
-            src = ROOT / "build/windows/Suite/OpenForge" / fname
-            if src.is_file():
-                shutil.copy2(src, suite_of / fname)
-        of_assets_src = ROOT / "build/windows/Suite/OpenForge/OpenForge"
-        if of_assets_src.is_dir():
-            shutil.copytree(of_assets_src, suite_of / "OpenForge", dirs_exist_ok=True,
-                            ignore=shutil.ignore_patterns("*.log", "*.map", "saves", "device_identity.txt"))
+                shutil.copy2(src, suite_core / fname)
 
         suite_st = dist / "Suite" / "Stubbs"
         suite_st.mkdir(parents=True, exist_ok=True)
@@ -174,6 +144,11 @@ def main() -> int:
             if src.is_file():
                 shutil.copy2(src, suite_st / fname)
 
+        for sub_name in ("HubAssets", "OverlayThemes"):
+            src_d = ROOT / "build/windows/Suite" / sub_name
+            if src_d.is_dir():
+                shutil.copytree(src_d, dist / "Suite" / sub_name, dirs_exist_ok=True)
+
         # Clean placeholder folders (zero game maps/saves/identity leaked)
         gm = dist / "GAME MAPS"
         gm.mkdir(parents=True, exist_ok=True)
@@ -181,13 +156,13 @@ def main() -> int:
             (gm / sub).mkdir(parents=True, exist_ok=True)
             (gm / sub / ".gitkeep").write_text("", encoding="utf-8")
         (gm / "README.txt").write_text(
-            "Place or import shared Xbox/CE/MCC/Yelo/SPV3/Stubbs maps here via FaberSuite Content Setup.\n", encoding="utf-8")
+            "Place or import shared Xbox/CE/MCC/Yelo/SPV3/Stubbs maps here via FaberOnline.\n", encoding="utf-8")
         (dist / "Suite" / "SharedForge" / "packs").mkdir(parents=True, exist_ok=True)
         (dist / "Suite" / "SharedForge" / "packs" / "README.txt").write_text(
-            "Place shared .ofpack asset packs here for FaberCE Multiplayer Forge & OpenForge Studio.\n", encoding="utf-8")
+            "Place shared .ofpack asset packs here for FaberOnline & decoupled standalone tools.\n", encoding="utf-8")
         (dist / "External").mkdir(parents=True, exist_ok=True)
         (dist / "External" / "README.txt").write_text(
-            "Install OpenCE, Content Evolved, or ChupathingyCE here via FaberSuite Content Setup.\n", encoding="utf-8")
+            "Install FaberCE, OpenForge, OpenCE, Content Evolved, or ChupathingyCE here via FaberOnline Downloads.\n", encoding="utf-8")
         (dist / "Suite" / "FaberLive_data").mkdir(parents=True, exist_ok=True)
         (dist / "Suite" / "FaberLive_data" / ".gitkeep").write_text("", encoding="utf-8")
 
@@ -196,33 +171,15 @@ def main() -> int:
             shutil.rmtree(symbols)
         symbols.mkdir(parents=True)
         for pdb in [
-            ROOT / "build/windows_work/FaberSuite.pdb",
-            ROOT / "build/windows_work/FaberCE.pdb",
-            ROOT / "suite_src/openforge/build/windows/OpenForge.pdb",
-            ROOT / "suite_src/openforge/build/windows/halo.pdb",
+            ROOT / "build/windows_work/FaberOnline.pdb",
+            ROOT / "build/windows_work/FaberOnlineLite.pdb",
+            ROOT / "build/windows_work/FaberCore.pdb",
             ROOT / "suite_src/stubbs/build/windows/Stubbs.pdb",
             ROOT / "suite_src/stubbs/build/windows/halo.pdb",
             *sorted((ROOT / "build/windows_work/third_party").glob("SDL3-*/lib/x86/SDL3.pdb")),
         ]:
             if pdb.is_file():
                 shutil.copy2(pdb, symbols / pdb.name)
-        if args.zip:
-            zip_path = ROOT / "dist" / f"{dist_name}.zip"
-            _write_zip(dist, zip_path)
-            shutil.rmtree(dist)
-            print(f"{dist.relative_to(ROOT)} -> {zip_path.relative_to(ROOT)}", flush=True)
-        return 0
-    if args.platform == "windows":
-        stage_windows_release_faber_data(dist, ROOT)
-        stage_windows_companion_files(dist, ROOT)
-        symbols = ROOT / "dist" / f"FaberCE-windows-{args.config}-symbols"
-        if symbols.exists():
-            shutil.rmtree(symbols)
-        symbols.mkdir(parents=True)
-        for pdb in [ROOT / "build/windows_work/FaberCE.pdb", *sorted((ROOT / "build/windows_work/third_party").glob("SDL3-*/lib/x86/SDL3.pdb"))]:
-            if pdb.is_file():
-                shutil.copy2(pdb, symbols)
-                print(f"{pdb.relative_to(ROOT)} -> {symbols.relative_to(ROOT)}", flush=True)
         if args.zip:
             zip_path = ROOT / "dist" / f"{dist_name}.zip"
             _write_zip(dist, zip_path)

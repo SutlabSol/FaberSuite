@@ -56,12 +56,15 @@ struct fs_np_cache_slot
 	int id;
 	SDL_Texture *tex;
 	unsigned long last_used;
+	int is_synthetic;
 };
 
 struct fs_cosmetics_ctx
 {
 	SDL_Renderer *renderer;
 	char suite_root[600];
+	char api_base_url[256];
+	int allow_remote_fetch;
 	unsigned char *fg_atlas;
 	int fg_w;
 	int fg_h;
@@ -71,11 +74,25 @@ struct fs_cosmetics_ctx
 	unsigned long frame_tick;
 	struct fs_em_cache_slot em_cache[FS_EM_CACHE_CAP];
 	struct fs_np_cache_slot np_cache[FS_NP_CACHE_CAP];
+	unsigned char np_dl_state[FS_NAMEPLATE_MAX_ID + 1]; /* 0=idle, 1=queued, 2=ready, 3=failed */
+	int dl_queue[64];
+	int dl_q_head;
+	int dl_q_tail;
+	volatile long np_ready_gen;
+	volatile long dl_stop;
+	void *dl_thread;
+	void *dl_ev;
+	void *dl_lock;
 };
 
 int fs_cosmetics_init(struct fs_cosmetics_ctx *ctx, SDL_Renderer *renderer, const char *suite_root);
+void fs_cosmetics_set_api_url(struct fs_cosmetics_ctx *ctx, const char *api_base_url, int allow_remote_fetch);
 void fs_cosmetics_shutdown(struct fs_cosmetics_ctx *ctx);
 void fs_cosmetics_begin_frame(struct fs_cosmetics_ctx *ctx);
+
+int fs_cosmetics_resolve_cache_dir(char *out_dir, size_t cap);
+void fs_cosmetics_request_remote_np(struct fs_cosmetics_ctx *ctx, const char *api_base_url, int np_id, int signed_in);
+void fs_cosmetics_ensure_emblem_atlases(struct fs_cosmetics_ctx *ctx, const char *api_base_url, int signed_in);
 
 int fs_cosmetics_scan_packs(const char *suite_root);
 int fs_cosmetics_pack_count(void);

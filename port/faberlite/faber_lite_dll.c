@@ -1,0 +1,1107 @@
+/*
+ * FABER_LITE_DLL.C
+ *
+ * Centralized FaberOnlineLite.dll runtime owned by the FaberOnline repository.
+ * Loaded dynamically by standalone branch-offs (FaberCE, OpenForge, future forks)
+ * via port/faberlite_sdk/faber_lite_loader.{h,c}.
+ *
+ * Features:
+ * - Shared per-user %LOCALAPPDATA%\FaberOnline\ store (device_identity.txt,
+ *   account_session.txt, cosmetics_cache\, runtime\FaberOnlineLite.dll)
+ * - Ed25519 + HMAC-SHA256 device auth & 6-digit hardware recovery code generation
+ * - On-demand cosmetic caching (emblems_fg/bg_atlas.png + individual np_<id>.png only)
+ * - Optional login: offline/unsigned runs cost 0 network bytes and never nag
+ */
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <winhttp.h>
+#include <shellapi.h>
+#include <bcrypt.h>
+
+#include <ctype.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "faber_lite_internal.h"
+#include "../linux/src/sha256.h"
+#include "monocypher.h"
+#include "monocypher-ed25519.h"
+
+struct fl_state g_fl;
+
+/* ---------- helpers & crypto */
+
+static void fl_ensure_dirs(void)
+{
+	char base[MAX_PATH];
+	if (GetEnvironmentVariableA("LOCALAPPDATA", base, sizeof(base)) > 0)
+		snprintf(g_fl.user_root, sizeof(g_fl.user_root), "%s\\FaberOnline", base);
+	else
+		snprintf(g_fl.user_root, sizeof(g_fl.user_root), "FaberOnline_data");
+
+	snprintf(g_fl.cache_dir, sizeof(g_fl.cache_dir), "%s\\cosmetics_cache", g_fl.user_root);
+	snprintf(g_fl.runtime_dir, sizeof(g_fl.runtime_dir), "%s\\runtime", g_fl.user_root);
+	CreateDirectoryA(g_fl.user_root, NULL);
+	CreateDirectoryA(g_fl.cache_dir, NULL);
+	CreateDirectoryA(g_fl.runtime_dir, NULL);
+}
+
+static void fl_purge_stale_cosmetics_cache(void)
+{
+	char ver_path[MAX_PATH], cur_ver[32] = "";
+	FILE *fp;
+	WIN32_FIND_DATAA fd;
+	HANDLE hFind;
+	char pat[MAX_PATH], delp[MAX_PATH];
+
+	snprintf(ver_path, sizeof(ver_path), "%s\\cache_version.txt", g_fl.cache_dir);
+	fp = fopen(ver_path, "r");
+	if (fp)
+	{
+		if (fgets(cur_ver, sizeof(cur_ver), fp))
+		{
+			size_t ln = strlen(cur_ver);
+			while (ln > 0 && (cur_ver[ln - 1] == '\r' || cur_ver[ln - 1] == '\n'))
+				cur_ver[--ln] = '\0';
+		}
+		fclose(fp);
+	}
+	if (strcmp(cur_ver, FL_VERSION_STR) == 0)
+		return;
+
+	snprintf(pat, sizeof(pat), "%s\\*.png", g_fl.cache_dir);
+	hFind = FindFirstFileA(pat, &fd);
+	if (hFind != INVALID_HANDLE_VALUE)
+	{
+		do
+		{
+			if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+			{
+				snprintf(delp, sizeof(delp), "%s\\%s", g_fl.cache_dir, fd.cFileName);
+				DeleteFileA(delp);
+			}
+		} while (FindNextFileA(hFind, &fd));
+		FindClose(hFind);
+	}
+
+	fp = fopen(ver_path, "w");
+	if (fp)
+	{
+		fprintf(fp, "%s\n", FL_VERSION_STR);
+		fclose(fp);
+	}
+}
+
+static void fl_to_hex(const unsigned char *in, size_t n, char *out, int upper)
+{
+	const char *hx = upper ? "0123456789ABCDEF" : "0123456789abcdef";
+	size_t i;
+	for (i = 0; i < n; i++)
+	{
+		out[i * 2] = hx[(in[i] >> 4) & 0xF];
+		out[i * 2 + 1] = hx[in[i] & 0xF];
+	}
+	out[n * 2] = '\0';
+}
+
+static void fl_sha256(const void *data, size_t len, unsigned char out[32])
+{
+	struct sha256 ctx;
+	sha256_begin(&ctx);
+	if (data && len > 0)
+		sha256_add(&ctx, data, (int)len);
+	sha256_end(&ctx, out);
+}
+
+static void fl_hmac_sha256_hex(const void *key, size_t klen, const void *data, size_t dlen, char out[65])
+{
+	unsigned char kp[64], ip[64], op[64], inner[32], dig[32];
+	struct sha256 ctx;
+	size_t i;
+
+	memset(kp, 0, sizeof(kp));
+	if (key && klen > 64)
+		fl_sha256(key, klen, kp);
+	else if (key && klen > 0)
+		memcpy(kp, key, klen);
+	for (i = 0; i < 64; i++)
+	{
+		ip[i] = (unsigned char)(kp[i] ^ 0x36u);
+		op[i] = (unsigned char)(kp[i] ^ 0x5cu);
+	}
+	sha256_begin(&ctx);
+	sha256_add(&ctx, ip, 64);
+	if (data && dlen > 0) sha256_add(&ctx, data, (int)dlen);
+	sha256_end(&ctx, inner);
+
+	sha256_begin(&ctx);
+	sha256_add(&ctx, op, 64);
+	sha256_add(&ctx, inner, 32);
+	sha256_end(&ctx, dig);
+	fl_to_hex(dig, 32, out, 0);
+}
+
+static unsigned long fl_fnv1a(unsigned long h, const void *data, size_t len)
+{
+	const unsigned char *p = (const unsigned char *)data;
+	size_t i;
+	for (i = 0; i < len; i++)
+	{
+		h ^= (unsigned long)p[i];
+		h *= 16777619UL;
+	}
+	return h;
+}
+
+static int fl_read_hw_source(char *out, size_t cap)
+{
+	DWORD tsz = GetSystemFirmwareTable('RSMB', 0, NULL, 0);
+	HKEY key;
+	if (!out || cap < 33) return 0;
+	out[0] = '\0';
+	if (tsz > 8 && tsz < 1024 * 1024)
+	{
+		BYTE *tbl = (BYTE *)malloc(tsz);
+		if (tbl && GetSystemFirmwareTable('RSMB', 0, tbl, tsz) == tsz)
+		{
+			DWORD len = *(DWORD *)(tbl + 4);
+			BYTE *st = tbl + 8;
+			BYTE *end = tbl + 8 + (len < tsz - 8 ? len : tsz - 8);
+			while (st + 4 <= end && st[1] >= 4 && st[1] <= end - st)
+			{
+				BYTE *strs = st + st[1];
+				if (st[0] == 1 && st[1] >= 0x18)
+				{
+					BYTE *uuid = st + 8;
+					int z = 1, o = 1, i;
+					for (i = 0; i < 16; i++) { z &= (uuid[i] == 0); o &= (uuid[i] == 0xFF); }
+					if (!z && !o)
+					{
+						for (i = 0; i < 16; i++) snprintf(out + i * 2, 3, "%02x", uuid[i]);
+						free(tbl);
+						return 1;
+					}
+					break;
+				}
+				if (st[0] == 127) break;
+				while (strs + 1 < end && (strs[0] || strs[1])) strs++;
+				st = strs + 2;
+			}
+		}
+		free(tbl);
+	}
+	if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "SOFTWARE\\Microsoft\\Cryptography", 0, KEY_READ | KEY_WOW64_64KEY, &key) == ERROR_SUCCESS)
+	{
+		DWORD tp = 0, sz = (DWORD)(cap - 1);
+		LONG rc = RegQueryValueExA(key, "MachineGuid", NULL, &tp, (BYTE *)out, &sz);
+		RegCloseKey(key);
+		if (rc == ERROR_SUCCESS && tp == REG_SZ && out[0])
+		{
+			out[cap - 1] = '\0';
+			return 1;
+		}
+	}
+	return 0;
+}
+
+static void fl_load_or_derive_identity(void)
+{
+	char path[MAX_PATH], src[256], dig[65], hw[33];
+	const char *env_id = getenv("HALO_FABER_IDENTITY_FILE");
+	FILE *fp;
+
+	if (env_id && env_id[0]) snprintf(path, sizeof(path), "%s", env_id);
+	else snprintf(path, sizeof(path), "%s\\device_identity.txt", g_fl.user_root);
+
+	fp = fopen(path, "r");
+	if (fp)
+	{
+		char pid[24] = "", key[40] = "";
+		if (fscanf(fp, "%16[^:\r\n]:%32[^\r\n]", pid, key) == 2 && strlen(pid) >= 8 && strlen(key) >= 16)
+		{
+			snprintf(g_fl.player_id, sizeof(g_fl.player_id), "%s", pid);
+			snprintf(g_fl.stats_key, sizeof(g_fl.stats_key), "%s", key);
+			fclose(fp);
+			return;
+		}
+		fclose(fp);
+	}
+
+	if (fl_read_hw_source(src, sizeof(src)))
+	{
+		unsigned long h1 = 2166136261UL ^ 0xA5A5A5A5UL;
+		unsigned long h2 = 2166136261UL ^ 0x9E3779B9UL;
+		unsigned long h3 = 2166136261UL ^ 0x85EBCA6BUL;
+		unsigned long h4 = 2166136261UL ^ 0xC2B2AE35UL;
+		fl_hmac_sha256_hex("halo-ce-universal hardware id v1", 32, src, strlen(src), dig);
+		memcpy(hw, dig, 32);
+		hw[32] = '\0';
+		h1 = fl_fnv1a(h1, hw, 32);
+		h2 = fl_fnv1a(h2, hw, 16);
+		h3 = fl_fnv1a(h3, hw + 16, 16);
+		h4 = fl_fnv1a(h4, &h1, sizeof(h1));
+		h4 = fl_fnv1a(h4, &h2, sizeof(h2));
+		snprintf(g_fl.stats_key, sizeof(g_fl.stats_key), "%08lX%08lX%08lX%08lX", h1, h2, h3, h4);
+		snprintf(g_fl.player_id, sizeof(g_fl.player_id), "%08lX%08lX", h1 ^ h3, h2 ^ h4);
+	}
+	else
+	{
+		unsigned char rnd[24];
+		memset(rnd, 0, sizeof(rnd));
+		BCryptGenRandom(NULL, rnd, sizeof(rnd), BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+		fl_to_hex(rnd, 8, g_fl.player_id, 1);
+		fl_to_hex(rnd + 8, 16, g_fl.stats_key, 1);
+	}
+	fp = fopen(path, "w");
+	if (fp)
+	{
+		fprintf(fp, "%s:%s\n", g_fl.player_id, g_fl.stats_key);
+		fclose(fp);
+	}
+}
+
+static void fl_load_session(void)
+{
+	char path[MAX_PATH], line[256];
+	FILE *fp;
+	g_fl.signed_in = 0;
+	g_fl.session_token[0] = '\0';
+	snprintf(path, sizeof(path), "%s\\account_session.txt", g_fl.user_root);
+	fp = fopen(path, "r");
+	if (!fp) return;
+	while (fgets(line, sizeof(line), fp))
+	{
+		size_t ln = strlen(line);
+		while (ln > 0 && (line[ln - 1] == '\r' || line[ln - 1] == '\n')) line[--ln] = '\0';
+		if (strncmp(line, "token=", 6) == 0) snprintf(g_fl.session_token, sizeof(g_fl.session_token), "%s", line + 6);
+		else if (strncmp(line, "user_id=", 8) == 0) snprintf(g_fl.user_id, sizeof(g_fl.user_id), "%s", line + 8);
+		else if (strncmp(line, "username=", 9) == 0) snprintf(g_fl.username, sizeof(g_fl.username), "%s", line + 9);
+		else if (strncmp(line, "profile_name=", 13) == 0) snprintf(g_fl.profile_name, sizeof(g_fl.profile_name), "%s", line + 13);
+	}
+	fclose(fp);
+	if (g_fl.session_token[0])
+		g_fl.signed_in = 1;
+	if (g_fl.profile_name[0])
+		snprintf(g_fl.gamertag, sizeof(g_fl.gamertag), "%s", g_fl.profile_name);
+}
+
+void fl_core_reload_session(void)
+{
+	if (!g_fl.lock_ready) return;
+	EnterCriticalSection(&g_fl.lock);
+	fl_load_session();
+	LeaveCriticalSection(&g_fl.lock);
+}
+
+int fl_core_http_req(
+	const char *method,
+	const char *path,
+	const char *headers_a,
+	const char *body,
+	char *out_buf,
+	size_t out_cap)
+{
+	wchar_t wmeth[16], wpath[512], whdr[1536], ua[96];
+	HINTERNET ses = NULL, con = NULL, req = NULL;
+	DWORD blen = body ? (DWORD)strlen(body) : 0;
+	DWORD total = 0, avail = 0, got = 0;
+	BOOL ok = FALSE;
+
+	MultiByteToWideChar(CP_UTF8, 0, method, -1, wmeth, 16);
+	MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, 512);
+	_snwprintf(ua, 96, L"FaberOnlineLite/%S", FL_VERSION_STR);
+	if (headers_a && headers_a[0])
+		MultiByteToWideChar(CP_UTF8, 0, headers_a, -1, whdr, 1536);
+
+	ses = WinHttpOpen(ua, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+	if (!ses) return 0;
+	WinHttpSetTimeouts(ses, 4000, 5000, 7000, 10000);
+	con = WinHttpConnect(ses, FL_HOST_W, INTERNET_DEFAULT_HTTPS_PORT, 0);
+	if (!con) { WinHttpCloseHandle(ses); return 0; }
+	req = WinHttpOpenRequest(con, wmeth, wpath, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+	if (req)
+	{
+		ok = WinHttpSendRequest(
+			req,
+			(headers_a && headers_a[0]) ? whdr : WINHTTP_NO_ADDITIONAL_HEADERS,
+			(headers_a && headers_a[0]) ? (DWORD)-1L : 0,
+			(LPVOID)body, blen, blen, 0);
+		if (ok) ok = WinHttpReceiveResponse(req, NULL);
+		if (ok && out_buf && out_cap > 1)
+		{
+			while (WinHttpQueryDataAvailable(req, &avail) && avail > 0 && total + 1 < (DWORD)out_cap)
+			{
+				DWORD want = avail;
+				if (total + want >= (DWORD)out_cap) want = (DWORD)out_cap - 1 - total;
+				if (!WinHttpReadData(req, out_buf + total, want, &got) || got == 0) break;
+				total += got;
+			}
+			out_buf[total] = '\0';
+		}
+		WinHttpCloseHandle(req);
+	}
+	WinHttpCloseHandle(con);
+	WinHttpCloseHandle(ses);
+	return ok ? 1 : 0;
+}
+
+static int fl_is_valid_png_file(const char *path)
+{
+	static const unsigned char k_sig[8] = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+	unsigned char hdr[8];
+	FILE *fp;
+	size_t nr;
+	if (!path || !path[0]) return 0;
+	fp = fopen(path, "rb");
+	if (!fp) return 0;
+	nr = fread(hdr, 1, sizeof(hdr), fp);
+	fclose(fp);
+	return (nr == sizeof(hdr) && memcmp(hdr, k_sig, sizeof(hdr)) == 0) ? 1 : 0;
+}
+
+static int fl_ends_with_ci(const char *s, const char *suf)
+{
+	size_t ls, lu;
+	if (!s || !suf) return 0;
+	ls = strlen(s);
+	lu = strlen(suf);
+	if (ls < lu) return 0;
+	return _stricmp(s + ls - lu, suf) == 0;
+}
+
+static int fl_download_file(const char *path_on_host, const char *dest_file)
+{
+	wchar_t wpath[512], ua[96];
+	HINTERNET ses = NULL, con = NULL, req = NULL;
+	DWORD status = 0, ssz = sizeof(status), avail = 0, got = 0;
+	char tmp[MAX_PATH];
+	FILE *fp;
+	uint8_t buf[16384];
+	int ok = 0;
+
+	MultiByteToWideChar(CP_UTF8, 0, path_on_host, -1, wpath, 512);
+	_snwprintf(ua, 96, L"FaberOnlineLite/%S", FL_VERSION_STR);
+	ses = WinHttpOpen(ua, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+	if (!ses) return 0;
+	WinHttpSetTimeouts(ses, 4000, 6000, 8000, 12000);
+	con = WinHttpConnect(ses, FL_HOST_W, INTERNET_DEFAULT_HTTPS_PORT, 0);
+	if (!con) { WinHttpCloseHandle(ses); return 0; }
+	req = WinHttpOpenRequest(con, L"GET", wpath, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+	if (req && WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+		WinHttpReceiveResponse(req, NULL))
+	{
+		WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+			WINHTTP_HEADER_NAME_BY_INDEX, &status, &ssz, WINHTTP_NO_HEADER_INDEX);
+		if (status >= 200 && status < 300)
+		{
+			snprintf(tmp, sizeof(tmp), "%s.part", dest_file);
+			fp = fopen(tmp, "wb");
+			if (fp)
+			{
+				ok = 1;
+				while (WinHttpQueryDataAvailable(req, &avail) && avail > 0)
+				{
+					DWORD want = avail > sizeof(buf) ? (DWORD)sizeof(buf) : avail;
+					if (!WinHttpReadData(req, buf, want, &got) || got == 0) { ok = 0; break; }
+					if (fwrite(buf, 1, got, fp) != got) { ok = 0; break; }
+				}
+				fclose(fp);
+				if (ok && fl_ends_with_ci(dest_file, ".png") && !fl_is_valid_png_file(tmp))
+					ok = 0;
+				if (ok)
+				{
+					MoveFileExA(tmp, dest_file, MOVEFILE_REPLACE_EXISTING);
+				}
+				else
+				{
+					remove(tmp);
+				}
+			}
+		}
+	}
+	if (req) WinHttpCloseHandle(req);
+	WinHttpCloseHandle(con);
+	WinHttpCloseHandle(ses);
+	return ok;
+}
+
+void fl_core_build_signed_headers(const char *api_path, const char *body, char *out_hdrs, size_t cap)
+{
+	char pre[96], enroll[65], bhex[65], sig[65], phex[65], ehex[129], canon[512], auth_line[160];
+	unsigned char eraw[32], seed[32], sk[64], pk[32], edsig[64], bh[32];
+	long ts = (long)time(NULL);
+	const char *b = body ? body : "";
+
+	snprintf(pre, sizeof(pre), "faber_auth_v1:%s", g_fl.stats_key);
+	fl_sha256(pre, strlen(pre), eraw);
+	fl_to_hex(eraw, 32, enroll, 0);
+
+	snprintf(pre, sizeof(pre), "faber_ed25519_v1:%s", g_fl.stats_key);
+	fl_sha256(pre, strlen(pre), seed);
+	crypto_ed25519_key_pair(sk, pk, seed);
+	memset(seed, 0, sizeof(seed));
+	fl_to_hex(pk, 32, phex, 0);
+
+	fl_sha256(b, strlen(b), bh);
+	fl_to_hex(bh, 32, bhex, 0);
+	snprintf(canon, sizeof(canon), "POST\n%s\n%ld\n%s\n%s", api_path, ts, g_fl.player_id, bhex);
+	fl_hmac_sha256_hex(enroll, strlen(enroll), canon, strlen(canon), sig);
+	crypto_ed25519_sign(edsig, sk, (const unsigned char *)canon, strlen(canon));
+	memset(sk, 0, sizeof(sk));
+	fl_to_hex(edsig, 64, ehex, 0);
+
+	if (g_fl.session_token[0])
+		snprintf(auth_line, sizeof(auth_line), "Authorization: Bearer %s\r\n", g_fl.session_token);
+	else
+		auth_line[0] = '\0';
+
+	snprintf(out_hdrs, cap,
+		"Content-Type: application/json; charset=utf-8\r\n"
+		"%s"
+		"X-Faber-Client: %s-lite/%s\r\n"
+		"X-Faber-Player: %s\r\n"
+		"X-Faber-Ts: %ld\r\n"
+		"X-Faber-Enroll: %s\r\n"
+		"X-Faber-Sig: %s\r\n"
+		"X-Faber-PubKey: ed25519:%s\r\n"
+		"X-Faber-EdSig: %s\r\n",
+		auth_line,
+		g_fl.game_id[0] ? g_fl.game_id : "halo", g_fl.app_ver[0] ? g_fl.app_ver : "1.0",
+		g_fl.player_id, ts, enroll, sig, phex, ehex);
+}
+
+void fl_core_json_escape(const char *src, char *dst, size_t cap)
+{
+	size_t o = 0;
+	if (!dst || cap == 0) return;
+	if (!src) { dst[0] = '\0'; return; }
+	while (*src && o + 2 < cap)
+	{
+		unsigned char c = (unsigned char)*src++;
+		if (c == '"' || c == '\\') { dst[o++] = '\\'; dst[o++] = (char)c; }
+		else if (c == '\n') { dst[o++] = '\\'; dst[o++] = 'n'; }
+		else if (c == '\r') { /* skip */ }
+		else if (c == '\t') { dst[o++] = ' '; }
+		else if (c >= 0x20) { dst[o++] = (char)c; }
+	}
+	dst[o] = '\0';
+}
+
+int fl_core_extract_json_str(const char *hay, const char *key, char *out, size_t cap)
+{
+	char pat[64];
+	const char *p;
+	size_t o = 0;
+	if (out && cap > 0) out[0] = '\0';
+	if (!hay || !key || !out || cap == 0) return 0;
+	snprintf(pat, sizeof(pat), "\"%s\"", key);
+	p = strstr(hay, pat);
+	if (!p) return 0;
+	p += strlen(pat);
+	while (*p && (*p == ' ' || *p == ':')) p++;
+	if (*p != '"') return 0;
+	p++;
+	while (*p && *p != '"' && o + 1 < cap)
+	{
+		if (*p == '\\' && p[1]) p++;
+		out[o++] = *p++;
+	}
+	out[o] = '\0';
+	return out[0] ? 1 : 0;
+}
+
+int fl_core_extract_json_int(const char *hay, const char *key, int *out_val)
+{
+	char pat[64];
+	const char *p;
+	if (out_val) *out_val = 0;
+	if (!hay || !key) return 0;
+	snprintf(pat, sizeof(pat), "\"%s\"", key);
+	p = strstr(hay, pat);
+	if (!p) return 0;
+	p += strlen(pat);
+	while (*p && (*p == ' ' || *p == ':')) p++;
+	if (!(*p == '-' || isdigit((unsigned char)*p))) return 0;
+	if (out_val) *out_val = atoi(p);
+	return 1;
+}
+
+int fl_core_save_session(const char *token, const char *user_id, const char *username, const char *profile_name)
+{
+	char path[MAX_PATH];
+	FILE *fp;
+	if (!token || !token[0]) return 0;
+	EnterCriticalSection(&g_fl.lock);
+	snprintf(g_fl.session_token, sizeof(g_fl.session_token), "%s", token);
+	if (user_id) snprintf(g_fl.user_id, sizeof(g_fl.user_id), "%s", user_id);
+	if (username) snprintf(g_fl.username, sizeof(g_fl.username), "%s", username);
+	if (profile_name && profile_name[0])
+	{
+		snprintf(g_fl.profile_name, sizeof(g_fl.profile_name), "%s", profile_name);
+		snprintf(g_fl.gamertag, sizeof(g_fl.gamertag), "%s", profile_name);
+	}
+	g_fl.signed_in = 1;
+	snprintf(path, sizeof(path), "%s\\account_session.txt", g_fl.user_root);
+	fp = fopen(path, "w");
+	if (fp)
+	{
+		fprintf(fp, "token=%s\nuser_id=%s\nusername=%s\nprofile_name=%s\n",
+			g_fl.session_token, g_fl.user_id, g_fl.username, g_fl.profile_name);
+		fclose(fp);
+	}
+	LeaveCriticalSection(&g_fl.lock);
+	if (g_fl.cb.on_cosmetics_updated)
+		g_fl.cb.on_cosmetics_updated();
+	return 1;
+}
+
+void fl_core_sign_out(void)
+{
+	char path[MAX_PATH];
+	EnterCriticalSection(&g_fl.lock);
+	g_fl.signed_in = 0;
+	g_fl.session_token[0] = '\0';
+	g_fl.user_id[0] = '\0';
+	g_fl.username[0] = '\0';
+	g_fl.profile_name[0] = '\0';
+	snprintf(g_fl.gamertag, sizeof(g_fl.gamertag), "Spartan");
+	snprintf(path, sizeof(path), "%s\\account_session.txt", g_fl.user_root);
+	remove(path);
+	LeaveCriticalSection(&g_fl.lock);
+	if (g_fl.cb.on_cosmetics_updated)
+		g_fl.cb.on_cosmetics_updated();
+}
+
+static void fl_try_link_this_pc(const char *token)
+{
+	char code[16] = "", err[96] = "", body[256], hdrs[1024], resp[512];
+	if (!token || !token[0] || !g_fl.player_id[0]) return;
+	if (!fl_core_generate_device_code(code, sizeof(code), err, sizeof(err)) || !code[0])
+		return;
+	snprintf(body, sizeof(body),
+		"{\"action\":\"link_device\",\"code\":\"%s\",\"device_label\":\"%s PC\"}",
+		code, g_fl.game_id[0] ? g_fl.game_id : "Halo");
+	fl_core_build_signed_headers("/api/stats", body, hdrs, sizeof(hdrs));
+	fl_core_http_req("POST", "/api/stats", hdrs, body, resp, sizeof(resp));
+}
+
+static int fl_parse_auth_response(const char *resp, char *out_msg, size_t cap, int try_link)
+{
+	char tok[128] = "", uid[32] = "", uname[40] = "", pname[40] = "", err[160] = "";
+	int ok = 0;
+	if (!resp || !resp[0])
+	{
+		if (out_msg && cap > 0) snprintf(out_msg, cap, "Unable to reach halostats.cc.");
+		return 0;
+	}
+	if (fl_core_extract_json_str(resp, "token", tok, sizeof(tok)) && tok[0])
+	{
+		fl_core_extract_json_str(resp, "user_id", uid, sizeof(uid));
+		fl_core_extract_json_str(resp, "username", uname, sizeof(uname));
+		fl_core_extract_json_str(resp, "profile_name", pname, sizeof(pname));
+		fl_core_save_session(tok, uid, uname, pname[0] ? pname : uname);
+		if (try_link)
+			fl_try_link_this_pc(tok);
+		ok = 1;
+		if (out_msg && cap > 0)
+			snprintf(out_msg, cap, "Signed in as %s.", pname[0] ? pname : (uname[0] ? uname : "Spartan"));
+		return 1;
+	}
+	if (!fl_core_extract_json_str(resp, "error", err, sizeof(err)))
+		snprintf(err, sizeof(err), "Authentication rejected by halostats.cc.");
+	if (out_msg && cap > 0) snprintf(out_msg, cap, "%s", err);
+	return ok;
+}
+
+int fl_core_auth_login(const char *username, const char *password, char *out_msg, size_t cap)
+{
+	char eu[96], ep[160], body[384], hdrs[1024], resp[4096];
+	if (!username || !username[0] || !password || !password[0])
+	{
+		if (out_msg && cap > 0) snprintf(out_msg, cap, "Enter username and password.");
+		return 0;
+	}
+	fl_core_json_escape(username, eu, sizeof(eu));
+	fl_core_json_escape(password, ep, sizeof(ep));
+	snprintf(body, sizeof(body), "{\"action\":\"login\",\"username\":\"%s\",\"password\":\"%s\"}", eu, ep);
+	fl_core_build_signed_headers("/api/stats", body, hdrs, sizeof(hdrs));
+	if (!fl_core_http_req("POST", "/api/stats", hdrs, body, resp, sizeof(resp)))
+	{
+		if (out_msg && cap > 0) snprintf(out_msg, cap, "Network error reaching halostats.cc.");
+		return 0;
+	}
+	return fl_parse_auth_response(resp, out_msg, cap, 1);
+}
+
+int fl_core_auth_register(const char *username, const char *profile_name, const char *password, char *out_msg, size_t cap)
+{
+	char eu[96], en[96], ep[160], body[512], hdrs[1024], resp[4096];
+	if (!username || strlen(username) < 3 || !password || strlen(password) < 4)
+	{
+		if (out_msg && cap > 0) snprintf(out_msg, cap, "Username (3+ chars) & password (4+ chars) required.");
+		return 0;
+	}
+	fl_core_json_escape(username, eu, sizeof(eu));
+	fl_core_json_escape((profile_name && profile_name[0]) ? profile_name : username, en, sizeof(en));
+	fl_core_json_escape(password, ep, sizeof(ep));
+	snprintf(body, sizeof(body),
+		"{\"action\":\"register\",\"username\":\"%s\",\"profile_name\":\"%s\",\"password\":\"%s\"}",
+		eu, en, ep);
+	fl_core_build_signed_headers("/api/stats", body, hdrs, sizeof(hdrs));
+	if (!fl_core_http_req("POST", "/api/stats", hdrs, body, resp, sizeof(resp)))
+	{
+		if (out_msg && cap > 0) snprintf(out_msg, cap, "Network error reaching halostats.cc.");
+		return 0;
+	}
+	return fl_parse_auth_response(resp, out_msg, cap, 1);
+}
+
+int fl_core_auth_login_by_code(const char *code, char *out_msg, size_t cap)
+{
+	char ec[32], eg[96], body[320], hdrs[1024], resp[4096];
+	if (!code || strlen(code) < 6)
+	{
+		if (out_msg && cap > 0) snprintf(out_msg, cap, "Enter a valid 6-digit code.");
+		return 0;
+	}
+	fl_core_json_escape(code, ec, sizeof(ec));
+	fl_core_json_escape(g_fl.gamertag[0] ? g_fl.gamertag : "Spartan", eg, sizeof(eg));
+	snprintf(body, sizeof(body),
+		"{\"action\":\"login_by_code\",\"code\":\"%s\",\"device_label\":\"%s PC\",\"profile_name\":\"%s\"}",
+		ec, g_fl.game_id[0] ? g_fl.game_id : "Halo", eg);
+	fl_core_build_signed_headers("/api/stats", body, hdrs, sizeof(hdrs));
+	if (!fl_core_http_req("POST", "/api/stats", hdrs, body, resp, sizeof(resp)))
+	{
+		if (out_msg && cap > 0) snprintf(out_msg, cap, "Network error reaching halostats.cc.");
+		return 0;
+	}
+	return fl_parse_auth_response(resp, out_msg, cap, 0);
+}
+
+int fl_core_auth_reset_pw_by_code(const char *username, const char *code, const char *new_pw, char *out_msg, size_t cap)
+{
+	char eu[96], ec[32], ep[160], body[448], hdrs[1024], resp[4096];
+	if (!username || !username[0] || !code || strlen(code) < 6 || !new_pw || strlen(new_pw) < 4)
+	{
+		if (out_msg && cap > 0) snprintf(out_msg, cap, "Enter username, 6-digit code, and new password (4+ chars).");
+		return 0;
+	}
+	fl_core_json_escape(username, eu, sizeof(eu));
+	fl_core_json_escape(code, ec, sizeof(ec));
+	fl_core_json_escape(new_pw, ep, sizeof(ep));
+	snprintf(body, sizeof(body),
+		"{\"action\":\"reset_password_by_code\",\"username\":\"%s\",\"code\":\"%s\",\"new_password\":\"%s\"}",
+		eu, ec, ep);
+	fl_core_build_signed_headers("/api/stats", body, hdrs, sizeof(hdrs));
+	if (!fl_core_http_req("POST", "/api/stats", hdrs, body, resp, sizeof(resp)))
+	{
+		if (out_msg && cap > 0) snprintf(out_msg, cap, "Network error reaching halostats.cc.");
+		return 0;
+	}
+	return fl_parse_auth_response(resp, out_msg, cap, 0);
+}
+
+int fl_core_generate_device_code(char *out_code, size_t cap, char *out_err, size_t err_cap)
+{
+	char eg[96], body[256], hdrs[1024], resp[1024], code[16] = "";
+	if (out_code && cap > 0) out_code[0] = '\0';
+	if (out_err && err_cap > 0) out_err[0] = '\0';
+	if (!g_fl.initialized || !g_fl.player_id[0])
+	{
+		if (out_err && err_cap > 0) snprintf(out_err, err_cap, "Device identity unavailable.");
+		return 0;
+	}
+	fl_core_json_escape(g_fl.gamertag[0] ? g_fl.gamertag : "Spartan", eg, sizeof(eg));
+	snprintf(body, sizeof(body),
+		"{\"action\":\"generate_device_code\",\"device_id\":\"%s\",\"gamertag\":\"%s\"}",
+		g_fl.player_id, eg);
+	fl_core_build_signed_headers("/api/stats", body, hdrs, sizeof(hdrs));
+	if (!fl_core_http_req("POST", "/api/stats", hdrs, body, resp, sizeof(resp)))
+	{
+		if (out_err && err_cap > 0) snprintf(out_err, err_cap, "Unable to reach halostats.cc.");
+		return 0;
+	}
+	if (!fl_core_extract_json_str(resp, "code", code, sizeof(code)))
+	{
+		char err[128] = "";
+		fl_core_extract_json_str(resp, "error", err, sizeof(err));
+		if (out_err && err_cap > 0) snprintf(out_err, err_cap, "%s", err[0] ? err : "Server rejected device code request.");
+		return 0;
+	}
+	snprintf(g_fl.active_code, sizeof(g_fl.active_code), "%s", code);
+	if (out_code && cap > 0) snprintf(out_code, cap, "%s", code);
+	return 1;
+}
+
+static const char *fl_find_array_start(const char *json, const char *key)
+{
+	char pat[64];
+	const char *p;
+	snprintf(pat, sizeof(pat), "\"%s\"", key);
+	p = strstr(json, pat);
+	if (!p) return NULL;
+	p = strchr(p, '[');
+	return p ? p + 1 : NULL;
+}
+
+int fl_core_fetch_social(const char *room, char *out_roster, size_t rcap, char *out_chat, size_t ccap, char *out_err, size_t ecap)
+{
+	char path[256];
+	char *resp = (char *)calloc(1, 32768);
+	int online_cnt = 0;
+	const char *arr, *cur;
+	size_t ro = 0, co = 0;
+	if (out_roster && rcap > 0) out_roster[0] = '\0';
+	if (out_chat && ccap > 0) out_chat[0] = '\0';
+	if (out_err && ecap > 0) out_err[0] = '\0';
+	if (!resp) return 0;
+
+	snprintf(path, sizeof(path), "/api/social?player_id=%s&room=%s",
+		g_fl.player_id, (room && room[0]) ? room : "global");
+	if (!fl_core_http_req("GET", path, "", NULL, resp, 32768))
+	{
+		free(resp);
+		if (out_err && ecap > 0) snprintf(out_err, ecap, "Unable to load social feed.");
+		return 0;
+	}
+
+	fl_core_extract_json_int(resp, "online_count", &online_cnt);
+	if (out_roster && rcap > 64)
+		ro += (size_t)snprintf(out_roster + ro, rcap - ro, "ONLINE (%d)\r\n--------------------\r\n", online_cnt);
+	arr = fl_find_array_start(resp, "online_players");
+	cur = arr;
+	while (cur && *cur && *cur != ']' && out_roster && ro + 96 < rcap)
+	{
+		const char *obj = strchr(cur, '{');
+		const char *end = obj ? strchr(obj, '}') : NULL;
+		char obj_buf[512], gt[48] = "", gm[32] = "", act[64] = "";
+		if (!obj || !end || end < obj) break;
+		{
+			size_t n = (size_t)(end - obj + 1);
+			if (n >= sizeof(obj_buf)) n = sizeof(obj_buf) - 1;
+			memcpy(obj_buf, obj, n);
+			obj_buf[n] = '\0';
+		}
+		fl_core_extract_json_str(obj_buf, "gamertag", gt, sizeof(gt));
+		fl_core_extract_json_str(obj_buf, "active_game", gm, sizeof(gm));
+		fl_core_extract_json_str(obj_buf, "activity", act, sizeof(act));
+		if (gt[0])
+			ro += (size_t)snprintf(out_roster + ro, rcap - ro, "* %s [%s] - %s\r\n",
+				gt, gm[0] ? gm : "halo", act[0] ? act : "Online");
+		cur = end + 1;
+	}
+	if (arr == NULL || ro < 32)
+	{
+		if (out_roster && ro + 48 < rcap)
+			snprintf(out_roster + ro, rcap - ro, "(No other players online right now)\r\n");
+	}
+
+	if (out_chat && ccap > 64)
+		co += (size_t)snprintf(out_chat + co, ccap - co, "ROOM: #%s\r\n-----------------------------\r\n",
+			(room && room[0]) ? room : "global");
+	arr = fl_find_array_start(resp, "messages");
+	cur = arr;
+	{
+		int msg_n = 0;
+		while (cur && *cur && *cur != ']' && out_chat && co + 160 < ccap)
+		{
+			const char *obj = strchr(cur, '{');
+			const char *end = obj ? strchr(obj, '}') : NULL;
+			char obj_buf[512], sn[48] = "", bd[200] = "";
+			if (!obj || !end || end < obj) break;
+			{
+				size_t n = (size_t)(end - obj + 1);
+				if (n >= sizeof(obj_buf)) n = sizeof(obj_buf) - 1;
+				memcpy(obj_buf, obj, n);
+				obj_buf[n] = '\0';
+			}
+			fl_core_extract_json_str(obj_buf, "sender_name", sn, sizeof(sn));
+			fl_core_extract_json_str(obj_buf, "body", bd, sizeof(bd));
+			if (bd[0])
+			{
+				co += (size_t)snprintf(out_chat + co, ccap - co, "[%s] %s\r\n", sn[0] ? sn : "Spartan", bd);
+				msg_n++;
+			}
+			cur = end + 1;
+		}
+		if (msg_n == 0 && out_chat && co + 64 < ccap)
+			snprintf(out_chat + co, ccap - co, "No messages in #%s yet. Say hello below!\r\n",
+				(room && room[0]) ? room : "global");
+	}
+	free(resp);
+	return 1;
+}
+
+int fl_core_send_chat(const char *room, const char *message, char *out_err, size_t ecap)
+{
+	char eb[256], eg[96], er[48], body[512], hdrs[1280], resp[1024];
+	if (out_err && ecap > 0) out_err[0] = '\0';
+	if (!g_fl.signed_in)
+	{
+		if (out_err && ecap > 0) snprintf(out_err, ecap, "Sign in to FaberOnline to send chat messages.");
+		return 0;
+	}
+	if (!message || !message[0]) return 0;
+	fl_core_json_escape(message, eb, sizeof(eb));
+	fl_core_json_escape(g_fl.gamertag[0] ? g_fl.gamertag : "Spartan", eg, sizeof(eg));
+	fl_core_json_escape((room && room[0]) ? room : "global", er, sizeof(er));
+	snprintf(body, sizeof(body),
+		"{\"action\":\"chat_send\",\"player_id\":\"%s\",\"gamertag\":\"%s\",\"channel\":5,\"room\":\"%s\",\"body\":\"%s\"}",
+		g_fl.player_id, eg, er, eb);
+	fl_core_build_signed_headers("/api/social", body, hdrs, sizeof(hdrs));
+	if (!fl_core_http_req("POST", "/api/social", hdrs, body, resp, sizeof(resp)))
+	{
+		if (out_err && ecap > 0) snprintf(out_err, ecap, "Failed sending chat message.");
+		return 0;
+	}
+	if (!strstr(resp, "\"ok\":true"))
+	{
+		char err[128] = "";
+		fl_core_extract_json_str(resp, "error", err, sizeof(err));
+		if (out_err && ecap > 0) snprintf(out_err, ecap, "%s", err[0] ? err : "Chat send rejected.");
+		return 0;
+	}
+	return 1;
+}
+
+int fl_core_fetch_stats(char *out_summary, size_t cap, char *out_err, size_t ecap)
+{
+	char path[160], gt[48] = "";
+	char *resp = (char *)calloc(1, 32768);
+	int kills = 0, deaths = 0, assists = 0, hs = 0, matches = 0, ff_score = 0, camp = 0, csr = 1200, ach = 0, tour = 1, rank = 1, xp = 0;
+	if (out_summary && cap > 0) out_summary[0] = '\0';
+	if (out_err && ecap > 0) out_err[0] = '\0';
+	if (!resp) return 0;
+
+	snprintf(path, sizeof(path), "/api/stats?player_id=%s", g_fl.player_id);
+	if (!fl_core_http_req("GET", path, "", NULL, resp, 32768))
+	{
+		free(resp);
+		if (out_err && ecap > 0) snprintf(out_err, ecap, "Unable to fetch Service Record from halostats.cc.");
+		return 0;
+	}
+
+	fl_core_extract_json_str(resp, "gamertag", gt, sizeof(gt));
+	fl_core_extract_json_int(resp, "mcc_tour", &tour);
+	fl_core_extract_json_int(resp, "mcc_rank_in_tour", &rank);
+	fl_core_extract_json_int(resp, "career_xp", &xp);
+	fl_core_extract_json_int(resp, "achievement_score", &ach);
+	fl_core_extract_json_int(resp, "total_kills", &kills);
+	fl_core_extract_json_int(resp, "total_deaths", &deaths);
+	fl_core_extract_json_int(resp, "total_assists", &assists);
+	fl_core_extract_json_int(resp, "total_headshots", &hs);
+	fl_core_extract_json_int(resp, "total_matches", &matches);
+	fl_core_extract_json_int(resp, "firefight_score", &ff_score);
+	fl_core_extract_json_int(resp, "campaign_score", &camp);
+	fl_core_extract_json_int(resp, "ranked_csr", &csr);
+
+	snprintf(out_summary, cap,
+		"SPARTAN: %s   (Hardware ID: %s)\r\n"
+		"--------------------------------------------------\r\n"
+		"MCC Rank      : Tour %d  Rank %d  (%d XP)\r\n"
+		"Gamerscore    : %d G\r\n"
+		"Ranked CSR    : %d\r\n"
+		"\r\n"
+		"CAREER TOTALS:\r\n"
+		"  Matches     : %d\r\n"
+		"  Kills       : %d   |   Deaths : %d   |   Assists : %d\r\n"
+		"  Headshots   : %d\r\n"
+		"  Firefight   : %d pts\r\n"
+		"  Campaign    : %d pts\r\n"
+		"\r\n"
+		"Game Client   : %s (%s)\r\n"
+		"Full Dossier  : https://halostats.cc/?player=%s",
+		gt[0] ? gt : (g_fl.gamertag[0] ? g_fl.gamertag : "Spartan"),
+		g_fl.player_id,
+		tour, rank, xp,
+		ach,
+		csr,
+		matches, kills, deaths, assists, hs, ff_score, camp,
+		g_fl.game_id[0] ? g_fl.game_id : "halo",
+		g_fl.app_ver[0] ? g_fl.app_ver : "1.0",
+		g_fl.player_id);
+	free(resp);
+	return 1;
+}
+
+/* ---------- ABI v1 entrypoints */
+
+static int fl_impl_init(const struct fl_host_callbacks *cb, const char *game_id, const char *app_ver)
+{
+	if (!g_fl.lock_ready)
+	{
+		InitializeCriticalSection(&g_fl.lock);
+		g_fl.lock_ready = 1;
+	}
+	EnterCriticalSection(&g_fl.lock);
+	if (cb) g_fl.cb = *cb;
+	snprintf(g_fl.game_id, sizeof(g_fl.game_id), "%s", (game_id && game_id[0]) ? game_id : "faberce");
+	snprintf(g_fl.app_ver, sizeof(g_fl.app_ver), "%s", (app_ver && app_ver[0]) ? app_ver : "1.0.0");
+	snprintf(g_fl.gamertag, sizeof(g_fl.gamertag), "Spartan");
+	fl_ensure_dirs();
+	fl_purge_stale_cosmetics_cache();
+	fl_load_or_derive_identity();
+	fl_load_session();
+	g_fl.initialized = 1;
+	LeaveCriticalSection(&g_fl.lock);
+	fl_overlay_init();
+	return 1;
+}
+
+static void fl_impl_shutdown(void)
+{
+	fl_overlay_shutdown();
+	if (g_fl.lock_ready)
+	{
+		EnterCriticalSection(&g_fl.lock);
+		g_fl.initialized = 0;
+		LeaveCriticalSection(&g_fl.lock);
+		DeleteCriticalSection(&g_fl.lock);
+		g_fl.lock_ready = 0;
+	}
+}
+
+static int fl_impl_is_signed_in(void)
+{
+	return g_fl.signed_in ? 1 : 0;
+}
+
+static int fl_impl_open_guide(int tab_index)
+{
+	return fl_overlay_open(tab_index, -1);
+}
+
+static int fl_impl_open_auth(int mode)
+{
+	return fl_overlay_open(0, mode);
+}
+
+static int fl_impl_get_profile(struct fl_profile_view *out)
+{
+	if (!out) return 0;
+	memset(out, 0, sizeof(*out));
+	if (!g_fl.initialized) return 0;
+	EnterCriticalSection(&g_fl.lock);
+	fl_load_session();
+	out->signed_in = g_fl.signed_in;
+	out->offline = g_fl.signed_in ? 0 : 1;
+	snprintf(out->player_id, sizeof(out->player_id), "%s", g_fl.player_id);
+	snprintf(out->username, sizeof(out->username), "%s", g_fl.username);
+	snprintf(out->gamertag, sizeof(out->gamertag), "%s", g_fl.gamertag[0] ? g_fl.gamertag : "Spartan");
+	snprintf(out->active_code, sizeof(out->active_code), "%s", g_fl.active_code);
+	out->fg = g_fl.fg;
+	out->bg = g_fl.bg;
+	out->secondary_layer = g_fl.secondary_layer;
+	out->primary_color = g_fl.primary_color;
+	out->secondary_color = g_fl.secondary_color;
+	out->background_color = g_fl.background_color;
+	out->nameplate = g_fl.nameplate;
+	out->country_idx = g_fl.country_idx;
+	snprintf(out->clan_tag, sizeof(out->clan_tag), "%s", g_fl.clan_tag);
+	LeaveCriticalSection(&g_fl.lock);
+	return 1;
+}
+
+/* On-demand nameplate fetcher: returns valid cached np_<id>.png or downloads on-demand when signed in. */
+static int fl_impl_get_cosmetic_png(int np_id, char *out_path, size_t cap)
+{
+	char local[MAX_PATH], url_path[96];
+	int have_valid;
+	if (out_path && cap > 0) out_path[0] = '\0';
+	if (!g_fl.initialized || np_id < 0 || np_id > 511) return 0;
+
+	snprintf(local, sizeof(local), "%s\\np_%02d.png", g_fl.cache_dir, np_id);
+	have_valid = fl_is_valid_png_file(local);
+	if (!have_valid)
+	{
+		if (GetFileAttributesA(local) != INVALID_FILE_ATTRIBUTES)
+			remove(local);
+		if (!g_fl.signed_in)
+			return 0;
+		snprintf(url_path, sizeof(url_path), "/nameplates/np_%02d.png", np_id);
+		if (!fl_download_file(url_path, local) || !fl_is_valid_png_file(local))
+		{
+			remove(local);
+			return 0;
+		}
+	}
+	if (out_path && cap > 0)
+		snprintf(out_path, cap, "%s", local);
+	return 1;
+}
+
+static int fl_impl_get_emblem_atlases(char *out_fg_path, size_t fg_cap, char *out_bg_path, size_t bg_cap)
+{
+	char fg[MAX_PATH], bg[MAX_PATH];
+	if (out_fg_path && fg_cap > 0) out_fg_path[0] = '\0';
+	if (out_bg_path && bg_cap > 0) out_bg_path[0] = '\0';
+	if (!g_fl.initialized || !g_fl.signed_in) return 0;
+
+	snprintf(fg, sizeof(fg), "%s\\emblems_fg_atlas.png", g_fl.cache_dir);
+	snprintf(bg, sizeof(bg), "%s\\emblems_bg_atlas.png", g_fl.cache_dir);
+	if (GetFileAttributesA(fg) == INVALID_FILE_ATTRIBUTES)
+		fl_download_file("/emblems_fg_atlas.png", fg);
+	if (GetFileAttributesA(bg) == INVALID_FILE_ATTRIBUTES)
+		fl_download_file("/emblems_bg_atlas.png", bg);
+
+	if (GetFileAttributesA(fg) != INVALID_FILE_ATTRIBUTES &&
+		GetFileAttributesA(bg) != INVALID_FILE_ATTRIBUTES)
+	{
+		if (out_fg_path && fg_cap > 0) snprintf(out_fg_path, fg_cap, "%s", fg);
+		if (out_bg_path && bg_cap > 0) snprintf(out_bg_path, bg_cap, "%s", bg);
+		return 1;
+	}
+	return 0;
+}
+
+static int fl_impl_submit_stats(const char *json_body)
+{
+	char hdrs[1280], resp[2048];
+	if (!g_fl.initialized || !g_fl.signed_in || !json_body || !json_body[0])
+		return 0;
+	fl_core_build_signed_headers("/api/stats", json_body, hdrs, sizeof(hdrs));
+	return fl_core_http_req("POST", "/api/stats", hdrs, json_body, resp, sizeof(resp));
+}
+
+static int fl_impl_generate_device_code(char *out_code, size_t cap, char *out_err, size_t err_cap)
+{
+	return fl_core_generate_device_code(out_code, cap, out_err, err_cap);
+}
+
+static void fl_impl_poll(void)
+{
+	if (!g_fl.initialized)
+		return;
+	fl_overlay_poll_hotkeys();
+	if (g_fl.signed_in && !g_fl.manifest_checked)
+		g_fl.manifest_checked = 1;
+}
+
+static const struct fl_api_v1 k_api_v1 = {
+	FABER_LITE_ABI_VERSION,
+	FL_VERSION_STR,
+	fl_impl_init,
+	fl_impl_shutdown,
+	fl_impl_is_signed_in,
+	fl_impl_open_guide,
+	fl_impl_open_auth,
+	fl_impl_get_profile,
+	fl_impl_get_cosmetic_png,
+	fl_impl_get_emblem_atlases,
+	fl_impl_submit_stats,
+	fl_impl_generate_device_code,
+	fl_impl_poll
+};
+
+__declspec(dllexport) const struct fl_api_v1 * __cdecl faber_lite_query_api(unsigned int abi_version)
+{
+	if (abi_version != FABER_LITE_ABI_VERSION)
+		return NULL;
+	return &k_api_v1;
+}
