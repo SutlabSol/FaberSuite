@@ -106,7 +106,7 @@ static int winhttp_fetch_mem(const char *url, const char *accept_hdr, char **out
 		if (err_buf) snprintf(err_buf, err_sz, "Bad URL");
 		return 0;
 	}
-	hSess = WinHttpOpen(L"FaberOnline/3.2.1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+	hSess = WinHttpOpen(L"FaberOnline/4.0.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
 	if (!hSess) return 0;
 	WinHttpSetTimeouts(hSess, 6000, 8000, 8000, 15000);
 	hConn = WinHttpConnect(hSess, host, port, 0);
@@ -118,7 +118,7 @@ static int winhttp_fetch_mem(const char *url, const char *accept_hdr, char **out
 		DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
 		WinHttpSetOption(hReq, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
 	}
-	_snwprintf(hdr, 256, L"Accept: %S\r\nUser-Agent: FaberOnline/3.2.1\r\n", accept_hdr ? accept_hdr : "*/*");
+	_snwprintf(hdr, 256, L"Accept: %S\r\nUser-Agent: FaberOnline/4.0.0\r\n", accept_hdr ? accept_hdr : "*/*");
 	if (!WinHttpSendRequest(hReq, hdr, (DWORD)-1L, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
 		!WinHttpReceiveResponse(hReq, NULL))
 	{
@@ -297,7 +297,7 @@ int fs_updater_download_to_file_resumable(
 		}
 	}
 
-	hSess = WinHttpOpen(L"FaberOnline/3.2.1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+	hSess = WinHttpOpen(L"FaberOnline/4.0.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
 	if (!hSess) return 0;
 	WinHttpSetTimeouts(hSess, 8000, 10000, 15000, 60000);
 	hConn = WinHttpConnect(hSess, host, port, 0);
@@ -309,9 +309,9 @@ int fs_updater_download_to_file_resumable(
 		WinHttpSetOption(hReq, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
 	}
 	if (resume_off > 0ULL)
-		_snwprintf(extra_hdr, 256, L"User-Agent: FaberOnline/3.2.1\r\nRange: bytes=%llu-\r\n", resume_off);
+		_snwprintf(extra_hdr, 256, L"User-Agent: FaberOnline/4.0.0\r\nRange: bytes=%llu-\r\n", resume_off);
 	else
-		_snwprintf(extra_hdr, 256, L"User-Agent: FaberOnline/3.2.1\r\n");
+		_snwprintf(extra_hdr, 256, L"User-Agent: FaberOnline/4.0.0\r\n");
 
 	if (!WinHttpSendRequest(hReq, extra_hdr, (DWORD)-1L, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
 		!WinHttpReceiveResponse(hReq, NULL))

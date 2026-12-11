@@ -1,0 +1,45 @@
+#ifndef FS_AUDIO_H
+#define FS_AUDIO_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+enum fs_sfx_id
+{
+	FS_SFX_HOVER = 0,
+	FS_SFX_CLICK = 1,
+	FS_SFX_BLADE = 2,
+	FS_SFX_BACK = 3,
+	FS_SFX_INVITE = 4,
+	FS_SFX_LAUNCH = 5,
+	FS_SFX_COUNT = 6
+};
+
+struct fs_sfx_clip
+{
+	float *samples;
+	int frame_count;
+};
+
+struct fs_audio_ctx
+{
+	int initialized;
+	int enabled;
+	int muted;
+	float volume;
+	void *stream; /* SDL_AudioStream* */
+	unsigned long last_hover_ms;
+	struct fs_sfx_clip clips[FS_SFX_COUNT];
+};
+
+int fs_audio_init(struct fs_audio_ctx *audio, int headless);
+void fs_audio_shutdown(struct fs_audio_ctx *audio);
+void fs_audio_apply_config(struct fs_audio_ctx *audio, int enabled, int muted, int volume_pct);
+void fs_audio_play(struct fs_audio_ctx *audio, int sfx_id);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* FS_AUDIO_H */

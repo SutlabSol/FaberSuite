@@ -1,5 +1,5 @@
 /**
- * Cloudflare Pages Function — /api/lite-manifest (FaberOnline v3.3.0)
+ * Cloudflare Pages Function — /api/lite-manifest (FaberOnline v4.0.0)
  * Publishes FaberOnlineLite.dll runtime version, on-demand cosmetic asset URLs,
  * and official SPV3.3 distribution link.
  */
@@ -15,10 +15,10 @@ export async function onRequestGet() {
     ok: true,
     service: "FaberOnline",
     lite_abi_version: 1,
-    lite_dll_version: "3.3.0",
+    lite_dll_version: "4.0.0",
     lite_dll_url: "https://github.com/SutlabSol/FaberOnline/releases/latest/download/FaberOnlineLite.dll",
     lite_dll_sha256: "",
-    cosmetics_version: "3.3.0",
+    cosmetics_version: "4.0.0",
     emblems_fg_url: "https://halostats.cc/emblems_fg_atlas.png",
     emblems_bg_url: "https://halostats.cc/emblems_bg_atlas.png",
     nameplate_url_template: "https://halostats.cc/nameplates/np_{id}.png",

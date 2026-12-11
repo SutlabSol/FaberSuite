@@ -136,6 +136,9 @@ def main() -> int:
             src = ROOT / "build/windows/Suite/FaberCore" / fname
             if src.is_file():
                 shutil.copy2(src, suite_core / fname)
+        core_fonts = ROOT / "build/windows/Suite/FaberCore/Faber_data/fonts"
+        if core_fonts.is_dir():
+            shutil.copytree(core_fonts, suite_core / "Faber_data" / "fonts", dirs_exist_ok=True)
 
         suite_st = dist / "Suite" / "Stubbs"
         suite_st.mkdir(parents=True, exist_ok=True)

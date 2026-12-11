@@ -9,7 +9,7 @@
 
 #include "../faberlite_sdk/faber_lite_loader.h"
 
-#define FL_VERSION_STR "3.3.0"
+#define FL_VERSION_STR "4.0.0"
 #define FL_HOST_W      L"halostats.cc"
 #define FL_HOST_A      "halostats.cc"
 

@@ -28,6 +28,13 @@ void fs_config_set_defaults(struct fs_config *cfg)
 	cfg->show_chupathingy = 0;
 	cfg->auto_check_updates = 1;
 	cfg->show_presence = 1;
+	cfg->ui_sound_enabled = 1;
+	cfg->ui_sound_muted = 0;
+	cfg->ui_sound_volume = 65;
+	cfg->smooth_motion = 1;
+	cfg->discord_rpc = 1;
+	cfg->fireteam_rail_open = 1;
+	cfg->first_run_done = 0;
 	snprintf(cfg->maps_dir, sizeof(cfg->maps_dir), "GAME MAPS");
 	snprintf(cfg->shared_forge_dir, sizeof(cfg->shared_forge_dir), "Suite\\SharedForge");
 	snprintf(cfg->api_base_url, sizeof(cfg->api_base_url), "https://halostats.cc");
@@ -107,6 +114,13 @@ static void read_str_key(toml_datum_t top, const char *key, char *out_buf, size_
 		snprintf(out_buf, out_sz, "%s", d.u.s);
 }
 
+static void read_int_key(toml_datum_t top, const char *key, int *out_val)
+{
+	toml_datum_t d = toml_seek(top, key);
+	if (d.type == TOML_INT64)
+		*out_val = (int)d.u.int64;
+}
+
 int fs_config_load(struct fs_config *cfg, const char *toml_path)
 {
 	FILE *f;
@@ -174,6 +188,15 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 
 	read_bool_key(res.toptab, "updates.auto_check", &cfg->auto_check_updates);
 	read_bool_key(res.toptab, "social.show_presence", &cfg->show_presence);
+	read_bool_key(res.toptab, "social.discord_rpc", &cfg->discord_rpc);
+	read_bool_key(res.toptab, "social.fireteam_rail_open", &cfg->fireteam_rail_open);
+	read_bool_key(res.toptab, "ui.sound_enabled", &cfg->ui_sound_enabled);
+	read_bool_key(res.toptab, "ui.sound_muted", &cfg->ui_sound_muted);
+	read_int_key(res.toptab, "ui.sound_volume", &cfg->ui_sound_volume);
+	if (cfg->ui_sound_volume < 0) cfg->ui_sound_volume = 0;
+	if (cfg->ui_sound_volume > 100) cfg->ui_sound_volume = 100;
+	read_bool_key(res.toptab, "ui.smooth_motion", &cfg->smooth_motion);
+	read_bool_key(res.toptab, "ui.first_run_done", &cfg->first_run_done);
 
 	read_str_key(res.toptab, "paths.maps_dir", cfg->maps_dir, sizeof(cfg->maps_dir));
 	read_str_key(res.toptab, "paths.shared_forge_dir", cfg->shared_forge_dir, sizeof(cfg->shared_forge_dir));
@@ -244,7 +267,13 @@ int fs_config_save(const struct fs_config *cfg, const char *toml_path)
 	if (!f)
 		return 0;
 	fprintf(f, "# FaberOnline Hub Configuration\n\n");
-	fprintf(f, "[ui]\noverlay_theme = \"%s\"\n\n", cfg->overlay_theme[0] ? cfg->overlay_theme : "Halo_CE_Classic");
+	fprintf(f, "[ui]\noverlay_theme = \"%s\"\nsound_enabled = %s\nsound_muted = %s\nsound_volume = %d\nsmooth_motion = %s\nfirst_run_done = %s\n\n",
+		cfg->overlay_theme[0] ? cfg->overlay_theme : "Halo_CE_Classic",
+		cfg->ui_sound_enabled ? "true" : "false",
+		cfg->ui_sound_muted ? "true" : "false",
+		cfg->ui_sound_volume,
+		cfg->smooth_motion ? "true" : "false",
+		cfg->first_run_done ? "true" : "false");
 	fprintf(f, "[visibility]\n");
 	fprintf(f, "# Original Xbox and FaberCE are always visible.\n");
 	fprintf(f, "openforge = %s\n", cfg->show_openforge ? "true" : "false");
@@ -258,8 +287,11 @@ int fs_config_save(const struct fs_config *cfg, const char *toml_path)
 		(_stricmp(cfg->mantlecs_channel, "beta") == 0) ? "beta" : "stable");
 	fprintf(f, "[paths]\nmaps_dir = \"%s\"\nshared_forge_dir = \"%s\"\n\n", cfg->maps_dir, cfg->shared_forge_dir);
 	fprintf(f, "[updates]\nauto_check = %s\n\n", cfg->auto_check_updates ? "true" : "false");
-	fprintf(f, "[social]\nshow_presence = %s\napi_base_url = \"%s\"\n\n",
-		cfg->show_presence ? "true" : "false", cfg->api_base_url);
+	fprintf(f, "[social]\nshow_presence = %s\ndiscord_rpc = %s\nfireteam_rail_open = %s\napi_base_url = \"%s\"\n\n",
+		cfg->show_presence ? "true" : "false",
+		cfg->discord_rpc ? "true" : "false",
+		cfg->fireteam_rail_open ? "true" : "false",
+		cfg->api_base_url);
 	fprintf(f, "[linked_installs]\n");
 	{
 		static const char *const k_link_names[9] = {

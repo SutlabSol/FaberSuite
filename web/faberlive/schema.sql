@@ -261,3 +261,77 @@ CREATE TABLE IF NOT EXISTS asset_pack_subscriptions (
 
 CREATE INDEX IF NOT EXISTS idx_asset_packs_status ON asset_packs(status, subscriber_count DESC, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_asset_pack_subs_user ON asset_pack_subscriptions(user_id, created_at DESC);
+
+-- v4.0.0 Unified Custom Games Browser, LFG Beacons, Fireteams, Challenges & F10 File Share
+CREATE TABLE IF NOT EXISTS live_lobbies (
+  lobby_id TEXT PRIMARY KEY,
+  host_player_id TEXT NOT NULL,
+  host_gamertag TEXT NOT NULL,
+  edition TEXT DEFAULT 'faberce',
+  title TEXT NOT NULL,
+  map_name TEXT DEFAULT 'Blood Gulch',
+  gametype TEXT DEFAULT 'CTF',
+  players INTEGER DEFAULT 1,
+  max_players INTEGER DEFAULT 16,
+  region TEXT DEFAULT 'Global',
+  required_packs_json TEXT DEFAULT '[]',
+  connect_token TEXT DEFAULT '',
+  is_private INTEGER DEFAULT 0,
+  expires_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS lfg_beacons (
+  beacon_id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL,
+  gamertag TEXT NOT NULL,
+  edition TEXT DEFAULT 'faberce',
+  message TEXT NOT NULL,
+  slots_needed INTEGER DEFAULT 2,
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS fireteam_parties (
+  party_id TEXT PRIMARY KEY,
+  leader_player_id TEXT NOT NULL,
+  target_edition TEXT DEFAULT 'faberce',
+  launch_nonce INTEGER DEFAULT 0,
+  join_token TEXT DEFAULT '',
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS fireteam_members (
+  party_id TEXT NOT NULL,
+  player_id TEXT NOT NULL,
+  gamertag TEXT NOT NULL,
+  nameplate INTEGER DEFAULT 0,
+  emblem_fg INTEGER DEFAULT 0,
+  emblem_bg INTEGER DEFAULT 0,
+  ready INTEGER DEFAULT 0,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (party_id, player_id)
+);
+
+CREATE TABLE IF NOT EXISTS challenge_claims (
+  owner_id TEXT NOT NULL,
+  challenge_key TEXT NOT NULL,
+  reward_cr INTEGER DEFAULT 0,
+  claimed_at INTEGER NOT NULL,
+  PRIMARY KEY (owner_id, challenge_key)
+);
+
+CREATE TABLE IF NOT EXISTS fileshare_items (
+  item_id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  gamertag TEXT NOT NULL,
+  title TEXT NOT NULL,
+  edition TEXT DEFAULT 'faberce',
+  image_b64 TEXT NOT NULL,
+  likes INTEGER DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_live_lobbies_exp ON live_lobbies(expires_at DESC, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_lfg_beacons_exp ON lfg_beacons(expires_at DESC, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_fileshare_created ON fileshare_items(created_at DESC);

@@ -245,7 +245,7 @@ static int pw_http_json(
 	}
 	MultiByteToWideChar(CP_UTF8, 0, method, -1, wmethod, 16);
 
-	hSess = WinHttpOpen(L"FaberOnline-Workshop/3.2.1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+	hSess = WinHttpOpen(L"FaberOnline-Workshop/4.0.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
 		WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
 	if (!hSess) { if (err_buf) snprintf(err_buf, err_sz, "WinHttpOpen failed."); return 0; }
 	WinHttpSetTimeouts(hSess, 8000, 10000, 15000, 30000);

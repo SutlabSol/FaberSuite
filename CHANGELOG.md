@@ -1,5 +1,13 @@
 # Changelog
 
+## [4.0.0] - FaberOnline v4.0.0
+- Redesigned the launcher around five stepped Halo CE blades (`01 COMMUNITY`, `02 PLAY`, `03 LOBBIES`, `04 WORKSHOP`, `05 SPARTAN`), a collapsible right-hand `FIRETEAM` rail, and top-right slide-over drawers for Downloads and Settings.
+- Added Community feed cards with featured weekly packs, weekly challenge progress bars, quick-resume launch, and File Share screenshot previews.
+- Added the live `LOBBIES` & Looking For Group browser where clicking `JOIN` queues any missing `.ofpack` mods and auto-launches the target game with its invite or server address.
+- Added the Workshop **File Share** gallery for browsing `F10` screenshots, uploading to `halostats.cc`, and bookmarking community shots.
+- Added the 3-step first-run Setup Wizard (Map Importers, Editions, Spartan Tag), synthesized Halo CE UI audio with a `[M]` mute toggle, smooth 150ms motion toggle, and Discord Rich Presence (`Set Activity` pipe IPC).
+- Restored the classic Warthog wireframe artwork for OpenForge, tidied `02 PLAY` by tucking uninstalled builds under `+ MORE EDITIONS`, and added centralized PNG nameplate loading in FaberCore for SPV3.
+
 ## [3.3.0] - FaberOnline v3.3.0
 - **Clean-Room Branding, Key Art & Asset Provenance (`ASSET_PROVENANCE.json`):** Replaced the hexagonal Chief app icon (`tools/app_icon.py`) and all 11 launcher artwork pieces (`bg_forerunner.jpg`, `presets/preset_forerunner.jpg`, and 9 game/suite cards in `port/fabersuite/art/`) with 100% original clean-room visuals free of Halo/Stubbs screenshots and watermarks.
 - **Clean-Room Centralized Cosmetics & Cache Invalidation (`halostats.cc`, `FaberOnlineLite.dll` v3.3.0):** Replaced Halo 3/4 emblems, skill ranks, tour shields, nameplate banners (`np_00..59`, `np_100..156`, preserving 24 public-domain national flags), 38 Firefight medals, 45 cyber-skulls, and 4 sound effects with original clean-room assets (`tools/generate_original_{emblems,ranks,nameplates,medals_skulls,sounds}.py`); stripped legacy `.fnp` files and ripped Halo emblem sheets; and added `fl_purge_stale_cosmetics_cache()` (`cosmetics_cache\cache_version.txt`) so upgrading `FaberOnlineLite.dll` to `3.3.0` automatically refreshes stale cached atlases/plates.

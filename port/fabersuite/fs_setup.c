@@ -719,8 +719,8 @@ int fs_setup_handle_click(
 
 		if (ed_idx == FS_ED_MANTLECS)
 		{
-			float ch_x = L.left_x + 356.0f * L.s;
-			float ch_w = 114.0f * L.s;
+			float ch_w = 110.0f * L.s;
+			float ch_x = b1 - ch_w - 8.0f * L.s;
 			if (pt_in(mx, my, ch_x, btn_y, ch_w, L.btn_h))
 			{
 				int cur_beta = (_stricmp(cfg->mantlecs_channel, "beta") == 0);
@@ -933,13 +933,13 @@ void fs_setup_render(
 		if (ed_idx == FS_ED_MANTLECS)
 		{
 			int is_beta = (cfg && _stricmp(cfg->mantlecs_channel, "beta") == 0);
-			float ch_x = L.left_x + 356.0f * L.s;
-			float ch_w = 114.0f * L.s;
+			float ch_w = 110.0f * L.s;
+			float ch_x = b1 - ch_w - 8.0f * L.s;
 			snprintf(meta, sizeof(meta), "Portable .exe (%s)  |  Installed: %s",
 				is_beta ? "Beta" : "Stable",
 				r->installed_version[0] ? r->installed_version : "none");
 			fs_art_draw_text(art, FS_FONT_REGULAR, meta,
-				L.left_x + 26.0f * L.s, row_y + L.row_h * 0.56f, su_px(11.0f, L.s), T->mut_r, T->mut_g, T->mut_b, 255, b1 - L.left_x - 36.0f * L.s);
+				L.left_x + 26.0f * L.s, row_y + L.row_h * 0.56f, su_px(11.0f, L.s), T->mut_r, T->mut_g, T->mut_b, 255, ch_x - L.left_x - 36.0f * L.s);
 			fs_art_pill_button(art, ch_x, btn_y, ch_w, L.btn_h, is_beta ? "CH: BETA" : "CH: STABLE",
 				pt_in(mx, my, ch_x, btn_y, ch_w, L.btn_h), is_beta, ar, ag, ab, su_px(10.0f, L.s));
 			fs_art_button(art, b1, btn_y, L.btn_w, L.btn_h, "DOWNLOAD", pt_in(mx, my, b1, btn_y, L.btn_w, L.btn_h), 0, T->pri_r, T->pri_g, T->pri_b, su_px(10.0f, L.s));

@@ -1192,7 +1192,8 @@ static void clear_halo_env_vars(void)
 		"HALO_SPV3_PATH", "HALO_OPENFORGE_STUDIO", "HALO_FORGE_MENU",
 		"HALO_FABER_COSMETICS_FILE", "HALO_FABER_COSMETICS_DIR",
 		"HALO_NAMEPLATE_ENABLED", "HALO_NAMEPLATE_CORNER", "HALO_SUITE_MODE",
-		"HALO_UPDATE_AUTO", "HALO_DISABLE_SELF_UPDATE"
+		"HALO_UPDATE_AUTO", "HALO_DISABLE_SELF_UPDATE",
+		"HALO_JOIN_ADDR", "HALO_JOIN_INVITE"
 	};
 	int i;
 	for (i = 0; i < (int)(sizeof(k_vars) / sizeof(k_vars[0])); i++)
@@ -1353,6 +1354,21 @@ int fs_session_start(
 	char *err_buf,
 	size_t err_sz)
 {
+	return fs_session_start_with_join(sess, edition_idx, "", NULL, NULL, suite_root, cfg, overlay_host_pid, err_buf, err_sz);
+}
+
+int fs_session_start_with_join(
+	struct fs_game_session *sess,
+	int edition_idx,
+	const char *args_opt,
+	const char *join_addr,
+	const char *join_invite,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	unsigned long overlay_host_pid,
+	char *err_buf,
+	size_t err_sz)
+{
 #ifdef _WIN32
 	if (!sess) return 0;
 	memset(sess, 0, sizeof(*sess));
@@ -1361,9 +1377,11 @@ int fs_session_start(
 	sess->overlay_host_pid = overlay_host_pid;
 	snprintf(sess->handoff_path, sizeof(sess->handoff_path), "%s\\Suite\\FaberLive_data\\handoff.txt", suite_root);
 	remove(sess->handoff_path);
-	return session_spawn_edition(sess, edition_idx, "", suite_root, cfg, err_buf, err_sz);
+	SetEnvironmentVariableA("HALO_JOIN_ADDR", (join_addr && join_addr[0]) ? join_addr : NULL);
+	SetEnvironmentVariableA("HALO_JOIN_INVITE", (join_invite && join_invite[0]) ? join_invite : NULL);
+	return session_spawn_edition(sess, edition_idx, (args_opt && args_opt[0]) ? args_opt : "", suite_root, cfg, err_buf, err_sz);
 #else
-	(void)sess; (void)edition_idx; (void)suite_root; (void)cfg; (void)overlay_host_pid;
+	(void)sess; (void)edition_idx; (void)args_opt; (void)join_addr; (void)join_invite; (void)suite_root; (void)cfg; (void)overlay_host_pid;
 	if (err_buf && err_sz) snprintf(err_buf, err_sz, "Supervisor requires Windows");
 	return 0;
 #endif

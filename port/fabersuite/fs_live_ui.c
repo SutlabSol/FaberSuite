@@ -144,8 +144,8 @@ static void compute_fs_live_layout(float x, float y, float w, float h, int activ
 
 	if (hub_embed_mode == 1)
 	{
-		static const int hub_tabs[4] = {
-			FS_LIVE_TAB_PROFILE, FS_LIVE_TAB_FRIENDS, FS_LIVE_TAB_STATS, FS_LIVE_TAB_CHAT
+		static const int hub_tabs[5] = {
+			FS_LIVE_TAB_PROFILE, FS_LIVE_TAB_CUSTOMIZE, FS_LIVE_TAB_STATS, FS_LIVE_TAB_FRIENDS, FS_LIVE_TAB_CHAT
 		};
 		float tab_bar_w;
 		L->active_x = x;
@@ -175,10 +175,10 @@ static void compute_fs_live_layout(float x, float y, float w, float h, int activ
 
 		tab_bar_w = (L->btn_cr.x - L->cx) - floorf(14.0f * s);
 		tgap = floorf(6.0f * s);
-		tw = floorf((tab_bar_w - tgap * 3.0f) / 4.0f);
-		if (tw > floorf(138.0f * s)) tw = floorf(138.0f * s);
+		tw = floorf((tab_bar_w - tgap * 4.0f) / 5.0f);
+		if (tw > floorf(128.0f * s)) tw = floorf(128.0f * s);
 		tx = L->cx;
-		for (i = 0; i < 4; i++)
+		for (i = 0; i < 5; i++)
 		{
 			int tid = hub_tabs[i];
 			L->top_tab[tid].x = tx;
@@ -2124,10 +2124,10 @@ void fs_live_ui_render(
 	}
 	else
 	{
-		/* Hub 02 FABERLIVE Embedded Sub-Tab Bar */
-		static const int hub_tabs[4] = { FS_LIVE_TAB_PROFILE, FS_LIVE_TAB_FRIENDS, FS_LIVE_TAB_STATS, FS_LIVE_TAB_CHAT };
+		/* Hub 05 SPARTAN Embedded Sub-Tab Bar */
+		static const int hub_tabs[5] = { FS_LIVE_TAB_PROFILE, FS_LIVE_TAB_CUSTOMIZE, FS_LIVE_TAB_STATS, FS_LIVE_TAB_FRIENDS, FS_LIVE_TAB_CHAT };
 		char cr_lbl[32];
-		for (i = 0; i < 4; i++)
+		for (i = 0; i < 5; i++)
 		{
 			int tid = hub_tabs[i];
 			const struct fs_live_tab_desc *bd = &k_live_tabs[tid];

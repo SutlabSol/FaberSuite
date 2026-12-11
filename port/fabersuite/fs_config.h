@@ -29,6 +29,13 @@ struct fs_config
 	int show_chupathingy;     /* default 0 */
 	int auto_check_updates;   /* default 1 */
 	int show_presence;        /* default 1 */
+	int ui_sound_enabled;     /* default 1 */
+	int ui_sound_muted;       /* default 0 */
+	int ui_sound_volume;      /* 0..100, default 65 */
+	int smooth_motion;        /* default 1 */
+	int discord_rpc;          /* default 1 */
+	int fireteam_rail_open;   /* default 1 */
+	int first_run_done;       /* default 0 */
 	char maps_dir[512];
 	char shared_forge_dir[512];
 	char api_base_url[256];

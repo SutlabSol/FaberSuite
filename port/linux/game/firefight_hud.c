@@ -3627,6 +3627,127 @@ static boolean ff_load_external_fnp(short id, pixel32 *out_pixels)
 	return (rc == Z_STREAM_END || (rc == Z_OK && strm.total_out == raw_sz));
 }
 
+static boolean ff_load_external_png_nameplate(short id, pixel32 *out_pixels)
+{
+	static unsigned long s_png_miss_ms[FIREFIGHT_NAMEPLATE_MAX_ID + 1];
+	const char *cos_dir;
+	unsigned long now_ms;
+	char path[600];
+	FILE *fp;
+	long file_len;
+	unsigned char *file_buf;
+	unsigned char *rgba;
+	unsigned long pw = 0;
+	unsigned long ph = 0;
+	int attempt;
+	int y;
+	int x;
+
+	if (id < 0 || id > FIREFIGHT_NAMEPLATE_MAX_ID || !out_pixels)
+		return FALSE;
+
+	cos_dir = getenv("HALO_FABER_COSMETICS_DIR");
+	if (!cos_dir || !cos_dir[0])
+		return FALSE;
+
+	now_ms = system_milliseconds();
+	if (s_png_miss_ms[id] != 0 && (now_ms - s_png_miss_ms[id]) < 10000UL)
+		return FALSE;
+
+	fp = NULL;
+	for (attempt = 0; attempt < 2 && !fp; attempt++)
+	{
+		if (attempt == 0)
+			snprintf(path, sizeof(path), "%s/nameplates/np_%02d.png", cos_dir, (int)id);
+		else
+			snprintf(path, sizeof(path), "%s/np_%02d.png", cos_dir, (int)id);
+		fp = fopen(path, "rb");
+	}
+	if (!fp)
+	{
+		s_png_miss_ms[id] = now_ms ? now_ms : 1UL;
+		return FALSE;
+	}
+
+	if (fseek(fp, 0, SEEK_END) != 0)
+	{
+		fclose(fp);
+		s_png_miss_ms[id] = now_ms ? now_ms : 1UL;
+		return FALSE;
+	}
+	file_len = ftell(fp);
+	if (file_len <= 0 || file_len > (2L * 1024L * 1024L) || fseek(fp, 0, SEEK_SET) != 0)
+	{
+		fclose(fp);
+		s_png_miss_ms[id] = now_ms ? now_ms : 1UL;
+		return FALSE;
+	}
+
+	file_buf = (unsigned char *)malloc((size_t)file_len);
+	if (!file_buf)
+	{
+		fclose(fp);
+		return FALSE;
+	}
+	if ((long)fread(file_buf, 1, (size_t)file_len, fp) != file_len)
+	{
+		free(file_buf);
+		fclose(fp);
+		s_png_miss_ms[id] = now_ms ? now_ms : 1UL;
+		return FALSE;
+	}
+	fclose(fp);
+
+	rgba = hud_hires_decode_png_rgba(file_buf, (unsigned long)file_len, &pw, &ph);
+	free(file_buf);
+	if (!rgba || pw == 0 || ph == 0)
+	{
+		if (rgba)
+			free(rgba);
+		s_png_miss_ms[id] = now_ms ? now_ms : 1UL;
+		return FALSE;
+	}
+
+	if (pw == FF_NP_W && ph == FF_NP_H)
+	{
+		unsigned long total = (unsigned long)FF_NP_W * (unsigned long)FF_NP_H;
+		unsigned long i;
+		for (i = 0; i < total; i++)
+		{
+			unsigned long r = rgba[i * 4 + 0];
+			unsigned long g = rgba[i * 4 + 1];
+			unsigned long b = rgba[i * 4 + 2];
+			unsigned long a = rgba[i * 4 + 3];
+			out_pixels[i] = (pixel32)((a << 24) | (r << 16) | (g << 8) | b);
+		}
+	}
+	else
+	{
+		for (y = 0; y < FF_NP_H; y++)
+		{
+			unsigned long sy = (unsigned long)(((unsigned long long)y * (unsigned long long)ph) / (unsigned long long)FF_NP_H);
+			if (sy >= ph) sy = ph - 1;
+			for (x = 0; x < FF_NP_W; x++)
+			{
+				unsigned long sx = (unsigned long)(((unsigned long long)x * (unsigned long long)pw) / (unsigned long long)FF_NP_W);
+				unsigned long idx;
+				unsigned long r, g, b, a;
+				if (sx >= pw) sx = pw - 1;
+				idx = (sy * pw + sx) * 4UL;
+				r = rgba[idx + 0];
+				g = rgba[idx + 1];
+				b = rgba[idx + 2];
+				a = rgba[idx + 3];
+				out_pixels[y * FF_NP_W + x] = (pixel32)((a << 24) | (r << 16) | (g << 8) | b);
+			}
+		}
+	}
+
+	free(rgba);
+	s_png_miss_ms[id] = 0;
+	return TRUE;
+}
+
 void firefight_draw_mcc_nameplate(
 	short x0,
 	short y0,
@@ -3667,7 +3788,9 @@ void firefight_draw_mcc_nameplate(
 		if (!hw_drawn)
 		{
 			static pixel32 s_np_pixels[FF_NP_W * FF_NP_H];
-			if (id < 16 || id >= FIREFIGHT_NAMEPLATE_EVENT_START)
+			if (ff_load_external_png_nameplate(id, s_np_pixels))
+				hw_drawn = ff_draw_hw_nameplate_pixels(key, s_np_pixels, x0, y0, x1, y1, alpha);
+			if (!hw_drawn && (id < 16 || id >= FIREFIGHT_NAMEPLATE_EVENT_START))
 			{
 				boolean loaded_fnp = ff_load_external_fnp(id, s_np_pixels);
 				if (!loaded_fnp)
@@ -3695,7 +3818,7 @@ void firefight_draw_mcc_nameplate(
 				if (loaded_fnp)
 					hw_drawn = ff_draw_hw_nameplate_pixels(key, s_np_pixels, x0, y0, x1, y1, alpha);
 			}
-			else
+			else if (!hw_drawn)
 			{
 				static unsigned char s_wmask[FF_NP_W * FF_NP_H * 2];
 				short w_idx = (short)((id - 16) / 4);

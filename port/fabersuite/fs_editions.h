@@ -137,6 +137,18 @@ int fs_session_start(
 	char *err_buf,
 	size_t err_sz);
 
+int fs_session_start_with_join(
+	struct fs_game_session *sess,
+	int edition_idx,
+	const char *args_opt,
+	const char *join_addr,
+	const char *join_invite,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	unsigned long overlay_host_pid,
+	char *err_buf,
+	size_t err_sz);
+
 int fs_session_start_custom(
 	struct fs_game_session *sess,
 	const struct fs_custom_game *cg,
