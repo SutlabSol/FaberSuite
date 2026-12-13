@@ -22,6 +22,19 @@ import {
   normalizeChatRoom,
   normalizeGameId
 } from "../_lib/security.js";
+import {
+  SEASON_ITEMS_BY_NP_ID,
+  SEASON_ITEMS_BY_EMBLEM_ID,
+  SEASON_ITEMS_BY_VISOR_ID,
+  SEASON_ITEMS_BY_FX_ID,
+  SEASON_ITEMS_BY_WSKIN_ID,
+  SEASON_ITEMS_BY_ASKIN_ID
+} from "../_lib/seasons_catalog.js";
+import {
+  ensureSeasonsSchema,
+  getUnlocksAndLedger,
+  resolveOwnerKey
+} from "../_lib/seasons_ledger.js";
 
 const MEM_SOCIAL = {
   presence: MEM_STORE.presence, // shared with stats.js
@@ -105,6 +118,7 @@ async function ensureSocialTables(db) {
          game_detail TEXT DEFAULT '',
          emblem_json TEXT DEFAULT '{}',
          armor_json TEXT DEFAULT '{}',
+         cosmetics_rev INTEGER DEFAULT 0,
          last_seen_ts INTEGER DEFAULT 0
        )`
     ),
@@ -152,6 +166,7 @@ async function ensureSocialTables(db) {
     "ALTER TABLE social_presence ADD COLUMN presence_status TEXT DEFAULT 'online'",
     "ALTER TABLE social_presence ADD COLUMN active_game TEXT DEFAULT 'faberce'",
     "ALTER TABLE social_presence ADD COLUMN game_detail TEXT DEFAULT ''",
+    "ALTER TABLE social_presence ADD COLUMN cosmetics_rev INTEGER DEFAULT 0",
     "ALTER TABLE social_messages ADD COLUMN clan_tag TEXT DEFAULT ''",
     "ALTER TABLE social_messages ADD COLUMN room TEXT DEFAULT 'global'",
     "ALTER TABLE social_invites ADD COLUMN game_id TEXT DEFAULT 'faberce'"
@@ -225,6 +240,7 @@ function buildRemoteProfile(playerId, spartanPayload, presRow) {
       ranked_rank_index: 0,
       ranked_points: 0,
       ed25519_pubkey: "",
+      cosmetics_rev: 0,
       emblem: sanitizeEmblem({}),
       armor_loadout: sanitizeArmor({}),
       weapon_kills: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
@@ -304,6 +320,7 @@ function buildRemoteProfile(playerId, spartanPayload, presRow) {
     ranked_rank_index: Math.min(41, Math.floor(pts / 2.4)),
     ranked_points: pts,
     ed25519_pubkey: String(p.ed25519_pubkey || ""),
+    cosmetics_rev: Math.max(Number((presRow && presRow.cosmetics_rev) || 0), Number(p.cosmetics_rev || 0)),
     emblem: sanitizeEmblem(presEmblem || p.emblem),
     armor_loadout: sanitizeArmor(presArmor || p.armor_loadout),
     weapon_kills: weaponKills
@@ -394,6 +411,7 @@ export async function onRequestGet(context) {
     let messages = [];
     let invites = [];
     const lobbyCosmetics = [];
+    let selfCosmeticsRev = 0;
 
     const formatFriendFromPres = (peerId, pr) => {
       const rawStatus = normalizePresenceStatus(pr && pr.presence_status);
@@ -443,8 +461,9 @@ export async function onRequestGet(context) {
 
       let myJoinAddr = "";
       if (playerId) {
-        const me = await db.prepare("SELECT join_address FROM social_presence WHERE player_id = ?1").bind(playerId).first();
+        const me = await db.prepare("SELECT join_address, cosmetics_rev FROM social_presence WHERE player_id = ?1").bind(playerId).first();
         myJoinAddr = me ? String(me.join_address || "") : "";
+        selfCosmeticsRev = me ? Number(me.cosmetics_rev || 0) : 0;
 
         const frRes = await db.prepare(
           "SELECT user_a, user_b, status, requester_id FROM social_friends WHERE user_a = ?1 OR user_b = ?1"
@@ -563,6 +582,7 @@ export async function onRequestGet(context) {
       }
       const friendIds = new Set(friends.map((f) => String(f.player_id || "").toUpperCase()));
       const myPres = playerId ? (MEM_SOCIAL.presence.get(playerId) || null) : null;
+      selfCosmeticsRev = myPres ? Number(myPres.cosmetics_rev || 0) : 0;
       const effectiveClan = clanTag || String((myPres && myPres.clan_tag) || "").toUpperCase();
       messages = MEM_SOCIAL.messages
         .filter((m) =>
@@ -603,7 +623,8 @@ export async function onRequestGet(context) {
       requests,
       messages,
       invites,
-      lobby_cosmetics: lobbyCosmetics
+      lobby_cosmetics: lobbyCosmetics,
+      self_cosmetics_rev: selfCosmeticsRev
     });
   } catch (err) {
     return jsonResponse({ ok: false, error: err.message }, 500);
@@ -642,17 +663,40 @@ export async function onRequestPost(context) {
       const joinAddr = (presStatus === "offline") ? "" : String(body.join_address || "").trim().slice(0, 64);
       const pCur = Number(body.players_cur || 1);
       const pMax = Number(body.players_max || 1);
-      const cIdx = Number(body.country_idx || 0);
+      const cIdx = Math.max(0, Math.min(23, Math.floor(Number(body.country_idx || 0))));
       const clanTag = String(body.clan_tag || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 6);
       const activeGame = (presStatus === "offline") ? "" : normalizePresenceGame(body.active_game || "faberce");
       const gameDetail = (presStatus === "offline") ? "" : String(body.game_detail || "").trim().slice(0, 96);
-      const emblemJson = JSON.stringify(sanitizeEmblem(body.emblem));
-      const armorJson = JSON.stringify(sanitizeArmor(body.armor_loadout));
+      const reqRev = Math.max(0, Math.floor(Number(body.cosmetics_rev || 0)));
+
+      let existing = null;
+      if (db) {
+        existing = await db.prepare(
+          "SELECT cosmetics_rev, emblem_json, armor_json, clan_tag, country_idx FROM social_presence WHERE player_id = ?1"
+        ).bind(playerId).first();
+      } else {
+        existing = MEM_SOCIAL.presence.get(playerId) || null;
+      }
+
+      const srvRev = Math.max(0, Math.floor(Number((existing && existing.cosmetics_rev) || 0)));
+      const serverNewer = srvRev > 0 && reqRev < srvRev;
+      const effectiveRev = serverNewer ? srvRev : Math.max(reqRev, srvRev);
+
+      const finalEmblemObj = serverNewer
+        ? sanitizeEmblem(existing ? safeJsonParse(existing.emblem_json, {}) : {})
+        : sanitizeEmblem(body.emblem);
+      const finalArmorObj = serverNewer
+        ? sanitizeArmor(existing ? safeJsonParse(existing.armor_json, {}) : {})
+        : sanitizeArmor(body.armor_loadout);
+      const finalClan = serverNewer ? String((existing && existing.clan_tag) || "") : clanTag;
+      const finalCIdx = serverNewer ? Number((existing && existing.country_idx) || 0) : cIdx;
+      const emblemJson = JSON.stringify(finalEmblemObj);
+      const armorJson = JSON.stringify(finalArmorObj);
 
       if (db) {
         await db.prepare(
-          `INSERT INTO social_presence (player_id, gamertag, friend_code, activity, presence_status, join_address, players_cur, players_max, country_idx, clan_tag, active_game, game_detail, emblem_json, armor_json, last_seen_ts)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+          `INSERT INTO social_presence (player_id, gamertag, friend_code, activity, presence_status, join_address, players_cur, players_max, country_idx, clan_tag, active_game, game_detail, emblem_json, armor_json, cosmetics_rev, last_seen_ts)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
            ON CONFLICT(player_id) DO UPDATE SET
              gamertag = excluded.gamertag,
              friend_code = excluded.friend_code,
@@ -667,20 +711,22 @@ export async function onRequestPost(context) {
              game_detail = excluded.game_detail,
              emblem_json = excluded.emblem_json,
              armor_json = excluded.armor_json,
+             cosmetics_rev = excluded.cosmetics_rev,
              last_seen_ts = excluded.last_seen_ts`
         )
-          .bind(playerId, gamertag, friendCode, activity, presStatus, joinAddr, pCur, pMax, cIdx, clanTag, activeGame, gameDetail, emblemJson, armorJson, t)
+          .bind(playerId, gamertag, friendCode, activity, presStatus, joinAddr, pCur, pMax, finalCIdx, finalClan, activeGame, gameDetail, emblemJson, armorJson, effectiveRev, t)
           .run();
 
-        if ((body.emblem && typeof body.emblem === "object") || (body.armor_loadout && typeof body.armor_loadout === "object") || body.country_idx !== undefined || body.clan_tag !== undefined) {
+        if (!serverNewer && ((body.emblem && typeof body.emblem === "object") || (body.armor_loadout && typeof body.armor_loadout === "object") || body.country_idx !== undefined || body.clan_tag !== undefined)) {
           const spRow = await db.prepare("SELECT payload_json FROM spartan_profiles WHERE player_id = ?1").bind(playerId).first();
           if (spRow && spRow.payload_json) {
             const spPayload = safeJsonParse(spRow.payload_json, null);
             if (spPayload && typeof spPayload === "object") {
-              if (body.emblem && typeof body.emblem === "object") spPayload.emblem = sanitizeEmblem(body.emblem);
-              if (body.armor_loadout && typeof body.armor_loadout === "object") spPayload.armor_loadout = sanitizeArmor(body.armor_loadout);
-              if (body.country_idx !== undefined) spPayload.country_code_idx = cIdx;
-              if (body.clan_tag !== undefined) spPayload.clan_tag = clanTag;
+              if (body.emblem && typeof body.emblem === "object") spPayload.emblem = finalEmblemObj;
+              if (body.armor_loadout && typeof body.armor_loadout === "object") spPayload.armor_loadout = finalArmorObj;
+              if (body.country_idx !== undefined) spPayload.country_code_idx = finalCIdx;
+              if (body.clan_tag !== undefined) spPayload.clan_tag = finalClan;
+              spPayload.cosmetics_rev = effectiveRev;
               await db.prepare("UPDATE spartan_profiles SET payload_json = ?1, updated_at = ?2 WHERE player_id = ?3")
                 .bind(JSON.stringify(spPayload), t, playerId)
                 .run();
@@ -690,11 +736,163 @@ export async function onRequestPost(context) {
       } else {
         MEM_SOCIAL.presence.set(playerId, {
           player_id: playerId, gamertag, friend_code: friendCode, activity, presence_status: presStatus, join_address: joinAddr,
-          players_cur: pCur, players_max: pMax, country_idx: cIdx, clan_tag: clanTag, active_game: activeGame, game_detail: gameDetail,
-          emblem_json: emblemJson, armor_json: armorJson, last_seen_ts: t
+          players_cur: pCur, players_max: pMax, country_idx: finalCIdx, clan_tag: finalClan, active_game: activeGame, game_detail: gameDetail,
+          emblem_json: emblemJson, armor_json: armorJson, cosmetics_rev: effectiveRev, last_seen_ts: t
         });
       }
-      return jsonResponse({ ok: true, status: presStatus, active_game: activeGame });
+      const hbResp = {
+        ok: true,
+        status: presStatus,
+        active_game: activeGame,
+        cosmetics_rev: effectiveRev,
+        cosmetics_newer: serverNewer ? 1 : 0
+      };
+      if (serverNewer) {
+        hbResp.self_cosmetics = {
+          emblem: finalEmblemObj,
+          armor_loadout: finalArmorObj,
+          clan_tag: finalClan,
+          country_idx: finalCIdx
+        };
+      }
+      return jsonResponse(hbResp);
+    }
+
+    if (action === "update_cosmetics") {
+      if (authRes.via !== "bearer" || !authRes.account) {
+        return jsonResponse({ ok: false, error: "Sign in with your FaberOnline account to save cosmetics from the web." }, 401);
+      }
+      const acc = authRes.account;
+      let targetPid = playerId;
+      if (!targetPid) {
+        if (acc.linked_devices && acc.linked_devices.length > 0 && acc.linked_devices[0].device_id) {
+          targetPid = String(acc.linked_devices[0].device_id).trim().toUpperCase();
+        } else {
+          targetPid = String(acc.user_id || "").trim().toUpperCase();
+        }
+      }
+      if (!targetPid) {
+        return jsonResponse({ ok: false, error: "No linked profile available." }, 400);
+      }
+
+      if (db) await ensureSeasonsSchema(db);
+      const ownerId = await resolveOwnerKey(db, targetPid, acc);
+      const { unlocked_ids } = await getUnlocksAndLedger(db, ownerId);
+      const unlockedSet = new Set(unlocked_ids || []);
+
+      const emb = sanitizeEmblem(body.emblem);
+      const rawArm = (body.armor_loadout && typeof body.armor_loadout === "object")
+        ? body.armor_loadout
+        : ((body.armor && typeof body.armor === "object") ? body.armor : {});
+      const visorStyle = Math.max(0, Math.min(15, Math.floor(Number(rawArm.visor_style ?? body.visor_style ?? 0))));
+      const armorFx = Math.max(0, Math.min(15, Math.floor(Number(rawArm.armor_fx ?? body.armor_fx ?? 0))));
+      const weaponSkin = Math.max(0, Math.min(15, Math.floor(Number(rawArm.weapon_skin ?? body.weapon_skin ?? 0))));
+      const armorSkin = Math.max(0, Math.min(15, Math.floor(Number(rawArm.armor_skin ?? body.armor_skin ?? 0))));
+      const cIdx = Math.max(0, Math.min(23, Math.floor(Number(body.country_idx ?? 0))));
+      const clanTag = String(body.clan_tag ?? "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 4);
+
+      const checks = [
+        SEASON_ITEMS_BY_NP_ID.get(emb.nameplate),
+        SEASON_ITEMS_BY_EMBLEM_ID.get(emb.fg),
+        SEASON_ITEMS_BY_VISOR_ID.get(visorStyle),
+        SEASON_ITEMS_BY_FX_ID.get(armorFx),
+        SEASON_ITEMS_BY_WSKIN_ID.get(weaponSkin),
+        SEASON_ITEMS_BY_ASKIN_ID.get(armorSkin)
+      ];
+      for (const item of checks) {
+        if (item && Number(item.cost_cr || 0) > 0 && !unlockedSet.has(item.item_id)) {
+          return jsonResponse({
+            ok: false,
+            error: `Unlock required in Seasons before equipping: ${item.name}`,
+            locked_item_id: item.item_id
+          }, 403);
+        }
+      }
+
+      let existingPres = null;
+      let spPayload = null;
+      if (db) {
+        existingPres = await db.prepare("SELECT * FROM social_presence WHERE player_id = ?1").bind(targetPid).first();
+        const spRow = await db.prepare("SELECT payload_json FROM spartan_profiles WHERE player_id = ?1").bind(targetPid).first();
+        if (spRow && spRow.payload_json) spPayload = safeJsonParse(spRow.payload_json, null);
+      } else {
+        existingPres = MEM_SOCIAL.presence.get(targetPid) || null;
+      }
+
+      const prevArmRaw = (existingPres && existingPres.armor_json)
+        ? safeJsonParse(existingPres.armor_json, {})
+        : ((spPayload && spPayload.armor_loadout) ? spPayload.armor_loadout : {});
+      const mergedArmor = sanitizeArmor({
+        ...(prevArmRaw && typeof prevArmRaw === "object" ? prevArmRaw : {}),
+        visor_style: visorStyle,
+        armor_fx: armorFx,
+        weapon_skin: weaponSkin,
+        armor_skin: armorSkin
+      });
+      const prevRev = Math.max(
+        Number((existingPres && existingPres.cosmetics_rev) || 0),
+        Number((spPayload && spPayload.cosmetics_rev) || 0)
+      );
+      const nextRev = Math.max(t, prevRev + 1);
+      const embJson = JSON.stringify(emb);
+      const armJson = JSON.stringify(mergedArmor);
+
+      if (db) {
+        if (existingPres) {
+          await db.prepare(
+            "UPDATE social_presence SET emblem_json = ?1, armor_json = ?2, clan_tag = ?3, country_idx = ?4, cosmetics_rev = ?5 WHERE player_id = ?6"
+          ).bind(embJson, armJson, clanTag, cIdx, nextRev, targetPid).run();
+        } else {
+          const dispName = String(acc.profile_name || acc.username || gamertag || "Spartan").slice(0, 32);
+          const fCode = `FBR-${targetPid.slice(-4)}`;
+          await db.prepare(
+            `INSERT INTO social_presence (player_id, gamertag, friend_code, activity, presence_status, join_address, players_cur, players_max, country_idx, clan_tag, active_game, game_detail, emblem_json, armor_json, cosmetics_rev, last_seen_ts)
+             VALUES (?1, ?2, ?3, 'Offline', 'offline', '', 1, 1, ?4, ?5, '', '', ?6, ?7, ?8, 0)`
+          ).bind(targetPid, dispName, fCode, cIdx, clanTag, embJson, armJson, nextRev).run();
+        }
+        if (spPayload && typeof spPayload === "object") {
+          spPayload.emblem = emb;
+          spPayload.armor_loadout = mergedArmor;
+          spPayload.clan_tag = clanTag;
+          spPayload.country_code_idx = cIdx;
+          spPayload.cosmetics_rev = nextRev;
+          await db.prepare("UPDATE spartan_profiles SET payload_json = ?1, updated_at = ?2 WHERE player_id = ?3")
+            .bind(JSON.stringify(spPayload), t, targetPid)
+            .run();
+        }
+      } else {
+        const cur = existingPres || {
+          player_id: targetPid,
+          gamertag: String(acc.profile_name || acc.username || gamertag || "Spartan").slice(0, 32),
+          friend_code: `FBR-${targetPid.slice(-4)}`,
+          activity: "Offline",
+          presence_status: "offline",
+          join_address: "",
+          players_cur: 1,
+          players_max: 1,
+          active_game: "",
+          game_detail: "",
+          last_seen_ts: 0
+        };
+        MEM_SOCIAL.presence.set(targetPid, {
+          ...cur,
+          country_idx: cIdx,
+          clan_tag: clanTag,
+          emblem_json: embJson,
+          armor_json: armJson,
+          cosmetics_rev: nextRev
+        });
+      }
+
+      return jsonResponse({
+        ok: true,
+        player_id: targetPid,
+        cosmetics_rev: nextRev,
+        emblem: emb,
+        armor_loadout: mergedArmor,
+        clan_tag: clanTag,
+        country_idx: cIdx
+      });
     }
 
     if (action === "chat_send") {

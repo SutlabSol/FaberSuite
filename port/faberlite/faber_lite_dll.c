@@ -295,6 +295,7 @@ static void fl_set_cosmetics_defaults(void)
 	g_fl.armor_skins_enabled = 1;
 	g_fl.np_display = 1;
 	g_fl.np_corner = 0;
+	g_fl.cosmetics_rev = 0;
 }
 
 static void fl_save_cosmetics_local_cache(void)
@@ -323,6 +324,7 @@ static void fl_save_cosmetics_local_cache(void)
 	fprintf(fp, "CLAN:%s\n", g_fl.clan_tag);
 	fprintf(fp, "NAMEPLATE_DISPLAY:%d\n", g_fl.np_display ? 1 : 0);
 	fprintf(fp, "NAMEPLATE_CORNER:%d\n", fl_pin_int(g_fl.np_corner, 0, 3));
+	fprintf(fp, "COSMETICS_REV:%lld\n", g_fl.cosmetics_rev);
 	fflush(fp);
 	fclose(fp);
 	MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING);
@@ -457,6 +459,11 @@ static int fl_load_cosmetics_local(int *out_changed)
 		else if (strncmp(line, "NAMEPLATE_CORNER:", 17) == 0)
 		{
 			g_fl.np_corner = fl_pin_int(atoi(line + 17), 0, 3);
+		}
+		else if (strncmp(line, "COSMETICS_REV:", 14) == 0)
+		{
+			long long rv = _strtoi64(line + 14, NULL, 10);
+			if (rv > 0) g_fl.cosmetics_rev = rv;
 		}
 	}
 	fclose(fp);
@@ -748,6 +755,22 @@ int fl_core_extract_json_int(const char *hay, const char *key, int *out_val)
 	return 1;
 }
 
+static int fl_core_extract_json_ll(const char *hay, const char *key, long long *out_val)
+{
+	char pat[64];
+	const char *p;
+	if (out_val) *out_val = 0;
+	if (!hay || !key) return 0;
+	snprintf(pat, sizeof(pat), "\"%s\"", key);
+	p = strstr(hay, pat);
+	if (!p) return 0;
+	p += strlen(pat);
+	while (*p && (*p == ' ' || *p == ':')) p++;
+	if (!(*p == '-' || isdigit((unsigned char)*p))) return 0;
+	if (out_val) *out_val = _strtoi64(p, NULL, 10);
+	return 1;
+}
+
 int fl_core_save_session(const char *token, const char *user_id, const char *username, const char *profile_name)
 {
 	char path[MAX_PATH];
@@ -777,11 +800,14 @@ int fl_core_save_session(const char *token, const char *user_id, const char *use
 	return 1;
 }
 
+static volatile long s_cloud_cos_busy = 0;
+
 static void fl_sync_cosmetics_from_cloud(void)
 {
 	char target[24], path[160], emb_buf[512], ctag[16] = "";
 	char *resp;
 	const char *emb_start, *emb_end, *ar_start, *ar_end;
+	long long cloud_rev = 0;
 	int fg = 0, bg = 1, tog = 1, c1 = 11, c2 = 0, c3 = 3, np = 0, ctry = 0;
 	int ar_sp = 0, ar_ep = 0, ar_spp = 0, ar_p = 11, ar_s = 0, ar_v = 4, ar_vs = 0, ar_fx = 0, ar_ws = 0, ar_as = 0;
 	int ar_reg[8] = { 0 };
@@ -789,11 +815,6 @@ static void fl_sync_cosmetics_from_cloud(void)
 
 	if (!g_fl.initialized || !g_fl.signed_in) return;
 	EnterCriticalSection(&g_fl.lock);
-	if (g_fl.has_cosmetics)
-	{
-		LeaveCriticalSection(&g_fl.lock);
-		return;
-	}
 	{
 		DWORD now = GetTickCount();
 		if (g_fl.last_cloud_cosmetics_ms != 0 && (now - g_fl.last_cloud_cosmetics_ms) < 30000UL)
@@ -813,6 +834,7 @@ static void fl_sync_cosmetics_from_cloud(void)
 	snprintf(path, sizeof(path), "/api/social?action=profile&target_id=%s", target);
 	if (fl_core_http_req("GET", path, "", NULL, resp, 32768) && strstr(resp, "\"ok\":true"))
 	{
+		fl_core_extract_json_ll(resp, "cosmetics_rev", &cloud_rev);
 		emb_start = strstr(resp, "\"emblem\"");
 		if (emb_start)
 		{
@@ -876,8 +898,9 @@ static void fl_sync_cosmetics_from_cloud(void)
 		if (got_emblem)
 		{
 			EnterCriticalSection(&g_fl.lock);
-			if (!g_fl.has_cosmetics)
+			if (!g_fl.has_cosmetics || cloud_rev > g_fl.cosmetics_rev)
 			{
+				int had_file = g_fl.has_cosmetics;
 				g_fl.fg = fl_pin_int(fg, 0, 195);
 				g_fl.bg = fl_pin_int(bg, 0, 15);
 				g_fl.secondary_layer = tog ? 1 : 0;
@@ -889,17 +912,22 @@ static void fl_sync_cosmetics_from_cloud(void)
 				snprintf(g_fl.clan_tag, sizeof(g_fl.clan_tag), "%s", ctag);
 				if (got_armor)
 				{
-					snprintf(g_fl.armor_line, sizeof(g_fl.armor_line),
-						"%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d",
-						fl_pin_int(ar_sp, 0, 1), fl_pin_int(ar_ep, 0, 4), fl_pin_int(ar_spp, 0, 4),
-						fl_pin_int(ar_p, 0, 17), fl_pin_int(ar_s, 0, 17), fl_pin_int(ar_v, 0, 17),
-						ar_reg[0], ar_reg[1], ar_reg[2], ar_reg[3],
-						ar_reg[4], ar_reg[5], ar_reg[6], ar_reg[7]);
+					if (!had_file)
+					{
+						snprintf(g_fl.armor_line, sizeof(g_fl.armor_line),
+							"%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d",
+							fl_pin_int(ar_sp, 0, 1), fl_pin_int(ar_ep, 0, 4), fl_pin_int(ar_spp, 0, 4),
+							fl_pin_int(ar_p, 0, 17), fl_pin_int(ar_s, 0, 17), fl_pin_int(ar_v, 0, 17),
+							ar_reg[0], ar_reg[1], ar_reg[2], ar_reg[3],
+							ar_reg[4], ar_reg[5], ar_reg[6], ar_reg[7]);
+					}
 					g_fl.visor_style = fl_pin_int(ar_vs, 0, 15);
 					g_fl.armor_fx = fl_pin_int(ar_fx, 0, 15);
 					g_fl.weapon_skin = fl_pin_int(ar_ws, 0, 15);
 					g_fl.armor_skin = fl_pin_int(ar_as, 0, 15);
 				}
+				if (cloud_rev > g_fl.cosmetics_rev)
+					g_fl.cosmetics_rev = cloud_rev;
 				g_fl.has_cosmetics = 1;
 				fl_save_cosmetics_local_cache();
 				changed = 1;
@@ -916,15 +944,18 @@ static DWORD WINAPI fl_cloud_cosmetics_thread(LPVOID param)
 {
 	(void)param;
 	fl_sync_cosmetics_from_cloud();
+	InterlockedExchange(&s_cloud_cos_busy, 0);
 	return 0;
 }
 
 static void fl_spawn_cloud_cosmetics_sync(void)
 {
 	HANDLE ht;
-	if (!g_fl.signed_in || g_fl.has_cosmetics) return;
+	if (!g_fl.signed_in) return;
+	if (InterlockedCompareExchange(&s_cloud_cos_busy, 1, 0) != 0) return;
 	ht = CreateThread(NULL, 0, fl_cloud_cosmetics_thread, NULL, 0, NULL);
 	if (ht) CloseHandle(ht);
+	else InterlockedExchange(&s_cloud_cos_busy, 0);
 }
 
 void fl_core_sign_out(void)
@@ -975,8 +1006,7 @@ static int fl_parse_auth_response(const char *resp, char *out_msg, size_t cap, i
 		fl_core_save_session(tok, uid, uname, pname[0] ? pname : uname);
 		if (try_link)
 			fl_try_link_this_pc(tok);
-		if (!g_fl.has_cosmetics)
-			fl_spawn_cloud_cosmetics_sync();
+		fl_spawn_cloud_cosmetics_sync();
 		ok = 1;
 		if (out_msg && cap > 0)
 			snprintf(out_msg, cap, "Signed in as %s.", pname[0] ? pname : (uname[0] ? uname : "Spartan"));
@@ -1321,7 +1351,7 @@ static int fl_impl_init(const struct fl_host_callbacks *cb, const char *game_id,
 	fl_load_cosmetics_local(NULL);
 	g_fl.initialized = 1;
 	LeaveCriticalSection(&g_fl.lock);
-	if (g_fl.signed_in && !g_fl.has_cosmetics)
+	if (g_fl.signed_in)
 		fl_spawn_cloud_cosmetics_sync();
 	fl_overlay_init();
 	return 1;
@@ -1379,6 +1409,11 @@ static int fl_impl_get_profile(struct fl_profile_view *out)
 	out->nameplate = g_fl.nameplate;
 	out->country_idx = g_fl.country_idx;
 	snprintf(out->clan_tag, sizeof(out->clan_tag), "%s", g_fl.clan_tag);
+	{
+		DWORD now = GetTickCount();
+		if (g_fl.signed_in && (g_fl.last_cloud_cosmetics_ms == 0 || (now - g_fl.last_cloud_cosmetics_ms) >= 60000UL))
+			fl_spawn_cloud_cosmetics_sync();
+	}
 	LeaveCriticalSection(&g_fl.lock);
 	if (cos_changed && g_fl.cb.on_cosmetics_updated)
 		g_fl.cb.on_cosmetics_updated();

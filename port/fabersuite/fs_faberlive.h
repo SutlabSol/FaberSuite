@@ -56,6 +56,8 @@ struct fs_faberce_cosmetics
 	int weapon_skins_enabled; /* 0 or 1 */
 	int armor_skins_enabled;  /* 0 or 1 */
 	int armor_regions[8];  /* 0..15 */
+	long long cosmetics_rev;
+	int remote_updated;
 	int dirty_local;
 	int has_file;
 };

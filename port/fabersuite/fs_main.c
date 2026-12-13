@@ -3812,12 +3812,26 @@ int main(int argc, char **argv)
 		fs_social_v4_tick(&app->social_v4, &app->live);
 		if (!dump_path)
 		{
-			if (!app->last_cos_signed_in || app->last_cos_np != app->live.cosmetics.nameplate)
+			int remote_cos = 0;
+#ifdef _WIN32
+			if (app->live.worker_lock) EnterCriticalSection((CRITICAL_SECTION *)app->live.worker_lock);
+#endif
+			if (app->live.cosmetics.remote_updated)
+			{
+				app->live.cosmetics.remote_updated = 0;
+				remote_cos = 1;
+			}
+#ifdef _WIN32
+			if (app->live.worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)app->live.worker_lock);
+#endif
+			if (!app->last_cos_signed_in || app->last_cos_np != app->live.cosmetics.nameplate || remote_cos)
 			{
 				app->last_cos_signed_in = 1;
 				app->last_cos_np = app->live.cosmetics.nameplate;
 				fs_cosmetics_ensure_emblem_atlases(&app->cosmetics, app->cfg.api_base_url, 1);
 				fs_cosmetics_request_remote_np(&app->cosmetics, app->cfg.api_base_url, app->live.cosmetics.nameplate, 1);
+				if (remote_cos)
+					show_toast(app, "Cosmetics synced from halostats.cc");
 			}
 		}
 		else

@@ -500,7 +500,32 @@ const MCC_NAMEPLATE_THEMES = [
   { name: "[ANIM] Inheritor", bg: "linear-gradient(90deg, rgba(16,38,68,0.95), rgba(52,18,62,0.95))", border: "#88ecff" }
 ];
 
-const COSMETICS_CACHE_VER = "4.4.0";
+const COSMETICS_CACHE_VER = "4.5.0";
+
+const EMBLEM_BASE_24 = [
+  "Wolf", "Falcon", "Anvil", "Orbital Compass", "Crossed Sabers", "Sentinel Eye",
+  "Crown", "Nova Star", "Dragon", "Lion", "Owl", "Shark",
+  "Scorpion", "Lightning", "Anchor", "Rocket", "Shield Crest", "Atomic",
+  "Cyber Skull", "Ace of Spades", "Prism Diamond", "Trident", "Winged Blade", "Hex Star"
+];
+const EMBLEM_FRAME_SUFFIXES = ["", " (Ring)", " (Hex)", " (Octa)", " (Arc)", " (Wings)", " (Crest)"];
+const EMBLEM_S2_NAMES = [
+  "Spartan Visor", "Energy Blade", "Orbital Ring", "Drop Pod", "Warthog Wheel", "Plasma Core", "Biohazard", "Radiation",
+  "Crosshairs", "Flaming Skull", "Valkyrie Helm", "Twin Axes", "Phoenix Rising", "Cobra Strike", "Bear Claw", "Hornet",
+  "Spartan Spear", "Killstreak Star", "Flag Runner", "Crown Skull", "Forerunner Glyph", "Sentinel Beam", "Flood Spore", "Aegis Gate",
+  "Slipspace Portal", "Supernova", "Tactical Compass", "Winged Chevron", "Iron Fist", "Manta", "Juggernaut", "Reclaimer Crest"
+];
+const EMBLEM_BG_NAMES = [
+  "None", "Circle", "Shield", "Diamond", "Hexagon", "Octagon", "Cross", "Square",
+  "Star", "Banner", "Chevron", "Oval", "Cog Gear", "Winged Crest", "Forerunner Ring", "Mythic Laurel"
+];
+
+function getEmblemFgName(fgIdx) {
+  const idx = Math.max(0, Math.min(195, Number(fgIdx || 0)));
+  if (idx >= 164) return EMBLEM_S2_NAMES[idx - 164] || `Reclaimer Emblem #${idx}`;
+  const frame = EMBLEM_FRAME_SUFFIXES[Math.floor(idx / 24)] || "";
+  return `${EMBLEM_BASE_24[idx % 24] || "Emblem"}${frame}`;
+}
 
 const SEASON2_NP_NAMES = [
   "Autumn Orbit", "Blood Gulch Canyon", "Sidewinder Glacier", "Silent Cartographer",
@@ -836,6 +861,7 @@ function loadHalo3EmblemAtlases() {
     if (state.view === "directory") renderDirectory();
     else if (state.view === "service_record") renderServiceRecord();
     else if (state.view === "comms") renderCommsView();
+    else if (state.view === "locker") renderLockerView();
   });
 }
 
@@ -1331,7 +1357,33 @@ let state = {
   sessionToken: "",
   activePlayer: null,
   pendingChallenge: null,
-  legacyRegisterMode: false
+  legacyRegisterMode: false,
+  locker: {
+    loaded: false,
+    loading: false,
+    cat: "emblems",
+    seasonFilter: "all",
+    search: "",
+    seasons: [],
+    catalog: [],
+    wallet: { credits_balance: 0, lifetime_earned: 0, lifetime_spent: 0 },
+    unlockedIds: new Set(),
+    unlockedNpIds: new Set(),
+    unlockedEmblemIds: new Set(),
+    unlockedVisorIds: new Set(),
+    unlockedFxIds: new Set(),
+    unlockedWskinIds: new Set(),
+    unlockedAskinIds: new Set(),
+    equipped: null,
+    cosmetics_rev: 0,
+    draft: {
+      fg: 0, bg: 1, toggle: 1, c1: 11, c2: 0, c3: 3, nameplate: 0,
+      visor_style: 0, armor_fx: 0, weapon_skin: 0, armor_skin: 0,
+      clan_tag: "", country_idx: 0
+    },
+    dirty: false,
+    saving: false
+  }
 };
 
 function formatNumber(n) {
@@ -1966,6 +2018,7 @@ function setActiveView(viewName) {
     fileshare: "viewFileshare",
     record: "viewRecord",
     challenges: "viewChallenges",
+    locker: "viewLocker",
     events: "viewEvents",
     packs: "viewPacks",
     comms: "viewComms",
@@ -1981,6 +2034,7 @@ function setActiveView(viewName) {
   if (viewName === "lobbies") { renderLobbiesView(); fetchLiveLobbies(); }
   if (viewName === "fileshare") { renderFileshareView(); fetchFileshare(); }
   if (viewName === "challenges") renderChallengesView();
+  if (viewName === "locker") { renderLockerView(); loadLockerView(); }
   if (viewName === "events") renderEventsView();
   if (viewName === "packs") renderPacksView();
   if (viewName === "comms") renderCommsView();
@@ -3491,9 +3545,12 @@ function bindEvents() {
   document.getElementById("signOutBtn")?.addEventListener("click", () => {
     state.currentAccount = null;
     state.sessionToken = "";
+    state.locker.loaded = false;
+    state.locker.equipped = null;
     saveLocalPersistence();
     updateHeaderAuthUi();
     fetchLiveStats();
+    if (state.view === "locker") loadLockerView();
     closePairModal();
     showToast("Signed out of HaloStats.cc.");
   });
@@ -3527,6 +3584,7 @@ function bindEvents() {
       saveLocalPersistence();
       updateHeaderAuthUi();
       await fetchLiveStats();
+      if (state.view === "locker") loadLockerView();
       closePairModal();
       showToast(`Paired profile ${data.device_id}!`);
     } catch (err) {
@@ -3579,6 +3637,7 @@ function bindEvents() {
       saveLocalPersistence();
       updateHeaderAuthUi();
       await fetchLiveStats();
+      if (state.view === "locker") loadLockerView();
       closePairModal();
       showToast("Authenticated via Ed25519 Key!");
     } catch (err) {
@@ -3614,6 +3673,7 @@ function bindEvents() {
       saveLocalPersistence();
       updateHeaderAuthUi();
       await fetchLiveStats();
+      if (state.view === "locker") loadLockerView();
       closePairModal();
       showToast(`Signed in as ${data.account.username}`);
     } catch (err) {
@@ -3697,6 +3757,524 @@ function bindEvents() {
       if (msg) { msg.textContent = err.message; msg.style.color = "#fb7185"; }
     }
   });
+
+  // Web Locker Handlers
+  document.querySelectorAll("#lockerCatTabs [data-lockercat]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.locker.cat = btn.getAttribute("data-lockercat") || "emblems";
+      document.querySelectorAll("#lockerCatTabs [data-lockercat]").forEach((b) => b.classList.toggle("active", b === btn));
+      renderLockerView();
+    });
+  });
+  document.querySelectorAll("#lockerSeasonFilters [data-lseason]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.locker.seasonFilter = btn.getAttribute("data-lseason") || "all";
+      document.querySelectorAll("#lockerSeasonFilters [data-lseason]").forEach((b) => b.classList.toggle("active", b === btn));
+      renderLockerView();
+    });
+  });
+  document.getElementById("lockerSearchInput")?.addEventListener("input", (e) => {
+    state.locker.search = String(e.target.value || "").trim().toLowerCase();
+    renderLockerGridOnly();
+  });
+  document.getElementById("lockerRefreshBtn")?.addEventListener("click", () => loadLockerView(true));
+  document.getElementById("lockerSignInCta")?.addEventListener("click", openPairModal);
+  document.getElementById("lockerSaveBtn")?.addEventListener("click", saveLockerCosmetics);
+  document.getElementById("lockerResetBtn")?.addEventListener("click", () => {
+    if (state.locker.equipped) applyEquippedToLockerDraft(state.locker.equipped);
+    else {
+      state.locker.draft = { fg: 0, bg: 1, toggle: 1, c1: 11, c2: 0, c3: 3, nameplate: 0, visor_style: 0, armor_fx: 0, weapon_skin: 0, armor_skin: 0, clan_tag: "", country_idx: 0 };
+    }
+    state.locker.dirty = false;
+    renderLockerView();
+  });
+  document.getElementById("lockerSecToggleBtn")?.addEventListener("click", () => {
+    state.locker.draft.toggle = state.locker.draft.toggle ? 0 : 1;
+    state.locker.dirty = true;
+    renderLockerView();
+  });
+}
+
+function applyEquippedToLockerDraft(eq) {
+  if (!eq || typeof eq !== "object") return;
+  const e = eq.emblem || {};
+  const a = eq.armor_loadout || {};
+  state.locker.draft = {
+    fg: Number(e.fg ?? 0),
+    bg: Number(e.bg ?? 1),
+    toggle: Number(e.toggle ?? 1) ? 1 : 0,
+    c1: Number(e.c1 ?? 11),
+    c2: Number(e.c2 ?? 0),
+    c3: Number(e.c3 ?? 3),
+    nameplate: Number(e.nameplate ?? 0),
+    visor_style: Number(a.visor_style ?? 0),
+    armor_fx: Number(a.armor_fx ?? 0),
+    weapon_skin: Number(a.weapon_skin ?? 0),
+    armor_skin: Number(a.armor_skin ?? 0),
+    clan_tag: String(eq.clan_tag || ""),
+    country_idx: Number(eq.country_idx ?? 0)
+  };
+  state.locker.cosmetics_rev = Number(eq.cosmetics_rev || 0);
+}
+
+function lockerIsSignedIn() {
+  return Boolean(state.currentAccount && state.sessionToken);
+}
+
+function lockerIsUnlocked(kind, id, seasonItem) {
+  const L = state.locker;
+  if (!seasonItem || Number(seasonItem.cost_cr || 0) <= 0) {
+    if (kind === "emblem" && id < 164) return true;
+    if (kind === "visor" && id < 4) return true;
+    if (kind === "fx" && id < 4) return true;
+    if (kind === "wskin" && id < 4) return true;
+    if (kind === "askin" && id < 4) return true;
+    if (kind === "np" && id < 84) return true;
+    return false;
+  }
+  if (L.unlockedIds.has(seasonItem.item_id)) return true;
+  if (kind === "emblem") return L.unlockedEmblemIds.has(id);
+  if (kind === "np") return L.unlockedNpIds.has(id);
+  if (kind === "visor") return L.unlockedVisorIds.has(id);
+  if (kind === "fx") return L.unlockedFxIds.has(id);
+  if (kind === "wskin") return L.unlockedWskinIds.has(id);
+  if (kind === "askin") return L.unlockedAskinIds.has(id);
+  return false;
+}
+
+function lockerDraftHasLockedSelection() {
+  const L = state.locker;
+  const d = L.draft;
+  const checks = [
+    ["emblem", d.fg, L.catalog.find((it) => it.emblem_id === d.fg)],
+    ["np", d.nameplate, L.catalog.find((it) => it.np_id === d.nameplate)],
+    ["visor", d.visor_style, L.catalog.find((it) => it.visor_id === d.visor_style)],
+    ["fx", d.armor_fx, L.catalog.find((it) => it.fx_id === d.armor_fx)],
+    ["wskin", d.weapon_skin, L.catalog.find((it) => it.wskin_id === d.weapon_skin)],
+    ["askin", d.armor_skin, L.catalog.find((it) => it.askin_id === d.armor_skin)]
+  ];
+  for (const [k, id, sItem] of checks) {
+    if (sItem && !lockerIsUnlocked(k, id, sItem)) return sItem;
+  }
+  return null;
+}
+
+async function loadLockerView(force = false) {
+  const L = state.locker;
+  if (L.loading && !force) return;
+  L.loading = true;
+  try {
+    const pid = getActiveOwnedPlayerId();
+    const qs = pid ? `?player_id=${encodeURIComponent(pid)}` : "";
+    const res = await fetch(`/api/seasons${qs}`, { cache: "no-store", headers: authHeaders() });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      L.seasons = Array.isArray(data.seasons) ? data.seasons : [];
+      L.catalog = Array.isArray(data.catalog) ? data.catalog : [];
+      L.wallet = data.wallet || { credits_balance: 0, lifetime_earned: 0, lifetime_spent: 0 };
+      L.unlockedIds = new Set(data.unlocked_ids || []);
+      L.unlockedNpIds = new Set(data.unlocked_np_ids || []);
+      L.unlockedEmblemIds = new Set(data.unlocked_emblem_ids || []);
+      L.unlockedVisorIds = new Set(data.unlocked_visor_ids || []);
+      L.unlockedFxIds = new Set(data.unlocked_fx_ids || []);
+      L.unlockedWskinIds = new Set(data.unlocked_wskin_ids || []);
+      L.unlockedAskinIds = new Set(data.unlocked_askin_ids || []);
+      L.equipped = data.equipped || null;
+      if (!L.dirty && L.equipped) {
+        applyEquippedToLockerDraft(L.equipped);
+      }
+      L.loaded = true;
+    }
+  } catch (_) {}
+  L.loading = false;
+  if (state.view === "locker") renderLockerView();
+}
+
+async function unlockLockerItem(seasonItem) {
+  if (!seasonItem) return;
+  if (!lockerIsSignedIn()) {
+    openPairModal();
+    return;
+  }
+  try {
+    const pid = getActiveOwnedPlayerId();
+    const res = await fetch("/api/seasons", {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ action: "unlock", item_id: seasonItem.item_id, player_id: pid || undefined })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || "Unlock failed");
+    const L = state.locker;
+    L.wallet = data.wallet || L.wallet;
+    L.unlockedIds = new Set(data.unlocked_ids || []);
+    L.unlockedNpIds = new Set(data.unlocked_np_ids || []);
+    L.unlockedEmblemIds = new Set(data.unlocked_emblem_ids || []);
+    L.unlockedVisorIds = new Set(data.unlocked_visor_ids || []);
+    L.unlockedFxIds = new Set(data.unlocked_fx_ids || []);
+    L.unlockedWskinIds = new Set(data.unlocked_wskin_ids || []);
+    L.unlockedAskinIds = new Set(data.unlocked_askin_ids || []);
+    if (seasonItem.emblem_id != null) L.draft.fg = seasonItem.emblem_id;
+    else if (seasonItem.np_id != null) L.draft.nameplate = seasonItem.np_id;
+    else if (seasonItem.visor_id != null) L.draft.visor_style = seasonItem.visor_id;
+    else if (seasonItem.fx_id != null) L.draft.armor_fx = seasonItem.fx_id;
+    else if (seasonItem.wskin_id != null) L.draft.weapon_skin = seasonItem.wskin_id;
+    else if (seasonItem.askin_id != null) L.draft.armor_skin = seasonItem.askin_id;
+    L.dirty = true;
+    renderLockerView();
+    showToast(`Unlocked ${seasonItem.name} (-${seasonItem.cost_cr} cR)! Click Save & Sync to equip.`);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function saveLockerCosmetics() {
+  const L = state.locker;
+  if (!lockerIsSignedIn()) {
+    openPairModal();
+    return;
+  }
+  const lockedSel = lockerDraftHasLockedSelection();
+  if (lockedSel) {
+    showToast(`Unlock ${lockedSel.name} (${lockedSel.cost_cr} cR) before saving.`, true);
+    return;
+  }
+  if (L.saving) return;
+  L.saving = true;
+  renderLockerPreview();
+  try {
+    const pid = getActiveOwnedPlayerId();
+    const d = L.draft;
+    const res = await fetch("/api/social", {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        action: "update_cosmetics",
+        player_id: pid || undefined,
+        emblem: {
+          fg: d.fg, bg: d.bg, toggle: d.toggle, c1: d.c1, c2: d.c2, c3: d.c3, nameplate: d.nameplate
+        },
+        armor_loadout: {
+          visor_style: d.visor_style,
+          armor_fx: d.armor_fx,
+          weapon_skin: d.weapon_skin,
+          armor_skin: d.armor_skin
+        },
+        clan_tag: d.clan_tag,
+        country_idx: d.country_idx
+      })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || "Save failed");
+    L.equipped = {
+      player_id: data.player_id,
+      cosmetics_rev: data.cosmetics_rev,
+      emblem: data.emblem,
+      armor_loadout: data.armor_loadout,
+      clan_tag: data.clan_tag,
+      country_idx: data.country_idx
+    };
+    L.cosmetics_rev = Number(data.cosmetics_rev || 0);
+    L.dirty = false;
+    const owned = state.rawPlayers.find((p) => p.player_id === data.player_id);
+    if (owned) {
+      owned.emblem_data = data.emblem;
+      owned.nameplate_id = data.emblem.nameplate;
+      owned.armor_loadout = data.armor_loadout;
+      owned.clan_tag = data.clan_tag;
+      owned.country_code_idx = data.country_idx;
+    }
+    updateHeaderAuthUi();
+    showToast(`Cosmetics saved (rev #${L.cosmetics_rev}) — syncing to FaberOnline!`);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+  L.saving = false;
+  renderLockerView();
+}
+
+function renderLockerPreview() {
+  const L = state.locker;
+  const d = L.draft;
+  const signedIn = lockerIsSignedIn();
+  const crEl = document.getElementById("lockerCreditsVal");
+  if (crEl) crEl.textContent = `${formatNumber(L.wallet?.credits_balance || 0)} cR`;
+  document.getElementById("lockerAuthNotice")?.classList.toggle("hidden", signedIn);
+
+  const np = getNameplateTheme(d.nameplate);
+  const ctry = COUNTRY_FLAGS[d.country_idx] || COUNTRY_FLAGS[0];
+  const card = document.getElementById("lockerPreviewCard");
+  if (card) {
+    card.style.cssText = `${buildNameplateBgStyle(np, true)}border-color:${np.accent};`;
+  }
+  const embEl = document.getElementById("lockerPreviewEmblem");
+  if (embEl) embEl.innerHTML = renderCustomEmblemSvg(d, 54);
+  const tagName = state.currentAccount?.profile_name || state.currentAccount?.username || "Spartan";
+  const tagEl = document.getElementById("lockerPreviewTag");
+  if (tagEl) tagEl.textContent = d.clan_tag ? `[${d.clan_tag}] ${tagName}` : tagName;
+  const subEl = document.getElementById("lockerPreviewSub");
+  if (subEl) subEl.textContent = `${np.name} • ${ctry.name} (${ctry.code})`;
+
+  const vs = VISOR_STYLES[d.visor_style] || VISOR_STYLES[0];
+  const fx = ARMOR_EFFECTS[d.armor_fx] || ARMOR_EFFECTS[0];
+  const ws = WEAPON_SKINS[d.weapon_skin] || WEAPON_SKINS[0];
+  const as = ARMOR_SKINS[d.armor_skin] || ARMOR_SKINS[0];
+  const bar = document.getElementById("lockerPreviewVisorBar");
+  if (bar) bar.style.background = `linear-gradient(90deg, ${vs.lo}, ${vs.hi}, ${vs.lo})`;
+
+  const chipsEl = document.getElementById("lockerActiveChips");
+  if (chipsEl) {
+    const chips = [
+      { lbl: "Visor", val: vs.name, bg: `linear-gradient(135deg, ${vs.hi}, ${vs.lo})` },
+      { lbl: "Armor FX", val: fx.name, bg: `linear-gradient(135deg, ${fx.hi}, ${fx.lo})` },
+      { lbl: "Weapon Skin", val: ws.name, bg: `linear-gradient(135deg, ${ws.hi}, ${ws.lo})` },
+      { lbl: "Armor Skin", val: as.name, bg: `linear-gradient(135deg, ${as.hi}, ${as.lo})` }
+    ];
+    chipsEl.innerHTML = chips.map((c) => `
+      <div class="locker-chip-box">
+        <span class="locker-chip-swatch" style="background:${c.bg};"></span>
+        <div class="locker-chip-meta">
+          <div class="locker-chip-lbl">${c.lbl}</div>
+          <div class="locker-chip-val">${escapeHtml(c.val)}</div>
+        </div>
+      </div>
+    `).join("");
+  }
+
+  const revEl = document.getElementById("lockerRevTag");
+  if (revEl) revEl.textContent = L.cosmetics_rev ? `REV #${L.cosmetics_rev}` : "UNSYNCED DRAFT";
+  const saveBtn = document.getElementById("lockerSaveBtn");
+  const lockedSel = lockerDraftHasLockedSelection();
+  if (saveBtn) {
+    saveBtn.disabled = !signedIn || L.saving || Boolean(lockedSel);
+    saveBtn.textContent = L.saving ? "Saving..." : (lockedSel ? `Locked: ${lockedSel.name}` : "Save & Sync to Desktop");
+  }
+  const stEl = document.getElementById("lockerSyncStatus");
+  if (stEl) {
+    if (!signedIn) stEl.textContent = "Sign in to save loadout & sync to FaberOnline / FaberOnlineLite.";
+    else if (lockedSel) stEl.innerHTML = `<span style="color:var(--gold);">Previewing locked item (${escapeHtml(lockedSel.name)}). Unlock for ${lockedSel.cost_cr} cR or pick an owned item to save.</span>`;
+    else if (L.dirty) stEl.innerHTML = `<span style="color:var(--cyan-bright);">Unsaved changes — click Save &amp; Sync to push to desktop &amp; games.</span>`;
+    else stEl.innerHTML = `<span style="color:var(--emerald);">Synced cleanly (${L.cosmetics_rev ? `rev #${L.cosmetics_rev}` : "ready"}).</span>`;
+  }
+
+  const embCtrls = document.getElementById("lockerEmblemControls");
+  if (embCtrls) embCtrls.classList.toggle("hidden", L.cat !== "emblems");
+  const secBtn = document.getElementById("lockerSecToggleBtn");
+  if (secBtn) {
+    secBtn.textContent = `Secondary Layer: ${d.toggle ? "ON" : "OFF"}`;
+    secBtn.classList.toggle("active", Boolean(d.toggle));
+  }
+  const bgEl = document.getElementById("lockerBgPicker");
+  if (bgEl) {
+    bgEl.innerHTML = EMBLEM_BG_NAMES.map((nm, i) => `
+      <button type="button" class="pill ${d.bg === i ? "active" : ""}" data-lbg="${i}">${escapeHtml(nm)}</button>
+    `).join("");
+    bgEl.querySelectorAll("[data-lbg]").forEach((b) => {
+      b.addEventListener("click", () => {
+        L.draft.bg = Number(b.getAttribute("data-lbg") || 0);
+        L.dirty = true;
+        renderLockerView();
+      });
+    });
+  }
+  [["lockerC1Swatches", "c1"], ["lockerC2Swatches", "c2"], ["lockerC3Swatches", "c3"]].forEach(([id, key]) => {
+    const row = document.getElementById(id);
+    if (!row) return;
+    row.innerHTML = HALO_EMBLEM_COLORS.map((hex, idx) => `
+      <button type="button" class="locker-swatch-btn ${d[key] === idx ? "active" : ""}" style="background:${hex};" data-lcol="${idx}" title="#${idx}"></button>
+    `).join("");
+    row.querySelectorAll("[data-lcol]").forEach((b) => {
+      b.addEventListener("click", () => {
+        L.draft[key] = Number(b.getAttribute("data-lcol") || 0);
+        L.dirty = true;
+        renderLockerView();
+      });
+    });
+  });
+}
+
+function renderLockerGridOnly() {
+  const L = state.locker;
+  const d = L.draft;
+  const grid = document.getElementById("lockerGrid");
+  if (!grid) return;
+  const sf = L.seasonFilter;
+  const q = L.search;
+
+  const seasonMatches = (seasonNum, owned) => {
+    if (sf === "owned") return owned;
+    if (sf === "base") return seasonNum === 0;
+    if (sf === "1" || sf === "2" || sf === "3") return seasonNum === Number(sf);
+    return true;
+  };
+
+  if (L.cat === "clan") {
+    const curCtry = COUNTRY_FLAGS[d.country_idx] || COUNTRY_FLAGS[0];
+    grid.innerHTML = `
+      <div class="sub-card" style="grid-column:1/-1;display:flex;flex-direction:column;gap:12px;">
+        <div style="font-family:var(--font-display);font-weight:700;color:var(--cyan-bright);font-size:1.05rem;">CLAN SERVICE TAG (MAX 4 CHARS)</div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+          <input type="text" id="lockerClanInput" maxlength="4" value="${escapeHtml(d.clan_tag)}" placeholder="UNSC" style="width:140px;background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:9px 12px;font-family:var(--font-mono);text-transform:uppercase;letter-spacing:0.15em;" />
+          <span style="font-size:0.8rem;color:var(--text-dim);">Shown alongside your Gamertag in FaberOnline, FaberCE, OpenForge &amp; halostats.cc.</span>
+        </div>
+        <div style="font-family:var(--font-display);font-weight:700;color:var(--cyan-bright);font-size:1.05rem;margin-top:6px;">NATIONAL FLAG (${escapeHtml(curCtry.name)})</div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:8px;">
+          ${COUNTRY_FLAGS.map((c, idx) => `
+            <button type="button" class="pill ${d.country_idx === idx ? "active" : ""}" data-lctry="${idx}" style="justify-content:flex-start;gap:8px;padding:8px 10px;">
+              <span style="display:inline-block;width:18px;height:12px;border-radius:2px;background:${c.grad};border:1px solid rgba(255,255,255,0.25);"></span>
+              <span>${escapeHtml(c.code)} &bull; ${escapeHtml(c.name)}</span>
+            </button>
+          `).join("")}
+        </div>
+      </div>
+    `;
+    document.getElementById("lockerClanInput")?.addEventListener("input", (e) => {
+      L.draft.clan_tag = String(e.target.value || "").toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 4);
+      L.dirty = true;
+      renderLockerPreview();
+    });
+    grid.querySelectorAll("[data-lctry]").forEach((b) => {
+      b.addEventListener("click", () => {
+        L.draft.country_idx = Number(b.getAttribute("data-lctry") || 0);
+        L.dirty = true;
+        renderLockerView();
+      });
+    });
+    return;
+  }
+
+  let items = [];
+  if (L.cat === "emblems") {
+    for (let id = 0; id < 196; id++) {
+      const sItem = L.catalog.find((it) => it.emblem_id === id) || null;
+      const season = sItem ? Number(sItem.season) : (id >= 164 ? 2 : 0);
+      const name = (sItem && sItem.name) || getEmblemFgName(id);
+      const owned = lockerIsUnlocked("emblem", id, sItem);
+      if (!seasonMatches(season, owned)) continue;
+      if (q && !name.toLowerCase().includes(q)) continue;
+      items.push({ kind: "emblem", id, name, season, cost: sItem ? Number(sItem.cost_cr || 0) : 0, owned, sItem, equipped: d.fg === id });
+    }
+  } else if (L.cat === "nameplates") {
+    const npIds = [];
+    for (let id = 0; id < 84; id++) npIds.push(id);
+    for (let id = 100; id <= 180; id++) npIds.push(id);
+    for (const id of npIds) {
+      const sItem = L.catalog.find((it) => it.np_id === id) || null;
+      const season = sItem ? Number(sItem.season) : (id >= 157 ? 2 : (id >= 100 ? 1 : 0));
+      const np = getNameplateTheme(id);
+      const name = (sItem && sItem.name) || np.name;
+      const owned = lockerIsUnlocked("np", id, sItem);
+      if (!seasonMatches(season, owned)) continue;
+      if (q && !name.toLowerCase().includes(q)) continue;
+      items.push({ kind: "np", id, name, season, cost: sItem ? Number(sItem.cost_cr || 0) : 0, owned, sItem, np, equipped: d.nameplate === id });
+    }
+  } else if (L.cat === "visors" || L.cat === "fx" || L.cat === "wskins" || L.cat === "askins") {
+    const list = L.cat === "visors" ? VISOR_STYLES : (L.cat === "fx" ? ARMOR_EFFECTS : (L.cat === "wskins" ? WEAPON_SKINS : ARMOR_SKINS));
+    const kindKey = L.cat === "visors" ? "visor" : (L.cat === "fx" ? "fx" : (L.cat === "wskins" ? "wskin" : "askin"));
+    const draftKey = L.cat === "visors" ? "visor_style" : (L.cat === "fx" ? "armor_fx" : (L.cat === "wskins" ? "weapon_skin" : "armor_skin"));
+    const catalogKey = L.cat === "visors" ? "visor_id" : (L.cat === "fx" ? "fx_id" : (L.cat === "wskins" ? "wskin_id" : "askin_id"));
+    const defSeason = (L.cat === "wskins" || L.cat === "askins") ? 3 : 2;
+    for (const entry of list) {
+      const sItem = L.catalog.find((it) => it[catalogKey] === entry.id) || null;
+      const season = sItem ? Number(sItem.season) : (entry.id >= 4 ? defSeason : 0);
+      const owned = lockerIsUnlocked(kindKey, entry.id, sItem);
+      if (!seasonMatches(season, owned)) continue;
+      if (q && !entry.name.toLowerCase().includes(q)) continue;
+      items.push({ kind: kindKey, id: entry.id, name: entry.name, season, cost: sItem ? Number(sItem.cost_cr || 0) : 0, owned, sItem, entry, equipped: d[draftKey] === entry.id });
+    }
+  }
+
+  if (!items.length) {
+    grid.innerHTML = `<div class="sub-card" style="grid-column:1/-1;color:var(--text-dim);">No matching items for the selected filters.</div>`;
+    return;
+  }
+
+  const crBal = Number(L.wallet?.credits_balance || 0);
+  const signedIn = lockerIsSignedIn();
+  grid.innerHTML = items.map((it) => {
+    const seasonTag = it.season > 0 ? `S${it.season}` : "BASE";
+    let visualHtml = "";
+    if (it.kind === "emblem") {
+      visualHtml = `<div style="display:flex;justify-content:center;padding:4px 0;">${renderCustomEmblemSvg({ ...d, fg: it.id }, 46)}</div>`;
+    } else if (it.kind === "np") {
+      visualHtml = `<div class="locker-np-thumb" style="${buildNameplateBgStyle(it.np, false)}"></div>`;
+    } else {
+      const hi = it.entry.hi || "#38bdf8";
+      const lo = it.entry.lo || "#0f172a";
+      visualHtml = `<div class="locker-paint-bar" style="background:linear-gradient(125deg, ${lo} 0%, ${hi} 55%, ${it.entry.spec || hi} 100%);"></div>`;
+    }
+    const statusBadge = it.equipped
+      ? `<span class="locker-badge eq">SELECTED</span>`
+      : (it.owned ? `<span class="locker-badge own">OWNED</span>` : `<span class="locker-badge lock">${it.cost} cR</span>`);
+    const unlockBtn = (!it.owned && it.sItem)
+      ? `<button type="button" class="btn-ghost" data-lunlock="${escapeHtml(it.sItem.item_id)}" style="padding:4px 8px;font-size:0.72rem;border-color:${crBal >= it.cost && signedIn ? "var(--gold)" : "rgba(148,163,184,0.3)"};color:${crBal >= it.cost && signedIn ? "var(--gold)" : "var(--text-muted)"};">${signedIn ? `Unlock (${it.cost} cR)` : "Sign In to Unlock"}</button>`
+      : "";
+    return `
+      <div class="locker-item-card ${it.equipped ? "is-equipped" : ""} ${!it.owned ? "is-locked" : ""}" data-lpick-kind="${it.kind}" data-lpick-id="${it.id}">
+        <div class="locker-item-top">
+          <span class="panel-tag">${seasonTag}</span>
+          ${statusBadge}
+        </div>
+        ${visualHtml}
+        <div class="locker-item-title">${escapeHtml(it.name)}</div>
+        ${unlockBtn}
+      </div>
+    `;
+  }).join("");
+
+  grid.querySelectorAll("[data-lpick-kind]").forEach((card) => {
+    card.addEventListener("click", (ev) => {
+      if (ev.target && ev.target.closest && ev.target.closest("[data-lunlock]")) return;
+      const kind = card.getAttribute("data-lpick-kind");
+      const id = Number(card.getAttribute("data-lpick-id") || 0);
+      if (kind === "emblem") L.draft.fg = id;
+      else if (kind === "np") L.draft.nameplate = id;
+      else if (kind === "visor") L.draft.visor_style = id;
+      else if (kind === "fx") L.draft.armor_fx = id;
+      else if (kind === "wskin") L.draft.weapon_skin = id;
+      else if (kind === "askin") L.draft.armor_skin = id;
+      L.dirty = true;
+      renderLockerView();
+    });
+  });
+
+  grid.querySelectorAll("[data-lunlock]").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const itemId = btn.getAttribute("data-lunlock");
+      const sItem = L.catalog.find((it) => it.item_id === itemId);
+      if (sItem) unlockLockerItem(sItem);
+    });
+  });
+}
+
+function renderLockerView() {
+  const L = state.locker;
+  const barsEl = document.getElementById("lockerSeasonBars");
+  if (barsEl) {
+    const seasons = L.seasons.length ? L.seasons : [
+      { season: 1, title: "Season 1: Combat Evolved Archives", item_count: 57 },
+      { season: 2, title: "Season 2: Installation 04 Reclaimer", item_count: 80 },
+      { season: 3, title: "Season 3: The Silent Foundry", item_count: 24 }
+    ];
+    barsEl.innerHTML = seasons.map((s) => {
+      const catInSeason = L.catalog.filter((it) => Number(it.season) === Number(s.season));
+      const total = catInSeason.length || Number(s.item_count || 1);
+      const owned = catInSeason.filter((it) => L.unlockedIds.has(it.item_id)).length;
+      const pct = Math.min(100, Math.round((owned / Math.max(1, total)) * 100));
+      return `
+        <div class="locker-season-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <strong style="font-family:var(--font-display);font-size:0.96rem;color:#fff;">${escapeHtml(s.title)}</strong>
+            <span class="tabular" style="font-size:0.74rem;color:var(--cyan-bright);">${owned}/${total}</span>
+          </div>
+          <div class="locker-season-bar-track"><div class="locker-season-bar-fill" style="width:${pct}%;"></div></div>
+        </div>
+      `;
+    }).join("");
+  }
+  renderLockerPreview();
+  renderLockerGridOnly();
 }
 
 async function initHaloStats() {
@@ -3704,9 +4282,13 @@ async function initHaloStats() {
   loadHalo3EmblemAtlases();
   bindEvents();
   updateHeaderAuthUi();
+  if (window.location.hash === "#locker") {
+    setActiveView("locker");
+  }
   renderDirectory();
   updateChallengeCountdowns();
   await Promise.all([fetchLiveStats(), fetchLiveEvents(), fetchAssetPacks(), fetchLiveLobbies(), fetchFileshare(), pollSocialHub()]);
+  if (state.view === "locker") await loadLockerView(true);
   setInterval(updateChallengeCountdowns, 1000);
   setInterval(pollSocialHub, 10000);
   setInterval(fetchLiveLobbies, 15000);

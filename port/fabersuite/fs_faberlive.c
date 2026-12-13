@@ -299,6 +299,11 @@ static int parse_cosmetics_file(const char *path, struct fs_faberce_cosmetics *c
 		{
 			c->nameplate_corner = pin_int(atoi(line + 17), 0, 3);
 		}
+		else if (strncmp(line, "COSMETICS_REV:", 14) == 0)
+		{
+			long long rv = _strtoi64(line + 14, NULL, 10);
+			if (rv > 0) c->cosmetics_rev = rv;
+		}
 	}
 	fclose(fp);
 	return 1;
@@ -333,6 +338,7 @@ static int write_cosmetics_file(const char *path, const struct fs_faberce_cosmet
 	fprintf(fp, "CLAN:%s\n", c->clan_tag);
 	fprintf(fp, "NAMEPLATE_DISPLAY:%d\n", c->nameplate_enabled ? 1 : 0);
 	fprintf(fp, "NAMEPLATE_CORNER:%d\n", pin_int(c->nameplate_corner, 0, 3));
+	fprintf(fp, "COSMETICS_REV:%lld\n", c->cosmetics_rev);
 	fflush(fp);
 	fclose(fp);
 #ifdef _WIN32
@@ -450,6 +456,11 @@ int fs_faberlive_cosmetics_save(struct fs_faberlive_state *st)
 	if (!st || !st->suite_root[0]) return 0;
 	c = &st->cosmetics;
 	refresh_armor_from_disk(st->suite_root, c);
+	{
+		long long now_rev = (long long)time(NULL);
+		if (now_rev <= c->cosmetics_rev) now_rev = c->cosmetics_rev + 1;
+		c->cosmetics_rev = now_rev;
+	}
 	snprintf(suite_dir, sizeof(suite_dir), "%s\\Suite", st->suite_root);
 	snprintf(id_dir, sizeof(id_dir), "%s\\Suite\\FaberLive_data", st->suite_root);
 #ifdef _WIN32
@@ -1038,6 +1049,13 @@ static unsigned long jsmn_toulong(const char *js, const jsmntok_t *tok)
 	return strtoul(tmp, NULL, 10);
 }
 
+static long long jsmn_toll(const char *js, const jsmntok_t *tok)
+{
+	char tmp[32];
+	jsmn_copy_str(js, tok, tmp, sizeof(tmp));
+	return _strtoi64(tmp, NULL, 10);
+}
+
 static void parse_int_array_fixed(const char *js, const jsmntok_t *toks, int arr_idx, int *dst, int count)
 {
 	int cur, i;
@@ -1321,6 +1339,89 @@ static void parse_request_array(const char *js, const jsmntok_t *t, int arr_idx,
 	*out_cnt = cnt;
 }
 
+static void save_remote_cosmetics_files(const struct fs_faberlive_state *st, const struct fs_faberce_cosmetics *c)
+{
+	char suite_dir[600], id_dir[600], path[600], shared_dir[600], shared_path[600];
+	if (!st || !c) return;
+	if (st->suite_root[0])
+	{
+		snprintf(suite_dir, sizeof(suite_dir), "%s\\Suite", st->suite_root);
+		snprintf(id_dir, sizeof(id_dir), "%s\\Suite\\FaberLive_data", st->suite_root);
+#ifdef _WIN32
+		CreateDirectoryA(suite_dir, NULL);
+		CreateDirectoryA(id_dir, NULL);
+#endif
+		snprintf(path, sizeof(path), "%s\\faberce_cosmetics.txt", id_dir);
+		write_cosmetics_file(path, c);
+	}
+	if (resolve_shared_user_dir(shared_dir, sizeof(shared_dir)))
+	{
+		snprintf(shared_path, sizeof(shared_path), "%s\\cosmetics.txt", shared_dir);
+		write_cosmetics_file(shared_path, c);
+	}
+}
+
+/* Caller holds st->worker_lock. Applies cloud cosmetics if no local file yet OR cloud_rev > local_rev (and !dirty_local). */
+static int apply_remote_cosmetics_locked(
+	struct fs_faberlive_state *st,
+	long long cloud_rev,
+	int has_emb,
+	const struct fs_faberce_cosmetics *rem_emb,
+	int has_arm,
+	const struct fs_faberce_cosmetics *rem_arm,
+	int has_ctry,
+	int rem_ctry,
+	int has_clan,
+	const char *rem_clan,
+	struct fs_faberce_cosmetics *out_to_write)
+{
+	int allow_pull;
+	int i;
+	if (!st) return 0;
+	if (st->cosmetics.dirty_local) return 0;
+	allow_pull = (!st->cosmetics.has_file) || (cloud_rev > st->cosmetics.cosmetics_rev);
+	if (!allow_pull) return 0;
+	if (!has_emb && !has_arm && !has_ctry && !has_clan) return 0;
+
+	if (has_emb && rem_emb)
+	{
+		st->cosmetics.fg = rem_emb->fg;
+		st->cosmetics.bg = rem_emb->bg;
+		st->cosmetics.secondary_layer = rem_emb->secondary_layer;
+		st->cosmetics.primary_color = rem_emb->primary_color;
+		st->cosmetics.secondary_color = rem_emb->secondary_color;
+		st->cosmetics.background_color = rem_emb->background_color;
+		st->cosmetics.nameplate = rem_emb->nameplate;
+	}
+	if (has_arm && rem_arm)
+	{
+		if (!st->cosmetics.has_file)
+		{
+			st->cosmetics.armor_species = rem_arm->armor_species;
+			st->cosmetics.elite_preset = rem_arm->elite_preset;
+			st->cosmetics.spartan_preset = rem_arm->spartan_preset;
+			st->cosmetics.armor_primary = rem_arm->armor_primary;
+			st->cosmetics.armor_secondary = rem_arm->armor_secondary;
+			st->cosmetics.armor_visor = rem_arm->armor_visor;
+			for (i = 0; i < 8; i++) st->cosmetics.armor_regions[i] = rem_arm->armor_regions[i];
+		}
+		st->cosmetics.visor_style = rem_arm->visor_style;
+		st->cosmetics.armor_fx = rem_arm->armor_fx;
+		st->cosmetics.weapon_skin = rem_arm->weapon_skin;
+		st->cosmetics.armor_skin = rem_arm->armor_skin;
+	}
+	if (has_ctry)
+		st->cosmetics.country_idx = pin_int(rem_ctry, 0, 23);
+	if (has_clan && rem_clan)
+		snprintf(st->cosmetics.clan_tag, sizeof(st->cosmetics.clan_tag), "%s", rem_clan);
+	if (cloud_rev > st->cosmetics.cosmetics_rev)
+		st->cosmetics.cosmetics_rev = cloud_rev;
+	st->cosmetics.has_file = 1;
+	st->cosmetics.remote_updated = 1;
+	if (out_to_write) *out_to_write = st->cosmetics;
+	return 1;
+}
+
 static void apply_profile_json(struct fs_faberlive_state *st, const char *json)
 {
 	jsmn_parser p;
@@ -1340,6 +1441,13 @@ static void apply_profile_json(struct fs_faberlive_state *st, const char *json)
 		if (jsmn_eq(json, &toks[i], "profile") && toks[val].type == JSMN_OBJECT)
 		{
 			int f = val + 1, fp;
+			long long cloud_rev = 0;
+			int has_emb = 0, has_arm = 0, has_ctry = 0, has_clan = 0, rem_ctry = 0;
+			int wrote_cos = 0;
+			struct fs_faberce_cosmetics rem_emb, rem_arm, cos_write;
+			char rem_clan[8] = "";
+			fs_faberlive_cosmetics_set_defaults(&rem_emb);
+			fs_faberlive_cosmetics_set_defaults(&rem_arm);
 			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 			for (fp = 0; fp < toks[val].size; fp++)
 			{
@@ -1366,13 +1474,32 @@ static void apply_profile_json(struct fs_faberlive_state *st, const char *json)
 					if (sc > st->stats.combined_gamerscore) st->stats.combined_gamerscore = sc;
 					st->stats.games[0].gamerscore = sc;
 				}
-				else if (jsmn_eq(json, &toks[f], "emblem") && toks[v].type == JSMN_OBJECT && !st->cosmetics.has_file && !st->cosmetics.dirty_local)
-					parse_emblem_json_obj(json, toks, v, &st->cosmetics);
-				else if (jsmn_eq(json, &toks[f], "armor_loadout") && toks[v].type == JSMN_OBJECT && !st->cosmetics.has_file && !st->cosmetics.dirty_local)
-					parse_armor_json_obj(json, toks, v, &st->cosmetics);
+				else if (jsmn_eq(json, &toks[f], "cosmetics_rev"))
+					cloud_rev = jsmn_toll(json, &toks[v]);
+				else if (jsmn_eq(json, &toks[f], "country_idx"))
+				{
+					rem_ctry = (int)jsmn_tolong(json, &toks[v]);
+					has_ctry = 1;
+				}
+				else if (jsmn_eq(json, &toks[f], "clan_tag"))
+				{
+					jsmn_copy_str(json, &toks[v], rem_clan, sizeof(rem_clan));
+					has_clan = 1;
+				}
+				else if (jsmn_eq(json, &toks[f], "emblem") && toks[v].type == JSMN_OBJECT)
+				{
+					parse_emblem_json_obj(json, toks, v, &rem_emb);
+					has_emb = 1;
+				}
+				else if (jsmn_eq(json, &toks[f], "armor_loadout") && toks[v].type == JSMN_OBJECT)
+				{
+					parse_armor_json_obj(json, toks, v, &rem_arm);
+					has_arm = 1;
+				}
 				else if (jsmn_eq(json, &toks[f], "total_seconds")) st->stats.total_seconds = jsmn_tolong(json, &toks[v]);
 				f = jsmn_skip(toks, v);
 			}
+			wrote_cos = apply_remote_cosmetics_locked(st, cloud_rev, has_emb, &rem_emb, has_arm, &rem_arm, has_ctry, rem_ctry, has_clan, rem_clan, &cos_write);
 			if (st->stats.career_level < 1)
 			{
 				int t = st->stats.mcc_tour >= 1 ? st->stats.mcc_tour : 1;
@@ -1381,6 +1508,7 @@ static void apply_profile_json(struct fs_faberlive_state *st, const char *json)
 			}
 			st->stats.loaded = 1;
 			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			if (wrote_cos) save_remote_cosmetics_files(st, &cos_write);
 		}
 		i = jsmn_skip(toks, val);
 	}
@@ -1412,6 +1540,13 @@ static void apply_stats_json(struct fs_faberlive_state *st, const char *json)
 		{
 			int obj_base = val;
 			int f = obj_base + 1, fp;
+			long long cloud_rev = 0;
+			int has_emb = 0, has_arm = 0, has_ctry = 0, has_clan = 0, rem_ctry = 0;
+			int wrote_cos = 0;
+			struct fs_faberce_cosmetics rem_emb, rem_arm, cos_write;
+			char rem_clan[8] = "";
+			fs_faberlive_cosmetics_set_defaults(&rem_emb);
+			fs_faberlive_cosmetics_set_defaults(&rem_arm);
 			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 			for (fp = 0; fp < toks[obj_base].size; fp++)
 			{
@@ -1428,10 +1563,28 @@ static void apply_stats_json(struct fs_faberlive_state *st, const char *json)
 					st->stats.achievements_hi = jsmn_toulong(json, &toks[v]);
 				else if (jsmn_eq(json, &toks[f], "weapon_kills") && toks[v].type == JSMN_ARRAY)
 					parse_int_array_fixed(json, toks, v, st->stats.weapon_kills, 10);
-				else if (jsmn_eq(json, &toks[f], "emblem") && toks[v].type == JSMN_OBJECT && !st->cosmetics.has_file && !st->cosmetics.dirty_local)
-					parse_emblem_json_obj(json, toks, v, &st->cosmetics);
-				else if (jsmn_eq(json, &toks[f], "armor_loadout") && toks[v].type == JSMN_OBJECT && !st->cosmetics.has_file && !st->cosmetics.dirty_local)
-					parse_armor_json_obj(json, toks, v, &st->cosmetics);
+				else if (jsmn_eq(json, &toks[f], "cosmetics_rev"))
+					cloud_rev = jsmn_toll(json, &toks[v]);
+				else if (jsmn_eq(json, &toks[f], "country_code_idx"))
+				{
+					rem_ctry = (int)jsmn_tolong(json, &toks[v]);
+					has_ctry = 1;
+				}
+				else if (jsmn_eq(json, &toks[f], "clan_tag"))
+				{
+					jsmn_copy_str(json, &toks[v], rem_clan, sizeof(rem_clan));
+					has_clan = 1;
+				}
+				else if (jsmn_eq(json, &toks[f], "emblem") && toks[v].type == JSMN_OBJECT)
+				{
+					parse_emblem_json_obj(json, toks, v, &rem_emb);
+					has_emb = 1;
+				}
+				else if (jsmn_eq(json, &toks[f], "armor_loadout") && toks[v].type == JSMN_OBJECT)
+				{
+					parse_armor_json_obj(json, toks, v, &rem_arm);
+					has_arm = 1;
+				}
 				else if (jsmn_eq(json, &toks[f], "game_profiles") && toks[v].type == JSMN_OBJECT)
 				{
 					int g = v + 1, gp;
@@ -1459,8 +1612,10 @@ static void apply_stats_json(struct fs_faberlive_state *st, const char *json)
 				}
 				f = jsmn_skip(toks, v);
 			}
+			wrote_cos = apply_remote_cosmetics_locked(st, cloud_rev, has_emb, &rem_emb, has_arm, &rem_arm, has_ctry, rem_ctry, has_clan, rem_clan, &cos_write);
 			st->stats.loaded = 1;
 			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			if (wrote_cos) save_remote_cosmetics_files(st, &cos_write);
 		}
 		i = jsmn_skip(toks, val);
 	}
@@ -1473,6 +1628,7 @@ static void apply_poll_json(struct fs_faberlive_state *st, const char *json)
 	jsmntok_t *toks;
 	int r, i, pairs;
 	int online_cnt = 0;
+	long long self_cos_rev = 0;
 	struct fs_friend_entry tmp_fr[FS_MAX_FRIENDS], tmp_on[FS_MAX_FRIENDS];
 	struct fs_friend_request tmp_rq[FS_MAX_REQUESTS];
 	int tmp_fr_n = 0, tmp_on_n = 0, tmp_rq_n = 0;
@@ -1496,6 +1652,8 @@ static void apply_poll_json(struct fs_faberlive_state *st, const char *json)
 		int val = i + 1;
 		if (jsmn_eq(json, &toks[i], "online_count"))
 			online_cnt = (int)jsmn_tolong(json, &toks[val]);
+		else if (jsmn_eq(json, &toks[i], "self_cosmetics_rev"))
+			self_cos_rev = jsmn_toll(json, &toks[val]);
 		else if (jsmn_eq(json, &toks[i], "friends") && toks[val].type == JSMN_ARRAY)
 			parse_friend_array(json, toks, val, tmp_fr, &tmp_fr_n, FS_MAX_FRIENDS);
 		else if (jsmn_eq(json, &toks[i], "requests") && toks[val].type == JSMN_ARRAY)
@@ -1552,6 +1710,8 @@ static void apply_poll_json(struct fs_faberlive_state *st, const char *json)
 	}
 	st->chat_dirty = 1;
 	snprintf(st->status_banner, sizeof(st->status_banner), "FaberLive connected (%d online)", online_cnt);
+	if (self_cos_rev > st->cosmetics.cosmetics_rev && !st->cosmetics.dirty_local)
+		InterlockedExchange(&st->req_profile_stats, 1);
 	LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 	free(toks);
 }
@@ -3067,13 +3227,13 @@ static DWORD WINAPI worker_proc(LPVOID param)
 			snprintf(body, sizeof(body),
 				"{\"action\":\"heartbeat\",\"player_id\":\"%s\",\"gamertag\":\"%s\","
 				"\"friend_code\":\"%s\",\"activity\":\"%s\",\"active_game\":\"%s\","
-				"\"game_detail\":\"%s\",\"status\":\"%s\",\"country_idx\":%d,\"clan_tag\":\"%s\","
+				"\"game_detail\":\"%s\",\"status\":\"%s\",\"country_idx\":%d,\"clan_tag\":\"%s\",\"cosmetics_rev\":%lld,"
 				"\"emblem\":{\"fg\":%d,\"bg\":%d,\"toggle\":%d,\"c1\":%d,\"c2\":%d,\"c3\":%d,\"nameplate\":%d},"
 				"\"armor_loadout\":{\"species\":%d,\"elite_preset\":%d,\"spartan_preset\":%d,"
 				"\"primary_color\":%d,\"secondary_color\":%d,\"visor_color\":%d,\"visor_style\":%d,"
 				"\"armor_fx\":%d,\"weapon_skin\":%d,\"armor_skin\":%d,"
 				"\"regions\":[%d,%d,%d,%d,%d,%d,%d,%d]}}",
-				pid, gt, st->friend_code, act, ag, gd, pstr, cos_snap.country_idx, ct,
+				pid, gt, st->friend_code, act, ag, gd, pstr, cos_snap.country_idx, ct, cos_snap.cosmetics_rev,
 				cos_snap.fg, cos_snap.bg, cos_snap.secondary_layer,
 				cos_snap.primary_color, cos_snap.secondary_color, cos_snap.background_color, cos_snap.nameplate,
 				cos_snap.armor_species, cos_snap.elite_preset, cos_snap.spartan_preset,
@@ -3085,7 +3245,71 @@ static DWORD WINAPI worker_proc(LPVOID param)
 			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 			build_social_auth_headers(st, body, hdrs, sizeof(hdrs));
 			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
-			faberlive_http_request(st->api_base_url, "POST", "/api/social", hdrs, body, resp, resp ? 4096 : 0);
+			if (resp && faberlive_http_request(st->api_base_url, "POST", "/api/social", hdrs, body, resp, 16384))
+			{
+				jsmn_parser hp;
+				jsmntok_t *htoks = (jsmntok_t *)calloc(512, sizeof(jsmntok_t));
+				if (htoks)
+				{
+					int hr, hi, hpairs, is_newer = 0;
+					long long srv_rev = 0;
+					int has_emb = 0, has_arm = 0, has_ctry = 0, has_clan = 0, rem_ctry = 0, wrote_cos = 0;
+					struct fs_faberce_cosmetics rem_emb, rem_arm, cos_write;
+					char rem_clan[8] = "";
+					fs_faberlive_cosmetics_set_defaults(&rem_emb);
+					fs_faberlive_cosmetics_set_defaults(&rem_arm);
+					jsmn_init(&hp);
+					hr = jsmn_parse(&hp, resp, strlen(resp), htoks, 512);
+					if (hr > 0 && htoks[0].type == JSMN_OBJECT)
+					{
+						hi = 1;
+						for (hpairs = 0; hpairs < htoks[0].size && hi < hr; hpairs++)
+						{
+							int hv = hi + 1;
+							if (jsmn_eq(resp, &htoks[hi], "cosmetics_newer")) is_newer = (int)jsmn_tolong(resp, &htoks[hv]);
+							else if (jsmn_eq(resp, &htoks[hi], "cosmetics_rev")) srv_rev = jsmn_toll(resp, &htoks[hv]);
+							else if (jsmn_eq(resp, &htoks[hi], "self_cosmetics") && htoks[hv].type == JSMN_OBJECT)
+							{
+								int sf = hv + 1, sfp;
+								for (sfp = 0; sfp < htoks[hv].size; sfp++)
+								{
+									int sv = sf + 1;
+									if (jsmn_eq(resp, &htoks[sf], "emblem") && htoks[sv].type == JSMN_OBJECT)
+									{
+										parse_emblem_json_obj(resp, htoks, sv, &rem_emb);
+										has_emb = 1;
+									}
+									else if (jsmn_eq(resp, &htoks[sf], "armor_loadout") && htoks[sv].type == JSMN_OBJECT)
+									{
+										parse_armor_json_obj(resp, htoks, sv, &rem_arm);
+										has_arm = 1;
+									}
+									else if (jsmn_eq(resp, &htoks[sf], "country_idx"))
+									{
+										rem_ctry = (int)jsmn_tolong(resp, &htoks[sv]);
+										has_ctry = 1;
+									}
+									else if (jsmn_eq(resp, &htoks[sf], "clan_tag"))
+									{
+										jsmn_copy_str(resp, &htoks[sv], rem_clan, sizeof(rem_clan));
+										has_clan = 1;
+									}
+									sf = jsmn_skip(htoks, sv);
+								}
+							}
+							hi = jsmn_skip(htoks, hv);
+						}
+					}
+					if (is_newer && srv_rev > 0)
+					{
+						EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+						wrote_cos = apply_remote_cosmetics_locked(st, srv_rev, has_emb, &rem_emb, has_arm, &rem_arm, has_ctry, rem_ctry, has_clan, rem_clan, &cos_write);
+						LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+						if (wrote_cos) save_remote_cosmetics_files(st, &cos_write);
+					}
+					free(htoks);
+				}
+			}
 		}
 
 		if (InterlockedExchange(&st->req_send_chat, 0))

@@ -1,5 +1,9 @@
 # Changelog
 
+## [4.5.0] - FaberOnline v4.5.0
+- **Interactive Web Locker & Season Explorer (`halostats.cc` → `Locker`):** Added a full customization & permanent Seasons explorer tab to `halostats.cc` with live composited 64×64 Emblems (196), Nameplates (165+), Visor Styles (16), Mythic Armor FX (16), Weapon Skins (16), Armor Skins (16), Clan Tag & National Flags, Season 1–3 completion progress bars, 1-click `cR` unlocks (`POST /api/seasons`), and signed-out read-only preview mode.
+- **Bidirectional Cloud-to-Desktop Cosmetics Sync (`COSMETICS_REV`):** Added monotonic `COSMETICS_REV` revision tracking across `halostats.cc` (`/api/social` `update_cosmetics` + `heartbeat`, `/api/seasons` `equipped`), `FaberOnline.exe`, and `FaberOnlineLite.dll` v4.5.0. Changes saved on `halostats.cc` now propagate down automatically into `cosmetics.txt` and trigger live `on_cosmetics_updated()` refreshes in FaberCE & OpenForge while preserving local in-game `ARMOR:` settings and per-PC opt-out toggles.
+
 ## [4.4.0] - FaberOnline v4.4.0
 - **Season 3: *The Silent Foundry* (`s3_foundry`):** Added 16 Weapon Skins (`WSKIN:0..15`) and 16 Armor Skins (`ASKIN:0..15`) across 4 free starter finishes and 24 earnable Season 3 coatings (bringing the permanent catalog to 161 items across Seasons 1–3) selectable under **05 SPARTAN -> CUSTOMIZE -> 3. SEASONS** (`WPN SKINS` & `ARMOR SKINS`) and synced via `halostats.cc`.
 - **Season 2/3 Challenges & Navigation:** Added `[WEEKLY]` and `[S2/S3]` challenge filter tabs plus a quick `[SEASONS ->]` jump button in **01 COMMUNITY**, backed by three non-expiring Season 2/3 challenges (`Reclaimer Veteran`, `Foundry Arsenal`, `Silent Sentinel`) in `/api/challenges`.

@@ -5,6 +5,7 @@
 
 import {
   CORS_HEADERS,
+  MEM_STORE,
   jsonResponse,
   resolveAccountByToken,
   verifyGameClientRequest
@@ -33,6 +34,85 @@ import {
   syncEarnedCreditsFromProfile,
   unlockSeasonItem
 } from "../_lib/seasons_ledger.js";
+
+function sanitizeEquippedEmblem(raw) {
+  const e = (raw && typeof raw === "object") ? raw : {};
+  return {
+    fg: Math.max(0, Math.min(195, Number(e.fg ?? e.foreground ?? 0))),
+    bg: Math.max(0, Math.min(15, Number(e.bg ?? e.background ?? 1))),
+    toggle: Number(e.toggle ?? e.secondary_layer ?? 1) ? 1 : 0,
+    c1: Math.max(0, Math.min(17, Number(e.c1 ?? e.primary_color ?? 11))),
+    c2: Math.max(0, Math.min(17, Number(e.c2 ?? e.secondary_color ?? 0))),
+    c3: Math.max(0, Math.min(17, Number(e.c3 ?? e.background_color ?? 3))),
+    nameplate: Math.max(0, Math.min(511, Number(e.nameplate ?? 0)))
+  };
+}
+
+function sanitizeEquippedArmor(raw) {
+  const a = (raw && typeof raw === "object") ? raw : {};
+  const regs = Array.isArray(a.regions) ? a.regions.slice(0, 8).map((x) => Number(x || 0)) : [0, 0, 0, 0, 0, 0, 0, 0];
+  while (regs.length < 8) regs.push(0);
+  return {
+    species: Number(a.species ?? 0),
+    elite_preset: Number(a.elite_preset ?? 0),
+    spartan_preset: Number(a.spartan_preset ?? 0),
+    primary_color: Number(a.primary_color ?? 11),
+    secondary_color: Number(a.secondary_color ?? 0),
+    visor_color: Number(a.visor_color ?? 4),
+    visor_style: Math.max(0, Math.min(15, Number(a.visor_style ?? 0))),
+    armor_fx: Math.max(0, Math.min(15, Number(a.armor_fx ?? 0))),
+    weapon_skin: Math.max(0, Math.min(15, Number(a.weapon_skin ?? 0))),
+    armor_skin: Math.max(0, Math.min(15, Number(a.armor_skin ?? 0))),
+    regions: regs
+  };
+}
+
+function tryJsonParse(str, fallback) {
+  try { return str ? JSON.parse(str) : fallback; } catch (_) { return fallback; }
+}
+
+async function resolveEquippedSnapshot(db, qPlayer, acc) {
+  let targetPid = qPlayer || "";
+  if (!targetPid && acc) {
+    if (Array.isArray(acc.linked_devices) && acc.linked_devices.length > 0 && acc.linked_devices[0].device_id) {
+      targetPid = String(acc.linked_devices[0].device_id).trim().toUpperCase();
+    } else if (db && acc.user_id) {
+      try {
+        const dRow = await db.prepare("SELECT device_id FROM user_linked_devices WHERE user_id = ?1 ORDER BY linked_at ASC LIMIT 1")
+          .bind(acc.user_id).first();
+        if (dRow && dRow.device_id) targetPid = String(dRow.device_id).trim().toUpperCase();
+      } catch (_) {}
+    }
+    if (!targetPid && acc.user_id) targetPid = String(acc.user_id).trim().toUpperCase();
+  }
+  if (!targetPid) return null;
+
+  let presRow = null;
+  let spPayload = null;
+  if (db) {
+    try {
+      presRow = await db.prepare("SELECT * FROM social_presence WHERE player_id = ?1").bind(targetPid).first();
+    } catch (_) {}
+    try {
+      const sp = await db.prepare("SELECT payload_json FROM spartan_profiles WHERE player_id = ?1").bind(targetPid).first();
+      if (sp && sp.payload_json) spPayload = tryJsonParse(sp.payload_json, null);
+    } catch (_) {}
+  } else {
+    presRow = MEM_STORE.presence.get(targetPid) || null;
+  }
+
+  const embRaw = (presRow && presRow.emblem_json) ? tryJsonParse(presRow.emblem_json, null) : (spPayload && spPayload.emblem);
+  const armRaw = (presRow && presRow.armor_json) ? tryJsonParse(presRow.armor_json, null) : (spPayload && spPayload.armor_loadout);
+  const rev = Math.max(Number((presRow && presRow.cosmetics_rev) || 0), Number((spPayload && spPayload.cosmetics_rev) || 0));
+  return {
+    player_id: targetPid,
+    cosmetics_rev: rev,
+    emblem: sanitizeEquippedEmblem(embRaw),
+    armor_loadout: sanitizeEquippedArmor(armRaw),
+    clan_tag: String((presRow && presRow.clan_tag) || (spPayload && spPayload.clan_tag) || ""),
+    country_idx: Math.max(0, Math.min(23, Number(presRow ? presRow.country_idx : ((spPayload && spPayload.country_code_idx) || 0))))
+  };
+}
 
 export async function onRequestOptions() {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -70,7 +150,8 @@ export async function onRequestGet(context) {
         unlocked_fx_ids: [],
         unlocked_wskin_ids: [],
         unlocked_askin_ids: [],
-        recent_ledger: []
+        recent_ledger: [],
+        equipped: null
       });
     }
 
@@ -78,6 +159,7 @@ export async function onRequestGet(context) {
     const { wallet, newly_granted } = await syncEarnedCreditsFromProfile(db, ownerId, metrics);
     const { unlocked_ids, unlocked_np_ids, unlocked_emblem_ids, unlocked_visor_ids, unlocked_fx_ids, unlocked_wskin_ids, unlocked_askin_ids, recent_ledger } = await getUnlocksAndLedger(db, ownerId);
     const receipt = await buildSignedReceipt(env, ownerId, wallet, unlocked_ids);
+    const equipped = await resolveEquippedSnapshot(db, qPlayer, acc);
 
     return jsonResponse({
       ok: true,
@@ -98,6 +180,7 @@ export async function onRequestGet(context) {
       unlocked_wskin_ids,
       unlocked_askin_ids,
       recent_ledger,
+      equipped,
       receipt
     });
   } catch (err) {

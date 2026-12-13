@@ -191,6 +191,14 @@ function createMockD1() {
         }
         return { success: true };
       }
+      if (s.startsWith("UPDATE spartan_profiles SET payload_json = ?1")) {
+        const r = tables.spartan_profiles.get(String(bound[2]).toUpperCase());
+        if (r) {
+          r.payload_json = bound[0];
+          r.updated_at = bound[1];
+        }
+        return { success: true };
+      }
       if (s.startsWith("DELETE FROM spartan_profiles")) {
         tables.spartan_profiles.delete(String(bound[0]).toUpperCase());
         return { success: true };
@@ -216,23 +224,56 @@ function createMockD1() {
         return { success: true };
       }
       if (s.startsWith("INSERT INTO social_presence")) {
-        tables.social_presence.set(String(bound[0]).toUpperCase(), {
-          player_id: String(bound[0]).toUpperCase(),
-          gamertag: bound[1],
-          friend_code: bound[2],
-          activity: bound[3],
-          presence_status: bound[4] || "online",
-          join_address: bound[5],
-          players_cur: bound[6],
-          players_max: bound[7],
-          country_idx: bound[8],
-          clan_tag: bound[9],
-          active_game: bound[10],
-          game_detail: bound[11],
-          emblem_json: bound[12],
-          armor_json: bound[13],
-          last_seen_ts: bound[14]
-        });
+        if (bound.length >= 16) {
+          tables.social_presence.set(String(bound[0]).toUpperCase(), {
+            player_id: String(bound[0]).toUpperCase(),
+            gamertag: bound[1],
+            friend_code: bound[2],
+            activity: bound[3],
+            presence_status: bound[4] || "online",
+            join_address: bound[5],
+            players_cur: bound[6],
+            players_max: bound[7],
+            country_idx: bound[8],
+            clan_tag: bound[9],
+            active_game: bound[10],
+            game_detail: bound[11],
+            emblem_json: bound[12],
+            armor_json: bound[13],
+            cosmetics_rev: bound[14] || 0,
+            last_seen_ts: bound[15]
+          });
+        } else {
+          tables.social_presence.set(String(bound[0]).toUpperCase(), {
+            player_id: String(bound[0]).toUpperCase(),
+            gamertag: bound[1],
+            friend_code: bound[2],
+            activity: "Offline",
+            presence_status: "offline",
+            join_address: "",
+            players_cur: 1,
+            players_max: 1,
+            country_idx: bound[3] || 0,
+            clan_tag: bound[4] || "",
+            active_game: "",
+            game_detail: "",
+            emblem_json: bound[5] || "{}",
+            armor_json: bound[6] || "{}",
+            cosmetics_rev: bound[7] || 0,
+            last_seen_ts: 0
+          });
+        }
+        return { success: true };
+      }
+      if (s.startsWith("UPDATE social_presence SET emblem_json")) {
+        const r = tables.social_presence.get(String(bound[5]).toUpperCase());
+        if (r) {
+          r.emblem_json = bound[0];
+          r.armor_json = bound[1];
+          r.clan_tag = bound[2];
+          r.country_idx = bound[3];
+          r.cosmetics_rev = bound[4];
+        }
         return { success: true };
       }
       if (s.startsWith("UPDATE social_presence SET gamertag")) {
@@ -1555,4 +1596,168 @@ const env = { DB };
   assert.equal((await gAfterClaim.json()).wallet.credits_balance, 755);
 }
 
-console.log("ALL HALOSTATS-WEB v4.4.0 SECURITY, ED25519, PRIVACY, SOCIAL, SEASONS, VISOR, FX & SKINS TESTS PASSED!");
+// 14. Goal 1 (v4.5.0): Web Locker update_cosmetics, entitlement check, COSMETICS_REV sync & /api/seasons equipped
+{
+  const pWeb = "WEBLCK01", kWeb = "k_web_locker";
+  const reqStats = await makeSignedRequest("/api/stats", {
+    device_id: pWeb,
+    gamertag: "WebLockerHero",
+    link_code: "739104",
+    career_xp: 20000,
+    career: { total_matches: 10 }
+  }, pWeb, kWeb);
+  await statsApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/stats", { method: "POST", headers: reqStats.headers, body: reqStats.rawBody }),
+    env
+  });
+
+  // Register account & link pWeb via 6-digit code
+  const regRes = await statsApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/stats", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "register", username: "locker_user", profile_name: "WebLockerHero", password: "pw_locker_99" })
+    }),
+    env
+  });
+  const regJson = await regRes.json();
+  assert.equal(regRes.status, 200);
+  const webTok = regJson.token;
+
+  const linkRes = await statsApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/stats", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${webTok}` },
+      body: JSON.stringify({ action: "link_device", code: "739104" })
+    }),
+    env
+  });
+  assert.equal(linkRes.status, 200);
+
+  // Seed initial heartbeat with in-game armor regions (must be preserved by update_cosmetics)
+  const hbInit = await makeSignedRequest("/api/social", {
+    action: "heartbeat",
+    player_id: pWeb,
+    gamertag: "WebLockerHero",
+    cosmetics_rev: 100,
+    emblem: { fg: 1, bg: 2, toggle: 1, c1: 3, c2: 4, c3: 5, nameplate: 0 },
+    armor_loadout: { species: 0, elite_preset: 1, spartan_preset: 3, primary_color: 6, secondary_color: 7, visor_color: 4, visor_style: 0, armor_fx: 0, weapon_skin: 0, armor_skin: 0, regions: [1, 2, 3, 4, 5, 6, 7, 8] }
+  }, pWeb, kWeb);
+  const hbInitRes = await socialApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/social", { method: "POST", headers: hbInit.headers, body: hbInit.rawBody }),
+    env
+  });
+  assert.equal(hbInitRes.status, 200);
+
+  // Unauthenticated update_cosmetics rejected (401)
+  const unauthRes = await socialApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/social", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "update_cosmetics", player_id: pWeb, emblem: { fg: 2 } })
+    }),
+    env
+  });
+  assert.equal(unauthRes.status, 401);
+
+  // Locked Season 3 weapon skin (wskin_id 4) rejected with 403 before unlock
+  const lockedRes = await socialApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/social", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${webTok}` },
+      body: JSON.stringify({
+        action: "update_cosmetics",
+        player_id: pWeb,
+        emblem: { fg: 2, bg: 1, toggle: 1, c1: 11, c2: 0, c3: 3, nameplate: 0 },
+        armor_loadout: { visor_style: 0, armor_fx: 0, weapon_skin: 4, armor_skin: 0 }
+      })
+    }),
+    env
+  });
+  assert.equal(lockedRes.status, 403);
+
+  // Unlock wskin_id 4 using Bearer token, then save cosmetics
+  const unlRes = await seasonsApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/seasons", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${webTok}` },
+      body: JSON.stringify({ action: "unlock", player_id: pWeb, wskin_id: 4 })
+    }),
+    env
+  });
+  assert.equal(unlRes.status, 200);
+
+  const updRes = await socialApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/social", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${webTok}` },
+      body: JSON.stringify({
+        action: "update_cosmetics",
+        player_id: pWeb,
+        emblem: { fg: 12, bg: 4, toggle: 0, c1: 9, c2: 1, c3: 2, nameplate: 3 },
+        armor_loadout: { visor_style: 2, armor_fx: 1, weapon_skin: 4, armor_skin: 2 },
+        clan_tag: "unsc",
+        country_idx: 2
+      })
+    }),
+    env
+  });
+  assert.equal(updRes.status, 200);
+  const updJson = await updRes.json();
+  assert.ok(updJson.cosmetics_rev > 100);
+  assert.equal(updJson.emblem.fg, 12);
+  assert.equal(updJson.armor_loadout.weapon_skin, 4);
+  assert.deepEqual(updJson.armor_loadout.regions, [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.equal(updJson.clan_tag, "UNSC");
+
+  // GET /api/seasons includes equipped snapshot
+  const seasWithEq = await seasonsApi.onRequestGet({
+    request: new Request(`https://halostats.cc/api/seasons?player_id=${pWeb}&compact=1`, {
+      headers: { Authorization: `Bearer ${webTok}` }
+    }),
+    env
+  });
+  const seasEqJson = await seasWithEq.json();
+  assert.equal(seasEqJson.equipped.cosmetics_rev, updJson.cosmetics_rev);
+  assert.equal(seasEqJson.equipped.emblem.fg, 12);
+  assert.equal(seasEqJson.equipped.armor_loadout.weapon_skin, 4);
+
+  // Stale desktop heartbeat (cosmetics_rev=100) must NOT overwrite server rev and must return self_cosmetics
+  const hbStale = await makeSignedRequest("/api/social", {
+    action: "heartbeat",
+    player_id: pWeb,
+    gamertag: "WebLockerHero",
+    cosmetics_rev: 100,
+    emblem: { fg: 1, bg: 2, toggle: 1, c1: 3, c2: 4, c3: 5, nameplate: 0 },
+    armor_loadout: { visor_style: 0, armor_fx: 0, weapon_skin: 0, armor_skin: 0 }
+  }, pWeb, kWeb);
+  const hbStaleRes = await socialApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/social", { method: "POST", headers: hbStale.headers, body: hbStale.rawBody }),
+    env
+  });
+  const hbStaleJson = await hbStaleRes.json();
+  assert.equal(hbStaleJson.cosmetics_newer, 1);
+  assert.equal(hbStaleJson.cosmetics_rev, updJson.cosmetics_rev);
+  assert.equal(hbStaleJson.self_cosmetics.emblem.fg, 12);
+  assert.equal(hbStaleJson.self_cosmetics.armor_loadout.weapon_skin, 4);
+
+  // Newer desktop heartbeat advances cosmetics_rev
+  const newerRev = updJson.cosmetics_rev + 50;
+  const hbNewer = await makeSignedRequest("/api/social", {
+    action: "heartbeat",
+    player_id: pWeb,
+    gamertag: "WebLockerHero",
+    cosmetics_rev: newerRev,
+    emblem: { fg: 18, bg: 5, toggle: 1, c1: 7, c2: 0, c3: 1, nameplate: 2 },
+    armor_loadout: { visor_style: 3, armor_fx: 2, weapon_skin: 4, armor_skin: 1 }
+  }, pWeb, kWeb);
+  const hbNewerRes = await socialApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/social", { method: "POST", headers: hbNewer.headers, body: hbNewer.rawBody }),
+    env
+  });
+  const hbNewerJson = await hbNewerRes.json();
+  assert.equal(hbNewerJson.cosmetics_newer, 0);
+  assert.equal(hbNewerJson.cosmetics_rev, newerRev);
+}
+
+console.log("ALL HALOSTATS-WEB v4.5.0 SECURITY, ED25519, PRIVACY, SOCIAL, SEASONS, VISOR, FX, SKINS & LOCKER TESTS PASSED!");

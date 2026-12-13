@@ -9,7 +9,7 @@
 
 #include "../faberlite_sdk/faber_lite_loader.h"
 
-#define FL_VERSION_STR "4.4.0"
+#define FL_VERSION_STR "4.5.0"
 #define FL_HOST_W      L"halostats.cc"
 #define FL_HOST_A      "halostats.cc"
 
@@ -35,6 +35,7 @@ struct fl_state
 
 	int signed_in;
 	int has_cosmetics;
+	long long cosmetics_rev;
 	ULONGLONG cosmetics_mtime;
 	DWORD last_cloud_cosmetics_ms;
 	int fg;
