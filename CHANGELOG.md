@@ -1,5 +1,8 @@
 # Changelog
 
+## [5.0.1] - FaberOnline v5.0.1
+- **Halo CE HUD Pickup-Prompt Weapon Mastery Nameplates (`np_16.png`–`np_55.png`):** Replaced all 40 weapon mastery nameplates across all 10 Halo CE weapons (`M6D`, `MA5B`, `M90`, `S2 AM`, `M19`, `T-25 PP`, `T-25 PR`, `T-33 NDL`, `M7057`, `T-33 FRG`) and 4 tiers (Bronze, Silver, Gold, Platinum) with clean-room holographic schematic renders matching the in-game HUD pickup-prompt icons, and rebuilt `mcc_weapon_mask[10]` offline fallback silhouettes in `mcc_emblem_nameplate_data.h`.
+
 ## [5.0.0] - FaberOnline v5.0.0
 - **Halo CE Tactical Glass Overhaul (`v5.0.0`):** Consolidated `04 WORKSHOP` into a single-level `182px` left vertical sub-rail (`ASSET PACKS`, `FILE SHARE`, `COMMUNITY THEMES`, `SUBMIT THEME`, `LIVE THEME STUDIO`), paired with the `48px` collapsible Fireteam Avatar Dock, wireframe utility chrome, full-bleed `02 PLAY` hero stage, Mod Loadouts, `[Ctrl+K]` Command Palette, Map Vault, Post-Match Carnage Recap, and Live Invite Toasts.
 - **Live WYSIWYG `[Alt+F1]` Overlay Theme Studio (`fs_theme_studio.{h,c}`):** Added a real-time split-screen overlay theme editor with 6 editable color slots (`BG`, `CHROME`, `PANEL`, `PRIMARY`, `SECONDARY`, `TEXT`), an inline 12-color Halo Tactical Palette picker, `corner_radius` / `overlay_alpha` / `scanline_alpha` sliders, `9-slice` toggle, 1-click **SAVE & APPLY** (`theme.toml` + `fs_overlay_theme_rescan()`), **EXPORT .ZIP** (PKZIP + SHA-256 pre-fill for `SUBMIT THEME`), and live scaled overlay preview.

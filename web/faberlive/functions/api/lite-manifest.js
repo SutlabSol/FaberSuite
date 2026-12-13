@@ -1,5 +1,5 @@
 /**
- * Cloudflare Pages Function — /api/lite-manifest (FaberOnline v5.0.0)
+ * Cloudflare Pages Function — /api/lite-manifest (FaberOnline v5.0.1)
  * Publishes FaberOnline.exe Hub self-update metadata, FaberOnlineLite.dll runtime
  * version & SHA-256 digests, on-demand cosmetic asset URLs, and official SPV3.3 link.
  */
@@ -8,24 +8,24 @@ import { CORS_HEADERS, jsonResponse } from "../_lib/security.js";
 
 const STABLE_MANIFEST = {
   channel: "stable",
-  hub_version: "5.0.0",
-  hub_release_tag: "v5.0.0",
+  hub_version: "5.0.1",
+  hub_release_tag: "v5.0.1",
   hub_zip_url: "https://github.com/SutlabSol/FaberSuite/releases/latest/download/FaberOnline-windows-release.zip",
-  hub_zip_sha256: "a4b96cf10311b02517ecd4e4ca68a0571d0901d88a7e18b84f577246ddeaac80",
-  lite_dll_version: "5.0.0",
+  hub_zip_sha256: "f0b1b1333a09dd6331e9a750e6641ed5bd25d5ed5be9b45447e8924ddc26d192",
+  lite_dll_version: "5.0.1",
   lite_dll_url: "https://github.com/SutlabSol/FaberSuite/releases/latest/download/FaberOnlineLite.dll",
-  lite_dll_sha256: "5d119ebee6804d78ec15f4e5e86b16e0f4215466c4a992a717cde98dfd7c5083"
+  lite_dll_sha256: "8dea76fe850b3503ed88fed9cecec2b957ffd29a2315ebdfea64c2a80886b359"
 };
 
 const TESTING_MANIFEST = {
   channel: "testing",
-  hub_version: "5.0.0",
-  hub_release_tag: "v5.0.0-testing",
-  hub_zip_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v5.0.0-testing/FaberOnline-windows-release.zip",
-  hub_zip_sha256: "a4b96cf10311b02517ecd4e4ca68a0571d0901d88a7e18b84f577246ddeaac80",
-  lite_dll_version: "5.0.0",
-  lite_dll_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v5.0.0-testing/FaberOnlineLite.dll",
-  lite_dll_sha256: "5d119ebee6804d78ec15f4e5e86b16e0f4215466c4a992a717cde98dfd7c5083"
+  hub_version: "5.0.1",
+  hub_release_tag: "v5.0.1-testing",
+  hub_zip_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v5.0.1-testing/FaberOnline-windows-release.zip",
+  hub_zip_sha256: "f0b1b1333a09dd6331e9a750e6641ed5bd25d5ed5be9b45447e8924ddc26d192",
+  lite_dll_version: "5.0.1",
+  lite_dll_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v5.0.1-testing/FaberOnlineLite.dll",
+  lite_dll_sha256: "8dea76fe850b3503ed88fed9cecec2b957ffd29a2315ebdfea64c2a80886b359"
 };
 
 export async function onRequestOptions() {
@@ -54,7 +54,7 @@ export async function onRequestGet(context) {
     lite_dll_version: active.lite_dll_version,
     lite_dll_url: active.lite_dll_url,
     lite_dll_sha256: active.lite_dll_sha256,
-    cosmetics_version: "5.0.0",
+    cosmetics_version: "5.0.1",
     emblems_fg_url: "https://halostats.cc/emblems_fg_atlas.png",
     emblems_bg_url: "https://halostats.cc/emblems_bg_atlas.png",
     nameplate_url_template: "https://halostats.cc/nameplates/np_{id}.png",
