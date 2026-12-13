@@ -484,13 +484,21 @@ static void fl_paint_window(HWND hwnd, HDC hdc)
 	for (i = 0; g_fl.game_id[i] && i + 1 < sizeof(game_upper); i++)
 		game_upper[i] = (char)toupper((unsigned char)g_fl.game_id[i]);
 	game_upper[i] = '\0';
-	snprintf(buf, sizeof(buf), "v%s  //  %s  //  %s",
-		FL_VERSION_STR,
-		game_upper[0] ? game_upper : "HALO CE",
-		g_fl.signed_in ? "HALOSTATS LINKED" : "OFFLINE READY");
+	if (g_fl.runtime_update_staged && g_fl.staged_version[0])
+		snprintf(buf, sizeof(buf), "v%s  //  %s  //  Lite v%s staged for next launch",
+			FL_VERSION_STR,
+			game_upper[0] ? game_upper : "HALO CE",
+			g_fl.staged_version);
+	else
+		snprintf(buf, sizeof(buf), "v%s  //  %s  //  %s",
+			FL_VERSION_STR,
+			game_upper[0] ? game_upper : "HALO CE",
+			g_fl.signed_in ? "HALOSTATS LINKED" : "OFFLINE READY");
 	SelectObject(hdc, s_fnt_reg);
-	SetTextColor(hdc, g_fl.signed_in ? RGB(52, 211, 153) : RGB(148, 190, 224));
-	SetRect(&r, 26, 42, 520, 62);
+	SetTextColor(hdc, (g_fl.runtime_update_staged && g_fl.staged_version[0])
+		? RGB(250, 204, 21)
+		: (g_fl.signed_in ? RGB(52, 211, 153) : RGB(148, 190, 224)));
+	SetRect(&r, 26, 42, cr.right - 26, 62);
 	DrawTextA(hdc, buf, -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
 	/* Tab Bar Underline */

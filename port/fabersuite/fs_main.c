@@ -75,7 +75,8 @@ static void sync_lite_dll_to_localappdata(const char *suite_root)
 #ifdef _WIN32
 	char local_app[512] = "";
 	char src_candidates[3][640];
-	char dst_dir[640], dst_path[640], tmp_path[640];
+	char dst_dir[640], dst_path[640], tmp_path[640], old_path[640], ver_path[640];
+	char existing_ver[32] = "";
 	int i;
 	if (!suite_root || !suite_root[0])
 		return;
@@ -87,6 +88,8 @@ static void sync_lite_dll_to_localappdata(const char *suite_root)
 	snprintf(dst_dir, sizeof(dst_dir), "%s\\FaberOnline\\runtime", local_app);
 	snprintf(dst_path, sizeof(dst_path), "%s\\FaberOnlineLite.dll", dst_dir);
 	snprintf(tmp_path, sizeof(tmp_path), "%s\\FaberOnlineLite.dll.tmp", dst_dir);
+	snprintf(old_path, sizeof(old_path), "%s\\FaberOnlineLite.dll.old", dst_dir);
+	snprintf(ver_path, sizeof(ver_path), "%s\\runtime_version.txt", dst_dir);
 	CreateDirectoryA(local_app, NULL);
 	{
 		char base_dir[640];
@@ -94,9 +97,30 @@ static void sync_lite_dll_to_localappdata(const char *suite_root)
 		CreateDirectoryA(base_dir, NULL);
 	}
 	CreateDirectoryA(dst_dir, NULL);
+	DeleteFileA(old_path);
+	{
+		FILE *vf = fopen(ver_path, "r");
+		if (vf)
+		{
+			if (fgets(existing_ver, sizeof(existing_ver), vf))
+			{
+				size_t ln = strlen(existing_ver);
+				while (ln > 0 && (existing_ver[ln - 1] == '\r' || existing_ver[ln - 1] == '\n'))
+					existing_ver[--ln] = '\0';
+			}
+			fclose(vf);
+		}
+		if (existing_ver[0] &&
+			GetFileAttributesA(dst_path) != INVALID_FILE_ATTRIBUTES &&
+			fs_version_compare(existing_ver, FABERONLINE_VERSION_STRING, FS_VER_SEMVER) > 0)
+		{
+			return;
+		}
+	}
 	for (i = 0; i < 3; i++)
 	{
 		WIN32_FILE_ATTRIBUTE_DATA src_attr, dst_attr;
+		int copied = 0;
 		if (!GetFileAttributesExA(src_candidates[i], GetFileExInfoStandard, &src_attr))
 			continue;
 		if (src_attr.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
@@ -105,13 +129,85 @@ static void sync_lite_dll_to_localappdata(const char *suite_root)
 			src_attr.nFileSizeHigh == dst_attr.nFileSizeHigh &&
 			src_attr.nFileSizeLow == dst_attr.nFileSizeLow &&
 			CompareFileTime(&src_attr.ftLastWriteTime, &dst_attr.ftLastWriteTime) <= 0)
+		{
+			if (!existing_ver[0] || fs_version_compare(existing_ver, FABERONLINE_VERSION_STRING, FS_VER_SEMVER) < 0)
+			{
+				FILE *vf = fopen(ver_path, "w");
+				if (vf) { fprintf(vf, "%s\n", FABERONLINE_VERSION_STRING); fclose(vf); }
+			}
 			return;
+		}
 		if (CopyFileA(src_candidates[i], tmp_path, FALSE))
 		{
-			if (!MoveFileExA(tmp_path, dst_path, MOVEFILE_REPLACE_EXISTING))
-				DeleteFileA(tmp_path);
+			if (MoveFileExA(tmp_path, dst_path, MOVEFILE_REPLACE_EXISTING))
+				copied = 1;
+			else
+			{
+				MoveFileExA(dst_path, old_path, MOVEFILE_REPLACE_EXISTING);
+				if (MoveFileExA(tmp_path, dst_path, MOVEFILE_REPLACE_EXISTING))
+					copied = 1;
+				else
+					DeleteFileA(tmp_path);
+			}
+		}
+		if (copied)
+		{
+			FILE *vf = fopen(ver_path, "w");
+			if (vf) { fprintf(vf, "%s\n", FABERONLINE_VERSION_STRING); fclose(vf); }
 		}
 		return;
+	}
+#else
+	(void)suite_root;
+#endif
+}
+
+#ifdef _WIN32
+static void fs_rm_dir_recursive(const char *dir_path)
+{
+	WIN32_FIND_DATAA fd;
+	HANDLE hFind;
+	char pat[640], sub[640];
+	snprintf(pat, sizeof(pat), "%s\\*", dir_path);
+	hFind = FindFirstFileA(pat, &fd);
+	if (hFind != INVALID_HANDLE_VALUE)
+	{
+		do
+		{
+			if (strcmp(fd.cFileName, ".") == 0 || strcmp(fd.cFileName, "..") == 0)
+				continue;
+			snprintf(sub, sizeof(sub), "%s\\%s", dir_path, fd.cFileName);
+			if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+				fs_rm_dir_recursive(sub);
+			else
+				DeleteFileA(sub);
+		} while (FindNextFileA(hFind, &fd));
+		FindClose(hFind);
+	}
+	RemoveDirectoryA(dir_path);
+}
+#endif
+
+static void fs_post_update_cleanup(const char *suite_root)
+{
+#ifdef _WIN32
+	static const char *const k_old_files[] = {
+		"FaberOnline.exe.old",
+		"FaberOnlineLite.dll.old",
+		"SDL3.dll.old",
+		"WebView2Loader.dll.old",
+		"brokers.txt.old",
+		"masters.txt.old"
+	};
+	char path[640];
+	size_t i;
+	if (!suite_root || !suite_root[0]) return;
+	snprintf(path, sizeof(path), "%s\\Suite\\_update_stage", suite_root);
+	fs_rm_dir_recursive(path);
+	for (i = 0; i < sizeof(k_old_files) / sizeof(k_old_files[0]); i++)
+	{
+		snprintf(path, sizeof(path), "%s\\%s", suite_root, k_old_files[i]);
+		DeleteFileA(path);
 	}
 #else
 	(void)suite_root;
@@ -1481,9 +1577,15 @@ static void render_drawers_and_onboarding(struct fs_app *app, const struct fs_ch
 			16.0f * s, 2.0f * s, T->sec_r, T->sec_g, T->sec_b, 195);
 		fs_art_draw_text(&app->art, FS_FONT_HALO,
 			app->active_drawer == 1 ? "DOWNLOADS & UPDATES" : "SETTINGS & IMPORTERS",
-			dx + 18.0f * s, dy + 13.0f * s, sc_px(17.0f, s), T->pri_r, T->pri_g, T->pri_b, 255, dw - 240.0f * s);
+			dx + 18.0f * s, dy + 13.0f * s, sc_px(17.0f, s), T->pri_r, T->pri_g, T->pri_b, 255,
+			app->active_drawer == 2 ? (dw - 400.0f * s) : (dw - 240.0f * s));
 		if (app->active_drawer == 2)
 		{
+			int is_testing = (_stricmp(app->cfg.update_channel, "testing") == 0);
+			fs_art_pill_button(&app->art, dx + dw - 376.0f * s, dy + 11.0f * s, 152.0f * s, 26.0f * s,
+				is_testing ? "UPDATES: TESTING" : "UPDATES: STABLE",
+				pt_in(app->mx, app->my, dx + dw - 376.0f * s, dy + 11.0f * s, 152.0f * s, 26.0f * s),
+				is_testing, is_testing ? 245 : 56, is_testing ? 166 : 189, is_testing ? 35 : 248, sc_px(9.5f, s));
 			fs_art_pill_button(&app->art, dx + dw - 216.0f * s, dy + 11.0f * s, 94.0f * s, 26.0f * s, "CREDITS",
 				pt_in(app->mx, app->my, dx + dw - 216.0f * s, dy + 11.0f * s, 94.0f * s, 26.0f * s),
 				0, T->sec_r, T->sec_g, T->sec_b, sc_px(10.0f, s));
@@ -1554,7 +1656,7 @@ static void render_drawers_and_onboarding(struct fs_app *app, const struct fs_ch
 		ox = floorf((w - mw) * 0.5f);
 		oy = M->top_h + floorf((M->body_h - mh) * 0.5f);
 		fs_art_fill_rect(app->renderer, 0.0f, M->top_h, w, M->body_h, 0, 0, 0, 178);
-		fs_onboarding_render(&app->art, &app->onboarding, &app->setup, app->rt,
+		fs_onboarding_render(&app->art, &app->onboarding, &app->setup, app->rt, &app->downloads, &app->live,
 			ox, oy, mw, mh, app->mx, app->my);
 	}
 }
@@ -2370,6 +2472,50 @@ static int handle_cg_modal_click(struct fs_app *app, float w, float h, float s, 
 	return 1;
 }
 
+static void run_onboarding_autodetect(struct fs_app *app)
+{
+	int total_maps;
+	const char *extra_hint = "";
+#ifdef _WIN32
+	static const char *const k_common[] = {
+		"C:\\Program Files (x86)\\Steam\\steamapps\\common\\Halo The Master Chief Collection\\halo1\\maps\\bloodgulch.map",
+		"C:\\Program Files\\Steam\\steamapps\\common\\Halo The Master Chief Collection\\halo1\\maps\\bloodgulch.map",
+		"C:\\Program Files (x86)\\Microsoft Games\\Halo Custom Edition\\maps\\bloodgulch.map",
+		"C:\\Program Files (x86)\\Microsoft Games\\Halo\\MAPS\\bloodgulch.map"
+	};
+	size_t ci;
+#endif
+	if (!app) return;
+	fs_editions_refresh_status(app->suite_root, &app->cfg, app->rt);
+	fs_setup_refresh_counts(&app->setup, app->suite_root, &app->cfg);
+	rebuild_visible_list(app);
+	total_maps = app->setup.xbox_maps_count + app->setup.custom_maps_count +
+		app->setup.spv3_maps_count + app->setup.stubbs_maps_count;
+#ifdef _WIN32
+	if (total_maps == 0)
+	{
+		for (ci = 0; ci < sizeof(k_common) / sizeof(k_common[0]); ci++)
+		{
+			if (GetFileAttributesA(k_common[ci]) != INVALID_FILE_ATTRIBUTES)
+			{
+				extra_hint = " (MCC/CE install spotted on C:, click IMPORT MAPS FOLDER)";
+				break;
+			}
+		}
+	}
+#endif
+	if (total_maps > 0)
+	{
+		snprintf(app->onboarding.scan_status, sizeof(app->onboarding.scan_status),
+			"Ready! Found %d shared maps in GAME MAPS%s.", total_maps, extra_hint);
+	}
+	else
+	{
+		snprintf(app->onboarding.scan_status, sizeof(app->onboarding.scan_status),
+			"No maps in GAME MAPS yet%s.", extra_hint);
+	}
+}
+
 static void handle_mouse_click(struct fs_app *app, float mx, float my)
 {
 	float w = (float)app->win_w;
@@ -2455,12 +2601,8 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 		act = fs_onboarding_handle_click(&app->onboarding, mx, my, ox, oy, mw, mh, &ed_out, toast_msg, sizeof(toast_msg));
 		if (act == FS_ONB_ACT_AUTODETECT)
 		{
-			fs_editions_refresh_status(app->suite_root, &app->cfg, app->rt);
-			fs_setup_refresh_counts(&app->setup, app->suite_root, &app->cfg);
-			rebuild_visible_list(app);
-			show_toast(app, app->rt[FS_ED_FABERCE].data_ready
-				? "Detected Halo GAME MAPS ready!"
-				: "No local maps yet - use Import Xbox .ISO or Folder.");
+			run_onboarding_autodetect(app);
+			show_toast(app, app->onboarding.scan_status[0] ? app->onboarding.scan_status : "Map scan complete.");
 		}
 		else if (act == FS_ONB_ACT_IMPORT_XBOX || act == FS_ONB_ACT_IMPORT_STUBBS_ISO)
 		{
@@ -2471,11 +2613,52 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 		}
 		else if (act == FS_ONB_ACT_QUEUE_ED && ed_out >= 0 && ed_out < FS_EDITION_COUNT)
 		{
-			fs_downloads_queue_edition(&app->downloads, ed_out, 0);
-			app->onboarding.open = 0;
-			app->cfg.first_run_done = 1;
-			fs_config_save(&app->cfg, app->toml_path);
-			toggle_drawer(app, 1);
+			if (app->rt[ed_out].exe_present)
+			{
+				show_toast(app, "Edition already installed.");
+			}
+			else if (fs_downloads_queue_edition(&app->downloads, ed_out, (ed_out == FS_ED_MANTLECS && _stricmp(app->cfg.mantlecs_channel, "beta") == 0)))
+			{
+				const struct fs_edition_desc *ed = fs_editions_get(ed_out);
+				show_toast(app, ed ? ed->title : "Queued edition in background.");
+			}
+			else
+			{
+				show_toast(app, "Unable to queue selected edition.");
+			}
+		}
+		else if (act == FS_ONB_ACT_QUEUE_RECOMMENDED)
+		{
+			int qcnt = 0;
+			if (!app->rt[FS_ED_FABERCE].exe_present && fs_downloads_queue_edition(&app->downloads, FS_ED_FABERCE, 0))
+				qcnt++;
+			if (!app->rt[FS_ED_OPENFORGE].exe_present && fs_downloads_queue_edition(&app->downloads, FS_ED_OPENFORGE, 0))
+				qcnt++;
+			show_toast(app, qcnt > 0 ? "Queued recommended Halo CE editions in background." : "Recommended editions are already ready.");
+		}
+		else if (act == FS_ONB_ACT_INLINE_LOGIN)
+		{
+			if (!app->onboarding.user_draft[0] || !app->onboarding.pass_draft[0])
+			{
+				show_toast(app, "Enter both username and password.");
+			}
+			else
+			{
+				fs_faberlive_auth_login(&app->live, app->onboarding.user_draft, app->onboarding.pass_draft);
+				show_toast(app, "Signing in to halostats.cc...");
+			}
+		}
+		else if (act == FS_ONB_ACT_INLINE_CODE_LOGIN)
+		{
+			if (strlen(app->onboarding.code_draft) < 6)
+			{
+				show_toast(app, "Enter your 6-digit device link code.");
+			}
+			else
+			{
+				fs_faberlive_auth_login_by_code(&app->live, app->onboarding.code_draft);
+				show_toast(app, "Verifying 6-digit device code...");
+			}
 		}
 		else if (act == FS_ONB_ACT_OPEN_SPARTAN)
 		{
@@ -2501,7 +2684,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 		{
 			show_toast(app, toast_msg);
 		}
-		if (app->onboarding.input_focused) SDL_StartTextInput(app->window);
+		if (app->onboarding.input_focused || app->onboarding.auth_focus > 0) SDL_StartTextInput(app->window);
 		else SDL_StopTextInput(app->window);
 		return;
 	}
@@ -2631,6 +2814,17 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 			float py2 = py + 34.0f * s;
 			float pw = floorf((dw - 44.0f * s) / 4.0f);
 			int res;
+			if (pt_in(mx, my, dx + dw - 376.0f * s, dy + 11.0f * s, 152.0f * s, 26.0f * s))
+			{
+				int was_testing = (_stricmp(app->cfg.update_channel, "testing") == 0);
+				snprintf(app->cfg.update_channel, sizeof(app->cfg.update_channel), "%s", was_testing ? "stable" : "testing");
+				fs_config_save(&app->cfg, app->toml_path);
+				app->downloads.cfg_copy = app->cfg;
+				fs_downloads_check_installed_async(&app->downloads, app->rt, (_stricmp(app->cfg.mantlecs_channel, "beta") == 0));
+				fs_audio_play(&app->audio, FS_SFX_CLICK);
+				show_toast(app, was_testing ? "Update channel switched to STABLE." : "Update channel switched to TESTING (pre-release).");
+				return;
+			}
 			if (pt_in(mx, my, dx + dw - 216.0f * s, dy + 11.0f * s, 94.0f * s, 26.0f * s))
 			{
 				app->active_drawer = 0;
@@ -3156,7 +3350,7 @@ int main(int argc, char **argv)
 	const char *cli_select_slug = NULL;
 	int cli_panel = 0, cli_show_all = 0, cli_open_social = 0, cli_live_tab = 0, cli_live_subtab = 0, cli_np_pack = -1, cli_np_page = -1;
 	int cli_em_filter = -1, cli_season_cat = -1, cli_chal_filter = -1;
-	int cli_workshop_subtab = 0, cli_drawer = 0, cli_onboarding = 0, cli_no_fireteam = 0;
+	int cli_workshop_subtab = 0, cli_drawer = 0, cli_onboarding = 0, cli_no_fireteam = 0, cli_post_update = 0;
 	int init_w = 1280, init_h = 720;
 	int i, running = 1;
 	SDL_Event ev;
@@ -3178,6 +3372,24 @@ int main(int argc, char **argv)
 		}
 	}
 #endif
+
+	for (i = 1; i < argc; i++)
+	{
+		if (strcmp(argv[i], "--apply-update") == 0 && i + 3 < argc)
+		{
+			unsigned long wait_pid = (unsigned long)strtoul(argv[++i], NULL, 10);
+			const char *payload_dir = argv[++i];
+			const char *suite_root = argv[++i];
+			int relaunch = 1, k;
+			char uerr[256] = "";
+			for (k = 1; k < argc; k++)
+			{
+				if (strcmp(argv[k], "--no-relaunch") == 0)
+					relaunch = 0;
+			}
+			return fs_updater_apply_staged_update(wait_pid, payload_dir, suite_root, relaunch, uerr, sizeof(uerr)) ? 0 : 1;
+		}
+	}
 
 	for (i = 1; i < argc; i++)
 	{
@@ -3249,6 +3461,7 @@ int main(int argc, char **argv)
 		}
 		else if (strcmp(argv[i], "--preview-onboarding") == 0) cli_onboarding = 1;
 		else if (strcmp(argv[i], "--no-fireteam") == 0) cli_no_fireteam = 1;
+		else if (strcmp(argv[i], "--post-update") == 0) cli_post_update = 1;
 	}
 	/* Re-scan optional preview flags cleanly */
 	{
@@ -3312,6 +3525,8 @@ int main(int argc, char **argv)
 	if (!dump_path)
 	{
 		char mig_msg[192] = "";
+		if (cli_post_update)
+			fs_post_update_cleanup(app->suite_root);
 		fs_migrator_run_hub_root(app->suite_root, mig_msg, sizeof(mig_msg));
 		sync_lite_dll_to_localappdata(app->suite_root);
 	}
@@ -3438,7 +3653,12 @@ int main(int argc, char **argv)
 		fs_downloads_check_installed_async(&app->downloads, app->rt, (_stricmp(app->cfg.mantlecs_channel, "beta") == 0));
 		fs_onboarding_init(&app->onboarding, app->live.gamertag);
 		if (fs_onboarding_should_auto_open(&app->cfg, app->rt))
+		{
 			app->onboarding.open = 1;
+			run_onboarding_autodetect(app);
+		}
+		if (cli_post_update)
+			show_toast(app, "Updated to FaberOnline v" FABERONLINE_VERSION_STRING "!");
 		fs_discord_set_activity(&app->discord, "In FaberOnline Hub", k_hub_panels[app->hub_panel].title, 1, 4);
 	}
 	else
@@ -3459,7 +3679,11 @@ int main(int argc, char **argv)
 		snprintf(app->live.stats.games[3].game_id, sizeof(app->live.stats.games[3].game_id), "stubbs");
 		fs_social_v4_seed_preview(&app->social_v4);
 		fs_onboarding_init(&app->onboarding, app->live.gamertag);
-		if (cli_onboarding) app->onboarding.open = 1;
+		if (cli_onboarding)
+		{
+			app->onboarding.open = 1;
+			run_onboarding_autodetect(app);
+		}
 	}
 	if (cli_chal_filter >= 0 && cli_chal_filter <= 1)
 		app->social_v4.chal_filter_mode = cli_chal_filter;
@@ -3604,7 +3828,7 @@ int main(int argc, char **argv)
 					fs_live_ui_text_active(&app->live_ui, &app->packs);
 				int pack_txt = (!app->overlay_mode && app->hub_panel == FS_PANEL_WORKSHOP && app->workshop_subtab == 0) &&
 					fs_pack_workshop_text_active(&app->packs);
-				int onb_txt = (app->onboarding.open && app->onboarding.input_focused);
+				int onb_txt = (app->onboarding.open && (app->onboarding.input_focused || app->onboarding.auth_focus > 0));
 				int v4_txt = (!app->overlay_mode && (app->social_v4.chat_focused || app->social_v4.rail_chat_focused ||
 					app->social_v4.lfg_modal_open || app->social_v4.host_modal_open));
 				int any_txt = (app->cg_modal_open || live_txt || pack_txt || onb_txt || v4_txt);
@@ -3650,7 +3874,9 @@ int main(int argc, char **argv)
 				}
 				else if (k == SDLK_TAB && !(ev.key.mod & SDL_KMOD_SHIFT))
 				{
-					if (app->cg_modal_open)
+					if (app->onboarding.open)
+						fs_onboarding_handle_tab(&app->onboarding);
+					else if (app->cg_modal_open)
 						app->cg_focus = (app->cg_focus % 4) + 1;
 					else if (app->overlay_mode || app->hub_panel == FS_PANEL_SPARTAN)
 						fs_live_ui_handle_tab(&app->live_ui, &app->packs);
@@ -3755,6 +3981,33 @@ int main(int argc, char **argv)
 				}
 				if (job_toast[0]) show_toast(app, job_toast);
 			}
+#ifdef _WIN32
+			if (app->downloads.hub_restart_pending && app->downloads.hub_helper_exe[0] && app->downloads.hub_payload_dir[0])
+			{
+				STARTUPINFOA si;
+				PROCESS_INFORMATION pi;
+				char cmd[1800];
+				memset(&si, 0, sizeof(si));
+				si.cb = sizeof(si);
+				memset(&pi, 0, sizeof(pi));
+				snprintf(cmd, sizeof(cmd), "\"%s\" --apply-update %lu \"%s\" \"%s\"",
+					app->downloads.hub_helper_exe,
+					(unsigned long)GetCurrentProcessId(),
+					app->downloads.hub_payload_dir,
+					app->suite_root);
+				app->downloads.hub_restart_pending = 0;
+				if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, app->suite_root, &si, &pi))
+				{
+					CloseHandle(pi.hThread);
+					CloseHandle(pi.hProcess);
+					running = 0;
+				}
+				else
+				{
+					show_toast(app, "Failed launching staged Hub updater helper.");
+				}
+			}
+#endif
 			if (fs_setup_tick(&app->setup, app->suite_root, app->toml_path, &app->cfg, app->rt, job_toast, sizeof(job_toast)))
 			{
 				rebuild_visible_list(app);

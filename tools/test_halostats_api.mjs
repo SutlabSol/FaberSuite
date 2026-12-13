@@ -16,6 +16,7 @@ const socialUrl = pathToFileURL(path.join(WEB_ROOT, "functions/api/social.js")).
 const seasonsUrl = pathToFileURL(path.join(WEB_ROOT, "functions/api/seasons.js")).href;
 const challengesUrl = pathToFileURL(path.join(WEB_ROOT, "functions/api/challenges.js")).href;
 const catalogUrl = pathToFileURL(path.join(WEB_ROOT, "functions/_lib/seasons_catalog.js")).href;
+const manifestUrl = pathToFileURL(path.join(WEB_ROOT, "functions/api/lite-manifest.js")).href;
 
 const security = await import(secUrl);
 const statsApi = await import(statsUrl);
@@ -23,6 +24,7 @@ const socialApi = await import(socialUrl);
 const seasonsApi = await import(seasonsUrl);
 const challengesApi = await import(challengesUrl);
 const seasonsCatalog = await import(catalogUrl);
+const manifestApi = await import(manifestUrl);
 
 // Minimal in-memory D1 mock supporting spartan_profiles, user_accounts, user_linked_devices,
 // player_signing_keys, match_attestations, social_presence, social_friends, social_messages, social_invites.
@@ -1760,4 +1762,40 @@ const env = { DB };
   assert.equal(hbNewerJson.cosmetics_rev, newerRev);
 }
 
-console.log("ALL HALOSTATS-WEB v4.5.0 SECURITY, ED25519, PRIVACY, SOCIAL, SEASONS, VISOR, FX, SKINS & LOCKER TESTS PASSED!");
+// --- SUITE 15: /api/lite-manifest Hub & Lite Runtime Channel Manifest ---
+console.log("15. Testing /api/lite-manifest (stable & testing channels)...");
+{
+  const stableRes = await manifestApi.onRequestGet({
+    request: new Request("https://halostats.cc/api/lite-manifest"),
+    env
+  });
+  assert.equal(stableRes.status, 200);
+  const stableJson = await stableRes.json();
+  assert.equal(stableJson.ok, true);
+  assert.equal(stableJson.channel, "stable");
+  assert.equal(stableJson.lite_abi_version, 1);
+  assert.equal(typeof stableJson.hub_version, "string");
+  assert.ok(stableJson.hub_version.length >= 5);
+  assert.ok(stableJson.hub_zip_url.startsWith("https://"));
+  assert.equal(typeof stableJson.hub_zip_sha256, "string");
+  assert.equal(typeof stableJson.lite_dll_version, "string");
+  assert.ok(stableJson.lite_dll_url.startsWith("https://"));
+  assert.equal(typeof stableJson.lite_dll_sha256, "string");
+  assert.ok(stableJson.channels && stableJson.channels.stable && stableJson.channels.testing);
+  assert.equal(stableJson.channels.stable.channel, "stable");
+  assert.equal(stableJson.channels.testing.channel, "testing");
+
+  const testingRes = await manifestApi.onRequestGet({
+    request: new Request("https://halostats.cc/api/lite-manifest?channel=testing"),
+    env
+  });
+  assert.equal(testingRes.status, 200);
+  const testingJson = await testingRes.json();
+  assert.equal(testingJson.channel, "testing");
+  assert.equal(testingJson.lite_abi_version, 1);
+  assert.ok(testingJson.hub_release_tag.includes("testing"));
+  assert.ok(testingJson.hub_zip_url.includes("testing"));
+  assert.ok(testingJson.lite_dll_url.includes("testing"));
+}
+
+console.log("ALL HALOSTATS-WEB v4.6.0 SECURITY, ED25519, PRIVACY, SOCIAL, SEASONS, LOCKER & MANIFEST TESTS PASSED!");

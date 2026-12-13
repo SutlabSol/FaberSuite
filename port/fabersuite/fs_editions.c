@@ -534,18 +534,65 @@ static int zip_is_user_preserved_rel(const char *rel)
 	return 0;
 }
 
-int fs_zip_validate_and_install_edition_ex(
-	int edition_idx,
+static int zip_name_has_allowed_ext(const char *rel, const char *const *allowed_exts)
+{
+	int i;
+	size_t rlen;
+	if (!allowed_exts) return 1;
+	if (!rel || !rel[0]) return 0;
+	rlen = strlen(rel);
+	for (i = 0; allowed_exts[i]; i++)
+	{
+		size_t elen = strlen(allowed_exts[i]);
+		if (rlen >= elen && _stricmp(rel + rlen - elen, allowed_exts[i]) == 0)
+			return 1;
+	}
+	return 0;
+}
+
+static void rm_tree_partial(const char *dir_path)
+{
+#ifdef _WIN32
+	WIN32_FIND_DATAA fd;
+	HANDLE h;
+	char pat[640], sub[640];
+	if (!dir_path || !dir_path[0]) return;
+	snprintf(pat, sizeof(pat), "%s\\*", dir_path);
+	h = FindFirstFileA(pat, &fd);
+	if (h != INVALID_HANDLE_VALUE)
+	{
+		do
+		{
+			if (strcmp(fd.cFileName, ".") == 0 || strcmp(fd.cFileName, "..") == 0)
+				continue;
+			snprintf(sub, sizeof(sub), "%s\\%s", dir_path, fd.cFileName);
+			if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+				rm_tree_partial(sub);
+			else
+				DeleteFileA(sub);
+		} while (FindNextFileA(h, &fd));
+		FindClose(h);
+	}
+	RemoveDirectoryA(dir_path);
+#else
+	(void)dir_path;
+#endif
+}
+
+static int fs_zip_extract_internal(
 	const char *zip_path,
-	const char *suite_root,
-	const char *version_opt,
+	const char *dest_dir,
+	const char *stage_label,
+	const char *required_entry_opt,
+	const char *const *allowed_exts_opt,
+	unsigned long long max_total_bytes,
+	int preserve_user_files,
 	fs_import_progress_fn progress_cb,
 	void *progress_user,
 	volatile long *cancel_flag,
 	char *err_buf,
 	size_t err_sz)
 {
-	const struct fs_edition_desc *ed = fs_editions_get(edition_idx);
 	FILE *zf;
 	long fsz, scan_start;
 	uint8_t *tail;
@@ -553,15 +600,15 @@ int fs_zip_validate_and_install_edition_ex(
 	uint32_t cd_off = 0, cd_sz = 0;
 	uint16_t cd_entries = 0;
 	uint8_t *cd_buf;
-	int found_eocd = 0, found_target_exe = 0;
+	int found_eocd = 0, found_required = (required_entry_opt && required_entry_opt[0]) ? 0 : 1;
 	int total_files = 0, files_done = 0;
 	unsigned long long bytes_total = 0, bytes_done = 0;
 	char prefix_strip[128] = "";
-	char dest_dir[600], partial_dir[600];
+	char partial_dir[600];
 	uint32_t p;
 
 	if (err_buf && err_sz) err_buf[0] = '\0';
-	if (!ed || !zip_path || !zip_path[0] || !suite_root || !suite_root[0])
+	if (!zip_path || !zip_path[0] || !dest_dir || !dest_dir[0])
 	{
 		if (err_buf) snprintf(err_buf, err_sz, "Invalid arguments");
 		return 0;
@@ -620,7 +667,7 @@ int fs_zip_validate_and_install_edition_ex(
 		return 0;
 	}
 
-	/* Pass 1: Validate ALL entries (no traversal, confirm target EXE exists, detect single wrapper folder) */
+	/* Pass 1: Validate ALL entries (no traversal, extension allowlist, size limit, required basename, single wrapper prefix) */
 	for (p = 0; p + 46u <= cd_sz; )
 	{
 		uint16_t nlen, xlen, clen;
@@ -649,14 +696,26 @@ int fs_zip_validate_and_install_edition_ex(
 		}
 		if (nlen > 0 && name[nlen - 1] != '/' && name[nlen - 1] != '\\')
 		{
+			if (!zip_name_has_allowed_ext(name, allowed_exts_opt))
+			{
+				free(cd_buf); fclose(zf);
+				if (err_buf) snprintf(err_buf, err_sz, "Disallowed file type in ZIP: %s", name);
+				return 0;
+			}
 			total_files++;
 			bytes_total += (unsigned long long)uncomp_sz;
+			if (max_total_bytes > 0ULL && bytes_total > max_total_bytes)
+			{
+				free(cd_buf); fclose(zf);
+				if (err_buf) snprintf(err_buf, err_sz, "Archive exceeds maximum allowed uncompressed size");
+				return 0;
+			}
 		}
 		base = strrchr(name, '/');
 		base = base ? (base + 1) : name;
-		if (_stricmp(base, ed->exe_name) == 0)
+		if (required_entry_opt && required_entry_opt[0] && _stricmp(base, required_entry_opt) == 0)
 		{
-			found_target_exe = 1;
+			found_required = 1;
 			if (base > name && prefix_strip[0] == '\0')
 			{
 				size_t plen = (size_t)(base - name);
@@ -670,15 +729,15 @@ int fs_zip_validate_and_install_edition_ex(
 		p += 46u + nlen + xlen + clen;
 	}
 
-	if (!found_target_exe)
+	if (!found_required)
 	{
 		free(cd_buf); fclose(zf);
-		if (err_buf) snprintf(err_buf, err_sz, "Archive does not contain expected %s", ed->exe_name);
+		if (err_buf) snprintf(err_buf, err_sz, "Archive does not contain expected %s", required_entry_opt);
 		return 0;
 	}
 
-	join_suite_path(suite_root, ed->install_subdir, dest_dir, sizeof(dest_dir));
 	snprintf(partial_dir, sizeof(partial_dir), "%s\\.partial", dest_dir);
+	rm_tree_partial(partial_dir);
 	ensure_dirs_recursive(partial_dir, 0);
 
 	/* Pass 2: Extract safely into .partial first, then move atomically into dest_dir */
@@ -696,6 +755,7 @@ int fs_zip_validate_and_install_edition_ex(
 		if (cancel_flag && *cancel_flag)
 		{
 			free(cd_buf); fclose(zf);
+			rm_tree_partial(partial_dir);
 			if (err_buf) snprintf(err_buf, err_sz, "Installation cancelled");
 			return 0;
 		}
@@ -725,7 +785,7 @@ int fs_zip_validate_and_install_edition_ex(
 		{
 			struct fs_import_progress pr;
 			memset(&pr, 0, sizeof(pr));
-			snprintf(pr.stage, sizeof(pr.stage), "Extracting %s archive...", ed->title);
+			snprintf(pr.stage, sizeof(pr.stage), "Extracting %s...", stage_label ? stage_label : "archive");
 			snprintf(pr.current_file, sizeof(pr.current_file), "%s", rel);
 			pr.files_done = files_done;
 			pr.files_total = total_files;
@@ -737,11 +797,11 @@ int fs_zip_validate_and_install_edition_ex(
 		}
 
 		snprintf(out_part, sizeof(out_part), "%s\\%s", dest_dir, rel);
-		if (zip_is_user_preserved_rel(rel) && file_exists_a(out_part))
+		if (preserve_user_files && zip_is_user_preserved_rel(rel) && file_exists_a(out_part))
 		{
 			files_done++;
 			bytes_done += (unsigned long long)uncomp_sz;
-			continue; /* Preserve user's config.toml / saves on upgrade! */
+			continue;
 		}
 
 		if (uncomp_sz > 256u * 1024u * 1024u || (long)lfh_off + 30 > fsz ||
@@ -749,6 +809,7 @@ int fs_zip_validate_and_install_edition_ex(
 			z_r32(lfh) != 0x04034B50u)
 		{
 			free(cd_buf); fclose(zf);
+			rm_tree_partial(partial_dir);
 			if (err_buf) snprintf(err_buf, err_sz, "Corrupt ZIP local header: %s", rel);
 			return 0;
 		}
@@ -757,6 +818,7 @@ int fs_zip_validate_and_install_edition_ex(
 		if (fseek(zf, (long)lfh_off + 30 + lfh_nlen + lfh_xlen, SEEK_SET) != 0)
 		{
 			free(cd_buf); fclose(zf);
+			rm_tree_partial(partial_dir);
 			return 0;
 		}
 		comp = (uint8_t *)malloc(comp_sz ? comp_sz : 1u);
@@ -764,6 +826,7 @@ int fs_zip_validate_and_install_edition_ex(
 		if (!comp || !raw || (comp_sz > 0 && fread(comp, 1, comp_sz, zf) != comp_sz))
 		{
 			free(comp); free(raw); free(cd_buf); fclose(zf);
+			rm_tree_partial(partial_dir);
 			if (err_buf) snprintf(err_buf, err_sz, "Read error extracting %s", rel);
 			return 0;
 		}
@@ -772,6 +835,7 @@ int fs_zip_validate_and_install_edition_ex(
 			if (comp_sz != uncomp_sz)
 			{
 				free(comp); free(raw); free(cd_buf); fclose(zf);
+				rm_tree_partial(partial_dir);
 				return 0;
 			}
 			memcpy(raw, comp, uncomp_sz);
@@ -788,6 +852,7 @@ int fs_zip_validate_and_install_edition_ex(
 			if (inflateInit2(&zs, -MAX_WBITS) != Z_OK)
 			{
 				free(comp); free(raw); free(cd_buf); fclose(zf);
+				rm_tree_partial(partial_dir);
 				return 0;
 			}
 			zrc = inflate(&zs, Z_FINISH);
@@ -795,6 +860,7 @@ int fs_zip_validate_and_install_edition_ex(
 			if (zrc != Z_STREAM_END || (uint32_t)zs.total_out != uncomp_sz)
 			{
 				free(comp); free(raw); free(cd_buf); fclose(zf);
+				rm_tree_partial(partial_dir);
 				if (err_buf) snprintf(err_buf, err_sz, "Inflate failed for %s", rel);
 				return 0;
 			}
@@ -802,6 +868,7 @@ int fs_zip_validate_and_install_edition_ex(
 		else
 		{
 			free(comp); free(raw); free(cd_buf); fclose(zf);
+			rm_tree_partial(partial_dir);
 			if (err_buf) snprintf(err_buf, err_sz, "Unsupported ZIP compression (%u)", (unsigned)method);
 			return 0;
 		}
@@ -814,6 +881,7 @@ int fs_zip_validate_and_install_edition_ex(
 		{
 			if (of) fclose(of);
 			free(raw); free(cd_buf); fclose(zf);
+			rm_tree_partial(partial_dir);
 			if (err_buf) snprintf(err_buf, err_sz, "Write failed for %s", rel);
 			return 0;
 		}
@@ -827,7 +895,7 @@ int fs_zip_validate_and_install_edition_ex(
 	{
 		struct fs_import_progress pr;
 		memset(&pr, 0, sizeof(pr));
-		snprintf(pr.stage, sizeof(pr.stage), "Finalizing %s files...", ed->title);
+		snprintf(pr.stage, sizeof(pr.stage), "Finalizing %s files...", stage_label ? stage_label : "archive");
 		pr.files_done = total_files;
 		pr.files_total = total_files;
 		pr.bytes_done = bytes_total;
@@ -872,6 +940,53 @@ int fs_zip_validate_and_install_edition_ex(
 
 	free(cd_buf);
 	fclose(zf);
+	rm_tree_partial(partial_dir);
+	return 1;
+}
+
+int fs_zip_extract_checked(
+	const char *zip_path,
+	const char *dest_dir,
+	const char *required_entry_opt,
+	const char *const *allowed_exts_opt,
+	unsigned long long max_total_bytes,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	volatile long *cancel_flag,
+	char *err_buf,
+	size_t err_sz)
+{
+	return fs_zip_extract_internal(
+		zip_path, dest_dir, "archive",
+		required_entry_opt, allowed_exts_opt, max_total_bytes, 0,
+		progress_cb, progress_user, cancel_flag, err_buf, err_sz);
+}
+
+int fs_zip_validate_and_install_edition_ex(
+	int edition_idx,
+	const char *zip_path,
+	const char *suite_root,
+	const char *version_opt,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	volatile long *cancel_flag,
+	char *err_buf,
+	size_t err_sz)
+{
+	const struct fs_edition_desc *ed = fs_editions_get(edition_idx);
+	char dest_dir[600];
+
+	if (!ed || !suite_root || !suite_root[0])
+	{
+		if (err_buf && err_sz) snprintf(err_buf, err_sz, "Invalid arguments");
+		return 0;
+	}
+	join_suite_path(suite_root, ed->install_subdir, dest_dir, sizeof(dest_dir));
+	if (!fs_zip_extract_internal(zip_path, dest_dir, ed->title, ed->exe_name, NULL, 0ULL, 1,
+		progress_cb, progress_user, cancel_flag, err_buf, err_sz))
+	{
+		return 0;
+	}
 	fs_edition_write_json(dest_dir, ed, (version_opt && version_opt[0]) ? version_opt : "local-zip");
 	fs_migrator_run_app_dir(dest_dir, ed->slug, FS_APP_LAYOUT_VERSION, NULL, 0);
 	return 1;

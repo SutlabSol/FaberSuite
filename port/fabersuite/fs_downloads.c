@@ -1,6 +1,7 @@
 #include "fs_downloads.h"
 #include "fs_importers.h"
 #include "fs_updater.h"
+#include "fs_version.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -194,6 +195,28 @@ static DWORD WINAPI dl_worker_proc(LPVOID param)
 			a->item.source, a->suite_root, &a->cfg,
 			dl_worker_progress_cb, dl, &dl->cancel_flag, msg, sizeof(msg));
 	}
+	else if (a->item.kind == FS_DL_SELF_UPDATE)
+	{
+		struct fs_hub_update_info hub_info;
+		char payload_dir[600] = "";
+		char helper_exe[600] = "";
+		memset(&hub_info, 0, sizeof(hub_info));
+		snprintf(hub_info.latest_version, sizeof(hub_info.latest_version), "%s", a->item.id);
+		snprintf(hub_info.zip_url, sizeof(hub_info.zip_url), "%s", a->item.source);
+		snprintf(hub_info.zip_sha256, sizeof(hub_info.zip_sha256), "%s", a->item.expected_sha256);
+		ok = fs_updater_stage_hub_self_update(
+			a->suite_root, &hub_info,
+			dl_worker_progress_cb, dl, &dl->pause_flag, &dl->cancel_flag,
+			payload_dir, sizeof(payload_dir), helper_exe, sizeof(helper_exe),
+			msg, sizeof(msg));
+		if (ok && helper_exe[0] && payload_dir[0])
+		{
+			if (dl->lock) EnterCriticalSection((CRITICAL_SECTION *)dl->lock);
+			snprintf(dl->hub_helper_exe, sizeof(dl->hub_helper_exe), "%s", helper_exe);
+			snprintf(dl->hub_payload_dir, sizeof(dl->hub_payload_dir), "%s", payload_dir);
+			if (dl->lock) LeaveCriticalSection((CRITICAL_SECTION *)dl->lock);
+		}
+	}
 
 	if (dl->lock) EnterCriticalSection((CRITICAL_SECTION *)dl->lock);
 	dl->job_ok = ok;
@@ -265,6 +288,8 @@ struct dl_check_args
 	struct fs_edition_runtime rt[FS_EDITION_COUNT];
 	int mantle_beta;
 	char suite_root[600];
+	char api_base_url[256];
+	char update_channel[16];
 };
 
 static DWORD WINAPI dl_check_proc(LPVOID param)
@@ -274,9 +299,21 @@ static DWORD WINAPI dl_check_proc(LPVOID param)
 	int i, found_upd = 0, checked_n = 0;
 	int upd[FS_EDITION_COUNT];
 	char latest[FS_EDITION_COUNT][64];
+	struct fs_hub_update_info hub_info;
+	char hub_err[128] = "";
 
 	memset(upd, 0, sizeof(upd));
 	memset(latest, 0, sizeof(latest));
+	memset(&hub_info, 0, sizeof(hub_info));
+
+	checked_n++;
+	if (fs_updater_check_hub_manifest(
+			ca->api_base_url, ca->update_channel, FABERONLINE_VERSION_STRING,
+			&hub_info, hub_err, sizeof(hub_err)))
+	{
+		if (hub_info.has_update)
+			found_upd++;
+	}
 
 	for (i = 0; i < FS_EDITION_COUNT; i++)
 	{
@@ -315,9 +352,14 @@ static DWORD WINAPI dl_check_proc(LPVOID param)
 		dl->check_has_upd[i] = upd[i];
 		snprintf(dl->check_latest[i], sizeof(dl->check_latest[i]), "%s", latest[i]);
 	}
+	dl->check_hub_upd = hub_info.has_update ? 1 : 0;
+	snprintf(dl->check_hub_ver, sizeof(dl->check_hub_ver), "%s", hub_info.latest_version);
+	snprintf(dl->check_hub_tag, sizeof(dl->check_hub_tag), "%s", hub_info.release_tag);
+	snprintf(dl->check_hub_url, sizeof(dl->check_hub_url), "%s", hub_info.zip_url);
+	snprintf(dl->check_hub_sha, sizeof(dl->check_hub_sha), "%s", hub_info.zip_sha256);
 	snprintf(dl->last_check_summary, sizeof(dl->last_check_summary),
-		found_upd > 0 ? "%d update(s) ready (%d installed checked)." : "All %d installed external apps are up to date.",
-		found_upd > 0 ? found_upd : checked_n, checked_n);
+		found_upd > 0 ? "%d update(s) ready (%d checked)." : "Hub & %d installed app(s) are up to date.",
+		found_upd > 0 ? found_upd : (checked_n > 0 ? checked_n - 1 : 0), checked_n);
 	dl->checking_updates = 0;
 	dl->check_finished = 1;
 	if (dl->lock) LeaveCriticalSection((CRITICAL_SECTION *)dl->lock);
@@ -449,6 +491,21 @@ int fs_downloads_queue_spv3_import(struct fs_downloads_state *dl, const char *so
 	return dl_enqueue(dl, &item);
 }
 
+int fs_downloads_queue_self_update(struct fs_downloads_state *dl)
+{
+	struct fs_dl_item item;
+	if (!dl || !dl->hub_update_available || !dl->hub_zip_url[0] || strlen(dl->hub_zip_sha256) != 64u)
+		return 0;
+	memset(&item, 0, sizeof(item));
+	item.kind = FS_DL_SELF_UPDATE;
+	item.edition_idx = -1;
+	snprintf(item.id, sizeof(item.id), "%s", dl->hub_latest_ver[0] ? dl->hub_latest_ver : "update");
+	snprintf(item.title, sizeof(item.title), "FABERONLINE HUB v%s", item.id);
+	snprintf(item.source, sizeof(item.source), "%s", dl->hub_zip_url);
+	snprintf(item.expected_sha256, sizeof(item.expected_sha256), "%s", dl->hub_zip_sha256);
+	return dl_enqueue(dl, &item);
+}
+
 void fs_downloads_check_installed_async(
 	struct fs_downloads_state *dl,
 	const struct fs_edition_runtime rt[FS_EDITION_COUNT],
@@ -471,6 +528,10 @@ void fs_downloads_check_installed_async(
 	ca->dl = dl;
 	ca->mantle_beta = mantle_beta ? 1 : 0;
 	snprintf(ca->suite_root, sizeof(ca->suite_root), "%s", dl->suite_root);
+	snprintf(ca->api_base_url, sizeof(ca->api_base_url), "%s",
+		dl->cfg_copy.api_base_url[0] ? dl->cfg_copy.api_base_url : "https://halostats.cc");
+	snprintf(ca->update_channel, sizeof(ca->update_channel), "%s",
+		(_stricmp(dl->cfg_copy.update_channel, "testing") == 0) ? "testing" : "stable");
 	for (i = 0; i < FS_EDITION_COUNT; i++)
 		ca->rt[i] = rt[i];
 	dl->checking_updates = 1;
@@ -514,6 +575,11 @@ int fs_downloads_tick(
 		char chk_sum[160] = "";
 		int upd_flags[FS_EDITION_COUNT];
 		char upd_latest[FS_EDITION_COUNT][64];
+		int chk_hub_upd = 0;
+		char chk_hub_ver[32] = "";
+		char chk_hub_tag[32] = "";
+		char chk_hub_url[512] = "";
+		char chk_hub_sha[68] = "";
 		int i;
 
 		if (dl->lock) EnterCriticalSection((CRITICAL_SECTION *)dl->lock);
@@ -530,6 +596,11 @@ int fs_downloads_tick(
 				upd_flags[i] = dl->check_has_upd[i];
 				snprintf(upd_latest[i], sizeof(upd_latest[i]), "%s", dl->check_latest[i]);
 			}
+			chk_hub_upd = dl->check_hub_upd;
+			snprintf(chk_hub_ver, sizeof(chk_hub_ver), "%s", dl->check_hub_ver);
+			snprintf(chk_hub_tag, sizeof(chk_hub_tag), "%s", dl->check_hub_tag);
+			snprintf(chk_hub_url, sizeof(chk_hub_url), "%s", dl->check_hub_url);
+			snprintf(chk_hub_sha, sizeof(chk_hub_sha), "%s", dl->check_hub_sha);
 		}
 		if (dl->job_finished)
 		{
@@ -579,6 +650,12 @@ int fs_downloads_tick(
 		if (chk_fin)
 		{
 			int count_u = 0;
+			dl->hub_update_available = chk_hub_upd ? 1 : 0;
+			snprintf(dl->hub_latest_ver, sizeof(dl->hub_latest_ver), "%s", chk_hub_ver);
+			snprintf(dl->hub_release_tag, sizeof(dl->hub_release_tag), "%s", chk_hub_tag);
+			snprintf(dl->hub_zip_url, sizeof(dl->hub_zip_url), "%s", chk_hub_url);
+			snprintf(dl->hub_zip_sha256, sizeof(dl->hub_zip_sha256), "%s", chk_hub_sha);
+			if (dl->hub_update_available) count_u++;
 			for (i = 0; i < FS_EDITION_COUNT; i++)
 			{
 				if (upd_latest[i][0])
@@ -609,6 +686,11 @@ int fs_downloads_tick(
 
 			if (job_ok && fin_item.kind == FS_DL_EDITION && fin_item.edition_idx >= 0 && fin_item.edition_idx < FS_EDITION_COUNT)
 				rt[fin_item.edition_idx].update_available = 0;
+			if (job_ok && fin_item.kind == FS_DL_SELF_UPDATE)
+			{
+				dl->hub_update_available = 0;
+				dl->hub_restart_pending = 1;
+			}
 
 			fs_editions_refresh_status(dl->suite_root, cfg, rt);
 			if (out_need_refresh) *out_need_refresh = 1;
@@ -640,6 +722,8 @@ void fs_downloads_active_summary(
 	int *out_badge_count)
 {
 	int upd_cnt = 0, i, badge = 0;
+	if (dl && dl->hub_update_available)
+		upd_cnt++;
 	if (rt)
 	{
 		for (i = 0; i < FS_EDITION_COUNT; i++)
@@ -859,6 +943,26 @@ void fs_downloads_render(
 		int drawn = 0, skipped = 0;
 
 		if (max_rows < 1) max_rows = 1;
+		if (dl->hub_update_available && drawn < max_rows)
+		{
+			if (skipped < dl->scroll_offset) { skipped++; }
+			else
+			{
+				float ry = ry0 + (float)drawn * (row_h + rgap);
+				float bw = 136.0f * L.s;
+				float bx = L.left_x + L.left_w - bw - 22.0f * L.s;
+				fs_art_draw_glass_panel(art, L.left_x + 12.0f * L.s, ry, L.left_w - 24.0f * L.s, row_h, 7.0f * L.s,
+					42, 34, 14, 236, 250, 204, 21, 225, 0);
+				snprintf(line, sizeof(line), "FABERONLINE HUB v%s READY  (%s -> %s)",
+					dl->hub_latest_ver, FABERONLINE_VERSION_STRING, dl->hub_latest_ver);
+				fs_art_draw_text(art, FS_FONT_BOLD, line, L.left_x + 22.0f * L.s, ry + 11.0f * L.s, dl_px(12.0f, L.s),
+					253, 224, 71, 255, L.left_w - bw - 52.0f * L.s);
+				fs_art_pill_button(art, bx, ry + 7.0f * L.s, bw, row_h - 14.0f * L.s, "UPDATE & RESTART",
+					dl_pt_in(mx, my, bx, ry + 7.0f * L.s, bw, row_h - 14.0f * L.s), 1,
+					234, 179, 8, dl_px(10.0f, L.s));
+				drawn++;
+			}
+		}
 		for (i = 0; i < FS_EDITION_COUNT && drawn < max_rows; i++)
 		{
 			const struct fs_edition_desc *ed;
@@ -1049,6 +1153,27 @@ int fs_downloads_handle_click(
 	rgap = floorf(5.0f * L.s);
 	max_rows = (int)((L.left_h - 48.0f * L.s) / (row_h + rgap));
 	if (max_rows < 1) max_rows = 1;
+
+	if (dl->hub_update_available && drawn < max_rows)
+	{
+		if (skipped < dl->scroll_offset) { skipped++; }
+		else
+		{
+			float ry = ry0 + (float)drawn * (row_h + rgap);
+			float bw = 136.0f * L.s;
+			float bx = L.left_x + L.left_w - bw - 22.0f * L.s;
+			if (dl_pt_in(mx, my, bx, ry + 7.0f * L.s, bw, row_h - 14.0f * L.s))
+			{
+				if (fs_downloads_queue_self_update(dl))
+				{
+					if (out_toast && toast_sz > 0)
+						snprintf(out_toast, toast_sz, "Queued FaberOnline Hub v%s self-update.", dl->hub_latest_ver);
+				}
+				return 1;
+			}
+			drawn++;
+		}
+	}
 
 	for (i = 0; i < FS_EDITION_COUNT && drawn < max_rows; i++)
 	{

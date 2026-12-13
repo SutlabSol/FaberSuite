@@ -20,7 +20,8 @@ enum fs_dl_kind
 	FS_DL_NONE = 0,
 	FS_DL_EDITION = 1,
 	FS_DL_PACK = 2,
-	FS_DL_SPV3_IMPORT = 3
+	FS_DL_SPV3_IMPORT = 3,
+	FS_DL_SELF_UPDATE = 4
 };
 
 struct fs_dl_item
@@ -31,6 +32,7 @@ struct fs_dl_item
 	char id[64];
 	char title[96];
 	char source[512]; /* URL or local path */
+	char expected_sha256[68];
 };
 
 struct fs_dl_history_item
@@ -90,6 +92,21 @@ struct fs_downloads_state
 	char check_latest[FS_EDITION_COUNT][64];
 	char last_check_summary[160];
 
+	/* Hub self-update state */
+	int hub_update_available;
+	char hub_latest_ver[32];
+	char hub_release_tag[32];
+	char hub_zip_url[512];
+	char hub_zip_sha256[68];
+	int check_hub_upd;
+	char check_hub_ver[32];
+	char check_hub_tag[32];
+	char check_hub_url[512];
+	char check_hub_sha[68];
+	int hub_restart_pending;
+	char hub_helper_exe[600];
+	char hub_payload_dir[600];
+
 	int scroll_offset;
 };
 
@@ -103,6 +120,7 @@ void fs_downloads_shutdown(struct fs_downloads_state *dl);
 int fs_downloads_queue_edition(struct fs_downloads_state *dl, int edition_idx, int is_beta);
 int fs_downloads_queue_pack(struct fs_downloads_state *dl, const char *pack_id, const char *title, const char *url);
 int fs_downloads_queue_spv3_import(struct fs_downloads_state *dl, const char *source_path);
+int fs_downloads_queue_self_update(struct fs_downloads_state *dl);
 void fs_downloads_check_installed_async(
 	struct fs_downloads_state *dl,
 	const struct fs_edition_runtime rt[FS_EDITION_COUNT],

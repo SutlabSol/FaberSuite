@@ -1331,6 +1331,56 @@ int fl_core_fetch_stats(char *out_summary, size_t cap, char *out_err, size_t eca
 
 /* ---------- ABI v1 entrypoints */
 
+static int fl_semver_compare(const char *a, const char *b)
+{
+	int av[3] = { 0, 0, 0 }, bv[3] = { 0, 0, 0 };
+	const char *pa = a ? a : "";
+	const char *pb = b ? b : "";
+	int i;
+	if (*pa == 'v' || *pa == 'V') pa++;
+	if (*pb == 'v' || *pb == 'V') pb++;
+	sscanf(pa, "%d.%d.%d", &av[0], &av[1], &av[2]);
+	sscanf(pb, "%d.%d.%d", &bv[0], &bv[1], &bv[2]);
+	for (i = 0; i < 3; i++)
+	{
+		if (av[i] > bv[i]) return 1;
+		if (av[i] < bv[i]) return -1;
+	}
+	return 0;
+}
+
+static void fl_runtime_cleanup_and_record_version(void)
+{
+	char old_dll[MAX_PATH], ver_path[MAX_PATH], cur_ver[32] = "";
+	FILE *fp;
+
+	if (!g_fl.runtime_dir[0]) return;
+	snprintf(old_dll, sizeof(old_dll), "%s\\FaberOnlineLite.dll.old", g_fl.runtime_dir);
+	DeleteFileA(old_dll);
+
+	snprintf(ver_path, sizeof(ver_path), "%s\\runtime_version.txt", g_fl.runtime_dir);
+	fp = fopen(ver_path, "r");
+	if (fp)
+	{
+		if (fgets(cur_ver, sizeof(cur_ver), fp))
+		{
+			size_t ln = strlen(cur_ver);
+			while (ln > 0 && (cur_ver[ln - 1] == '\r' || cur_ver[ln - 1] == '\n'))
+				cur_ver[--ln] = '\0';
+		}
+		fclose(fp);
+	}
+	if (!cur_ver[0] || fl_semver_compare(cur_ver, FL_VERSION_STR) < 0)
+	{
+		fp = fopen(ver_path, "w");
+		if (fp)
+		{
+			fprintf(fp, "%s\n", FL_VERSION_STR);
+			fclose(fp);
+		}
+	}
+}
+
 static int fl_impl_init(const struct fl_host_callbacks *cb, const char *game_id, const char *app_ver)
 {
 	if (!g_fl.lock_ready)
@@ -1344,6 +1394,7 @@ static int fl_impl_init(const struct fl_host_callbacks *cb, const char *game_id,
 	snprintf(g_fl.app_ver, sizeof(g_fl.app_ver), "%s", (app_ver && app_ver[0]) ? app_ver : "1.0.0");
 	snprintf(g_fl.gamertag, sizeof(g_fl.gamertag), "Spartan");
 	fl_ensure_dirs();
+	fl_runtime_cleanup_and_record_version();
 	fl_purge_stale_cosmetics_cache();
 	fl_set_cosmetics_defaults();
 	fl_load_or_derive_identity();
@@ -1486,13 +1537,323 @@ static int fl_impl_generate_device_code(char *out_code, size_t cap, char *out_er
 	return fl_core_generate_device_code(out_code, cap, out_err, err_cap);
 }
 
+static int fl_url_is_trusted(const char *url)
+{
+	if (!url || !url[0]) return 0;
+	if (_strnicmp(url, "http://127.0.0.1/", 17) == 0 ||
+		_strnicmp(url, "http://127.0.0.1:", 17) == 0 ||
+		_strnicmp(url, "http://localhost/", 17) == 0 ||
+		_strnicmp(url, "http://localhost:", 17) == 0)
+		return 1;
+	if (_strnicmp(url, "https://halostats.cc/", 21) == 0 ||
+		_strnicmp(url, "https://www.halostats.cc/", 25) == 0 ||
+		_strnicmp(url, "https://github.com/SutlabSol/", 29) == 0 ||
+		_strnicmp(url, "https://objects.githubusercontent.com/", 38) == 0 ||
+		_strnicmp(url, "https://release-assets.githubusercontent.com/", 45) == 0)
+		return 1;
+	return 0;
+}
+
+static int fl_is_valid_sha256_hex(const char *s)
+{
+	size_t i;
+	if (!s || strlen(s) != 64u) return 0;
+	for (i = 0; i < 64u; i++)
+	{
+		char c = s[i];
+		if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))
+			return 0;
+	}
+	return 1;
+}
+
+static int fl_crack_trusted_url(
+	const char *url, wchar_t *host, size_t hcap, INTERNET_PORT *port, wchar_t *path, size_t pcap, int *out_is_https)
+{
+	URL_COMPONENTSW uc;
+	wchar_t wurl[1024];
+	size_t i;
+
+	if (!fl_url_is_trusted(url)) return 0;
+	for (i = 0; url[i] && i + 1 < 1024; i++) wurl[i] = (wchar_t)(unsigned char)url[i];
+	wurl[i] = 0;
+	memset(&uc, 0, sizeof(uc));
+	uc.dwStructSize = sizeof(uc);
+	uc.lpszHostName = host;
+	uc.dwHostNameLength = (DWORD)hcap;
+	uc.lpszUrlPath = path;
+	uc.dwUrlPathLength = (DWORD)pcap;
+	if (!WinHttpCrackUrl(wurl, 0, 0, &uc))
+		return 0;
+	if (uc.nScheme == INTERNET_SCHEME_HTTP)
+	{
+		if (_wcsicmp(host, L"127.0.0.1") != 0 && _wcsicmp(host, L"localhost") != 0)
+			return 0;
+		if (out_is_https) *out_is_https = 0;
+		*port = uc.nPort ? uc.nPort : INTERNET_DEFAULT_HTTP_PORT;
+		return 1;
+	}
+	if (uc.nScheme != INTERNET_SCHEME_HTTPS) return 0;
+	if (out_is_https) *out_is_https = 1;
+	*port = uc.nPort ? uc.nPort : INTERNET_DEFAULT_HTTPS_PORT;
+	return 1;
+}
+
+static int fl_http_get_url(const char *url, char *out_buf, size_t out_cap)
+{
+	wchar_t host[256], path[768], ua[96];
+	INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT;
+	int is_https = 1, ok = 0;
+	HINTERNET ses = NULL, con = NULL, req = NULL;
+	DWORD status = 0, ssz = sizeof(status), avail = 0, got = 0;
+	size_t used = 0;
+
+	if (!out_buf || out_cap == 0) return 0;
+	out_buf[0] = '\0';
+	if (!fl_crack_trusted_url(url, host, 256, &port, path, 768, &is_https))
+		return 0;
+
+	_snwprintf(ua, 96, L"FaberOnlineLite/%S", FL_VERSION_STR);
+	ses = WinHttpOpen(ua, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+	if (!ses) return 0;
+	WinHttpSetTimeouts(ses, 4000, 6000, 8000, 12000);
+	con = WinHttpConnect(ses, host, port, 0);
+	if (!con) { WinHttpCloseHandle(ses); return 0; }
+	req = WinHttpOpenRequest(con, L"GET", path, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+		is_https ? WINHTTP_FLAG_SECURE : 0);
+	if (req)
+	{
+		DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+		WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
+		if (WinHttpSendRequest(req, L"Accept: application/json\r\n", (DWORD)-1L, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+			WinHttpReceiveResponse(req, NULL))
+		{
+			WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+				WINHTTP_HEADER_NAME_BY_INDEX, &status, &ssz, WINHTTP_NO_HEADER_INDEX);
+			if (status >= 200 && status < 300)
+			{
+				ok = 1;
+				while (WinHttpQueryDataAvailable(req, &avail) && avail > 0 && used + 1 < out_cap)
+				{
+					DWORD want = avail > (DWORD)(out_cap - 1 - used) ? (DWORD)(out_cap - 1 - used) : avail;
+					if (!WinHttpReadData(req, out_buf + used, want, &got) || got == 0)
+						break;
+					used += got;
+				}
+				out_buf[used] = '\0';
+			}
+		}
+		WinHttpCloseHandle(req);
+	}
+	WinHttpCloseHandle(con);
+	WinHttpCloseHandle(ses);
+	return ok;
+}
+
+static int fl_download_url_to_file(const char *url, const char *dest_file)
+{
+	wchar_t host[256], path[768], ua[96];
+	INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT;
+	int is_https = 1, ok = 0;
+	HINTERNET ses = NULL, con = NULL, req = NULL;
+	DWORD status = 0, ssz = sizeof(status), avail = 0, got = 0;
+	FILE *fp;
+	uint8_t buf[16384];
+
+	if (!fl_crack_trusted_url(url, host, 256, &port, path, 768, &is_https))
+		return 0;
+
+	_snwprintf(ua, 96, L"FaberOnlineLite/%S", FL_VERSION_STR);
+	ses = WinHttpOpen(ua, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+	if (!ses) return 0;
+	WinHttpSetTimeouts(ses, 4000, 8000, 12000, 30000);
+	con = WinHttpConnect(ses, host, port, 0);
+	if (!con) { WinHttpCloseHandle(ses); return 0; }
+	req = WinHttpOpenRequest(con, L"GET", path, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+		is_https ? WINHTTP_FLAG_SECURE : 0);
+	if (req)
+	{
+		DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+		WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
+		if (WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+			WinHttpReceiveResponse(req, NULL))
+		{
+			WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+				WINHTTP_HEADER_NAME_BY_INDEX, &status, &ssz, WINHTTP_NO_HEADER_INDEX);
+			if (status >= 200 && status < 300)
+			{
+				fp = fopen(dest_file, "wb");
+				if (fp)
+				{
+					ok = 1;
+					while (WinHttpQueryDataAvailable(req, &avail) && avail > 0)
+					{
+						DWORD want = avail > sizeof(buf) ? (DWORD)sizeof(buf) : avail;
+						if (!WinHttpReadData(req, buf, want, &got) || got == 0) { ok = 0; break; }
+						if (fwrite(buf, 1, got, fp) != got) { ok = 0; break; }
+					}
+					fclose(fp);
+					if (!ok) remove(dest_file);
+				}
+			}
+		}
+		WinHttpCloseHandle(req);
+	}
+	WinHttpCloseHandle(con);
+	WinHttpCloseHandle(ses);
+	return ok;
+}
+
+static int fl_verify_pe_and_sha256(const char *path, const char *expected_hex)
+{
+	FILE *fp;
+	long fsz;
+	uint8_t dos[64], pe[4];
+	uint32_t pe_off;
+	struct sha256 ctx;
+	unsigned char dig[32], buf[32768];
+	size_t n;
+	char actual_hex[65];
+
+	if (!path || !path[0] || !fl_is_valid_sha256_hex(expected_hex))
+		return 0;
+
+	fp = fopen(path, "rb");
+	if (!fp) return 0;
+	fseek(fp, 0, SEEK_END);
+	fsz = ftell(fp);
+	if (fsz < 4096L || fsz > 16L * 1024L * 1024L)
+	{
+		fclose(fp);
+		return 0;
+	}
+	fseek(fp, 0, SEEK_SET);
+	if (fread(dos, 1, 64, fp) != 64 || dos[0] != 'M' || dos[1] != 'Z')
+	{
+		fclose(fp);
+		return 0;
+	}
+	pe_off = (uint32_t)dos[0x3C] | ((uint32_t)dos[0x3D] << 8) | ((uint32_t)dos[0x3E] << 16) | ((uint32_t)dos[0x3F] << 24);
+	if (pe_off < 64u || (long)(pe_off + 4u) >= fsz)
+	{
+		fclose(fp);
+		return 0;
+	}
+	fseek(fp, (long)pe_off, SEEK_SET);
+	if (fread(pe, 1, 4, fp) != 4 || pe[0] != 'P' || pe[1] != 'E' || pe[2] != 0 || pe[3] != 0)
+	{
+		fclose(fp);
+		return 0;
+	}
+
+	fseek(fp, 0, SEEK_SET);
+	sha256_begin(&ctx);
+	while ((n = fread(buf, 1, sizeof(buf), fp)) > 0)
+		sha256_add(&ctx, buf, (int)n);
+	fclose(fp);
+	sha256_end(&ctx, dig);
+	fl_to_hex(dig, 32, actual_hex, 0);
+	return _stricmp(actual_hex, expected_hex) == 0 ? 1 : 0;
+}
+
+static volatile long s_rt_upd_started = 0;
+
+static DWORD WINAPI fl_runtime_update_thread(LPVOID param)
+{
+	const char *dis_env = getenv("HALO_DISABLE_SELF_UPDATE");
+	const char *man_env = getenv("HALO_LITE_MANIFEST_URL");
+	const char *url = (man_env && man_env[0]) ? man_env : "https://halostats.cc/api/lite-manifest";
+	char json[8192];
+	int abi_ver = 0;
+	char dll_ver[32] = "", dll_url[512] = "", dll_sha[68] = "";
+	char rt_dir[MAX_PATH], new_path[MAX_PATH], cur_path[MAX_PATH], old_path[MAX_PATH], ver_path[MAX_PATH];
+	FILE *vf;
+
+	(void)param;
+	if (dis_env && dis_env[0] && strcmp(dis_env, "0") != 0)
+		return 0;
+	if (!fl_http_get_url(url, json, sizeof(json)))
+		return 0;
+	if (!fl_core_extract_json_int(json, "lite_abi_version", &abi_ver) || abi_ver != (int)FABER_LITE_ABI_VERSION)
+		return 0;
+	if (!fl_core_extract_json_str(json, "lite_dll_version", dll_ver, sizeof(dll_ver)))
+		return 0;
+	if (fl_semver_compare(dll_ver, FL_VERSION_STR) <= 0)
+		return 0;
+	if (!fl_core_extract_json_str(json, "lite_dll_url", dll_url, sizeof(dll_url)) || !fl_url_is_trusted(dll_url))
+		return 0;
+	if (!fl_core_extract_json_str(json, "lite_dll_sha256", dll_sha, sizeof(dll_sha)) || !fl_is_valid_sha256_hex(dll_sha))
+		return 0;
+
+	EnterCriticalSection(&g_fl.lock);
+	snprintf(rt_dir, sizeof(rt_dir), "%s", g_fl.runtime_dir);
+	LeaveCriticalSection(&g_fl.lock);
+	if (!rt_dir[0]) return 0;
+
+	snprintf(new_path, sizeof(new_path), "%s\\FaberOnlineLite.dll.new", rt_dir);
+	snprintf(cur_path, sizeof(cur_path), "%s\\FaberOnlineLite.dll", rt_dir);
+	snprintf(old_path, sizeof(old_path), "%s\\FaberOnlineLite.dll.old", rt_dir);
+	snprintf(ver_path, sizeof(ver_path), "%s\\runtime_version.txt", rt_dir);
+
+	DeleteFileA(new_path);
+	if (!fl_download_url_to_file(dll_url, new_path))
+	{
+		DeleteFileA(new_path);
+		return 0;
+	}
+	if (!fl_verify_pe_and_sha256(new_path, dll_sha))
+	{
+		DeleteFileA(new_path);
+		return 0;
+	}
+
+	DeleteFileA(old_path);
+	if (GetFileAttributesA(cur_path) != INVALID_FILE_ATTRIBUTES)
+		MoveFileExA(cur_path, old_path, MOVEFILE_REPLACE_EXISTING);
+	if (!MoveFileExA(new_path, cur_path, MOVEFILE_REPLACE_EXISTING))
+	{
+		DeleteFileA(new_path);
+		return 0;
+	}
+
+	vf = fopen(ver_path, "w");
+	if (vf)
+	{
+		fprintf(vf, "%s\n", dll_ver);
+		fclose(vf);
+	}
+
+	if (g_fl.lock_ready)
+	{
+		EnterCriticalSection(&g_fl.lock);
+		g_fl.runtime_update_staged = 1;
+		snprintf(g_fl.staged_version, sizeof(g_fl.staged_version), "%s", dll_ver);
+		LeaveCriticalSection(&g_fl.lock);
+	}
+	return 0;
+}
+
 static void fl_impl_poll(void)
 {
 	if (!g_fl.initialized)
 		return;
 	fl_overlay_poll_hotkeys();
-	if (g_fl.signed_in && !g_fl.manifest_checked)
-		g_fl.manifest_checked = 1;
+	if (!g_fl.manifest_checked)
+	{
+		const char *man_env = getenv("HALO_LITE_MANIFEST_URL");
+		const char *dis_env = getenv("HALO_DISABLE_SELF_UPDATE");
+		int has_test_url = (man_env && man_env[0]) ? 1 : 0;
+		if (g_fl.signed_in || has_test_url)
+		{
+			g_fl.manifest_checked = 1;
+			if (!(dis_env && dis_env[0] && strcmp(dis_env, "0") != 0) &&
+				InterlockedCompareExchange(&s_rt_upd_started, 1, 0) == 0)
+			{
+				HANDLE h = CreateThread(NULL, 0, fl_runtime_update_thread, NULL, 0, NULL);
+				if (h) CloseHandle(h);
+			}
+		}
+	}
 }
 
 static const struct fl_api_v1 k_api_v1 = {

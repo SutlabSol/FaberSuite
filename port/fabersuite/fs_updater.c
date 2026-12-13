@@ -1,4 +1,6 @@
 #include "fs_updater.h"
+#include "fs_version.h"
+#include "sha256.h"
 
 #include <ctype.h>
 #include <stdint.h>
@@ -73,7 +75,7 @@ int fs_version_compare(const char *ver_a, const char *ver_b, int scheme_hint)
 }
 
 #ifdef _WIN32
-static int winhttp_crack_https(const char *url, wchar_t *host, size_t hcap, INTERNET_PORT *port, wchar_t *path, size_t pcap)
+static int winhttp_crack_url_safe(const char *url, wchar_t *host, size_t hcap, INTERNET_PORT *port, wchar_t *path, size_t pcap, int *out_is_https)
 {
 	URL_COMPONENTSW uc;
 	wchar_t wurl[1024];
@@ -88,6 +90,17 @@ static int winhttp_crack_https(const char *url, wchar_t *host, size_t hcap, INTE
 	uc.dwUrlPathLength = (DWORD)pcap;
 	if (!WinHttpCrackUrl(wurl, 0, 0, &uc))
 		return 0;
+	if (uc.nScheme == INTERNET_SCHEME_HTTP)
+	{
+		if (_wcsicmp(host, L"127.0.0.1") != 0 && _wcsicmp(host, L"localhost") != 0)
+			return 0;
+		if (out_is_https) *out_is_https = 0;
+		*port = uc.nPort ? uc.nPort : INTERNET_DEFAULT_HTTP_PORT;
+		return 1;
+	}
+	if (uc.nScheme != INTERNET_SCHEME_HTTPS)
+		return 0;
+	if (out_is_https) *out_is_https = 1;
 	*port = uc.nPort ? uc.nPort : INTERNET_DEFAULT_HTTPS_PORT;
 	return 1;
 }
@@ -96,29 +109,30 @@ static int winhttp_fetch_mem(const char *url, const char *accept_hdr, char **out
 {
 	wchar_t host[256], path[768], hdr[256];
 	INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT;
+	int is_https = 1;
 	HINTERNET hSess = NULL, hConn = NULL, hReq = NULL;
 	DWORD status = 0, ssz = sizeof(status), avail = 0, got = 0;
 	char *buf = NULL;
 	size_t cap = 65536u, used = 0;
 
-	if (!winhttp_crack_https(url, host, 256, &port, path, 768))
+	if (!winhttp_crack_url_safe(url, host, 256, &port, path, 768, &is_https))
 	{
-		if (err_buf) snprintf(err_buf, err_sz, "Bad URL");
+		if (err_buf) snprintf(err_buf, err_sz, "Bad or untrusted URL");
 		return 0;
 	}
-	hSess = WinHttpOpen(L"FaberOnline/4.5.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+	hSess = WinHttpOpen(L"FaberOnline/4.6.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
 	if (!hSess) return 0;
 	WinHttpSetTimeouts(hSess, 6000, 8000, 8000, 15000);
 	hConn = WinHttpConnect(hSess, host, port, 0);
 	if (!hConn) { WinHttpCloseHandle(hSess); return 0; }
-	hReq = WinHttpOpenRequest(hConn, L"GET", path, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+	hReq = WinHttpOpenRequest(hConn, L"GET", path, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, is_https ? WINHTTP_FLAG_SECURE : 0);
 	if (!hReq) { WinHttpCloseHandle(hConn); WinHttpCloseHandle(hSess); return 0; }
 
 	{
 		DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
 		WinHttpSetOption(hReq, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
 	}
-	_snwprintf(hdr, 256, L"Accept: %S\r\nUser-Agent: FaberOnline/4.5.0\r\n", accept_hdr ? accept_hdr : "*/*");
+	_snwprintf(hdr, 256, L"Accept: %S\r\nUser-Agent: FaberOnline/4.6.0\r\n", accept_hdr ? accept_hdr : "*/*");
 	if (!WinHttpSendRequest(hReq, hdr, (DWORD)-1L, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
 		!WinHttpReceiveResponse(hReq, NULL))
 	{
@@ -276,6 +290,7 @@ int fs_updater_download_to_file_resumable(
 #ifdef _WIN32
 	wchar_t host[256], path[768], extra_hdr[256];
 	INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT;
+	int is_https = 1;
 	HINTERNET hSess = NULL, hConn = NULL, hReq = NULL;
 	DWORD status = 0, ssz = sizeof(status), avail = 0, got = 0;
 	unsigned long long total_len = 0ULL, done_bytes = 0ULL, resume_off = 0ULL;
@@ -283,7 +298,7 @@ int fs_updater_download_to_file_resumable(
 	char tmp_path[600];
 	uint8_t buf[65536];
 
-	if (!winhttp_crack_https(url, host, 256, &port, path, 768))
+	if (!winhttp_crack_url_safe(url, host, 256, &port, path, 768, &is_https))
 		return 0;
 	snprintf(tmp_path, sizeof(tmp_path), "%s.dl", dest_path);
 	{
@@ -297,21 +312,21 @@ int fs_updater_download_to_file_resumable(
 		}
 	}
 
-	hSess = WinHttpOpen(L"FaberOnline/4.5.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+	hSess = WinHttpOpen(L"FaberOnline/4.6.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
 	if (!hSess) return 0;
 	WinHttpSetTimeouts(hSess, 8000, 10000, 15000, 60000);
 	hConn = WinHttpConnect(hSess, host, port, 0);
 	if (!hConn) { WinHttpCloseHandle(hSess); return 0; }
-	hReq = WinHttpOpenRequest(hConn, L"GET", path, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+	hReq = WinHttpOpenRequest(hConn, L"GET", path, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, is_https ? WINHTTP_FLAG_SECURE : 0);
 	if (!hReq) { WinHttpCloseHandle(hConn); WinHttpCloseHandle(hSess); return 0; }
 	{
 		DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
 		WinHttpSetOption(hReq, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
 	}
 	if (resume_off > 0ULL)
-		_snwprintf(extra_hdr, 256, L"User-Agent: FaberOnline/4.5.0\r\nRange: bytes=%llu-\r\n", resume_off);
+		_snwprintf(extra_hdr, 256, L"User-Agent: FaberOnline/4.6.0\r\nRange: bytes=%llu-\r\n", resume_off);
 	else
-		_snwprintf(extra_hdr, 256, L"User-Agent: FaberOnline/4.5.0\r\n");
+		_snwprintf(extra_hdr, 256, L"User-Agent: FaberOnline/4.6.0\r\n");
 
 	if (!WinHttpSendRequest(hReq, extra_hdr, (DWORD)-1L, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
 		!WinHttpReceiveResponse(hReq, NULL))
@@ -700,4 +715,471 @@ int fs_updater_check_and_install_mantlecs_ex(
 	return fs_updater_check_and_install_mantlecs_stream(
 		suite_root, is_beta, download_and_install, rt_opt,
 		progress_cb, progress_user, NULL, cancel_flag, msg_buf, msg_sz);
+}
+
+static int is_valid_sha256_hex(const char *s)
+{
+	size_t i;
+	if (!s || strlen(s) != 64u)
+		return 0;
+	for (i = 0; i < 64u; i++)
+	{
+		char c = s[i];
+		if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))
+			return 0;
+	}
+	return 1;
+}
+
+int fs_updater_verify_file_sha256(const char *path, const char *expected_hex, char *actual_hex_out, size_t actual_cap)
+{
+	FILE *f;
+	struct sha256 ctx;
+	unsigned char digest[32];
+	unsigned char buf[65536];
+	size_t n;
+	char hex[65];
+	static const char k_hex[] = "0123456789abcdef";
+	int i;
+
+	if (actual_hex_out && actual_cap) actual_hex_out[0] = '\0';
+	if (!path || !path[0])
+		return 0;
+	if (expected_hex && !is_valid_sha256_hex(expected_hex))
+		return 0;
+
+	f = fopen(path, "rb");
+	if (!f)
+		return 0;
+	sha256_begin(&ctx);
+	while ((n = fread(buf, 1, sizeof(buf), f)) > 0)
+		sha256_add(&ctx, buf, (int)n);
+	fclose(f);
+	sha256_end(&ctx, digest);
+
+	for (i = 0; i < 32; i++)
+	{
+		hex[i * 2] = k_hex[(digest[i] >> 4) & 0x0F];
+		hex[i * 2 + 1] = k_hex[digest[i] & 0x0F];
+	}
+	hex[64] = '\0';
+	if (actual_hex_out && actual_cap)
+		snprintf(actual_hex_out, actual_cap, "%s", hex);
+	if (!expected_hex)
+		return 1;
+	return _stricmp(hex, expected_hex) == 0 ? 1 : 0;
+}
+
+int fs_updater_url_is_trusted(const char *url)
+{
+	if (!url || !url[0])
+		return 0;
+	if (_strnicmp(url, "http://127.0.0.1/", 17) == 0 ||
+		_strnicmp(url, "http://127.0.0.1:", 17) == 0 ||
+		_strnicmp(url, "http://localhost/", 17) == 0 ||
+		_strnicmp(url, "http://localhost:", 17) == 0)
+		return 1;
+	if (_strnicmp(url, "https://halostats.cc/", 21) == 0 ||
+		_strnicmp(url, "https://www.halostats.cc/", 25) == 0 ||
+		_strnicmp(url, "https://github.com/SutlabSol/", 29) == 0 ||
+		_strnicmp(url, "https://objects.githubusercontent.com/", 38) == 0 ||
+		_strnicmp(url, "https://release-assets.githubusercontent.com/", 45) == 0 ||
+		_strnicmp(url, "https://api.github.com/repos/SutlabSol/", 39) == 0)
+		return 1;
+	return 0;
+}
+
+int fs_updater_check_hub_manifest(
+	const char *api_base_url,
+	const char *channel,
+	const char *current_version,
+	struct fs_hub_update_info *out_info,
+	char *err_buf,
+	size_t err_sz)
+{
+#ifdef _WIN32
+	char base[256];
+	char url[512];
+	const char *ch;
+	char *json = NULL;
+	size_t jsz = 0;
+	size_t blen;
+
+	if (err_buf && err_sz) err_buf[0] = '\0';
+	if (!out_info) return 0;
+	memset(out_info, 0, sizeof(*out_info));
+
+	snprintf(base, sizeof(base), "%s", (api_base_url && api_base_url[0]) ? api_base_url : "https://halostats.cc");
+	blen = strlen(base);
+	while (blen > 0 && base[blen - 1] == '/') base[--blen] = '\0';
+	ch = (channel && _stricmp(channel, "testing") == 0) ? "testing" : "stable";
+	snprintf(url, sizeof(url), "%s/api/lite-manifest?channel=%s", base, ch);
+
+	if (!fs_updater_url_is_trusted(url))
+	{
+		if (err_buf) snprintf(err_buf, err_sz, "Untrusted manifest URL");
+		return 0;
+	}
+	if (!winhttp_fetch_mem(url, "application/json", &json, &jsz, err_buf, err_sz))
+		return 0;
+
+	extract_json_str(json, "hub_version", out_info->latest_version, sizeof(out_info->latest_version));
+	extract_json_str(json, "hub_release_tag", out_info->release_tag, sizeof(out_info->release_tag));
+	extract_json_str(json, "hub_release_notes", out_info->release_notes, sizeof(out_info->release_notes));
+	extract_json_str(json, "hub_zip_url", out_info->zip_url, sizeof(out_info->zip_url));
+	extract_json_str(json, "hub_zip_sha256", out_info->zip_sha256, sizeof(out_info->zip_sha256));
+	extract_json_str(json, "lite_dll_version", out_info->lite_dll_version, sizeof(out_info->lite_dll_version));
+	extract_json_str(json, "lite_dll_url", out_info->lite_dll_url, sizeof(out_info->lite_dll_url));
+	extract_json_str(json, "lite_dll_sha256", out_info->lite_dll_sha256, sizeof(out_info->lite_dll_sha256));
+	free(json);
+
+	if (!out_info->latest_version[0])
+	{
+		if (err_buf) snprintf(err_buf, err_sz, "Manifest missing hub_version");
+		return 0;
+	}
+	if (out_info->latest_version[0] &&
+		fs_version_compare(out_info->latest_version,
+			(current_version && current_version[0]) ? current_version : FABERONLINE_VERSION_STRING,
+			FS_VER_SEMVER) > 0 &&
+		fs_updater_url_is_trusted(out_info->zip_url) &&
+		is_valid_sha256_hex(out_info->zip_sha256))
+	{
+		out_info->has_update = 1;
+	}
+	return 1;
+#else
+	(void)api_base_url; (void)channel; (void)current_version; (void)out_info;
+	if (err_buf && err_sz) snprintf(err_buf, err_sz, "WinHTTP required");
+	return 0;
+#endif
+}
+
+#ifdef _WIN32
+static void ensure_dir_chain(const char *dir_path)
+{
+	char tmp[600];
+	size_t i, len;
+	snprintf(tmp, sizeof(tmp), "%s", dir_path);
+	len = strlen(tmp);
+	for (i = 0; i < len; i++)
+	{
+		if ((tmp[i] == '\\' || tmp[i] == '/') && i > 2)
+		{
+			char saved = tmp[i];
+			tmp[i] = '\0';
+			CreateDirectoryA(tmp, NULL);
+			tmp[i] = saved;
+		}
+	}
+	CreateDirectoryA(tmp, NULL);
+}
+
+static int copy_tree_overwrite(const char *src_dir, const char *dst_dir)
+{
+	WIN32_FIND_DATAA fd;
+	HANDLE hFind;
+	char pat[600];
+	char sp[600], dp[600];
+
+	ensure_dir_chain(dst_dir);
+	snprintf(pat, sizeof(pat), "%s\\*", src_dir);
+	hFind = FindFirstFileA(pat, &fd);
+	if (hFind == INVALID_HANDLE_VALUE)
+		return 0;
+	do
+	{
+		if (strcmp(fd.cFileName, ".") == 0 || strcmp(fd.cFileName, "..") == 0)
+			continue;
+		snprintf(sp, sizeof(sp), "%s\\%s", src_dir, fd.cFileName);
+		snprintf(dp, sizeof(dp), "%s\\%s", dst_dir, fd.cFileName);
+		if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+		{
+			if (!copy_tree_overwrite(sp, dp))
+			{
+				FindClose(hFind);
+				return 0;
+			}
+		}
+		else
+		{
+			char oldp[620];
+			DWORD attr = GetFileAttributesA(dp);
+			if (attr != INVALID_FILE_ATTRIBUTES)
+			{
+				snprintf(oldp, sizeof(oldp), "%s.old", dp);
+				DeleteFileA(oldp);
+				MoveFileExA(dp, oldp, MOVEFILE_REPLACE_EXISTING);
+			}
+			if (!CopyFileA(sp, dp, FALSE))
+			{
+				FindClose(hFind);
+				return 0;
+			}
+		}
+	} while (FindNextFileA(hFind, &fd));
+	FindClose(hFind);
+	return 1;
+}
+#endif
+
+int fs_updater_stage_hub_self_update(
+	const char *suite_root,
+	const struct fs_hub_update_info *info,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	volatile long *pause_flag,
+	volatile long *cancel_flag,
+	char *out_payload_dir,
+	size_t payload_cap,
+	char *out_helper_exe,
+	size_t helper_cap,
+	char *msg_buf,
+	size_t msg_sz)
+{
+#ifdef _WIN32
+	char stage_dir[600];
+	char zip_path[600];
+	char payload_dir[600];
+	char payload_exe[600];
+	char helper_exe[600];
+	char actual_hex[68];
+	char err[160] = "";
+
+	if (msg_buf && msg_sz) msg_buf[0] = '\0';
+	if (out_payload_dir && payload_cap) out_payload_dir[0] = '\0';
+	if (out_helper_exe && helper_cap) out_helper_exe[0] = '\0';
+	if (!suite_root || !suite_root[0] || !info)
+	{
+		if (msg_buf) snprintf(msg_buf, msg_sz, "Missing update info");
+		return 0;
+	}
+	if (!fs_updater_url_is_trusted(info->zip_url))
+	{
+		if (msg_buf) snprintf(msg_buf, msg_sz, "Untrusted Hub update URL rejected");
+		return 0;
+	}
+	if (!is_valid_sha256_hex(info->zip_sha256))
+	{
+		if (msg_buf) snprintf(msg_buf, msg_sz, "Missing or invalid Hub SHA-256 digest");
+		return 0;
+	}
+
+	snprintf(stage_dir, sizeof(stage_dir), "%s\\Suite\\_update_stage", suite_root);
+	ensure_dir_chain(stage_dir);
+	snprintf(zip_path, sizeof(zip_path), "%s\\FaberOnline-update.zip", stage_dir);
+	snprintf(payload_dir, sizeof(payload_dir), "%s\\payload", stage_dir);
+	remove(zip_path);
+	{
+		char dl_part[620];
+		snprintf(dl_part, sizeof(dl_part), "%s.dl", zip_path);
+		remove(dl_part);
+	}
+
+	if (!fs_updater_download_to_file_resumable(
+			info->zip_url, zip_path, progress_cb, progress_user, pause_flag, cancel_flag, err, sizeof(err)))
+	{
+		if (msg_buf) snprintf(msg_buf, msg_sz, "%s", err[0] ? err : "Hub update download failed");
+		return 0;
+	}
+
+	if (progress_cb)
+	{
+		struct fs_import_progress pr;
+		memset(&pr, 0, sizeof(pr));
+		snprintf(pr.stage, sizeof(pr.stage), "Verifying SHA-256 checksum...");
+		snprintf(pr.current_file, sizeof(pr.current_file), "FaberOnline-update.zip");
+		pr.fraction = -1.0f;
+		progress_cb(&pr, progress_user);
+	}
+
+	if (!fs_updater_verify_file_sha256(zip_path, info->zip_sha256, actual_hex, sizeof(actual_hex)))
+	{
+		remove(zip_path);
+		if (msg_buf) snprintf(msg_buf, msg_sz, "SHA-256 mismatch on Hub update archive");
+		return 0;
+	}
+
+	if (!fs_zip_extract_checked(
+			zip_path, payload_dir, "FaberOnline.exe", NULL,
+			512ULL * 1024ULL * 1024ULL, progress_cb, progress_user, cancel_flag, err, sizeof(err)))
+	{
+		if (msg_buf) snprintf(msg_buf, msg_sz, "%s", err[0] ? err : "Failed extracting Hub update archive");
+		return 0;
+	}
+
+	snprintf(payload_exe, sizeof(payload_exe), "%s\\FaberOnline.exe", payload_dir);
+	snprintf(helper_exe, sizeof(helper_exe), "%s\\FaberOnline.updater.exe", stage_dir);
+	if (!CopyFileA(payload_exe, helper_exe, FALSE))
+	{
+		if (msg_buf) snprintf(msg_buf, msg_sz, "Failed staging updater binary");
+		return 0;
+	}
+
+	if (out_payload_dir && payload_cap)
+		snprintf(out_payload_dir, payload_cap, "%s", payload_dir);
+	if (out_helper_exe && helper_cap)
+		snprintf(out_helper_exe, helper_cap, "%s", helper_exe);
+	if (msg_buf) snprintf(msg_buf, msg_sz, "Staged FaberOnline v%s (SHA-256 verified)", info->latest_version);
+	return 1;
+#else
+	(void)suite_root; (void)info; (void)progress_cb; (void)progress_user;
+	(void)pause_flag; (void)cancel_flag; (void)out_payload_dir; (void)payload_cap;
+	(void)out_helper_exe; (void)helper_cap;
+	if (msg_buf && msg_sz) snprintf(msg_buf, msg_sz, "Windows required");
+	return 0;
+#endif
+}
+
+int fs_updater_apply_staged_update(
+	unsigned long wait_pid,
+	const char *payload_dir,
+	const char *suite_root,
+	int relaunch,
+	char *err_buf,
+	size_t err_sz)
+{
+#ifdef _WIN32
+	static const char *const k_root_files[] = {
+		"FaberOnlineLite.dll",
+		"SDL3.dll",
+		"WebView2Loader.dll",
+		"brokers.txt",
+		"masters.txt"
+	};
+	static const char *const k_sub_trees[] = {
+		"Suite\\FaberCore",
+		"Suite\\Stubbs",
+		"Suite\\HubAssets"
+	};
+	static const char *const k_stock_themes[] = {
+		"Halo_CE_Classic",
+		"Forerunner_Abyss",
+		"UNSC_Autumn",
+		"Covenant_Plasma",
+		"Silent_Cartographer"
+	};
+	char src_exe[600], dst_exe[600], old_exe[600];
+	size_t i;
+
+	if (err_buf && err_sz) err_buf[0] = '\0';
+	if (!payload_dir || !payload_dir[0] || !suite_root || !suite_root[0])
+	{
+		if (err_buf) snprintf(err_buf, err_sz, "Missing payload_dir or suite_root");
+		return 0;
+	}
+
+	if (wait_pid != 0)
+	{
+		HANDLE hProc = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)wait_pid);
+		if (hProc)
+		{
+			WaitForSingleObject(hProc, 15000);
+			CloseHandle(hProc);
+		}
+	}
+
+	snprintf(src_exe, sizeof(src_exe), "%s\\FaberOnline.exe", payload_dir);
+	snprintf(dst_exe, sizeof(dst_exe), "%s\\FaberOnline.exe", suite_root);
+	snprintf(old_exe, sizeof(old_exe), "%s\\FaberOnline.exe.old", suite_root);
+	if (GetFileAttributesA(src_exe) == INVALID_FILE_ATTRIBUTES)
+	{
+		if (err_buf) snprintf(err_buf, err_sz, "Payload missing FaberOnline.exe");
+		return 0;
+	}
+
+	ensure_dir_chain(suite_root);
+	DeleteFileA(old_exe);
+	if (GetFileAttributesA(dst_exe) != INVALID_FILE_ATTRIBUTES)
+		MoveFileExA(dst_exe, old_exe, MOVEFILE_REPLACE_EXISTING);
+	if (!CopyFileA(src_exe, dst_exe, FALSE))
+	{
+		if (err_buf) snprintf(err_buf, err_sz, "Failed replacing FaberOnline.exe (%lu)", (unsigned long)GetLastError());
+		return 0;
+	}
+
+	for (i = 0; i < sizeof(k_root_files) / sizeof(k_root_files[0]); i++)
+	{
+		char sp[600], dp[600], op[620];
+		snprintf(sp, sizeof(sp), "%s\\%s", payload_dir, k_root_files[i]);
+		if (GetFileAttributesA(sp) == INVALID_FILE_ATTRIBUTES)
+			continue;
+		snprintf(dp, sizeof(dp), "%s\\%s", suite_root, k_root_files[i]);
+		snprintf(op, sizeof(op), "%s.old", dp);
+		DeleteFileA(op);
+		if (GetFileAttributesA(dp) != INVALID_FILE_ATTRIBUTES)
+			MoveFileExA(dp, op, MOVEFILE_REPLACE_EXISTING);
+		CopyFileA(sp, dp, FALSE);
+	}
+
+	for (i = 0; i < sizeof(k_sub_trees) / sizeof(k_sub_trees[0]); i++)
+	{
+		char sp[600], dp[600];
+		snprintf(sp, sizeof(sp), "%s\\%s", payload_dir, k_sub_trees[i]);
+		if (GetFileAttributesA(sp) == INVALID_FILE_ATTRIBUTES)
+			continue;
+		snprintf(dp, sizeof(dp), "%s\\%s", suite_root, k_sub_trees[i]);
+		copy_tree_overwrite(sp, dp);
+	}
+
+	/* Mirror only the 5 stock OverlayThemes preset folders; preserve all custom user themes */
+	for (i = 0; i < sizeof(k_stock_themes) / sizeof(k_stock_themes[0]); i++)
+	{
+		char sp[600], dp[600];
+		snprintf(sp, sizeof(sp), "%s\\Suite\\OverlayThemes\\%s", payload_dir, k_stock_themes[i]);
+		if (GetFileAttributesA(sp) == INVALID_FILE_ATTRIBUTES)
+			continue;
+		snprintf(dp, sizeof(dp), "%s\\Suite\\OverlayThemes\\%s", suite_root, k_stock_themes[i]);
+		copy_tree_overwrite(sp, dp);
+	}
+
+	/* Mirror FaberOnlineLite.dll + runtime_version.txt into %LOCALAPPDATA%\FaberOnline\runtime */
+	{
+		char local_app[512];
+		char src_lite[600];
+		snprintf(src_lite, sizeof(src_lite), "%s\\FaberOnlineLite.dll", payload_dir);
+		if (GetFileAttributesA(src_lite) != INVALID_FILE_ATTRIBUTES &&
+			GetEnvironmentVariableA("LOCALAPPDATA", local_app, sizeof(local_app)) > 0)
+		{
+			char rt_dir[600], dst_lite[620], old_lite[620], ver_txt[620];
+			FILE *vf;
+			snprintf(rt_dir, sizeof(rt_dir), "%s\\FaberOnline\\runtime", local_app);
+			ensure_dir_chain(rt_dir);
+			snprintf(dst_lite, sizeof(dst_lite), "%s\\FaberOnlineLite.dll", rt_dir);
+			snprintf(old_lite, sizeof(old_lite), "%s\\FaberOnlineLite.dll.old", rt_dir);
+			DeleteFileA(old_lite);
+			if (GetFileAttributesA(dst_lite) != INVALID_FILE_ATTRIBUTES)
+				MoveFileExA(dst_lite, old_lite, MOVEFILE_REPLACE_EXISTING);
+			CopyFileA(src_lite, dst_lite, FALSE);
+			snprintf(ver_txt, sizeof(ver_txt), "%s\\runtime_version.txt", rt_dir);
+			vf = fopen(ver_txt, "wb");
+			if (vf)
+			{
+				fprintf(vf, "%s\n", FABERONLINE_VERSION_STRING);
+				fclose(vf);
+			}
+		}
+	}
+
+	if (relaunch)
+	{
+		STARTUPINFOA si;
+		PROCESS_INFORMATION pi;
+		char cmd[700];
+		memset(&si, 0, sizeof(si));
+		si.cb = sizeof(si);
+		memset(&pi, 0, sizeof(pi));
+		snprintf(cmd, sizeof(cmd), "\"%s\" --post-update", dst_exe);
+		if (CreateProcessA(NULL, cmd, NULL, NULL, FALSE, 0, NULL, suite_root, &si, &pi))
+		{
+			CloseHandle(pi.hThread);
+			CloseHandle(pi.hProcess);
+		}
+	}
+	return 1;
+#else
+	(void)wait_pid; (void)payload_dir; (void)suite_root; (void)relaunch;
+	if (err_buf && err_sz) snprintf(err_buf, err_sz, "Windows required");
+	return 0;
+#endif
 }

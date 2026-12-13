@@ -27,6 +27,7 @@ void fs_config_set_defaults(struct fs_config *cfg)
 	cfg->show_content_evolved = 0;
 	cfg->show_chupathingy = 0;
 	cfg->auto_check_updates = 1;
+	snprintf(cfg->update_channel, sizeof(cfg->update_channel), "stable");
 	cfg->show_presence = 1;
 	cfg->ui_sound_enabled = 1;
 	cfg->ui_sound_muted = 0;
@@ -191,6 +192,11 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 	read_bool_key(res.toptab, "visibility.chupathingy", &cfg->show_chupathingy);
 
 	read_bool_key(res.toptab, "updates.auto_check", &cfg->auto_check_updates);
+	read_str_key(res.toptab, "updates.channel", cfg->update_channel, sizeof(cfg->update_channel));
+	if (_stricmp(cfg->update_channel, "testing") == 0)
+		snprintf(cfg->update_channel, sizeof(cfg->update_channel), "testing");
+	else
+		snprintf(cfg->update_channel, sizeof(cfg->update_channel), "stable");
 	read_bool_key(res.toptab, "social.show_presence", &cfg->show_presence);
 	read_bool_key(res.toptab, "social.discord_rpc", &cfg->discord_rpc);
 	read_bool_key(res.toptab, "social.fireteam_rail_open", &cfg->fireteam_rail_open);
@@ -294,7 +300,9 @@ int fs_config_save(const struct fs_config *cfg, const char *toml_path)
 	fprintf(f, "[tools]\nmantlecs_channel = \"%s\"\n\n",
 		(_stricmp(cfg->mantlecs_channel, "beta") == 0) ? "beta" : "stable");
 	fprintf(f, "[paths]\nmaps_dir = \"%s\"\nshared_forge_dir = \"%s\"\n\n", cfg->maps_dir, cfg->shared_forge_dir);
-	fprintf(f, "[updates]\nauto_check = %s\n\n", cfg->auto_check_updates ? "true" : "false");
+	fprintf(f, "[updates]\nauto_check = %s\nchannel = \"%s\"\n\n",
+		cfg->auto_check_updates ? "true" : "false",
+		(_stricmp(cfg->update_channel, "testing") == 0) ? "testing" : "stable");
 	fprintf(f, "[social]\nshow_presence = %s\ndiscord_rpc = %s\nfireteam_rail_open = %s\napi_base_url = \"%s\"\n\n",
 		cfg->show_presence ? "true" : "false",
 		cfg->discord_rpc ? "true" : "false",

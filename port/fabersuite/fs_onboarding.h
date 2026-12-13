@@ -3,7 +3,9 @@
 
 #include "fs_art.h"
 #include "fs_config.h"
+#include "fs_downloads.h"
 #include "fs_editions.h"
+#include "fs_faberlive.h"
 #include "fs_setup.h"
 
 #ifdef __cplusplus
@@ -19,7 +21,10 @@ enum fs_onb_action
 	FS_ONB_ACT_QUEUE_ED = 4,
 	FS_ONB_ACT_OPEN_SPARTAN = 5,
 	FS_ONB_ACT_FINISH = 6,
-	FS_ONB_ACT_TOAST = 7
+	FS_ONB_ACT_TOAST = 7,
+	FS_ONB_ACT_QUEUE_RECOMMENDED = 8,
+	FS_ONB_ACT_INLINE_LOGIN = 9,
+	FS_ONB_ACT_INLINE_CODE_LOGIN = 10
 };
 
 struct fs_onboarding_state
@@ -29,6 +34,12 @@ struct fs_onboarding_state
 	int selected_eds[FS_EDITION_COUNT];
 	char gamertag_draft[40];
 	int input_focused;
+	char scan_status[160];
+	int auth_mode;  /* 0=Offline Callsign, 1=User/Pass Sign In, 2=6-Digit Code */
+	int auth_focus; /* 0=none, 1=gamertag, 2=user, 3=pass, 4=code */
+	char user_draft[40];
+	char pass_draft[64];
+	char code_draft[12];
 };
 
 void fs_onboarding_init(struct fs_onboarding_state *onb, const char *initial_tag);
@@ -39,6 +50,8 @@ void fs_onboarding_render(
 	const struct fs_onboarding_state *onb,
 	const struct fs_setup_state *setup,
 	const struct fs_edition_runtime rt[FS_EDITION_COUNT],
+	const struct fs_downloads_state *dl,
+	const struct fs_faberlive_state *live,
 	float x, float y, float w, float h,
 	float mx, float my);
 
@@ -52,6 +65,7 @@ int fs_onboarding_handle_click(
 
 int fs_onboarding_handle_text(struct fs_onboarding_state *onb, const char *text);
 int fs_onboarding_handle_backspace(struct fs_onboarding_state *onb);
+int fs_onboarding_handle_tab(struct fs_onboarding_state *onb);
 
 #ifdef __cplusplus
 }

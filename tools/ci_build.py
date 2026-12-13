@@ -184,10 +184,14 @@ def main() -> int:
             if pdb.is_file():
                 shutil.copy2(pdb, symbols / pdb.name)
         if args.zip:
+            from tools.sync_release_manifest import write_checksums
             zip_path = ROOT / "dist" / f"{dist_name}.zip"
             _write_zip(dist, zip_path)
             shutil.rmtree(dist)
             print(f"{dist.relative_to(ROOT)} -> {zip_path.relative_to(ROOT)}", flush=True)
+            sums = write_checksums(ROOT / "dist", ROOT / "build" / "windows")
+            if sums:
+                print("Wrote dist/SHA256SUMS.txt", flush=True)
         return 0
     # OpenCE's own licence, the AGPL, which asks each copy to carry its text
     shutil.copy2(ROOT / "LICENSE", dist / "LICENSE.txt")

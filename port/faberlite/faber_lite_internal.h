@@ -9,7 +9,7 @@
 
 #include "../faberlite_sdk/faber_lite_loader.h"
 
-#define FL_VERSION_STR "4.5.0"
+#define FL_VERSION_STR "4.6.0"
 #define FL_HOST_W      L"halostats.cc"
 #define FL_HOST_A      "halostats.cc"
 
@@ -60,6 +60,8 @@ struct fl_state
 	int np_corner;
 
 	int manifest_checked;
+	int runtime_update_staged;
+	char staged_version[32];
 	CRITICAL_SECTION lock;
 	int lock_ready;
 };

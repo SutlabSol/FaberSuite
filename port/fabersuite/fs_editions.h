@@ -104,6 +104,21 @@ int fs_zip_validate_and_install_edition_ex(
 	char *err_buf,
 	size_t err_sz);
 
+/* General zip-slip-safe extractor supporting optional required basename,
+ * optional NULL-terminated extension allowlist (e.g. {".toml", ".png", NULL}),
+ * and total uncompressed size cap. Extracts atomically via .partial first. */
+int fs_zip_extract_checked(
+	const char *zip_path,
+	const char *dest_dir,
+	const char *required_entry_opt,
+	const char *const *allowed_exts_opt,
+	unsigned long long max_total_bytes,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	volatile long *cancel_flag,
+	char *err_buf,
+	size_t err_sz);
+
 int fs_edition_uninstall_external(int edition_idx, const char *suite_root);
 int fs_edition_link_existing(int edition_idx, const char *exe_path, struct fs_config *cfg);
 int fs_edition_unlink(int edition_idx, struct fs_config *cfg);

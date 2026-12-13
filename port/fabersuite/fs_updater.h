@@ -112,6 +112,53 @@ int fs_updater_check_and_install_mantlecs_stream(
 	char *msg_buf,
 	size_t msg_sz);
 
+/* Goal 2: Hub self-update manifest metadata & SHA-256 verification */
+struct fs_hub_update_info
+{
+	int has_update;
+	char latest_version[32];
+	char release_tag[32];
+	char release_notes[512];
+	char zip_url[512];
+	char zip_sha256[68];
+	char lite_dll_version[32];
+	char lite_dll_url[512];
+	char lite_dll_sha256[68];
+};
+
+int fs_updater_verify_file_sha256(const char *path, const char *expected_hex, char *actual_hex_out, size_t actual_cap);
+int fs_updater_url_is_trusted(const char *url);
+
+int fs_updater_check_hub_manifest(
+	const char *api_base_url,
+	const char *channel,
+	const char *current_version,
+	struct fs_hub_update_info *out_info,
+	char *err_buf,
+	size_t err_sz);
+
+int fs_updater_stage_hub_self_update(
+	const char *suite_root,
+	const struct fs_hub_update_info *info,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	volatile long *pause_flag,
+	volatile long *cancel_flag,
+	char *out_payload_dir,
+	size_t payload_cap,
+	char *out_helper_exe,
+	size_t helper_cap,
+	char *msg_buf,
+	size_t msg_sz);
+
+int fs_updater_apply_staged_update(
+	unsigned long wait_pid,
+	const char *payload_dir,
+	const char *suite_root,
+	int relaunch,
+	char *err_buf,
+	size_t err_sz);
+
 #ifdef __cplusplus
 }
 #endif

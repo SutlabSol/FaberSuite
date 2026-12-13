@@ -28,6 +28,7 @@ struct fs_config
 	int show_content_evolved; /* default 0 */
 	int show_chupathingy;     /* default 0 */
 	int auto_check_updates;   /* default 1 */
+	char update_channel[16];  /* "stable" (default) or "testing" */
 	int show_presence;        /* default 1 */
 	int ui_sound_enabled;     /* default 1 */
 	int ui_sound_muted;       /* default 0 */
