@@ -174,7 +174,7 @@ export async function onRequestPost(context) {
     const bearer = auth.replace(/^Bearer\s+/i, "").trim();
     const acc = bearer ? await resolveAccountByToken(env, bearer) : null;
     if (!acc) {
-      return jsonResponse({ ok: false, error: "Sign in with your FaberLive account to manage Asset Packs." }, 401);
+      return jsonResponse({ ok: false, error: "Sign in with your FaberOnline account to manage Asset Packs." }, 401);
     }
 
     const body = await request.json();

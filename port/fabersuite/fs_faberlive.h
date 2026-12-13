@@ -30,7 +30,7 @@ struct fs_chat_room_desc
 
 struct fs_faberce_cosmetics
 {
-	int fg;                /* 0..163 */
+	int fg;                /* 0..195 */
 	int bg;                /* 0..15 */
 	int secondary_layer;   /* 0 or 1 */
 	int primary_color;     /* 0..17 */
@@ -47,6 +47,14 @@ struct fs_faberce_cosmetics
 	int armor_primary;     /* 0..17 */
 	int armor_secondary;   /* 0..17 */
 	int armor_visor;       /* 0..17 */
+	int visor_style;       /* 0..15 */
+	int armor_fx;          /* 0..15 */
+	int weapon_skin;       /* 0..15 */
+	int armor_skin;        /* 0..15 */
+	int visor_enabled;     /* 0 or 1 */
+	int armor_fx_enabled;  /* 0 or 1 */
+	int weapon_skins_enabled; /* 0 or 1 */
+	int armor_skins_enabled;  /* 0 or 1 */
 	int armor_regions[8];  /* 0..15 */
 	int dirty_local;
 	int has_file;
@@ -87,6 +95,7 @@ struct fs_profile_stats
 	int career_xp;
 	int mcc_tour;
 	int mcc_rank;
+	int career_level;
 	int total_matches;
 	int total_assists;
 	int best_spree;
@@ -95,7 +104,10 @@ struct fs_profile_stats
 	int ranked_points;
 	int total_medals;
 	int achievements_unlocked;
+	unsigned long achievements_lo;
+	unsigned long achievements_hi;
 	long total_seconds;
+	int weapon_kills[10];
 	struct fs_game_stat_summary games[4]; /* faberce, openforge, spv3, stubbs */
 };
 
@@ -116,7 +128,17 @@ struct fs_seasons_state
 	int lifetime_earned;
 	int lifetime_spent;
 	int unlocked_count;
-	unsigned char unlocked_mask[64]; /* bitmask for IDs 0..511 */
+	unsigned char unlocked_mask[64];        /* bitmask for nameplate IDs 0..511 */
+	unsigned char unlocked_emblem_mask[32]; /* bitmask for emblem FG IDs 0..255 */
+	unsigned int unlocked_visor_mask;       /* bitmask for visor style IDs 0..31 */
+	unsigned int unlocked_fx_mask;          /* bitmask for armor FX IDs 0..31 */
+	unsigned int unlocked_wskin_mask;       /* bitmask for weapon skin IDs 0..31 */
+	unsigned int unlocked_askin_mask;       /* bitmask for armor skin IDs 0..31 */
+	int unlocked_emblems_count;
+	int unlocked_visors_count;
+	int unlocked_fx_count;
+	int unlocked_wskin_count;
+	int unlocked_askin_count;
 	char owner_id[48];
 	char receipt_sig[96];
 	char status_msg[128];
@@ -205,6 +227,7 @@ struct fs_faberlive_state
 	volatile long req_cloud_push_mask;
 	volatile long req_profile_rename;
 	int pending_unlock_np_id;
+	int pending_unlock_kind; /* 0=nameplate, 1=emblem, 2=visor, 3=armor_fx, 4=weapon_skin, 5=armor_skin */
 	char pending_rename_tag[40];
 	char pending_chat_room[32];
 	char pending_chat_text[200];
@@ -237,11 +260,35 @@ void fs_faberlive_cosmetics_set_defaults(struct fs_faberce_cosmetics *c);
 int fs_faberlive_cosmetics_load(const char *suite_root, struct fs_faberce_cosmetics *c);
 int fs_faberlive_cosmetics_save(struct fs_faberlive_state *st);
 int fs_faberlive_np_is_unlocked(const struct fs_faberlive_state *st, int np_id);
+int fs_faberlive_base_np_unlocked(
+	const struct fs_faberlive_state *st,
+	int np_id,
+	char *out_req,
+	size_t req_sz,
+	int *out_cur,
+	int *out_target);
+int fs_faberlive_emblem_bg_unlocked(
+	const struct fs_faberlive_state *st,
+	int bg_id,
+	char *out_req,
+	size_t req_sz);
+int fs_faberlive_count_base_np_unlocked(const struct fs_faberlive_state *st);
+int fs_faberlive_emblem_fg_is_unlocked(const struct fs_faberlive_state *st, int fg_id);
+int fs_faberlive_visor_is_unlocked(const struct fs_faberlive_state *st, int visor_id);
+int fs_faberlive_armor_fx_is_unlocked(const struct fs_faberlive_state *st, int fx_id);
+int fs_faberlive_weapon_skin_is_unlocked(const struct fs_faberlive_state *st, int skin_id);
+int fs_faberlive_armor_skin_is_unlocked(const struct fs_faberlive_state *st, int skin_id);
 void fs_faberlive_seasons_set_unlocked(struct fs_seasons_state *se, int np_id, int unlocked);
+void fs_faberlive_seasons_set_emblem_unlocked(struct fs_seasons_state *se, int fg_id, int unlocked);
+void fs_faberlive_seasons_set_visor_unlocked(struct fs_seasons_state *se, int visor_id, int unlocked);
+void fs_faberlive_seasons_set_fx_unlocked(struct fs_seasons_state *se, int fx_id, int unlocked);
+void fs_faberlive_seasons_set_wskin_unlocked(struct fs_seasons_state *se, int skin_id, int unlocked);
+void fs_faberlive_seasons_set_askin_unlocked(struct fs_seasons_state *se, int skin_id, int unlocked);
 int fs_faberlive_seasons_load_cache(const char *suite_root, struct fs_seasons_state *se);
 int fs_faberlive_seasons_save_cache(const char *suite_root, const struct fs_seasons_state *se);
 void fs_faberlive_seasons_sync_async(struct fs_faberlive_state *st);
 void fs_faberlive_season_unlock_async(struct fs_faberlive_state *st, int np_id);
+void fs_faberlive_season_unlock_item_async(struct fs_faberlive_state *st, int kind, int item_id);
 void fs_faberlive_cloud_sync_async(struct fs_faberlive_state *st);
 void fs_faberlive_cloud_push_scope_async(struct fs_faberlive_state *st, int scope_idx);
 void fs_faberlive_cloud_wait_idle(struct fs_faberlive_state *st, unsigned long timeout_ms);

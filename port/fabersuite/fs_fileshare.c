@@ -31,27 +31,6 @@ static size_t fs_b64_encode(const unsigned char *in, size_t len, char *out, size
 	size_t i = 0, o = 0;
 	while (i < len && o + 5 < cap)
 	{
-		unsigned int a = in[i++];
-		unsigned int b = (i < len) ? in[i++] : 0;
-		unsigned int c = (i < len) ? in[i++] : 0;
-		int rem = (i <= len) ? 0 : (int)(i - len);
-		unsigned int triple = (a << 16) | (b << 8) | c;
-		(void)rem;
-		out[o++] = tbl[(triple >> 18) & 0x3F];
-		out[o++] = tbl[(triple >> 12) & 0x3F];
-		out[o++] = (i - 1 > len && (len % 3 == 1)) ? '=' : tbl[(triple >> 6) & 0x3F];
-		out[o++] = (i > len && (len % 3 != 0)) ? '=' : tbl[triple & 0x3F];
-	}
-	out[o] = '\0';
-	return o;
-}
-
-static void fs_fix_b64(const unsigned char *in, size_t len, char *out, size_t cap)
-{
-	static const char tbl[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-	size_t i = 0, o = 0;
-	while (i < len && o + 5 < cap)
-	{
 		size_t left = len - i;
 		unsigned int v = ((unsigned int)in[i] << 16) |
 			((left > 1 ? (unsigned int)in[i + 1] : 0) << 8) |
@@ -63,6 +42,40 @@ static void fs_fix_b64(const unsigned char *in, size_t len, char *out, size_t ca
 		i += 3;
 	}
 	out[o] = '\0';
+	return o;
+}
+
+static void fs_json_esc(const char *src, char *dst, size_t cap)
+{
+	size_t o = 0;
+	if (!dst || cap == 0) return;
+	if (!src) { dst[0] = '\0'; return; }
+	while (*src && o + 2 < cap)
+	{
+		unsigned char c = (unsigned char)*src++;
+		if (c == '"' || c == '\\') { dst[o++] = '\\'; dst[o++] = (char)c; }
+		else if (c == '\n' || c == '\r' || c == '\t') dst[o++] = ' ';
+		else if (c >= 32) dst[o++] = (char)c;
+	}
+	dst[o] = '\0';
+}
+
+static int fs_capture_cmp_desc(const void *a, const void *b)
+{
+	const struct fs_local_capture *ca = (const struct fs_local_capture *)a;
+	const struct fs_local_capture *cb = (const struct fs_local_capture *)b;
+	if (cb->mtime > ca->mtime) return 1;
+	if (cb->mtime < ca->mtime) return -1;
+	return strcmp(cb->filename, ca->filename);
+}
+
+static int fs_is_png_or_jpeg(const unsigned char *buf, size_t n)
+{
+	static const unsigned char k_png[8] = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+	if (!buf || n < 8) return 0;
+	if (memcmp(buf, k_png, 8) == 0) return 1;
+	if (buf[0] == 0xFF && buf[1] == 0xD8 && buf[2] == 0xFF) return 1;
+	return 0;
 }
 
 void fs_fileshare_init(struct fs_fileshare_state *fs, const char *suite_root, const char *api_base_url)
@@ -85,6 +98,15 @@ void fs_fileshare_shutdown(struct fs_fileshare_state *fs)
 {
 	int i;
 	if (!fs) return;
+#ifdef _WIN32
+	InterlockedExchange(&fs->stop_flag, 1);
+	if (fs->upload_thread)
+	{
+		WaitForSingleObject((HANDLE)fs->upload_thread, 4000);
+		CloseHandle((HANDLE)fs->upload_thread);
+		fs->upload_thread = NULL;
+	}
+#endif
 	for (i = 0; i < fs->local_count; i++)
 	{
 		if (fs->locals[i].tex) { SDL_DestroyTexture(fs->locals[i].tex); fs->locals[i].tex = NULL; }
@@ -104,28 +126,47 @@ static void fs_scan_dir_shots(struct fs_fileshare_state *fs, const char *dir_pat
 	char pat[640];
 	WIN32_FIND_DATAA fd;
 	HANDLE h;
+	struct fs_local_capture *tmp;
+	int count = 0, cap = 256, nkeep;
+
 	if (!dir_path || !dir_path[0]) return;
 	snprintf(pat, sizeof(pat), "%s\\*.*", dir_path);
 	h = FindFirstFileA(pat, &fd);
 	if (h == INVALID_HANDLE_VALUE) return;
+	tmp = (struct fs_local_capture *)calloc((size_t)cap, sizeof(*tmp));
+	if (!tmp) { FindClose(h); return; }
+
 	do
 	{
 		const char *ext;
+		struct fs_local_capture *lc;
 		if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-		if (fs->local_count >= FS_FILESHARE_LOCAL_MAX) break;
+		if (count >= cap) break;
 		ext = strrchr(fd.cFileName, '.');
 		if (!ext) continue;
 		if (_stricmp(ext, ".png") != 0 && _stricmp(ext, ".jpg") != 0 &&
 			_stricmp(ext, ".jpeg") != 0 && _stricmp(ext, ".bmp") != 0)
 			continue;
-		{
-			struct fs_local_capture *lc = &fs->locals[fs->local_count++];
-			memset(lc, 0, sizeof(*lc));
-			snprintf(lc->path, sizeof(lc->path), "%s\\%s", dir_path, fd.cFileName);
-			snprintf(lc->filename, sizeof(lc->filename), "%s", fd.cFileName);
-		}
+		lc = &tmp[count++];
+		snprintf(lc->path, sizeof(lc->path), "%s\\%s", dir_path, fd.cFileName);
+		snprintf(lc->filename, sizeof(lc->filename), "%s", fd.cFileName);
+		lc->mtime = ((unsigned long long)fd.ftLastWriteTime.dwHighDateTime << 32) |
+			(unsigned long long)fd.ftLastWriteTime.dwLowDateTime;
 	} while (FindNextFileA(h, &fd));
 	FindClose(h);
+
+	if (count > 1)
+		qsort(tmp, (size_t)count, sizeof(tmp[0]), fs_capture_cmp_desc);
+
+	nkeep = count;
+	if (nkeep > FS_FILESHARE_LOCAL_MAX - fs->local_count)
+		nkeep = FS_FILESHARE_LOCAL_MAX - fs->local_count;
+	if (nkeep > 0)
+	{
+		memcpy(&fs->locals[fs->local_count], tmp, (size_t)nkeep * sizeof(tmp[0]));
+		fs->local_count += nkeep;
+	}
+	free(tmp);
 #else
 	(void)fs; (void)dir_path;
 #endif
@@ -135,6 +176,7 @@ void fs_fileshare_scan_local(struct fs_fileshare_state *fs, const struct fs_conf
 {
 	int i;
 	char shot_dir[600];
+	const char *maps_dir;
 	if (!fs) return;
 	for (i = 0; i < fs->local_count; i++)
 	{
@@ -143,8 +185,12 @@ void fs_fileshare_scan_local(struct fs_fileshare_state *fs, const struct fs_conf
 	fs->local_count = 0;
 
 	if (cfg && cfg->maps_dir[0])
+		snprintf(fs->last_maps_dir, sizeof(fs->last_maps_dir), "%s", cfg->maps_dir);
+
+	maps_dir = (cfg && cfg->maps_dir[0]) ? cfg->maps_dir : fs->last_maps_dir;
+	if (maps_dir && maps_dir[0])
 	{
-		snprintf(shot_dir, sizeof(shot_dir), "%s\\screenshots", cfg->maps_dir);
+		snprintf(shot_dir, sizeof(shot_dir), "%s\\screenshots", maps_dir);
 		fs_scan_dir_shots(fs, shot_dir);
 	}
 	if (fs->local_count == 0 && fs->suite_root[0])
@@ -153,6 +199,30 @@ void fs_fileshare_scan_local(struct fs_fileshare_state *fs, const struct fs_conf
 		fs_scan_dir_shots(fs, shot_dir);
 	}
 	if (fs->selected_local >= fs->local_count) fs->selected_local = 0;
+}
+
+void fs_fileshare_tick(struct fs_fileshare_state *fs, char *out_toast, size_t toast_sz)
+{
+	if (out_toast && toast_sz > 0) out_toast[0] = '\0';
+	if (!fs) return;
+#ifdef _WIN32
+	if (fs->upload_thread && !InterlockedCompareExchange(&fs->busy, 0, 0))
+	{
+		if (WaitForSingleObject((HANDLE)fs->upload_thread, 0) == WAIT_OBJECT_0)
+		{
+			CloseHandle((HANDLE)fs->upload_thread);
+			fs->upload_thread = NULL;
+		}
+	}
+	if (fs->lock) EnterCriticalSection((CRITICAL_SECTION *)fs->lock);
+	if (fs->pending_toast[0])
+	{
+		if (out_toast && toast_sz > 0)
+			snprintf(out_toast, toast_sz, "%s", fs->pending_toast);
+		fs->pending_toast[0] = '\0';
+	}
+	if (fs->lock) LeaveCriticalSection((CRITICAL_SECTION *)fs->lock);
+#endif
 }
 
 SDL_Texture *fs_fileshare_get_local_tex(struct fs_fileshare_state *fs, struct fs_art_ctx *art, int idx)
@@ -271,10 +341,103 @@ void fs_fileshare_render_gallery(
 	}
 	if (fs && fs->status_msg[0])
 		fs_art_draw_text(art, FS_FONT_REGULAR, fs->status_msg, rx + 12.0f * sc, y + h - 80.0f * sc, fs_px(10.0f, sc), 52, 211, 153, 255, rw - 24.0f * sc);
-	fs_art_button(art, rx + 12.0f * sc, y + h - 46.0f * sc, rw - 24.0f * sc, 34.0f * sc,
-		(fs && fs->busy) ? "UPLOADING..." : "SHARE SELECTED TO HALOSTATS.CC",
-		fs_pt_in(mx, my, rx + 12.0f * sc, y + h - 46.0f * sc, rw - 24.0f * sc, 34.0f * sc), 1, 34, 197, 94, fs_px(11.0f, sc));
+	{
+		int is_busy = fs ? (int)fs->busy : 0;
+		fs_art_button(art, rx + 12.0f * sc, y + h - 46.0f * sc, rw - 24.0f * sc, 34.0f * sc,
+			is_busy ? "UPLOADING..." : "SHARE SELECTED TO HALOSTATS.CC",
+			fs_pt_in(mx, my, rx + 12.0f * sc, y + h - 46.0f * sc, rw - 24.0f * sc, 34.0f * sc), 1, 34, 197, 94, fs_px(11.0f, sc));
+	}
 }
+
+#ifdef _WIN32
+struct fs_upload_job
+{
+	struct fs_fileshare_state *fs;
+	struct fs_faberlive_state *live_snap;
+	char api_base_url[256];
+	char player_id[24];
+	char gamertag[40];
+	char file_path[600];
+	char filename[96];
+	int local_idx;
+};
+
+static DWORD WINAPI fs_upload_worker_proc(LPVOID param)
+{
+	struct fs_upload_job *job = (struct fs_upload_job *)param;
+	struct fs_fileshare_state *fs = job->fs;
+	FILE *fp = NULL;
+	long fsz = 0;
+	unsigned char *raw = NULL;
+	char *b64 = NULL, *body = NULL, resp[1024] = "", status_txt[160] = "";
+	int ok = 0;
+
+	fp = fopen(job->file_path, "rb");
+	if (!fp)
+	{
+		snprintf(status_txt, sizeof(status_txt), "Could not open capture file.");
+		goto done;
+	}
+	fseek(fp, 0, SEEK_END);
+	fsz = ftell(fp);
+	fseek(fp, 0, SEEK_SET);
+	if (fsz <= 0 || fsz > 380000L)
+	{
+		snprintf(status_txt, sizeof(status_txt), "Direct File Share requires PNG/JPG <= 380 KB.");
+		goto done;
+	}
+	raw = (unsigned char *)malloc((size_t)fsz);
+	b64 = (char *)malloc((size_t)fsz * 2 + 16);
+	body = (char *)malloc((size_t)fsz * 2 + 640);
+	if (!raw || !b64 || !body || fread(raw, 1, (size_t)fsz, fp) != (size_t)fsz)
+	{
+		snprintf(status_txt, sizeof(status_txt), "Failed reading capture file.");
+		goto done;
+	}
+	if (!fs_is_png_or_jpeg(raw, (size_t)fsz))
+	{
+		snprintf(status_txt, sizeof(status_txt), "Only PNG and JPEG captures can be uploaded.");
+		goto done;
+	}
+	{
+		char epid[40], egt[72], etitle[160];
+		fs_json_esc(job->player_id, epid, sizeof(epid));
+		fs_json_esc(job->gamertag, egt, sizeof(egt));
+		fs_json_esc(job->filename, etitle, sizeof(etitle));
+		fs_b64_encode(raw, (size_t)fsz, b64, (size_t)fsz * 2 + 16);
+		snprintf(body, (size_t)fsz * 2 + 640,
+			"{\"action\":\"upload\",\"player_id\":\"%s\",\"gamertag\":\"%s\",\"title\":\"%s\",\"edition\":\"faberce\",\"image_b64\":\"%s\"}",
+			epid, egt, etitle, b64);
+		if (!fs->stop_flag &&
+			fs_v4_http_req(job->api_base_url, job->live_snap, "POST", "/api/fileshare", body, resp, sizeof(resp)) &&
+			strstr(resp, "\"ok\":true"))
+		{
+			ok = 1;
+			snprintf(status_txt, sizeof(status_txt), "Uploaded to HaloStats.cc File Share!");
+		}
+		else
+		{
+			snprintf(status_txt, sizeof(status_txt), "Share upload failed - check connection & sign-in.");
+		}
+	}
+
+done:
+	if (fp) fclose(fp);
+	free(raw);
+	free(b64);
+	free(body);
+	if (fs->lock) EnterCriticalSection((CRITICAL_SECTION *)fs->lock);
+	if (ok && job->local_idx >= 0 && job->local_idx < fs->local_count)
+		fs->locals[job->local_idx].uploaded = 1;
+	snprintf(fs->status_msg, sizeof(fs->status_msg), "%s", status_txt);
+	snprintf(fs->pending_toast, sizeof(fs->pending_toast), "%s", status_txt);
+	if (fs->lock) LeaveCriticalSection((CRITICAL_SECTION *)fs->lock);
+	InterlockedExchange(&fs->busy, 0);
+	free(job->live_snap);
+	free(job);
+	return 0;
+}
+#endif
 
 int fs_fileshare_click_gallery(
 	struct fs_fileshare_state *fs,
@@ -288,7 +451,6 @@ int fs_fileshare_click_gallery(
 	float sc = s < 0.78f ? 0.78f : (s > 1.15f ? 1.15f : s);
 	float lw = floorf(w * 0.54f), rw = w - lw - 12.0f * sc, rx = x + lw + 12.0f * sc;
 	int i;
-	(void)fs_b64_encode;
 
 	if (!fs) return 0;
 	if (fs_pt_in(mx, my, x + lw - 102.0f * sc, y + 7.0f * sc, 90.0f * sc, 24.0f * sc))
@@ -314,53 +476,76 @@ int fs_fileshare_click_gallery(
 	}
 	if (fs_pt_in(mx, my, rx + 12.0f * sc, y + h - 46.0f * sc, rw - 24.0f * sc, 34.0f * sc))
 	{
-		FILE *fp;
-		long fsz;
-		unsigned char *raw;
-		char *b64, *body, resp[1024] = "";
+#ifdef _WIN32
+		const char *ext;
+		const char *act_pid;
+		struct fs_upload_job *job;
+		HANDLE th;
 		if (fs->selected_local < 0 || fs->selected_local >= fs->local_count)
 		{
 			if (out_toast) snprintf(out_toast, toast_sz, "Select a local F10 capture first.");
 			return 1;
 		}
-		fp = fopen(fs->locals[fs->selected_local].path, "rb");
-		if (!fp) return 1;
-		fseek(fp, 0, SEEK_END);
-		fsz = ftell(fp);
-		fseek(fp, 0, SEEK_SET);
-		if (fsz <= 0 || fsz > 380000L)
+		if (InterlockedCompareExchange(&fs->busy, 1, 0) != 0)
 		{
-			fclose(fp);
-			snprintf(fs->status_msg, sizeof(fs->status_msg), "Image must be PNG/JPG <= 380 KB for direct share.");
+			if (out_toast) snprintf(out_toast, toast_sz, "Upload already in progress...");
+			return 1;
+		}
+		ext = strrchr(fs->locals[fs->selected_local].filename, '.');
+		if (!ext || (_stricmp(ext, ".png") != 0 && _stricmp(ext, ".jpg") != 0 && _stricmp(ext, ".jpeg") != 0))
+		{
+			InterlockedExchange(&fs->busy, 0);
+			snprintf(fs->status_msg, sizeof(fs->status_msg), "Only PNG and JPEG captures can be uploaded.");
 			if (out_toast) snprintf(out_toast, toast_sz, "%s", fs->status_msg);
 			return 1;
 		}
-		raw = (unsigned char *)malloc((size_t)fsz);
-		b64 = (char *)malloc((size_t)fsz * 2 + 16);
-		body = (char *)malloc((size_t)fsz * 2 + 512);
-		if (raw && b64 && body && fread(raw, 1, (size_t)fsz, fp) == (size_t)fsz)
+		if (fs->upload_thread)
 		{
-			fs_fix_b64(raw, (size_t)fsz, b64, (size_t)fsz * 2 + 16);
-			snprintf(body, (size_t)fsz * 2 + 512,
-				"{\"action\":\"upload\",\"player_id\":\"%s\",\"gamertag\":\"%s\",\"title\":\"%s\",\"edition\":\"faberce\",\"image_b64\":\"%s\"}",
-				(live && live->player_id[0]) ? live->player_id : "",
-				(live && live->gamertag[0]) ? live->gamertag : "Spartan",
-				fs->locals[fs->selected_local].filename, b64);
-			if (fs_v4_http_req(fs->api_base_url, live, "POST", "/api/fileshare", body, resp, sizeof(resp)) &&
-				strstr(resp, "\"ok\":true"))
-			{
-				fs->locals[fs->selected_local].uploaded = 1;
-				snprintf(fs->status_msg, sizeof(fs->status_msg), "Uploaded to HaloStats.cc File Share!");
-			}
-			else
-			{
-				snprintf(fs->status_msg, sizeof(fs->status_msg), "Share requires PNG/JPG capture and network connection.");
-			}
-			if (out_toast) snprintf(out_toast, toast_sz, "%s", fs->status_msg);
+			WaitForSingleObject((HANDLE)fs->upload_thread, 200);
+			CloseHandle((HANDLE)fs->upload_thread);
+			fs->upload_thread = NULL;
 		}
-		fclose(fp);
-		free(raw); free(b64); free(body);
+		job = (struct fs_upload_job *)calloc(1, sizeof(*job));
+		if (!job || !(job->live_snap = (struct fs_faberlive_state *)calloc(1, sizeof(*job->live_snap))))
+		{
+			free(job);
+			InterlockedExchange(&fs->busy, 0);
+			return 1;
+		}
+		act_pid = live ? fs_faberlive_active_profile_id(live) : "";
+		snprintf(job->api_base_url, sizeof(job->api_base_url), "%s", fs->api_base_url);
+		snprintf(job->player_id, sizeof(job->player_id), "%s", (act_pid && act_pid[0]) ? act_pid : (live ? live->player_id : ""));
+		snprintf(job->gamertag, sizeof(job->gamertag), "%s", (live && live->gamertag[0]) ? live->gamertag : "Spartan");
+		snprintf(job->file_path, sizeof(job->file_path), "%s", fs->locals[fs->selected_local].path);
+		snprintf(job->filename, sizeof(job->filename), "%s", fs->locals[fs->selected_local].filename);
+		job->local_idx = fs->selected_local;
+		job->fs = fs;
+		if (live)
+		{
+			job->live_snap->account_signed_in = live->account_signed_in;
+			snprintf(job->live_snap->session_token, sizeof(job->live_snap->session_token), "%s", live->session_token);
+			snprintf(job->live_snap->player_id, sizeof(job->live_snap->player_id), "%s", live->player_id);
+			snprintf(job->live_snap->stats_key, sizeof(job->live_snap->stats_key), "%s", live->stats_key);
+		}
+		snprintf(fs->status_msg, sizeof(fs->status_msg), "Uploading %s...", job->filename);
+		th = CreateThread(NULL, 0, fs_upload_worker_proc, job, 0, NULL);
+		if (!th)
+		{
+			InterlockedExchange(&fs->busy, 0);
+			free(job->live_snap);
+			free(job);
+			snprintf(fs->status_msg, sizeof(fs->status_msg), "Unable to start upload thread.");
+			if (out_toast) snprintf(out_toast, toast_sz, "%s", fs->status_msg);
+			return 1;
+		}
+		fs->upload_thread = (void *)th;
+		if (out_toast) snprintf(out_toast, toast_sz, "Uploading %s to HaloStats.cc...", job->filename);
 		return 1;
+#else
+		(void)live;
+		if (out_toast) snprintf(out_toast, toast_sz, "File Share upload unavailable on this platform.");
+		return 1;
+#endif
 	}
 	return 0;
 }

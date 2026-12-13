@@ -20,6 +20,7 @@ struct fs_local_capture
 	SDL_Texture *tex;
 	int loaded;
 	int uploaded;
+	unsigned long long mtime;
 };
 
 struct fs_remote_fileshare_item
@@ -36,6 +37,7 @@ struct fs_fileshare_state
 {
 	char suite_root[600];
 	char api_base_url[256];
+	char last_maps_dir[600];
 	struct fs_local_capture locals[FS_FILESHARE_LOCAL_MAX];
 	int local_count;
 	int selected_local;
@@ -46,13 +48,17 @@ struct fs_fileshare_state
 
 	char upload_title[64];
 	char status_msg[160];
-	int busy;
+	char pending_toast[192];
+	volatile long busy;
 	void *lock;
+	void *upload_thread;
+	volatile long stop_flag;
 };
 
 void fs_fileshare_init(struct fs_fileshare_state *fs, const char *suite_root, const char *api_base_url);
 void fs_fileshare_shutdown(struct fs_fileshare_state *fs);
 void fs_fileshare_scan_local(struct fs_fileshare_state *fs, const struct fs_config *cfg);
+void fs_fileshare_tick(struct fs_fileshare_state *fs, char *out_toast, size_t toast_sz);
 SDL_Texture *fs_fileshare_get_local_tex(struct fs_fileshare_state *fs, struct fs_art_ctx *art, int idx);
 
 void fs_fileshare_render_strip(

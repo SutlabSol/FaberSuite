@@ -380,7 +380,7 @@ export async function syncEarnedCreditsFromProfile(db, ownerId, metrics = {}) {
 }
 
 export async function getUnlocksAndLedger(db, ownerId) {
-  if (!ownerId) return { unlocked_ids: [], unlocked_np_ids: [], recent_ledger: [] };
+  if (!ownerId) return { unlocked_ids: [], unlocked_np_ids: [], unlocked_emblem_ids: [], unlocked_visor_ids: [], unlocked_fx_ids: [], unlocked_wskin_ids: [], unlocked_askin_ids: [], recent_ledger: [] };
   if (db) {
     await ensureSeasonsSchema(db);
     const { results: uRows } = await db
@@ -393,27 +393,49 @@ export async function getUnlocksAndLedger(db, ownerId) {
       .all();
     const unlockedIds = (uRows || []).map((r) => String(r.item_id));
     const npIds = [];
+    const emblemIds = [];
+    const visorIds = [];
+    const fxIds = [];
+    const wskinIds = [];
+    const askinIds = [];
     for (const id of unlockedIds) {
       const it = SEASON_ITEMS_BY_ID.get(id);
-      if (it) npIds.push(it.np_id);
+      if (!it) continue;
+      if (it.np_id != null) npIds.push(it.np_id);
+      if (it.emblem_id != null) emblemIds.push(it.emblem_id);
+      if (it.visor_id != null) visorIds.push(it.visor_id);
+      if (it.fx_id != null) fxIds.push(it.fx_id);
+      if (it.wskin_id != null) wskinIds.push(it.wskin_id);
+      if (it.askin_id != null) askinIds.push(it.askin_id);
     }
-    return { unlocked_ids: unlockedIds, unlocked_np_ids: npIds, recent_ledger: lRows || [] };
+    return { unlocked_ids: unlockedIds, unlocked_np_ids: npIds, unlocked_emblem_ids: emblemIds, unlocked_visor_ids: visorIds, unlocked_fx_ids: fxIds, unlocked_wskin_ids: wskinIds, unlocked_askin_ids: askinIds, recent_ledger: lRows || [] };
   }
 
   const unlockedIds = [];
   const npIds = [];
+  const emblemIds = [];
+  const visorIds = [];
+  const fxIds = [];
+  const wskinIds = [];
+  const askinIds = [];
   for (const row of MEM_STORE.seasonsUnlocks.values()) {
     if (row.owner_id === ownerId) {
       unlockedIds.push(row.item_id);
       const it = SEASON_ITEMS_BY_ID.get(row.item_id);
-      if (it) npIds.push(it.np_id);
+      if (!it) continue;
+      if (it.np_id != null) npIds.push(it.np_id);
+      if (it.emblem_id != null) emblemIds.push(it.emblem_id);
+      if (it.visor_id != null) visorIds.push(it.visor_id);
+      if (it.fx_id != null) fxIds.push(it.fx_id);
+      if (it.wskin_id != null) wskinIds.push(it.wskin_id);
+      if (it.askin_id != null) askinIds.push(it.askin_id);
     }
   }
   const ledger = Array.from(MEM_STORE.seasonsLedger.values())
     .filter((r) => r.owner_id === ownerId)
     .sort((a, b) => b.created_at - a.created_at)
     .slice(0, 20);
-  return { unlocked_ids: unlockedIds, unlocked_np_ids: npIds, recent_ledger: ledger };
+  return { unlocked_ids: unlockedIds, unlocked_np_ids: npIds, unlocked_emblem_ids: emblemIds, unlocked_visor_ids: visorIds, unlocked_fx_ids: fxIds, unlocked_wskin_ids: wskinIds, unlocked_askin_ids: askinIds, recent_ledger: ledger };
 }
 
 export async function unlockSeasonItem(db, ownerId, item) {

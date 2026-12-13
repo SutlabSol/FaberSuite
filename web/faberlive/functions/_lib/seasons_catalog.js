@@ -7,7 +7,99 @@ export const SEASONS = [
     "subtitle": "Halo: Combat Evolved Library & Anniversary Terminal Nameplates",
     "expires": false,
     "item_count": 57
+  },
+  {
+    "season": 2,
+    "pack_id": "s2_reclaimer",
+    "title": "Season 2: Installation 04 Reclaimer",
+    "subtitle": "Battlefront Nameplates, 32 Bespoke Emblems, 12 Metallic Visors & 12 Mythic Armor FX",
+    "expires": false,
+    "item_count": 80
+  },
+  {
+    "season": 3,
+    "pack_id": "s3_foundry",
+    "title": "Season 3: The Silent Foundry",
+    "subtitle": "12 Covenant & UNSC Weapon Skins + 12 Special-Issue Armor Coatings",
+    "expires": false,
+    "item_count": 24
   }
+];
+
+export const WEAPON_SKINS = [
+  { id: 0,  slug: "ws_stock",             name: "Standard Issue",       pattern: 0, hi: "#94a3b8", lo: "#334155", spec: "#cbd5e1", tier: 0, cost_cr: 0,   desc: "Factory UNSC & Covenant armory finish" },
+  { id: 1,  slug: "ws_unsc_olive",        name: "UNSC Field Olive",     pattern: 1, hi: "#84a96c", lo: "#364d29", spec: "#a3be8c", tier: 0, cost_cr: 0,   desc: "Matte tactical olive drab field coat" },
+  { id: 2,  slug: "ws_desert_tan",        name: "Canyon Desert Tan",    pattern: 2, hi: "#d6b47c", lo: "#785830", spec: "#eed6a8", tier: 0, cost_cr: 0,   desc: "Arid Blood Gulch sand-camo wrap" },
+  { id: 3,  slug: "ws_odst_matte",        name: "ODST Matte Carbon",    pattern: 1, hi: "#64748b", lo: "#0f172a", spec: "#94a3b8", tier: 0, cost_cr: 0,   desc: "Low-glare orbital drop trooper slate" },
+  { id: 4,  slug: "ws_pillar_alloy",      name: "Pillar Alloy",         pattern: 3, hi: "#cbd5e1", lo: "#475569", spec: "#f8fafc", tier: 1, cost_cr: 50,  desc: "Brushed Autumn titanium alloy plating" },
+  { id: 5,  slug: "ws_blood_rust",        name: "Gulch Rust",           pattern: 2, hi: "#ea580c", lo: "#7c2d12", spec: "#fb923c", tier: 1, cost_cr: 50,  desc: "Weathered red-clay outpost patina" },
+  { id: 6,  slug: "ws_aotcr_tiger",       name: "AOTCR Snow Tiger",     pattern: 4, hi: "#e2e8f0", lo: "#38bdf8", spec: "#f0f9ff", tier: 2, cost_cr: 75,  desc: "Ice-canyon winter stripe camouflage" },
+  { id: 7,  slug: "ws_truth_purple",      name: "Truth & Recon Purple", pattern: 3, hi: "#a855f7", lo: "#3b0764", spec: "#d8b4fe", tier: 2, cost_cr: 75,  desc: "Iridescent Covenant cruiser nanolaminate" },
+  { id: 8,  slug: "ws_cartographer",      name: "Cartographer Azure",   pattern: 6, hi: "#38bdf8", lo: "#0c4a6e", spec: "#7dd3fc", tier: 2, cost_cr: 75,  desc: "Silent Cartographer coastal glyph etch" },
+  { id: 9,  slug: "ws_flood_corrupt",     name: "Flood Corruption",     pattern: 5, hi: "#a3e635", lo: "#365314", spec: "#bef264", tier: 3, cost_cr: 100, desc: "Bioluminescent parasite warning pattern" },
+  { id: 10, slug: "ws_crimson_hazard",    name: "Maw Reactor Hazard",   pattern: 5, hi: "#ef4444", lo: "#7f1d1d", spec: "#facc15", tier: 3, cost_cr: 100, desc: "High-temp fusion reactor hazard striping" },
+  { id: 11, slug: "ws_zealot_gold",       name: "Sangheili Gold",       pattern: 3, hi: "#facc15", lo: "#854d0e", spec: "#fef08a", tier: 3, cost_cr: 100, desc: "Ceremonial Zealot gilded specular alloy" },
+  { id: 12, slug: "ws_sentinel_bronze",   name: "Sentinel Forge",       pattern: 6, hi: "#f59e0b", lo: "#451a03", spec: "#67e8f9", tier: 4, cost_cr: 150, desc: "343 Foundry bronze with cyan trace lines" },
+  { id: 13, slug: "ws_specops_stealth",   name: "Spec-Ops Obsidian",    pattern: 1, hi: "#6366f1", lo: "#111827", spec: "#a5b4fc", tier: 4, cost_cr: 150, desc: "Deep-indigo stealth Spec-Ops composite" },
+  { id: 14, slug: "ws_hardlight_circuit", name: "Hardlight Circuit",    pattern: 6, hi: "#67e8f9", lo: "#312e81", spec: "#e0f2fe", tier: 5, cost_cr: 200, desc: "Pulse-etched Forerunner hardlight matrix" },
+  { id: 15, slug: "ws_mythic_reclaimer",  name: "Mythic Reclaimer",     pattern: 7, hi: "#f472b6", lo: "#0e7490", spec: "#fde047", tier: 5, cost_cr: 200, desc: "Prismatic chromatic-shift Reclaimer coat" }
+];
+
+export const ARMOR_SKINS = [
+  { id: 0,  slug: "as_stock",             name: "Standard MJOLNIR",     pattern: 0, hi: "#94a3b8", lo: "#334155", spec: "#cbd5e1", tier: 0, cost_cr: 0,   desc: "Unmodified MJOLNIR Mk.V / Sangheili plate" },
+  { id: 1,  slug: "as_mk5_olive",         name: "Mk.V Olive Coating",   pattern: 1, hi: "#658a4c", lo: "#26381c", spec: "#a3be8c", tier: 0, cost_cr: 0,   desc: "Standard Reach-issued olive battleplate" },
+  { id: 2,  slug: "as_arctic_white",      name: "Sidewinder Arctic",    pattern: 2, hi: "#e2e8f0", lo: "#64748b", spec: "#ffffff", tier: 0, cost_cr: 0,   desc: "Sub-zero glacial recon armor coating" },
+  { id: 3,  slug: "as_cobalt_steel",      name: "UNSC Naval Cobalt",    pattern: 3, hi: "#3b82f6", lo: "#1e3a8a", spec: "#93c5fd", tier: 0, cost_cr: 0,   desc: "Fleet security brushed cobalt finish" },
+  { id: 4,  slug: "as_pillar_titanium",   name: "Pillar Titanium",      pattern: 3, hi: "#cbd5e1", lo: "#334155", spec: "#f8fafc", tier: 1, cost_cr: 50,  desc: "Polished titanium-A ceremonial plating" },
+  { id: 5,  slug: "as_canyon_ochre",      name: "Blood Gulch Ochre",    pattern: 2, hi: "#d97706", lo: "#78350f", spec: "#fdba74", tier: 1, cost_cr: 50,  desc: "Sun-baked sandstone tactical coating" },
+  { id: 6,  slug: "as_aotcr_frost",       name: "AOTCR Snow Tiger",     pattern: 4, hi: "#bae6fd", lo: "#1e40af", spec: "#f0f9ff", tier: 2, cost_cr: 75,  desc: "Glacial tiger-stripe assault armor coat" },
+  { id: 7,  slug: "as_truth_covenant",    name: "Truth & Recon Alloy",  pattern: 3, hi: "#a855f7", lo: "#4c1d95", spec: "#e9d5ff", tier: 2, cost_cr: 75,  desc: "Captured Covenant violet nanolaminate" },
+  { id: 8,  slug: "as_swamp_343",         name: "343 Swamp Recon",      pattern: 2, hi: "#22c55e", lo: "#14532d", spec: "#86efac", tier: 2, cost_cr: 75,  desc: "Wetland containment emerald-drab wrap" },
+  { id: 9,  slug: "as_flood_blight",      name: "Flood Corruption",     pattern: 5, hi: "#a3e635", lo: "#3f6212", spec: "#d9f99d", tier: 3, cost_cr: 100, desc: "Quarantine-breach necrotic hazard finish" },
+  { id: 10, slug: "as_crimson_valkyrie",  name: "Crimson Valkyrie",     pattern: 4, hi: "#ef4444", lo: "#7f1d1d", spec: "#fca5a5", tier: 3, cost_cr: 100, desc: "Crimson shock-trooper stripe livery" },
+  { id: 11, slug: "as_odst_obsidian",     name: "Helljumper Stealth",   pattern: 1, hi: "#475569", lo: "#090d16", spec: "#94a3b8", tier: 3, cost_cr: 100, desc: "Radar-absorbent matte obsidian stealth" },
+  { id: 12, slug: "as_sentinel_gold",     name: "Sentinel Gilded",      pattern: 3, hi: "#facc15", lo: "#713f12", spec: "#fef9c3", tier: 4, cost_cr: 150, desc: "Installation monitor gold-anodized plate" },
+  { id: 13, slug: "as_cortana_holo",      name: "Rampant Hologram",     pattern: 6, hi: "#60a5fa", lo: "#1e3a8a", spec: "#bfdbfe", tier: 4, cost_cr: 150, desc: "Shimmering AI-matrix cobalt weave" },
+  { id: 14, slug: "as_hardlight_circuit", name: "Hardlight Circuit",    pattern: 6, hi: "#67e8f9", lo: "#312e81", spec: "#e0f2fe", tier: 5, cost_cr: 200, desc: "Luminous Forerunner foundry circuit coat" },
+  { id: 15, slug: "as_mythic_ascendant",  name: "Mythic Ascendant",     pattern: 7, hi: "#f472b6", lo: "#38bdf8", spec: "#fde047", tier: 5, cost_cr: 200, desc: "Prismatic Reclaimer iridescent overdrive" }
+];
+
+export const ARMOR_EFFECTS = [
+  { id: 0,  slug: "fx_none",             name: "None (Standard)",     anchor: "none",  style: "none",      hi: "#64748b", lo: "#1e293b", tier: 0, cost_cr: 0,   desc: "Clean stock MJOLNIR with no particle emitter" },
+  { id: 1,  slug: "fx_shield_shimmer",   name: "Shield Shimmer",      anchor: "spine", style: "aura",      hi: "#38bdf8", lo: "#0369a1", tier: 0, cost_cr: 0,   desc: "Subtle CE energy-shield hex ripple" },
+  { id: 2,  slug: "fx_cryo_vapor",       name: "Cryo Mist",           anchor: "head",  style: "mist",      hi: "#bae6fd", lo: "#0284c7", tier: 0, cost_cr: 0,   desc: "Pillar of Autumn cryo-bay frost wisps" },
+  { id: 3,  slug: "fx_tactical_spark",   name: "Overcharge Sparks",   anchor: "spine", style: "sparks",    hi: "#facc15", lo: "#b45309", tier: 0, cost_cr: 0,   desc: "Occasional amber fusion-pack sparks" },
+  { id: 4,  slug: "fx_covenant_plasma",  name: "Covenant Plasma",     anchor: "head",  style: "flame",     hi: "#a855f7", lo: "#4c1d95", tier: 1, cost_cr: 50,  desc: "Swirling violet plasma exhaust" },
+  { id: 5,  slug: "fx_emerald_pulse",    name: "Sentinel Pulse",      anchor: "spine", style: "ring",      hi: "#22c55e", lo: "#14532d", tier: 1, cost_cr: 50,  desc: "Pulsing emerald Forerunner scan rings" },
+  { id: 6,  slug: "fx_blood_embers",     name: "Canyon Embers",       anchor: "spine", style: "sparks",    hi: "#fb923c", lo: "#9a3412", tier: 2, cost_cr: 75,  desc: "Rising Blood Gulch cinder sparks" },
+  { id: 7,  slug: "fx_glacial_drift",    name: "Sidewinder Flurry",   anchor: "aura",  style: "mist",      hi: "#e0f2fe", lo: "#0ea5e9", tier: 2, cost_cr: 75,  desc: "Swirling arctic ice crystals" },
+  { id: 8,  slug: "fx_flood_pestilence", name: "Flood Pestilence",    anchor: "spine", style: "spore",     hi: "#a3e635", lo: "#365314", tier: 2, cost_cr: 75,  desc: "Drifting necrotic Flood spore cloud" },
+  { id: 9,  slug: "fx_grunt_confetti",   name: "Grunt Birthday",      anchor: "head",  style: "confetti",  hi: "#f472b6", lo: "#fde047", tier: 3, cost_cr: 100, desc: "Festive multicolor confetti & stars" },
+  { id: 10, slug: "fx_crimson_inferno",  name: "Solar Flame",         anchor: "head",  style: "flame",     hi: "#fb923c", lo: "#dc2626", tier: 3, cost_cr: 100, desc: "Classic roaring amber-crimson helmet flames" },
+  { id: 11, slug: "fx_cartographer_ring",name: "Cartographer Halo",   anchor: "head",  style: "ring",      hi: "#67e8f9", lo: "#2563eb", tier: 3, cost_cr: 100, desc: "Orbiting cyan holographic Installation 04 ring" },
+  { id: 12, slug: "fx_slipspace_storm",  name: "Slipspace Lightning", anchor: "spine", style: "lightning", hi: "#38bdf8", lo: "#6366f1", tier: 4, cost_cr: 150, desc: "Crackling electric-blue slipspace arcs" },
+  { id: 13, slug: "fx_inclement_flame",  name: "Blue Flame",          anchor: "head",  style: "flame",     hi: "#60a5fa", lo: "#1d4ed8", tier: 4, cost_cr: 150, desc: "Iconic incandescent blue helmet flames" },
+  { id: 14, slug: "fx_hardlight_crown",  name: "Hardlight Crown",     anchor: "head",  style: "ring",      hi: "#67e8f9", lo: "#818cf8", tier: 5, cost_cr: 200, desc: "Floating Forerunner hardlight glyph halo" },
+  { id: 15, slug: "fx_mythic_supernova", name: "Mythic Supernova",    anchor: "aura",  style: "lightning", hi: "#f472b6", lo: "#38bdf8", tier: 5, cost_cr: 200, desc: "Prismatic plasma arcs + radiant orbital motes" }
+];
+
+export const VISOR_STYLES = [
+  { id: 0,  name: "Standard Gold",        hi: "#facc15", lo: "#854d0e", stock_fallback: 5,  tier: 0, cost_cr: 0 },
+  { id: 1,  name: "UNSC Chrome",          hi: "#e2e8f0", lo: "#475569", stock_fallback: 0,  tier: 0, cost_cr: 0 },
+  { id: 2,  name: "Field Olive",          hi: "#84a96c", lo: "#364d29", stock_fallback: 13, tier: 0, cost_cr: 0 },
+  { id: 3,  name: "Cobalt MK-V",          hi: "#3b82f6", lo: "#1e3a8a", stock_fallback: 10, tier: 0, cost_cr: 0 },
+  { id: 4,  name: "Midnight Obsidian",    hi: "#475569", lo: "#090d16", stock_fallback: 1,  tier: 1, cost_cr: 50 },
+  { id: 5,  name: "Crimson Stalker",      hi: "#ef4444", lo: "#7f1d1d", stock_fallback: 2,  tier: 1, cost_cr: 50 },
+  { id: 6,  name: "Emerald Cartographer", hi: "#22c55e", lo: "#14532d", stock_fallback: 6,  tier: 2, cost_cr: 75 },
+  { id: 7,  name: "Slipspace Cyan",       hi: "#22d3ee", lo: "#0e7490", stock_fallback: 9,  tier: 2, cost_cr: 75 },
+  { id: 8,  name: "Covenant Violet",      hi: "#a855f7", lo: "#4c1d95", stock_fallback: 8,  tier: 2, cost_cr: 75 },
+  { id: 9,  name: "Blood Gulch Copper",   hi: "#fb923c", lo: "#7c2d12", stock_fallback: 14, tier: 3, cost_cr: 100 },
+  { id: 10, name: "Arctic Platinum",      hi: "#f8fafc", lo: "#64748b", stock_fallback: 0,  tier: 3, cost_cr: 100 },
+  { id: 11, name: "Flood Necrotic",       hi: "#a3e635", lo: "#365314", stock_fallback: 13, tier: 3, cost_cr: 100 },
+  { id: 12, name: "Cortana Hologram",     hi: "#60a5fa", lo: "#1d4ed8", stock_fallback: 3,  tier: 4, cost_cr: 150 },
+  { id: 13, name: "Solar Flare",          hi: "#fde047", lo: "#ea580c", stock_fallback: 5,  tier: 4, cost_cr: 150 },
+  { id: 14, name: "Forerunner Hardlight", hi: "#67e8f9", lo: "#6366f1", stock_fallback: 9,  tier: 5, cost_cr: 200 },
+  { id: 15, name: "Mythic Prism",         hi: "#f472b6", lo: "#38bdf8", stock_fallback: 7,  tier: 5, cost_cr: 200 }
 ];
 
 export const SEASON_ITEMS = [
@@ -751,8 +843,123 @@ export const SEASON_ITEMS = [
     "pack_id": "s1_ce_archives",
     "fnp": "np_156.fnp",
     "png": "nameplates/np_156.png"
-  }
+  },
+  // Season 2: Installation 04 Reclaimer — 24 Nameplates (np_id 157..180)
+  { "item_id": "s2_np_157", "kind": "nameplate", "np_id": 157, "slug": "s2_autumn_orbit",     "name": "Autumn Orbit",           "category": "Battlefronts", "tier": 1, "cost_cr": 50,  "season": 2, "pack_id": "s2_reclaimer", "png": "nameplates/np_157.png" },
+  { "item_id": "s2_np_158", "kind": "nameplate", "np_id": 158, "slug": "s2_blood_gulch",      "name": "Blood Gulch Canyon",     "category": "Battlefronts", "tier": 1, "cost_cr": 50,  "season": 2, "pack_id": "s2_reclaimer", "png": "nameplates/np_158.png" },
+  { "item_id": "s2_np_159", "kind": "nameplate", "np_id": 159, "slug": "s2_sidewinder",       "name": "Sidewinder Glacier",     "category": "Battlefronts", "tier": 1, "cost_cr": 50,  "season": 2, "pack_id": "s2_reclaimer", "png": "nameplates/np_159.png" },
+  { "item_id": "s2_np_160", "kind": "nameplate", "np_id": 160, "slug": "s2_cartographer",     "name": "Silent Cartographer",    "category": "Battlefronts", "tier": 1, "cost_cr": 50,  "season": 2, "pack_id": "s2_reclaimer", "png": "nameplates/np_160.png" },
+  { "item_id": "s2_np_161", "kind": "nameplate", "np_id": 161, "slug": "s2_truth_rec",        "name": "Truth & Reconciliation", "category": "Battlefronts", "tier": 2, "cost_cr": 75,  "season": 2, "pack_id": "s2_reclaimer", "png": "nameplates/np_161.png" },
+  { "item_id": "s2_np_162", "kind": "nameplate", "np_id": 162, "slug": "s2_two_betrayals",    "name": "Two Betrayals Snowfall", "category": "Battlefronts", "tier": 2, "cost_cr": 75,  "season": 2, "pack_id": "s2_reclaimer", "png": "nameplates/np_162.png" },
+  { "item_id": "s2_np_163", "kind": "nameplate", "np_id": 163, "slug": "s2_chill_out",        "name": "Chill Out Reactor",      "category": "Battlefronts", "tier": 2, "cost_cr": 75,  "season": 2, "pack_id": "s2_reclaimer", "png": "nameplates/np_163.png" },
+  { "item_id": "s2_np_164", "kind": "nameplate", "np_id": 164, "slug": "s2_hang_em_high",     "name": "Hang 'Em High Catwalks", "category": "Battlefronts", "tier": 2, "cost_cr": 75,  "season": 2, "pack_id": "s2_reclaimer", "png": "nameplates/np_164.png" },
+  { "item_id": "s2_np_165", "kind": "nameplate", "np_id": 165, "slug": "s2_pillar_crew",      "name": "UNSC Pillar Crew",       "category": "Factions",     "tier": 2, "cost_cr": 75,  "season": 2, "pack_id": "s2_reclaimer", "png": "nameplates/np_165.png" },
+  { "item_id": "s2_np_166", "kind": "nameplate", "np_id": 166, "slug": "s2_odst_drop",        "name": "ODST Helljumpers",       "category": "Factions",     "tier": 2, "cost_cr": 75,  "season": 2, "pack_id": "s2_reclaimer", "png": "nameplates/np_166.png" },
+  { "item_id": "s2_np_167", "kind": "nameplate", "np_id": 167, "slug": "s2_mjolnir_mk5",      "name": "MJOLNIR Mk.V Foundry",   "category": "Factions",     "tier": 3, "cost_cr": 100, "season": 2, "pack_id": "s2_reclaimer", "png": "nameplates/np_167.png" },
+  { "item_id": "s2_np_168", "kind": "nameplate", "np_id": 168, "slug": "s2_sangheili_zealot", "name": "Sangheili Zealot",       "category": "Factions",     "tier": 3, "cost_cr": 100, "season": 2, "pack_id": "s2_reclaimer", "png": "nameplates/np_168.png" },
+  { "item_id": "s2_np_169", "kind": "nameplate", "np_id": 169, "slug": "s2_specops_stealth",  "name": "Spec-Ops Stealth",       "category": "Factions",     "tier": 3, "cost_cr": 100, "season": 2, "pack_id": "s2_reclaimer", "png": "nameplates/np_169.png" },
+  { "item_id": "s2_np_170", "kind": "nameplate", "np_id": 170, "slug": "s2_mgalekgolo",       "name": "Mgalekgolo Bond",        "category": "Factions",     "tier": 3, "cost_cr": 100, "season": 2, "pack_id": "s2_reclaimer", "png": "nameplates/np_170.png" },
+  { "item_id": "s2_np_171", "kind": "nameplate", "np_id": 171, "slug": "s2_quarantine",       "name": "Quarantine Zone",        "category": "Factions",     "tier": 3, "cost_cr": 100, "season": 2, "pack_id": "s2_reclaimer", "png": "nameplates/np_171.png" },
+  { "item_id": "s2_np_172", "kind": "nameplate", "np_id": 172, "slug": "s2_sentinels",        "name": "Forerunner Sentinels",   "category": "Factions",     "tier": 3, "cost_cr": 100, "season": 2, "pack_id": "s2_reclaimer", "png": "nameplates/np_172.png" },
+  { "item_id": "s2_np_173", "kind": "nameplate", "np_id": 173, "slug": "s2_slipspace",        "name": "Slipspace Transit",      "category": "Mythic",       "tier": 4, "cost_cr": 150, "season": 2, "pack_id": "s2_reclaimer", "png": "nameplates/np_173.png" },
+  { "item_id": "s2_np_174", "kind": "nameplate", "np_id": 174, "slug": "s2_control_room",     "name": "Control Room Spire",     "category": "Mythic",       "tier": 4, "cost_cr": 150, "season": 2, "pack_id": "s2_reclaimer", "png": "nameplates/np_174.png" },
+  { "item_id": "s2_np_175", "kind": "nameplate", "np_id": 175, "slug": "s2_maw_run",          "name": "Maw Reactor Run",        "category": "Mythic",       "tier": 4, "cost_cr": 150, "season": 2, "pack_id": "s2_reclaimer", "png": "nameplates/np_175.png" },
+  { "item_id": "s2_np_176", "kind": "nameplate", "np_id": 176, "slug": "s2_library_vault",    "name": "Library Index Vault",    "category": "Mythic",       "tier": 4, "cost_cr": 150, "season": 2, "pack_id": "s2_reclaimer", "png": "nameplates/np_176.png" },
+  { "item_id": "s2_np_177", "kind": "nameplate", "np_id": 177, "slug": "s2_laso_veteran",     "name": "LASO Veteran",           "category": "Mythic",       "tier": 5, "cost_cr": 200, "season": 2, "pack_id": "s2_reclaimer", "png": "nameplates/np_177.png" },
+  { "item_id": "s2_np_178", "kind": "nameplate", "np_id": 178, "slug": "s2_killtacular",      "name": "Killtacular Surge",      "category": "Mythic",       "tier": 5, "cost_cr": 200, "season": 2, "pack_id": "s2_reclaimer", "png": "nameplates/np_178.png" },
+  { "item_id": "s2_np_179", "kind": "nameplate", "np_id": 179, "slug": "s2_cartographer_pr",  "name": "Cartographer Prime",     "category": "Mythic",       "tier": 5, "cost_cr": 200, "season": 2, "pack_id": "s2_reclaimer", "png": "nameplates/np_179.png" },
+  { "item_id": "s2_np_180", "kind": "nameplate", "np_id": 180, "slug": "s2_reclaimer_asc",    "name": "Reclaimer Ascendant",    "category": "Mythic",       "tier": 5, "cost_cr": 200, "season": 2, "pack_id": "s2_reclaimer", "png": "nameplates/np_180.png" },
+  // Season 2 — 32 Bespoke Emblems (emblem_id 164..195)
+  { "item_id": "s2_em_164", "kind": "emblem", "emblem_id": 164, "slug": "s2_spartan_visor",   "name": "Spartan Visor",    "category": "Emblems", "tier": 1, "cost_cr": 50,  "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_165", "kind": "emblem", "emblem_id": 165, "slug": "s2_energy_blade",    "name": "Energy Blade",     "category": "Emblems", "tier": 1, "cost_cr": 50,  "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_166", "kind": "emblem", "emblem_id": 166, "slug": "s2_orbital_ring",    "name": "Orbital Ring",     "category": "Emblems", "tier": 1, "cost_cr": 50,  "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_167", "kind": "emblem", "emblem_id": 167, "slug": "s2_drop_pod",        "name": "Drop Pod",         "category": "Emblems", "tier": 1, "cost_cr": 50,  "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_168", "kind": "emblem", "emblem_id": 168, "slug": "s2_warthog_wheel",   "name": "Warthog Wheel",    "category": "Emblems", "tier": 1, "cost_cr": 50,  "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_169", "kind": "emblem", "emblem_id": 169, "slug": "s2_plasma_core",     "name": "Plasma Core",      "category": "Emblems", "tier": 1, "cost_cr": 50,  "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_170", "kind": "emblem", "emblem_id": 170, "slug": "s2_biohazard",       "name": "Biohazard",        "category": "Emblems", "tier": 1, "cost_cr": 50,  "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_171", "kind": "emblem", "emblem_id": 171, "slug": "s2_radiation",       "name": "Radiation",        "category": "Emblems", "tier": 1, "cost_cr": 50,  "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_172", "kind": "emblem", "emblem_id": 172, "slug": "s2_crosshairs",      "name": "Crosshairs",       "category": "Emblems", "tier": 2, "cost_cr": 75,  "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_173", "kind": "emblem", "emblem_id": 173, "slug": "s2_flaming_skull",   "name": "Flaming Skull",    "category": "Emblems", "tier": 2, "cost_cr": 75,  "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_174", "kind": "emblem", "emblem_id": 174, "slug": "s2_valkyrie_helm",   "name": "Valkyrie Helm",    "category": "Emblems", "tier": 2, "cost_cr": 75,  "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_175", "kind": "emblem", "emblem_id": 175, "slug": "s2_twin_axes",       "name": "Twin Axes",        "category": "Emblems", "tier": 2, "cost_cr": 75,  "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_176", "kind": "emblem", "emblem_id": 176, "slug": "s2_phoenix_rising",  "name": "Phoenix Rising",   "category": "Emblems", "tier": 2, "cost_cr": 75,  "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_177", "kind": "emblem", "emblem_id": 177, "slug": "s2_cobra_strike",    "name": "Cobra Strike",     "category": "Emblems", "tier": 2, "cost_cr": 75,  "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_178", "kind": "emblem", "emblem_id": 178, "slug": "s2_bear_claw",       "name": "Bear Claw",        "category": "Emblems", "tier": 2, "cost_cr": 75,  "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_179", "kind": "emblem", "emblem_id": 179, "slug": "s2_hornet",          "name": "Hornet",           "category": "Emblems", "tier": 2, "cost_cr": 75,  "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_180", "kind": "emblem", "emblem_id": 180, "slug": "s2_spartan_spear",   "name": "Spartan Spear",    "category": "Emblems", "tier": 3, "cost_cr": 100, "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_181", "kind": "emblem", "emblem_id": 181, "slug": "s2_killstreak_star", "name": "Killstreak Star",  "category": "Emblems", "tier": 3, "cost_cr": 100, "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_182", "kind": "emblem", "emblem_id": 182, "slug": "s2_flag_runner",     "name": "Flag Runner",      "category": "Emblems", "tier": 3, "cost_cr": 100, "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_183", "kind": "emblem", "emblem_id": 183, "slug": "s2_crown_skull",     "name": "Crown Skull",      "category": "Emblems", "tier": 3, "cost_cr": 100, "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_184", "kind": "emblem", "emblem_id": 184, "slug": "s2_forerunner_glyph","name": "Forerunner Glyph", "category": "Emblems", "tier": 3, "cost_cr": 100, "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_185", "kind": "emblem", "emblem_id": 185, "slug": "s2_sentinel_beam",   "name": "Sentinel Beam",    "category": "Emblems", "tier": 3, "cost_cr": 100, "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_186", "kind": "emblem", "emblem_id": 186, "slug": "s2_flood_spore",     "name": "Flood Spore",      "category": "Emblems", "tier": 3, "cost_cr": 100, "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_187", "kind": "emblem", "emblem_id": 187, "slug": "s2_aegis_gate",      "name": "Aegis Gate",       "category": "Emblems", "tier": 3, "cost_cr": 100, "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_188", "kind": "emblem", "emblem_id": 188, "slug": "s2_slipspace_portal","name": "Slipspace Portal", "category": "Emblems", "tier": 4, "cost_cr": 150, "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_189", "kind": "emblem", "emblem_id": 189, "slug": "s2_supernova",       "name": "Supernova",        "category": "Emblems", "tier": 4, "cost_cr": 150, "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_190", "kind": "emblem", "emblem_id": 190, "slug": "s2_tactical_compass","name": "Tactical Compass", "category": "Emblems", "tier": 4, "cost_cr": 150, "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_191", "kind": "emblem", "emblem_id": 191, "slug": "s2_winged_chevron",  "name": "Winged Chevron",   "category": "Emblems", "tier": 4, "cost_cr": 150, "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_192", "kind": "emblem", "emblem_id": 192, "slug": "s2_iron_fist",       "name": "Iron Fist",        "category": "Emblems", "tier": 5, "cost_cr": 200, "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_193", "kind": "emblem", "emblem_id": 193, "slug": "s2_manta",           "name": "Manta",            "category": "Emblems", "tier": 5, "cost_cr": 200, "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_194", "kind": "emblem", "emblem_id": 194, "slug": "s2_juggernaut",      "name": "Juggernaut",       "category": "Emblems", "tier": 5, "cost_cr": 200, "season": 2, "pack_id": "s2_reclaimer" },
+  { "item_id": "s2_em_195", "kind": "emblem", "emblem_id": 195, "slug": "s2_reclaimer_crest", "name": "Reclaimer Crest",  "category": "Emblems", "tier": 5, "cost_cr": 200, "season": 2, "pack_id": "s2_reclaimer" },
+  // Season 2 — 12 Unlockable Metallic/Emissive Visor Styles (visor_id 4..15)
+  { "item_id": "s2_vs_04", "kind": "visor", "visor_id": 4,  "slug": "vs_midnight_obsidian",    "name": "Midnight Obsidian",    "category": "Visors", "tier": 1, "cost_cr": 50,  "season": 2, "pack_id": "s2_reclaimer", "color_hi": "#475569", "color_lo": "#090d16", "stock_fallback": 1 },
+  { "item_id": "s2_vs_05", "kind": "visor", "visor_id": 5,  "slug": "vs_crimson_stalker",      "name": "Crimson Stalker",      "category": "Visors", "tier": 1, "cost_cr": 50,  "season": 2, "pack_id": "s2_reclaimer", "color_hi": "#ef4444", "color_lo": "#7f1d1d", "stock_fallback": 2 },
+  { "item_id": "s2_vs_06", "kind": "visor", "visor_id": 6,  "slug": "vs_emerald_cartographer", "name": "Emerald Cartographer", "category": "Visors", "tier": 2, "cost_cr": 75,  "season": 2, "pack_id": "s2_reclaimer", "color_hi": "#22c55e", "color_lo": "#14532d", "stock_fallback": 6 },
+  { "item_id": "s2_vs_07", "kind": "visor", "visor_id": 7,  "slug": "vs_slipspace_cyan",       "name": "Slipspace Cyan",       "category": "Visors", "tier": 2, "cost_cr": 75,  "season": 2, "pack_id": "s2_reclaimer", "color_hi": "#22d3ee", "color_lo": "#0e7490", "stock_fallback": 9 },
+  { "item_id": "s2_vs_08", "kind": "visor", "visor_id": 8,  "slug": "vs_covenant_violet",      "name": "Covenant Violet",      "category": "Visors", "tier": 2, "cost_cr": 75,  "season": 2, "pack_id": "s2_reclaimer", "color_hi": "#a855f7", "color_lo": "#4c1d95", "stock_fallback": 8 },
+  { "item_id": "s2_vs_09", "kind": "visor", "visor_id": 9,  "slug": "vs_blood_gulch_copper",   "name": "Blood Gulch Copper",   "category": "Visors", "tier": 3, "cost_cr": 100, "season": 2, "pack_id": "s2_reclaimer", "color_hi": "#fb923c", "color_lo": "#7c2d12", "stock_fallback": 14 },
+  { "item_id": "s2_vs_10", "kind": "visor", "visor_id": 10, "slug": "vs_arctic_platinum",      "name": "Arctic Platinum",      "category": "Visors", "tier": 3, "cost_cr": 100, "season": 2, "pack_id": "s2_reclaimer", "color_hi": "#f8fafc", "color_lo": "#64748b", "stock_fallback": 0 },
+  { "item_id": "s2_vs_11", "kind": "visor", "visor_id": 11, "slug": "vs_flood_necrotic",       "name": "Flood Necrotic",       "category": "Visors", "tier": 3, "cost_cr": 100, "season": 2, "pack_id": "s2_reclaimer", "color_hi": "#a3e635", "color_lo": "#365314", "stock_fallback": 13 },
+  { "item_id": "s2_vs_12", "kind": "visor", "visor_id": 12, "slug": "vs_cortana_hologram",     "name": "Cortana Hologram",     "category": "Visors", "tier": 4, "cost_cr": 150, "season": 2, "pack_id": "s2_reclaimer", "color_hi": "#60a5fa", "color_lo": "#1d4ed8", "stock_fallback": 3 },
+  { "item_id": "s2_vs_13", "kind": "visor", "visor_id": 13, "slug": "vs_solar_flare",          "name": "Solar Flare",          "category": "Visors", "tier": 4, "cost_cr": 150, "season": 2, "pack_id": "s2_reclaimer", "color_hi": "#fde047", "color_lo": "#ea580c", "stock_fallback": 5 },
+  { "item_id": "s2_vs_14", "kind": "visor", "visor_id": 14, "slug": "vs_forerunner_hardlight", "name": "Forerunner Hardlight", "category": "Visors", "tier": 5, "cost_cr": 200, "season": 2, "pack_id": "s2_reclaimer", "color_hi": "#67e8f9", "color_lo": "#6366f1", "stock_fallback": 9 },
+  { "item_id": "s2_vs_15", "kind": "visor", "visor_id": 15, "slug": "vs_mythic_prism",         "name": "Mythic Prism",         "category": "Visors", "tier": 5, "cost_cr": 200, "season": 2, "pack_id": "s2_reclaimer", "color_hi": "#f472b6", "color_lo": "#38bdf8", "stock_fallback": 7 },
+  // Season 2 — 12 Unlockable Mythic Armor Effects (fx_id 4..15)
+  { "item_id": "s2_fx_04", "kind": "armor_fx", "fx_id": 4,  "slug": "fx_covenant_plasma",   "name": "Covenant Plasma",     "category": "Armor FX", "tier": 1, "cost_cr": 50,  "season": 2, "pack_id": "s2_reclaimer", "anchor": "head",  "style": "flame",     "color_hi": "#a855f7", "color_lo": "#4c1d95", "desc": "Swirling violet plasma exhaust" },
+  { "item_id": "s2_fx_05", "kind": "armor_fx", "fx_id": 5,  "slug": "fx_emerald_pulse",     "name": "Sentinel Pulse",      "category": "Armor FX", "tier": 1, "cost_cr": 50,  "season": 2, "pack_id": "s2_reclaimer", "anchor": "spine", "style": "ring",      "color_hi": "#22c55e", "color_lo": "#14532d", "desc": "Pulsing emerald Forerunner scan rings" },
+  { "item_id": "s2_fx_06", "kind": "armor_fx", "fx_id": 6,  "slug": "fx_blood_embers",      "name": "Canyon Embers",       "category": "Armor FX", "tier": 2, "cost_cr": 75,  "season": 2, "pack_id": "s2_reclaimer", "anchor": "spine", "style": "sparks",    "color_hi": "#fb923c", "color_lo": "#9a3412", "desc": "Rising Blood Gulch cinder sparks" },
+  { "item_id": "s2_fx_07", "kind": "armor_fx", "fx_id": 7,  "slug": "fx_glacial_drift",     "name": "Sidewinder Flurry",   "category": "Armor FX", "tier": 2, "cost_cr": 75,  "season": 2, "pack_id": "s2_reclaimer", "anchor": "aura",  "style": "mist",      "color_hi": "#e0f2fe", "color_lo": "#0ea5e9", "desc": "Swirling arctic ice crystals" },
+  { "item_id": "s2_fx_08", "kind": "armor_fx", "fx_id": 8,  "slug": "fx_flood_pestilence",  "name": "Flood Pestilence",    "category": "Armor FX", "tier": 2, "cost_cr": 75,  "season": 2, "pack_id": "s2_reclaimer", "anchor": "spine", "style": "spore",     "color_hi": "#a3e635", "color_lo": "#365314", "desc": "Drifting necrotic Flood spore cloud" },
+  { "item_id": "s2_fx_09", "kind": "armor_fx", "fx_id": 9,  "slug": "fx_grunt_confetti",    "name": "Grunt Birthday",      "category": "Armor FX", "tier": 3, "cost_cr": 100, "season": 2, "pack_id": "s2_reclaimer", "anchor": "head",  "style": "confetti",  "color_hi": "#f472b6", "color_lo": "#fde047", "desc": "Festive multicolor confetti & stars" },
+  { "item_id": "s2_fx_10", "kind": "armor_fx", "fx_id": 10, "slug": "fx_crimson_inferno",   "name": "Solar Flame",         "category": "Armor FX", "tier": 3, "cost_cr": 100, "season": 2, "pack_id": "s2_reclaimer", "anchor": "head",  "style": "flame",     "color_hi": "#fb923c", "color_lo": "#dc2626", "desc": "Classic roaring amber-crimson helmet flames" },
+  { "item_id": "s2_fx_11", "kind": "armor_fx", "fx_id": 11, "slug": "fx_cartographer_ring", "name": "Cartographer Halo",   "category": "Armor FX", "tier": 3, "cost_cr": 100, "season": 2, "pack_id": "s2_reclaimer", "anchor": "head",  "style": "ring",      "color_hi": "#67e8f9", "color_lo": "#2563eb", "desc": "Orbiting cyan holographic Installation 04 ring" },
+  { "item_id": "s2_fx_12", "kind": "armor_fx", "fx_id": 12, "slug": "fx_slipspace_storm",   "name": "Slipspace Lightning", "category": "Armor FX", "tier": 4, "cost_cr": 150, "season": 2, "pack_id": "s2_reclaimer", "anchor": "spine", "style": "lightning", "color_hi": "#38bdf8", "color_lo": "#6366f1", "desc": "Crackling electric-blue slipspace arcs" },
+  { "item_id": "s2_fx_13", "kind": "armor_fx", "fx_id": 13, "slug": "fx_inclement_flame",   "name": "Blue Flame",          "category": "Armor FX", "tier": 4, "cost_cr": 150, "season": 2, "pack_id": "s2_reclaimer", "anchor": "head",  "style": "flame",     "color_hi": "#60a5fa", "color_lo": "#1d4ed8", "desc": "Iconic incandescent blue helmet flames" },
+  { "item_id": "s2_fx_14", "kind": "armor_fx", "fx_id": 14, "slug": "fx_hardlight_crown",   "name": "Hardlight Crown",     "category": "Armor FX", "tier": 5, "cost_cr": 200, "season": 2, "pack_id": "s2_reclaimer", "anchor": "head",  "style": "ring",      "color_hi": "#67e8f9", "color_lo": "#818cf8", "desc": "Floating Forerunner hardlight glyph halo" },
+  { "item_id": "s2_fx_15", "kind": "armor_fx", "fx_id": 15, "slug": "fx_mythic_supernova",  "name": "Mythic Supernova",    "category": "Armor FX", "tier": 5, "cost_cr": 200, "season": 2, "pack_id": "s2_reclaimer", "anchor": "aura",  "style": "lightning", "color_hi": "#f472b6", "color_lo": "#38bdf8", "desc": "Prismatic plasma arcs + radiant orbital motes" },
+  // Season 3 (The Silent Foundry) — 12 Unlockable Weapon Skins (wskin_id 4..15)
+  { "item_id": "s3_ws_04", "kind": "weapon_skin", "wskin_id": 4,  "slug": "ws_pillar_alloy",      "name": "Pillar Alloy",         "category": "Weapon Skins", "tier": 1, "cost_cr": 50,  "season": 3, "pack_id": "s3_foundry", "pattern": 3, "color_hi": "#cbd5e1", "color_lo": "#475569", "color_spec": "#f8fafc", "desc": "Brushed Autumn titanium alloy plating" },
+  { "item_id": "s3_ws_05", "kind": "weapon_skin", "wskin_id": 5,  "slug": "ws_blood_rust",        "name": "Gulch Rust",           "category": "Weapon Skins", "tier": 1, "cost_cr": 50,  "season": 3, "pack_id": "s3_foundry", "pattern": 2, "color_hi": "#ea580c", "color_lo": "#7c2d12", "color_spec": "#fb923c", "desc": "Weathered red-clay outpost patina" },
+  { "item_id": "s3_ws_06", "kind": "weapon_skin", "wskin_id": 6,  "slug": "ws_aotcr_tiger",       "name": "AOTCR Snow Tiger",     "category": "Weapon Skins", "tier": 2, "cost_cr": 75,  "season": 3, "pack_id": "s3_foundry", "pattern": 4, "color_hi": "#e2e8f0", "color_lo": "#38bdf8", "color_spec": "#f0f9ff", "desc": "Ice-canyon winter stripe camouflage" },
+  { "item_id": "s3_ws_07", "kind": "weapon_skin", "wskin_id": 7,  "slug": "ws_truth_purple",      "name": "Truth & Recon Purple", "category": "Weapon Skins", "tier": 2, "cost_cr": 75,  "season": 3, "pack_id": "s3_foundry", "pattern": 3, "color_hi": "#a855f7", "color_lo": "#3b0764", "color_spec": "#d8b4fe", "desc": "Iridescent Covenant cruiser nanolaminate" },
+  { "item_id": "s3_ws_08", "kind": "weapon_skin", "wskin_id": 8,  "slug": "ws_cartographer",      "name": "Cartographer Azure",   "category": "Weapon Skins", "tier": 2, "cost_cr": 75,  "season": 3, "pack_id": "s3_foundry", "pattern": 6, "color_hi": "#38bdf8", "color_lo": "#0c4a6e", "color_spec": "#7dd3fc", "desc": "Silent Cartographer coastal glyph etch" },
+  { "item_id": "s3_ws_09", "kind": "weapon_skin", "wskin_id": 9,  "slug": "ws_flood_corrupt",     "name": "Flood Corruption",     "category": "Weapon Skins", "tier": 3, "cost_cr": 100, "season": 3, "pack_id": "s3_foundry", "pattern": 5, "color_hi": "#a3e635", "color_lo": "#365314", "color_spec": "#bef264", "desc": "Bioluminescent parasite warning pattern" },
+  { "item_id": "s3_ws_10", "kind": "weapon_skin", "wskin_id": 10, "slug": "ws_crimson_hazard",    "name": "Maw Reactor Hazard",   "category": "Weapon Skins", "tier": 3, "cost_cr": 100, "season": 3, "pack_id": "s3_foundry", "pattern": 5, "color_hi": "#ef4444", "color_lo": "#7f1d1d", "color_spec": "#facc15", "desc": "High-temp fusion reactor hazard striping" },
+  { "item_id": "s3_ws_11", "kind": "weapon_skin", "wskin_id": 11, "slug": "ws_zealot_gold",       "name": "Sangheili Gold",       "category": "Weapon Skins", "tier": 3, "cost_cr": 100, "season": 3, "pack_id": "s3_foundry", "pattern": 3, "color_hi": "#facc15", "color_lo": "#854d0e", "color_spec": "#fef08a", "desc": "Ceremonial Zealot gilded specular alloy" },
+  { "item_id": "s3_ws_12", "kind": "weapon_skin", "wskin_id": 12, "slug": "ws_sentinel_bronze",   "name": "Sentinel Forge",       "category": "Weapon Skins", "tier": 4, "cost_cr": 150, "season": 3, "pack_id": "s3_foundry", "pattern": 6, "color_hi": "#f59e0b", "color_lo": "#451a03", "color_spec": "#67e8f9", "desc": "343 Foundry bronze with cyan trace lines" },
+  { "item_id": "s3_ws_13", "kind": "weapon_skin", "wskin_id": 13, "slug": "ws_specops_stealth",   "name": "Spec-Ops Obsidian",    "category": "Weapon Skins", "tier": 4, "cost_cr": 150, "season": 3, "pack_id": "s3_foundry", "pattern": 1, "color_hi": "#6366f1", "color_lo": "#111827", "color_spec": "#a5b4fc", "desc": "Deep-indigo stealth Spec-Ops composite" },
+  { "item_id": "s3_ws_14", "kind": "weapon_skin", "wskin_id": 14, "slug": "ws_hardlight_circuit", "name": "Hardlight Circuit",    "category": "Weapon Skins", "tier": 5, "cost_cr": 200, "season": 3, "pack_id": "s3_foundry", "pattern": 6, "color_hi": "#67e8f9", "color_lo": "#312e81", "color_spec": "#e0f2fe", "desc": "Pulse-etched Forerunner hardlight matrix" },
+  { "item_id": "s3_ws_15", "kind": "weapon_skin", "wskin_id": 15, "slug": "ws_mythic_reclaimer",  "name": "Mythic Reclaimer",     "category": "Weapon Skins", "tier": 5, "cost_cr": 200, "season": 3, "pack_id": "s3_foundry", "pattern": 7, "color_hi": "#f472b6", "color_lo": "#0e7490", "color_spec": "#fde047", "desc": "Prismatic chromatic-shift Reclaimer coat" },
+  // Season 3 (The Silent Foundry) — 12 Unlockable Armor Skins (askin_id 4..15)
+  { "item_id": "s3_as_04", "kind": "armor_skin",  "askin_id": 4,  "slug": "as_pillar_titanium",   "name": "Pillar Titanium",      "category": "Armor Skins",  "tier": 1, "cost_cr": 50,  "season": 3, "pack_id": "s3_foundry", "pattern": 3, "color_hi": "#cbd5e1", "color_lo": "#334155", "color_spec": "#f8fafc", "desc": "Polished titanium-A ceremonial plating" },
+  { "item_id": "s3_as_05", "kind": "armor_skin",  "askin_id": 5,  "slug": "as_canyon_ochre",      "name": "Blood Gulch Ochre",    "category": "Armor Skins",  "tier": 1, "cost_cr": 50,  "season": 3, "pack_id": "s3_foundry", "pattern": 2, "color_hi": "#d97706", "color_lo": "#78350f", "color_spec": "#fdba74", "desc": "Sun-baked sandstone tactical coating" },
+  { "item_id": "s3_as_06", "kind": "armor_skin",  "askin_id": 6,  "slug": "as_aotcr_frost",       "name": "AOTCR Snow Tiger",     "category": "Armor Skins",  "tier": 2, "cost_cr": 75,  "season": 3, "pack_id": "s3_foundry", "pattern": 4, "color_hi": "#bae6fd", "color_lo": "#1e40af", "color_spec": "#f0f9ff", "desc": "Glacial tiger-stripe assault armor coat" },
+  { "item_id": "s3_as_07", "kind": "armor_skin",  "askin_id": 7,  "slug": "as_truth_covenant",    "name": "Truth & Recon Alloy",  "category": "Armor Skins",  "tier": 2, "cost_cr": 75,  "season": 3, "pack_id": "s3_foundry", "pattern": 3, "color_hi": "#a855f7", "color_lo": "#4c1d95", "color_spec": "#e9d5ff", "desc": "Captured Covenant violet nanolaminate" },
+  { "item_id": "s3_as_08", "kind": "armor_skin",  "askin_id": 8,  "slug": "as_swamp_343",         "name": "343 Swamp Recon",      "category": "Armor Skins",  "tier": 2, "cost_cr": 75,  "season": 3, "pack_id": "s3_foundry", "pattern": 2, "color_hi": "#22c55e", "color_lo": "#14532d", "color_spec": "#86efac", "desc": "Wetland containment emerald-drab wrap" },
+  { "item_id": "s3_as_09", "kind": "armor_skin",  "askin_id": 9,  "slug": "as_flood_blight",      "name": "Flood Corruption",     "category": "Armor Skins",  "tier": 3, "cost_cr": 100, "season": 3, "pack_id": "s3_foundry", "pattern": 5, "color_hi": "#a3e635", "color_lo": "#3f6212", "color_spec": "#d9f99d", "desc": "Quarantine-breach necrotic hazard finish" },
+  { "item_id": "s3_as_10", "kind": "armor_skin",  "askin_id": 10, "slug": "as_crimson_valkyrie",  "name": "Crimson Valkyrie",     "category": "Armor Skins",  "tier": 3, "cost_cr": 100, "season": 3, "pack_id": "s3_foundry", "pattern": 4, "color_hi": "#ef4444", "color_lo": "#7f1d1d", "color_spec": "#fca5a5", "desc": "Crimson shock-trooper stripe livery" },
+  { "item_id": "s3_as_11", "kind": "armor_skin",  "askin_id": 11, "slug": "as_odst_obsidian",     "name": "Helljumper Stealth",   "category": "Armor Skins",  "tier": 3, "cost_cr": 100, "season": 3, "pack_id": "s3_foundry", "pattern": 1, "color_hi": "#475569", "color_lo": "#090d16", "color_spec": "#94a3b8", "desc": "Radar-absorbent matte obsidian stealth" },
+  { "item_id": "s3_as_12", "kind": "armor_skin",  "askin_id": 12, "slug": "as_sentinel_gold",     "name": "Sentinel Gilded",      "category": "Armor Skins",  "tier": 4, "cost_cr": 150, "season": 3, "pack_id": "s3_foundry", "pattern": 3, "color_hi": "#facc15", "color_lo": "#713f12", "color_spec": "#fef9c3", "desc": "Installation monitor gold-anodized plate" },
+  { "item_id": "s3_as_13", "kind": "armor_skin",  "askin_id": 13, "slug": "as_cortana_holo",      "name": "Rampant Hologram",     "category": "Armor Skins",  "tier": 4, "cost_cr": 150, "season": 3, "pack_id": "s3_foundry", "pattern": 6, "color_hi": "#60a5fa", "color_lo": "#1e3a8a", "color_spec": "#bfdbfe", "desc": "Shimmering AI-matrix cobalt weave" },
+  { "item_id": "s3_as_14", "kind": "armor_skin",  "askin_id": 14, "slug": "as_hardlight_circuit", "name": "Hardlight Circuit",    "category": "Armor Skins",  "tier": 5, "cost_cr": 200, "season": 3, "pack_id": "s3_foundry", "pattern": 6, "color_hi": "#67e8f9", "color_lo": "#312e81", "color_spec": "#e0f2fe", "desc": "Luminous Forerunner foundry circuit coat" },
+  { "item_id": "s3_as_15", "kind": "armor_skin",  "askin_id": 15, "slug": "as_mythic_ascendant",  "name": "Mythic Ascendant",     "category": "Armor Skins",  "tier": 5, "cost_cr": 200, "season": 3, "pack_id": "s3_foundry", "pattern": 7, "color_hi": "#f472b6", "color_lo": "#38bdf8", "color_spec": "#fde047", "desc": "Prismatic Reclaimer iridescent overdrive" }
 ];
 
 export const SEASON_ITEMS_BY_ID = new Map(SEASON_ITEMS.map((it) => [it.item_id, it]));
-export const SEASON_ITEMS_BY_NP_ID = new Map(SEASON_ITEMS.map((it) => [it.np_id, it]));
+export const SEASON_ITEMS_BY_NP_ID = new Map(SEASON_ITEMS.filter((it) => it.np_id != null).map((it) => [it.np_id, it]));
+export const SEASON_ITEMS_BY_EMBLEM_ID = new Map(SEASON_ITEMS.filter((it) => it.emblem_id != null).map((it) => [it.emblem_id, it]));
+export const SEASON_ITEMS_BY_VISOR_ID = new Map(SEASON_ITEMS.filter((it) => it.visor_id != null).map((it) => [it.visor_id, it]));
+export const SEASON_ITEMS_BY_FX_ID = new Map(SEASON_ITEMS.filter((it) => it.fx_id != null).map((it) => [it.fx_id, it]));
+export const SEASON_ITEMS_BY_WSKIN_ID = new Map(SEASON_ITEMS.filter((it) => it.wskin_id != null).map((it) => [it.wskin_id, it]));
+export const SEASON_ITEMS_BY_ASKIN_ID = new Map(SEASON_ITEMS.filter((it) => it.askin_id != null).map((it) => [it.askin_id, it]));

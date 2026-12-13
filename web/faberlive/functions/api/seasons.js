@@ -10,10 +10,19 @@ import {
   verifyGameClientRequest
 } from "../_lib/security.js";
 import {
+  ARMOR_EFFECTS,
+  ARMOR_SKINS,
   SEASONS,
   SEASON_ITEMS,
   SEASON_ITEMS_BY_ID,
-  SEASON_ITEMS_BY_NP_ID
+  SEASON_ITEMS_BY_NP_ID,
+  SEASON_ITEMS_BY_EMBLEM_ID,
+  SEASON_ITEMS_BY_VISOR_ID,
+  SEASON_ITEMS_BY_FX_ID,
+  SEASON_ITEMS_BY_WSKIN_ID,
+  SEASON_ITEMS_BY_ASKIN_ID,
+  VISOR_STYLES,
+  WEAPON_SKINS
 } from "../_lib/seasons_catalog.js";
 import {
   buildSignedReceipt,
@@ -41,23 +50,33 @@ export async function onRequestGet(context) {
     const acc = bearer ? await resolveAccountByToken(env, bearer) : null;
     const qPlayer = String(url.searchParams.get("player_id") || url.searchParams.get("player") || "").trim().toUpperCase();
 
+    const compact = url.searchParams.get("compact") === "1";
     const ownerId = await resolveOwnerKey(db, qPlayer, acc);
     if (!ownerId) {
       return jsonResponse({
         ok: true,
         owner_id: "",
         seasons: SEASONS,
-        catalog: SEASON_ITEMS,
+        visor_styles: VISOR_STYLES,
+        armor_effects: ARMOR_EFFECTS,
+        weapon_skins: WEAPON_SKINS,
+        armor_skins: ARMOR_SKINS,
+        catalog: compact ? [] : SEASON_ITEMS,
         wallet: { credits_balance: 0, lifetime_earned: 0, lifetime_spent: 0 },
         unlocked_ids: [],
         unlocked_np_ids: [],
+        unlocked_emblem_ids: [],
+        unlocked_visor_ids: [],
+        unlocked_fx_ids: [],
+        unlocked_wskin_ids: [],
+        unlocked_askin_ids: [],
         recent_ledger: []
       });
     }
 
     const metrics = await loadAggregateMetricsForOwner(db, ownerId, qPlayer);
     const { wallet, newly_granted } = await syncEarnedCreditsFromProfile(db, ownerId, metrics);
-    const { unlocked_ids, unlocked_np_ids, recent_ledger } = await getUnlocksAndLedger(db, ownerId);
+    const { unlocked_ids, unlocked_np_ids, unlocked_emblem_ids, unlocked_visor_ids, unlocked_fx_ids, unlocked_wskin_ids, unlocked_askin_ids, recent_ledger } = await getUnlocksAndLedger(db, ownerId);
     const receipt = await buildSignedReceipt(env, ownerId, wallet, unlocked_ids);
 
     return jsonResponse({
@@ -65,10 +84,19 @@ export async function onRequestGet(context) {
       owner_id: ownerId,
       newly_granted,
       seasons: SEASONS,
-      catalog: SEASON_ITEMS,
+      visor_styles: VISOR_STYLES,
+      armor_effects: ARMOR_EFFECTS,
+      weapon_skins: WEAPON_SKINS,
+      armor_skins: ARMOR_SKINS,
+      catalog: compact ? [] : SEASON_ITEMS,
       wallet,
       unlocked_ids,
       unlocked_np_ids,
+      unlocked_emblem_ids,
+      unlocked_visor_ids,
+      unlocked_fx_ids,
+      unlocked_wskin_ids,
+      unlocked_askin_ids,
       recent_ledger,
       receipt
     });
@@ -112,9 +140,22 @@ export async function onRequestPost(context) {
 
     const action = String(body.action || "sync").trim().toLowerCase();
     if (action === "unlock") {
-      const item = body.item_id
-        ? SEASON_ITEMS_BY_ID.get(String(body.item_id))
-        : (body.np_id !== undefined ? SEASON_ITEMS_BY_NP_ID.get(Number(body.np_id)) : null);
+      let item = null;
+      if (body.item_id) {
+        item = SEASON_ITEMS_BY_ID.get(String(body.item_id)) || null;
+      } else if (body.emblem_id !== undefined) {
+        item = SEASON_ITEMS_BY_EMBLEM_ID.get(Number(body.emblem_id)) || null;
+      } else if (body.visor_id !== undefined) {
+        item = SEASON_ITEMS_BY_VISOR_ID.get(Number(body.visor_id)) || null;
+      } else if (body.fx_id !== undefined) {
+        item = SEASON_ITEMS_BY_FX_ID.get(Number(body.fx_id)) || null;
+      } else if (body.wskin_id !== undefined) {
+        item = SEASON_ITEMS_BY_WSKIN_ID.get(Number(body.wskin_id)) || null;
+      } else if (body.askin_id !== undefined) {
+        item = SEASON_ITEMS_BY_ASKIN_ID.get(Number(body.askin_id)) || null;
+      } else if (body.np_id !== undefined) {
+        item = SEASON_ITEMS_BY_NP_ID.get(Number(body.np_id)) || null;
+      }
       if (!item) {
         return jsonResponse({ ok: false, error: "Unknown season item." }, 404);
       }
@@ -126,7 +167,7 @@ export async function onRequestPost(context) {
           wallet: unlRes.wallet
         }, unlRes.status || 400);
       }
-      const { unlocked_ids, unlocked_np_ids, recent_ledger } = await getUnlocksAndLedger(db, ownerId);
+      const { unlocked_ids, unlocked_np_ids, unlocked_emblem_ids, unlocked_visor_ids, unlocked_fx_ids, unlocked_wskin_ids, unlocked_askin_ids, recent_ledger } = await getUnlocksAndLedger(db, ownerId);
       const receipt = await buildSignedReceipt(env, ownerId, unlRes.wallet, unlocked_ids);
       return jsonResponse({
         ok: true,
@@ -135,12 +176,17 @@ export async function onRequestPost(context) {
         wallet: unlRes.wallet,
         unlocked_ids,
         unlocked_np_ids,
+        unlocked_emblem_ids,
+        unlocked_visor_ids,
+        unlocked_fx_ids,
+        unlocked_wskin_ids,
+        unlocked_askin_ids,
         recent_ledger,
         receipt
       });
     }
 
-    const { unlocked_ids, unlocked_np_ids, recent_ledger } = await getUnlocksAndLedger(db, ownerId);
+    const { unlocked_ids, unlocked_np_ids, unlocked_emblem_ids, unlocked_visor_ids, unlocked_fx_ids, unlocked_wskin_ids, unlocked_askin_ids, recent_ledger } = await getUnlocksAndLedger(db, ownerId);
     const receipt = await buildSignedReceipt(env, ownerId, syncRes.wallet, unlocked_ids);
     return jsonResponse({
       ok: true,
@@ -149,6 +195,11 @@ export async function onRequestPost(context) {
       wallet: syncRes.wallet,
       unlocked_ids,
       unlocked_np_ids,
+      unlocked_emblem_ids,
+      unlocked_visor_ids,
+      unlocked_fx_ids,
+      unlocked_wskin_ids,
+      unlocked_askin_ids,
       recent_ledger,
       receipt
     });

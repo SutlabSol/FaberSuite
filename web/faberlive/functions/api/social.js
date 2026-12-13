@@ -41,13 +41,13 @@ function pairKey(a, b) {
 function sanitizeEmblem(raw) {
   const e = (raw && typeof raw === "object") ? raw : {};
   return {
-    fg: Number(e.fg ?? e.foreground ?? 0),
-    bg: Number(e.bg ?? e.background ?? 1),
+    fg: Math.max(0, Math.min(195, Number(e.fg ?? e.foreground ?? 0))),
+    bg: Math.max(0, Math.min(15, Number(e.bg ?? e.background ?? 1))),
     toggle: Number(e.toggle ?? e.secondary_layer ?? 1) ? 1 : 0,
-    c1: Number(e.c1 ?? e.primary_color ?? 0),
-    c2: Number(e.c2 ?? e.secondary_color ?? 0),
-    c3: Number(e.c3 ?? e.background_color ?? 0),
-    nameplate: Number(e.nameplate ?? 0)
+    c1: Math.max(0, Math.min(17, Number(e.c1 ?? e.primary_color ?? 0))),
+    c2: Math.max(0, Math.min(17, Number(e.c2 ?? e.secondary_color ?? 0))),
+    c3: Math.max(0, Math.min(17, Number(e.c3 ?? e.background_color ?? 0))),
+    nameplate: Math.max(0, Math.min(511, Number(e.nameplate ?? 0)))
   };
 }
 
@@ -62,6 +62,10 @@ function sanitizeArmor(raw) {
     primary_color: Number(a.primary_color ?? 0),
     secondary_color: Number(a.secondary_color ?? 0),
     visor_color: Number(a.visor_color ?? 4),
+    visor_style: Math.max(0, Math.min(15, Number(a.visor_style ?? 0))),
+    armor_fx: Math.max(0, Math.min(15, Number(a.armor_fx ?? 0))),
+    weapon_skin: Math.max(0, Math.min(15, Number(a.weapon_skin ?? 0))),
+    armor_skin: Math.max(0, Math.min(15, Number(a.armor_skin ?? 0))),
     regions: regs
   };
 }
@@ -174,6 +178,18 @@ function computeMccRankBasic(xp) {
   return { tour: 2, rank: Math.min(30, 1 + Math.floor(rem / 25000)) };
 }
 
+const ACHIEVEMENT_KEY_ORDER = [
+  "camp_a10", "camp_a30", "camp_a50", "camp_b30", "camp_b40",
+  "camp_c10", "camp_c20", "camp_c40", "camp_d20", "camp_d40",
+  "lvl_normal", "lvl_heroic", "lvl_legendary",
+  "camp_complete", "camp_normal", "camp_heroic", "camp_legendary",
+  "ff_first_set", "ff_set_a10", "ff_set_a30", "ff_set_a50", "ff_set_b30",
+  "ff_set_b40", "ff_set_c10", "ff_set_c20", "ff_set_c40", "ff_set_d20", "ff_set_d40",
+  "skull_iron", "skull_mythic", "skull_boom", "skull_bandanna", "skull_fog",
+  "skull_famine", "skull_black_eye", "skull_eye_patch", "skull_recession", "skull_malfunction",
+  "skull_elite_hunter", "skull_collector"
+];
+
 function buildRemoteProfile(playerId, spartanPayload, presRow) {
   const p = spartanPayload || {};
   const c = p.career || {};
@@ -183,6 +199,7 @@ function buildRemoteProfile(playerId, spartanPayload, presRow) {
       player_id: playerId,
       gamertag: String(p.gamertag || "Private Spartan"),
       friend_code: "",
+      clan_tag: "",
       activity: "Private Profile",
       online: 0,
       private: 1,
@@ -198,8 +215,11 @@ function buildRemoteProfile(playerId, spartanPayload, presRow) {
       ranked_losses: 0,
       achievement_score: 0,
       achievements_unlocked: 0,
+      achievements_lo: 0,
+      achievements_hi: 0,
       total_medals: 0,
       career_xp: 0,
+      career_level: 1,
       mcc_tour: 1,
       mcc_rank: 1,
       ranked_rank_index: 0,
@@ -215,9 +235,19 @@ function buildRemoteProfile(playerId, spartanPayload, presRow) {
   const online = (presRow && (t - Number(presRow.last_seen_ts || 0) <= 90) && rawStatus !== "offline") ? 1 : 0;
   const status = online ? rawStatus : "offline";
   const ach = p.achievements && typeof p.achievements === "object" ? p.achievements : {};
+  let achLo = (Number(p.achievements_lo ?? c.achievements_lo ?? 0)) >>> 0;
+  let achHi = (Number(p.achievements_hi ?? c.achievements_hi ?? 0)) >>> 0;
+  for (let idx = 0; idx < ACHIEVEMENT_KEY_ORDER.length; idx++) {
+    const key = ACHIEVEMENT_KEY_ORDER[idx];
+    if (Number(ach[key] || 0) > 0) {
+      if (idx < 32) achLo = (achLo | (1 << idx)) >>> 0;
+      else achHi = (achHi | (1 << (idx - 32))) >>> 0;
+    }
+  }
   let achUnlocked = 0;
-  for (const v of Object.values(ach)) {
-    if (Number(v) > 0) achUnlocked++;
+  for (let idx = 0; idx < ACHIEVEMENT_KEY_ORDER.length; idx++) {
+    const bitSet = idx < 32 ? ((achLo >>> idx) & 1) : ((achHi >>> (idx - 32)) & 1);
+    if (bitSet) achUnlocked++;
   }
   const medals = p.medals && typeof p.medals === "object"
     ? (Array.isArray(p.medals) ? p.medals : Object.values(p.medals))
@@ -229,16 +259,22 @@ function buildRemoteProfile(playerId, spartanPayload, presRow) {
                       mpMedals.reduce((s, v) => s + Number(v || 0), 0);
   const careerXp = Number(p.career_xp ?? c.career_xp ?? 0);
   const rk = computeMccRankBasic(careerXp);
+  const mccTour = Number(p.mcc_tour || rk.tour);
+  const mccRank = Number(p.mcc_rank_in_tour || rk.rank);
+  const careerLevel = Math.max(1, (mccTour - 1) * 30 + mccRank);
   const pts = Math.max(0, Math.min(100, Number(p.ranked_points ?? c.ranked_points ?? 0)));
   const weaponKills = Array.isArray(p.weapon_kills || c.weapon_kills)
     ? (p.weapon_kills || c.weapon_kills).slice(0, 10).map((x) => Number(x || 0))
     : [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   while (weaponKills.length < 10) weaponKills.push(0);
+  const presEmblem = presRow && presRow.emblem_json ? safeJsonParse(presRow.emblem_json, null) : null;
+  const presArmor = presRow && presRow.armor_json ? safeJsonParse(presRow.armor_json, null) : null;
 
   return {
     player_id: playerId,
     gamertag: String((presRow && presRow.gamertag) || p.gamertag || "Spartan"),
     friend_code: String((presRow && presRow.friend_code) || p.friend_code || `FBR-${playerId.slice(-4)}`),
+    clan_tag: String((presRow && presRow.clan_tag) || p.clan_tag || ""),
     activity: online ? String((presRow && presRow.activity) || (status === "away" ? "Away" : "Online")) : "Offline",
     active_game: online ? normalizePresenceGame((presRow && presRow.active_game) || "faberce") : "",
     game_detail: online ? String((presRow && presRow.game_detail) || "") : "",
@@ -258,15 +294,18 @@ function buildRemoteProfile(playerId, spartanPayload, presRow) {
     ranked_losses: Number(c.ranked_losses || 0),
     achievement_score: Number(p.achievement_score || 0),
     achievements_unlocked: achUnlocked,
+    achievements_lo: achLo,
+    achievements_hi: achHi,
     total_medals: totalMedals,
     career_xp: careerXp,
-    mcc_tour: Number(p.mcc_tour || rk.tour),
-    mcc_rank: Number(p.mcc_rank_in_tour || rk.rank),
+    career_level: careerLevel,
+    mcc_tour: mccTour,
+    mcc_rank: mccRank,
     ranked_rank_index: Math.min(41, Math.floor(pts / 2.4)),
     ranked_points: pts,
     ed25519_pubkey: String(p.ed25519_pubkey || ""),
-    emblem: sanitizeEmblem(presRow ? safeJsonParse(presRow.emblem_json, p.emblem) : p.emblem),
-    armor_loadout: sanitizeArmor(presRow ? safeJsonParse(presRow.armor_json, p.armor_loadout) : p.armor_loadout),
+    emblem: sanitizeEmblem(presEmblem || p.emblem),
+    armor_loadout: sanitizeArmor(presArmor || p.armor_loadout),
     weapon_kills: weaponKills
   };
 }
@@ -632,6 +671,22 @@ export async function onRequestPost(context) {
         )
           .bind(playerId, gamertag, friendCode, activity, presStatus, joinAddr, pCur, pMax, cIdx, clanTag, activeGame, gameDetail, emblemJson, armorJson, t)
           .run();
+
+        if ((body.emblem && typeof body.emblem === "object") || (body.armor_loadout && typeof body.armor_loadout === "object") || body.country_idx !== undefined || body.clan_tag !== undefined) {
+          const spRow = await db.prepare("SELECT payload_json FROM spartan_profiles WHERE player_id = ?1").bind(playerId).first();
+          if (spRow && spRow.payload_json) {
+            const spPayload = safeJsonParse(spRow.payload_json, null);
+            if (spPayload && typeof spPayload === "object") {
+              if (body.emblem && typeof body.emblem === "object") spPayload.emblem = sanitizeEmblem(body.emblem);
+              if (body.armor_loadout && typeof body.armor_loadout === "object") spPayload.armor_loadout = sanitizeArmor(body.armor_loadout);
+              if (body.country_idx !== undefined) spPayload.country_code_idx = cIdx;
+              if (body.clan_tag !== undefined) spPayload.clan_tag = clanTag;
+              await db.prepare("UPDATE spartan_profiles SET payload_json = ?1, updated_at = ?2 WHERE player_id = ?3")
+                .bind(JSON.stringify(spPayload), t, playerId)
+                .run();
+            }
+          }
+        }
       } else {
         MEM_SOCIAL.presence.set(playerId, {
           player_id: playerId, gamertag, friend_code: friendCode, activity, presence_status: presStatus, join_address: joinAddr,

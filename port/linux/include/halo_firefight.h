@@ -913,7 +913,8 @@ struct firefight_h3_ranked_info
 	long draws;
 };
 
-#define FIREFIGHT_EMBLEM_FOREGROUND_COUNT 164
+#define FIREFIGHT_EMBLEM_FOREGROUND_COUNT 196
+#define FIREFIGHT_EMBLEM_S2_START 164
 #define FIREFIGHT_EMBLEM_HALO3_COUNT 47
 #define FIREFIGHT_EMBLEM_HALO4_START 47
 #define FIREFIGHT_EMBLEM_BACKGROUND_COUNT 16
@@ -1318,6 +1319,25 @@ boolean firefight_stats_build_signed_headers(
 boolean firefight_stats_get_ed25519_pubkey(long profile_index, char *out_buf, size_t out_sz);
 boolean firefight_stats_reset_career(long profile_index, char const *scope);
 boolean firefight_stats_copy_key_to_clipboard(long profile_index);
+short firefight_stats_get_visor_style(void);
+short firefight_stats_get_armor_fx(void);
+short firefight_stats_get_weapon_skin(void);
+short firefight_stats_get_armor_skin(void);
+boolean firefight_stats_visors_enabled(void);
+boolean firefight_stats_armor_fx_enabled(void);
+boolean firefight_stats_weapon_skins_enabled(void);
+boolean firefight_stats_armor_skins_enabled(void);
+void firefight_hud_draw_armor_fx(void);
+void firefight_cosmetics_set_fp_hands_draw(boolean drawing_hands);
+void firefight_cosmetics_apply_model_skin(
+	long unique_identifier,
+	boolean is_first_person,
+	short change_color_source,
+	boolean has_reflection_cube,
+	void *diffuse_change_color_rgb,
+	void *self_illumination_rgb,
+	void *perpendicular_argb,
+	void *parallel_argb);
 
 /* ---------- Public API: firefight_hud.c Social UI Baked Assets (v2.19.0) */
 

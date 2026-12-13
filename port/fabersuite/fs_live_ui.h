@@ -45,16 +45,22 @@ struct fs_live_ui_state
 	int hub_embed_mode;     /* 0=full overlay/modal, 1=Hub FaberLive (Pro/Frn/Sta/Cht), 2=Hub Customize */
 
 	/* FaberCE Cosmetics Studio state */
-	int custom_subtab;      /* 0=Emblem, 1=Nameplate, 2=Armor & Clan, 3=Seasons */
-	int emblem_filter;      /* 0=All, 1=Halo 3, 2=Halo 4 */
+	int custom_subtab;      /* 0=Emblem, 1=Nameplate & Clan, 2=Seasons */
+	int emblem_filter;      /* 0=All (196), 1=Classic (24), 2=Framed (140), 3=Season 2 (32) */
 	int emblem_page;
 	int emblem_color_slot;  /* 0=Primary, 1=Secondary, 2=Background */
+	int fg_preview_id;      /* -1=equipped, else previewing locked S2 emblem */
 	int np_pack_tab;        /* 0=Base Game (84), 1..N=Installed Packs */
-	int np_filter;          /* Base: 0=All,1=Core,2=Weapons,3=Flags; Pack: 0=All,1=Library,2=Terminals,3=Owned */
+	int np_filter;          /* Base: 0=All..3=Flags/Ev; Pack: S1(All/Lib/Term/Owned), S2(All/Fronts/Factions/Mythic) */
 	int np_page;
 	int np_preview_id;      /* -1=equipped, else previewing np_id >= 0 */
+	int season_cat_tab;     /* 0=S1 Plates, 1=S2 Plates, 2=S2 Emblems, 3=Visors, 4=Armor FX, 5=Wpn Skins, 6=Armor Skins */
 	int season_tier_filter; /* 0=All, 1..5=Tier 1..5 */
 	int season_page;
+	int visor_preview_id;   /* -1=equipped, else previewing locked visor style */
+	int fx_preview_id;      /* -1=equipped, else previewing locked armor FX */
+	int wskin_preview_id;   /* -1=equipped, else previewing locked weapon skin */
+	int askin_preview_id;   /* -1=equipped, else previewing locked armor skin */
 	int armor_color_slot;   /* 0=Primary, 1=Secondary, 2=Visor */
 	int editing_clan;
 	char clan_input[8];

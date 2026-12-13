@@ -500,8 +500,141 @@ const MCC_NAMEPLATE_THEMES = [
   { name: "[ANIM] Inheritor", bg: "linear-gradient(90deg, rgba(16,38,68,0.95), rgba(52,18,62,0.95))", border: "#88ecff" }
 ];
 
+const COSMETICS_CACHE_VER = "4.4.0";
+
+const SEASON2_NP_NAMES = [
+  "Autumn Orbit", "Blood Gulch Canyon", "Sidewinder Glacier", "Silent Cartographer",
+  "Truth & Reconciliation", "Two Betrayals Snowfall", "Chill Out Reactor", "Hang 'Em High Catwalks",
+  "UNSC Pillar Crew", "ODST Helljumpers", "MJOLNIR Mk.V Foundry", "Sangheili Zealot",
+  "Spec-Ops Stealth", "Mgalekgolo Bond", "Quarantine Zone", "Forerunner Sentinels",
+  "Slipspace Transit", "Control Room Spire", "Maw Reactor Run", "Library Index Vault",
+  "LASO Veteran", "Killtacular Surge", "Cartographer Prime", "Reclaimer Ascendant"
+];
+
+const VISOR_STYLES = [
+  { id: 0,  name: "Standard Gold",        hi: "#facc15", lo: "#854d0e", stock: 5 },
+  { id: 1,  name: "UNSC Chrome",          hi: "#e2e8f0", lo: "#475569", stock: 0 },
+  { id: 2,  name: "Field Olive",          hi: "#84a96c", lo: "#364d29", stock: 13 },
+  { id: 3,  name: "Cobalt MK-V",          hi: "#3b82f6", lo: "#1e3a8a", stock: 10 },
+  { id: 4,  name: "Midnight Obsidian",    hi: "#475569", lo: "#090d16", stock: 1 },
+  { id: 5,  name: "Crimson Stalker",      hi: "#ef4444", lo: "#7f1d1d", stock: 2 },
+  { id: 6,  name: "Emerald Cartographer", hi: "#22c55e", lo: "#14532d", stock: 6 },
+  { id: 7,  name: "Slipspace Cyan",       hi: "#22d3ee", lo: "#0e7490", stock: 9 },
+  { id: 8,  name: "Covenant Violet",      hi: "#a855f7", lo: "#4c1d95", stock: 8 },
+  { id: 9,  name: "Blood Gulch Copper",   hi: "#fb923c", lo: "#7c2d12", stock: 14 },
+  { id: 10, name: "Arctic Platinum",      hi: "#f8fafc", lo: "#64748b", stock: 0 },
+  { id: 11, name: "Flood Necrotic",       hi: "#a3e635", lo: "#365314", stock: 13 },
+  { id: 12, name: "Cortana Hologram",     hi: "#60a5fa", lo: "#1d4ed8", stock: 3 },
+  { id: 13, name: "Solar Flare",          hi: "#fde047", lo: "#ea580c", stock: 5 },
+  { id: 14, name: "Forerunner Hardlight", hi: "#67e8f9", lo: "#6366f1", stock: 9 },
+  { id: 15, name: "Mythic Prism",         hi: "#f472b6", lo: "#38bdf8", stock: 7 }
+];
+
+function getVisorStyleInfo(armor) {
+  const vsId = armor && armor.visor_style !== undefined && armor.visor_style !== null
+    ? Math.max(0, Math.min(15, Number(armor.visor_style) || 0))
+    : -1;
+  if (vsId >= 0) return VISOR_STYLES[vsId] || VISOR_STYLES[0];
+  const vc = armor ? Math.max(0, Math.min(17, Number(armor.visor_color ?? 5) || 0)) : 5;
+  const fallback = VISOR_STYLES.find((v) => v.stock === vc);
+  return fallback || VISOR_STYLES[0];
+}
+
+const ARMOR_EFFECTS = [
+  { id: 0,  slug: "fx_none",             name: "None (Standard)",     anchor: "none",  style: "none",      hi: "#64748b", lo: "#1e293b" },
+  { id: 1,  slug: "fx_shield_shimmer",   name: "Shield Shimmer",      anchor: "spine", style: "aura",      hi: "#38bdf8", lo: "#0369a1" },
+  { id: 2,  slug: "fx_cryo_vapor",       name: "Cryo Mist",           anchor: "head",  style: "mist",      hi: "#bae6fd", lo: "#0284c7" },
+  { id: 3,  slug: "fx_tactical_spark",   name: "Overcharge Sparks",   anchor: "spine", style: "sparks",    hi: "#facc15", lo: "#b45309" },
+  { id: 4,  slug: "fx_covenant_plasma",  name: "Covenant Plasma",     anchor: "head",  style: "flame",     hi: "#a855f7", lo: "#4c1d95" },
+  { id: 5,  slug: "fx_emerald_pulse",    name: "Sentinel Pulse",      anchor: "spine", style: "ring",      hi: "#22c55e", lo: "#14532d" },
+  { id: 6,  slug: "fx_blood_embers",     name: "Canyon Embers",       anchor: "spine", style: "sparks",    hi: "#fb923c", lo: "#9a3412" },
+  { id: 7,  slug: "fx_glacial_drift",    name: "Sidewinder Flurry",   anchor: "aura",  style: "mist",      hi: "#e0f2fe", lo: "#0ea5e9" },
+  { id: 8,  slug: "fx_flood_pestilence", name: "Flood Pestilence",    anchor: "spine", style: "spore",     hi: "#a3e635", lo: "#365314" },
+  { id: 9,  slug: "fx_grunt_confetti",   name: "Grunt Birthday",      anchor: "head",  style: "confetti",  hi: "#f472b6", lo: "#fde047" },
+  { id: 10, slug: "fx_crimson_inferno",  name: "Solar Flame",         anchor: "head",  style: "flame",     hi: "#fb923c", lo: "#dc2626" },
+  { id: 11, slug: "fx_cartographer_ring",name: "Cartographer Halo",   anchor: "head",  style: "ring",      hi: "#67e8f9", lo: "#2563eb" },
+  { id: 12, slug: "fx_slipspace_storm",  name: "Slipspace Lightning", anchor: "spine", style: "lightning", hi: "#38bdf8", lo: "#6366f1" },
+  { id: 13, slug: "fx_inclement_flame",  name: "Blue Flame",          anchor: "head",  style: "flame",     hi: "#60a5fa", lo: "#1d4ed8" },
+  { id: 14, slug: "fx_hardlight_crown",  name: "Hardlight Crown",     anchor: "head",  style: "ring",      hi: "#67e8f9", lo: "#818cf8" },
+  { id: 15, slug: "fx_mythic_supernova", name: "Mythic Supernova",    anchor: "aura",  style: "lightning", hi: "#f472b6", lo: "#38bdf8" }
+];
+
+function getArmorFxInfo(armor) {
+  const fxId = armor && armor.armor_fx !== undefined && armor.armor_fx !== null
+    ? Math.max(0, Math.min(15, Number(armor.armor_fx) || 0))
+    : 0;
+  return ARMOR_EFFECTS[fxId] || ARMOR_EFFECTS[0];
+}
+
+const WEAPON_SKINS = [
+  { id: 0,  slug: "ws_stock",             name: "Standard Issue",       hi: "#94a3b8", lo: "#334155", spec: "#cbd5e1" },
+  { id: 1,  slug: "ws_unsc_olive",        name: "UNSC Field Olive",     hi: "#84a96c", lo: "#364d29", spec: "#a3be8c" },
+  { id: 2,  slug: "ws_desert_tan",        name: "Canyon Desert Tan",    hi: "#d6b47c", lo: "#785830", spec: "#eed6a8" },
+  { id: 3,  slug: "ws_odst_matte",        name: "ODST Matte Carbon",    hi: "#64748b", lo: "#0f172a", spec: "#94a3b8" },
+  { id: 4,  slug: "ws_pillar_alloy",      name: "Pillar Alloy",         hi: "#cbd5e1", lo: "#475569", spec: "#f8fafc" },
+  { id: 5,  slug: "ws_blood_rust",        name: "Gulch Rust",           hi: "#ea580c", lo: "#7c2d12", spec: "#fb923c" },
+  { id: 6,  slug: "ws_aotcr_tiger",       name: "AOTCR Snow Tiger",     hi: "#e2e8f0", lo: "#38bdf8", spec: "#f0f9ff" },
+  { id: 7,  slug: "ws_truth_purple",      name: "Truth & Recon Purple", hi: "#a855f7", lo: "#3b0764", spec: "#d8b4fe" },
+  { id: 8,  slug: "ws_cartographer",      name: "Cartographer Azure",   hi: "#38bdf8", lo: "#0c4a6e", spec: "#7dd3fc" },
+  { id: 9,  slug: "ws_flood_corrupt",     name: "Flood Corruption",     hi: "#a3e635", lo: "#365314", spec: "#bef264" },
+  { id: 10, slug: "ws_crimson_hazard",    name: "Maw Reactor Hazard",   hi: "#ef4444", lo: "#7f1d1d", spec: "#facc15" },
+  { id: 11, slug: "ws_zealot_gold",       name: "Sangheili Gold",       hi: "#facc15", lo: "#854d0e", spec: "#fef08a" },
+  { id: 12, slug: "ws_sentinel_bronze",   name: "Sentinel Forge",       hi: "#f59e0b", lo: "#451a03", spec: "#67e8f9" },
+  { id: 13, slug: "ws_specops_stealth",   name: "Spec-Ops Obsidian",    hi: "#6366f1", lo: "#111827", spec: "#a5b4fc" },
+  { id: 14, slug: "ws_hardlight_circuit", name: "Hardlight Circuit",    hi: "#67e8f9", lo: "#312e81", spec: "#e0f2fe" },
+  { id: 15, slug: "ws_mythic_reclaimer",  name: "Mythic Reclaimer",     hi: "#f472b6", lo: "#0e7490", spec: "#fde047" }
+];
+
+const ARMOR_SKINS = [
+  { id: 0,  slug: "as_stock",             name: "Standard MJOLNIR",     hi: "#94a3b8", lo: "#334155", spec: "#cbd5e1" },
+  { id: 1,  slug: "as_mk5_olive",         name: "Mk.V Olive Coating",   hi: "#658a4c", lo: "#26381c", spec: "#a3be8c" },
+  { id: 2,  slug: "as_arctic_white",      name: "Sidewinder Arctic",    hi: "#e2e8f0", lo: "#64748b", spec: "#ffffff" },
+  { id: 3,  slug: "as_cobalt_steel",      name: "UNSC Naval Cobalt",    hi: "#3b82f6", lo: "#1e3a8a", spec: "#93c5fd" },
+  { id: 4,  slug: "as_pillar_titanium",   name: "Pillar Titanium",      hi: "#cbd5e1", lo: "#334155", spec: "#f8fafc" },
+  { id: 5,  slug: "as_canyon_ochre",      name: "Blood Gulch Ochre",    hi: "#d97706", lo: "#78350f", spec: "#fdba74" },
+  { id: 6,  slug: "as_aotcr_frost",       name: "AOTCR Snow Tiger",     hi: "#bae6fd", lo: "#1e40af", spec: "#f0f9ff" },
+  { id: 7,  slug: "as_truth_covenant",    name: "Truth & Recon Alloy",  hi: "#a855f7", lo: "#4c1d95", spec: "#e9d5ff" },
+  { id: 8,  slug: "as_swamp_343",         name: "343 Swamp Recon",      hi: "#22c55e", lo: "#14532d", spec: "#86efac" },
+  { id: 9,  slug: "as_flood_blight",      name: "Flood Corruption",     hi: "#a3e635", lo: "#3f6212", spec: "#d9f99d" },
+  { id: 10, slug: "as_crimson_valkyrie",  name: "Crimson Valkyrie",     hi: "#ef4444", lo: "#7f1d1d", spec: "#fca5a5" },
+  { id: 11, slug: "as_odst_obsidian",     name: "Helljumper Stealth",   hi: "#475569", lo: "#090d16", spec: "#94a3b8" },
+  { id: 12, slug: "as_sentinel_gold",     name: "Sentinel Gilded",      hi: "#facc15", lo: "#713f12", spec: "#fef9c3" },
+  { id: 13, slug: "as_cortana_holo",      name: "Rampant Hologram",     hi: "#60a5fa", lo: "#1e3a8a", spec: "#bfdbfe" },
+  { id: 14, slug: "as_hardlight_circuit", name: "Hardlight Circuit",    hi: "#67e8f9", lo: "#312e81", spec: "#e0f2fe" },
+  { id: 15, slug: "as_mythic_ascendant",  name: "Mythic Ascendant",     hi: "#f472b6", lo: "#38bdf8", spec: "#fde047" }
+];
+
+function getWeaponSkinInfo(armor) {
+  const wsId = armor && armor.weapon_skin !== undefined && armor.weapon_skin !== null
+    ? Math.max(0, Math.min(15, Number(armor.weapon_skin) || 0))
+    : 0;
+  return WEAPON_SKINS[wsId] || WEAPON_SKINS[0];
+}
+
+function getArmorSkinInfo(armor) {
+  const asId = armor && armor.armor_skin !== undefined && armor.armor_skin !== null
+    ? Math.max(0, Math.min(15, Number(armor.armor_skin) || 0))
+    : 0;
+  return ARMOR_SKINS[asId] || ARMOR_SKINS[0];
+}
+
 function getNameplateTheme(rawNpId) {
   const npId = Math.max(0, Math.min(511, Number(rawNpId || 0)));
+  if (npId >= 157 && npId <= 180) {
+    const label = SEASON2_NP_NAMES[npId - 157] || `Reclaimer #${npId - 156}`;
+    const isMythic = npId >= 173;
+    return {
+      id: npId,
+      name: `[S2] ${label}`,
+      bg: isMythic
+        ? "linear-gradient(90deg, rgba(14,34,62,0.95), rgba(44,18,62,0.95))"
+        : "linear-gradient(90deg, rgba(16,32,48,0.95), rgba(10,42,46,0.95))",
+      border: isMythic ? "#38bdf8" : "#34d399",
+      accent: isMythic ? "#67e8f9" : "#34d399",
+      animated: false,
+      img: `nameplates/np_${npId}.png?v=${COSMETICS_CACHE_VER}`
+    };
+  }
   if (npId >= 100 && npId <= 156) {
     const isTerminal = npId >= 147;
     const label = isTerminal
@@ -516,11 +649,11 @@ function getNameplateTheme(rawNpId) {
       border: isTerminal ? "#38bdf8" : "#f5a623",
       accent: isTerminal ? "#38bdf8" : "#f5a623",
       animated: false,
-      img: `nameplates/np_${npId}.png`
+      img: `nameplates/np_${npId}.png?v=${COSMETICS_CACHE_VER}`
     };
   }
   const animated = npId >= 10 && npId <= 15;
-  const img = `nameplates/np_${String(npId).padStart(2, "0")}.png`;
+  const img = `nameplates/np_${String(npId).padStart(2, "0")}.png?v=${COSMETICS_CACHE_VER}`;
   if (npId < MCC_NAMEPLATE_THEMES.length) {
     const t = MCC_NAMEPLATE_THEMES[npId];
     return { id: npId, name: t.name, bg: t.bg, border: t.border, accent: t.border, animated, img };
@@ -691,7 +824,7 @@ function loadHalo3EmblemAtlases() {
     img.onerror = () => resolve(null);
     img.src = url;
   });
-  Promise.all([loadOne("/emblems_fg_atlas.png?v=2.22.0"), loadOne("/emblems_bg_atlas.png?v=2.22.0")]).then(([fg, bg]) => {
+  Promise.all([loadOne(`/emblems_fg_atlas.png?v=${COSMETICS_CACHE_VER}`), loadOne(`/emblems_bg_atlas.png?v=${COSMETICS_CACHE_VER}`)]).then(([fg, bg]) => {
     if (!fg || !bg) return;
     s_emblemAtlasState.fgData = fg.data;
     s_emblemAtlasState.fgW = fg.w;
@@ -749,7 +882,10 @@ function mccEvalEmblemBg(bgIndex, nx, ny) {
   switch (bgIndex % 16) {
     case 0: // None
       return { hit: false, border: false };
-    case 1: { // Shield
+    case 1: // Circle
+      if (dist > 0.90) return { hit: false, border: false };
+      return { hit: true, border: dist > 0.78 };
+    case 2: { // Shield
       let maxX = 0.84;
       if (ny < -0.55) maxX = 0.84 - (-0.55 - ny) * 0.6;
       else if (ny > 0.15) maxX = 0.84 - (ny - 0.15) * 0.92;
@@ -757,19 +893,16 @@ function mccEvalEmblemBg(bgIndex, nx, ny) {
       d = Math.min(maxX - ax, Math.min(ny + 0.88, 0.92 - ny));
       return { hit: true, border: d < 0.11 };
     }
-    case 2: // Circle
-      if (dist > 0.90) return { hit: false, border: false };
-      return { hit: true, border: dist > 0.78 };
     case 3: // Diamond
       d = 0.95 - (ax + ay);
       if (d < 0.0) return { hit: false, border: false };
       return { hit: true, border: d < 0.12 };
-    case 4: // Octagon
-      d = Math.min(0.86 - Math.max(ax, ay), 1.20 - (ax + ay));
+    case 4: // Hexagon
+      d = Math.min(0.85 - ax, 1.00 - (ax * 0.55 + ay));
       if (d < 0.0) return { hit: false, border: false };
       return { hit: true, border: d < 0.10 };
-    case 5: // Hexagon
-      d = Math.min(0.85 - ax, 1.00 - (ax * 0.55 + ay));
+    case 5: // Octagon
+      d = Math.min(0.86 - Math.max(ax, ay), 1.20 - (ax + ay));
       if (d < 0.0) return { hit: false, border: false };
       return { hit: true, border: d < 0.10 };
     case 6: // Maltese Cross
@@ -1005,7 +1138,7 @@ function renderCustomEmblemSvg(emblemData, size = 36) {
   const e = emblemData && typeof emblemData === "object"
     ? emblemData
     : { fg: 0, bg: 1, toggle: 1, c1: 11, c2: 0, c3: 3 };
-  const fgIdx = Math.abs(Number(e.fg ?? e.foreground ?? 0)) % 164;
+  const fgIdx = Math.abs(Number(e.fg ?? e.foreground ?? 0)) % 196;
   const bgIdx = Math.abs(Number(e.bg ?? e.background ?? 1)) % 16;
   const toggle = Number(e.toggle ?? e.secondary_layer ?? e.secondary_toggle ?? 1) !== 0;
   const c1Idx = Math.abs(Number(e.c1 ?? e.primary_color ?? 11)) % 18;
@@ -1182,6 +1315,11 @@ let state = {
     unread_counts: {}
   },
   liveEvents: [],
+  liveLobbies: [],
+  liveLfg: [],
+  lobbyFilter: "all",
+  fileshareItems: [],
+  fileshareFilter: "all",
   assetPacksData: {
     packs: [],
     subscribed_ids: [],
@@ -1824,6 +1962,8 @@ function setActiveView(viewName) {
   state.view = viewName;
   const viewIds = {
     directory: "viewDirectory",
+    lobbies: "viewLobbies",
+    fileshare: "viewFileshare",
     record: "viewRecord",
     challenges: "viewChallenges",
     events: "viewEvents",
@@ -1838,6 +1978,8 @@ function setActiveView(viewName) {
     btn.classList.toggle("active", btn.getAttribute("data-view") === viewName || (viewName === "record" && btn.getAttribute("data-view") === "directory"));
   });
 
+  if (viewName === "lobbies") { renderLobbiesView(); fetchLiveLobbies(); }
+  if (viewName === "fileshare") { renderFileshareView(); fetchFileshare(); }
   if (viewName === "challenges") renderChallengesView();
   if (viewName === "events") renderEventsView();
   if (viewName === "packs") renderPacksView();
@@ -1898,12 +2040,28 @@ function renderServiceRecord() {
     : `SPARTAN-II • ${SPARTAN_PRESET_NAMES[p.armor_loadout?.spartan_preset || 0] || "Mk V"}`;
   const visLabel = p.visibility === "private" ? "Private Profile" : p.visibility === "unlisted" ? "Unlisted" : "Public Directory";
 
+  const visorInfo = getVisorStyleInfo(p.armor_loadout);
+  const fxInfo = getArmorFxInfo(p.armor_loadout);
+  const wskinInfo = getWeaponSkinInfo(p.armor_loadout);
+  const askinInfo = getArmorSkinInfo(p.armor_loadout);
+  const fxChipHtml = fxInfo.id > 0
+    ? `<span class="chip" style="border-color:${fxInfo.hi};box-shadow:0 0 10px ${fxInfo.hi}55"><span style="display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:-1px;background:radial-gradient(circle,${fxInfo.hi},${fxInfo.lo});border:1px solid rgba(255,255,255,0.5)"></span>FX: ${escapeHtml(fxInfo.name)}</span>`
+    : "";
+  const wskinChipHtml = wskinInfo.id > 0
+    ? `<span class="chip" style="border-color:${wskinInfo.hi};box-shadow:0 0 8px ${wskinInfo.hi}44"><span style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px;background:linear-gradient(135deg,${wskinInfo.hi},${wskinInfo.lo});border:1px solid rgba(255,255,255,0.45)"></span>Weapon: ${escapeHtml(wskinInfo.name)}</span>`
+    : "";
+  const askinChipHtml = askinInfo.id > 0
+    ? `<span class="chip" style="border-color:${askinInfo.hi};box-shadow:0 0 8px ${askinInfo.hi}44"><span style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px;background:linear-gradient(135deg,${askinInfo.hi},${askinInfo.lo});border:1px solid rgba(255,255,255,0.45)"></span>Armor Coat: ${escapeHtml(askinInfo.name)}</span>`
+    : "";
   document.getElementById("srChips").innerHTML = `
     <span class="chip">${escapeHtml(country.code)} • ${escapeHtml(country.name)}</span>
     <span class="chip ${isElite ? "elite" : ""}">${escapeHtml(armorText)}</span>
     <span class="chip gold">${escapeHtml(p.friend_code)}</span>
     <span class="chip">${escapeHtml(np.name)}</span>
-    <span class="chip emerald">${escapeHtml(visLabel)}</span>
+    <span class="chip" style="border-color:${visorInfo.hi};box-shadow:0 0 8px ${visorInfo.hi}44"><span style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px;background:linear-gradient(135deg,${visorInfo.hi},${visorInfo.lo});border:1px solid rgba(255,255,255,0.45)"></span>Visor: ${escapeHtml(visorInfo.name)}</span>
+    ${fxChipHtml}
+    ${wskinChipHtml}
+    ${askinChipHtml}
   `;
 
   // KPI cards (positive progression)
@@ -2071,7 +2229,7 @@ function renderSrOverviewTab(p, isOwner) {
       </div>
     </div>
     <div class="panel" style="margin-top:16px;">
-      <div class="panel-head"><h3>FABERSUITE MULTI-GAME SUMMARY</h3><span class="panel-tag">COMBINED ${formatNumber(p.combined_gamerscore || p.achievement_score)}G / 4,000G</span></div>
+      <div class="panel-head"><h3>FABERONLINE MULTI-GAME SUMMARY</h3><span class="panel-tag">COMBINED ${formatNumber(p.combined_gamerscore || p.achievement_score)}G / 4,000G</span></div>
       <div class="panel-body card-grid-4">
         ${["faberce", "openforge", "spv3", "stubbs"].map((gid) => {
           const gp = (p.game_profiles && p.game_profiles[gid]) || { gamerscore: 0, stats: {} };
@@ -2560,7 +2718,7 @@ function formatGameBadge(activeGame) {
   if (!g) return "";
   const isExt = g === "opence" || g === "content_evolved" || g === "chupathingy" || g === "mantlecs" || g === "custom";
   const label = {
-    fabersuite: "HUB", xbox: "XBOX", faberce: "FABERCE", openforge: "OPENFORGE",
+    faberonline: "HUB", fabersuite: "HUB", xbox: "XBOX", faberce: "FABERCE", openforge: "OPENFORGE",
     spv3: "SPV3", stubbs: "STUBBS", opence: "OPENCE", content_evolved: "CEVOLVED", chupathingy: "CHUPA",
     mantlecs: "MANTLE CS", custom: "CUSTOM"
   }[g] || g.toUpperCase();
@@ -2834,7 +2992,7 @@ async function fetchAssetPacks() {
 
 async function togglePackSubscription(packId, subscribe) {
   if (!state.sessionToken) {
-    showToast("Sign in with your FaberLive account first.", true);
+    showToast("Sign in with your FaberOnline account first.", true);
     return;
   }
   try {
@@ -2947,6 +3105,132 @@ function renderPacksView() {
 window.__togglePackSub = togglePackSubscription;
 window.__reviewPack = reviewPendingPack;
 
+function formatAgeSec(epochSec) {
+  const diff = Math.max(0, Math.floor(Date.now() / 1000) - Number(epochSec || 0));
+  if (diff < 60) return `${diff}s ago`;
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  return `${Math.floor(diff / 86400)}d ago`;
+}
+
+async function fetchLiveLobbies() {
+  try {
+    const res = await fetch(`/api/lobbies?t=${Date.now()}`, { cache: "no-store" });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      state.liveLobbies = Array.isArray(data.lobbies) ? data.lobbies : [];
+      state.liveLfg = Array.isArray(data.lfg) ? data.lfg : [];
+      const badge = document.getElementById("lobbiesNavBadge");
+      if (badge) badge.textContent = state.liveLobbies.length > 0 ? String(state.liveLobbies.length) : "LFG";
+      if (state.view === "lobbies") renderLobbiesView();
+    }
+  } catch (_) {}
+}
+
+function renderLobbiesView() {
+  const grid = document.getElementById("lobbiesGrid");
+  const lfgGrid = document.getElementById("lfgGrid");
+  const tag = document.getElementById("lobbiesCountTag");
+  if (!grid || !lfgGrid) return;
+
+  const filt = state.lobbyFilter || "all";
+  const list = state.liveLobbies.filter((l) => filt === "all" || String(l.edition || "").toLowerCase() === filt);
+  if (tag) tag.textContent = `${list.length} ACTIVE LOBB${list.length === 1 ? "Y" : "IES"}`;
+
+  grid.innerHTML = list.length
+    ? list.map((l) => `
+        <div class="lobby-card">
+          <div class="lobby-top">
+            <div class="lobby-title">${escapeHtml(l.title || "Untitled Match")}</div>
+            <span class="game-presence-badge">${escapeHtml(String(l.edition || "faberce").toUpperCase())}</span>
+          </div>
+          <div class="lobby-meta">
+            <span>Host: <strong>${escapeHtml(l.host_gamertag || "Spartan")}</strong></span>
+            <span>&bull; ${escapeHtml(l.map_name || "Blood Gulch")} (${escapeHtml(l.gametype || "CTF")})</span>
+          </div>
+          <div class="lobby-meta">
+            <span>Players: <strong style="color:var(--emerald);">${Number(l.players || 1)}/${Number(l.max_players || 16)}</strong></span>
+            <span>&bull; Region: ${escapeHtml(l.region || "Global")}</span>
+            ${Array.isArray(l.required_packs) && l.required_packs.length ? `<span>&bull; Packs: ${l.required_packs.length}</span>` : ""}
+          </div>
+          <div class="lobby-foot">
+            <span style="font-size:0.74rem;color:var(--text-muted);">Updated ${formatAgeSec(l.updated_at)}</span>
+            ${l.connect_token
+              ? `<button type="button" class="btn-ghost" data-copyjoin="${escapeHtml(l.connect_token)}" style="padding:4px 10px;font-size:0.76rem;">Copy Join Address</button>`
+              : `<span style="font-size:0.74rem;color:var(--text-muted);">Open in FaberOnline</span>`}
+          </div>
+        </div>
+      `).join("")
+    : `<div class="sub-card" style="grid-column:1/-1;color:var(--text-dim);">No public lobbies broadcasting right now. Host a game inside <strong>FaberOnline</strong>, <strong>FaberCE</strong>, or <strong>OpenForge</strong> to appear here automatically.</div>`;
+
+  grid.querySelectorAll("[data-copyjoin]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const addr = btn.getAttribute("data-copyjoin") || "";
+      try { await navigator.clipboard.writeText(addr); showToast(`Copied join token: ${addr}`); }
+      catch (_) { showToast(addr); }
+    });
+  });
+
+  const lfgList = state.liveLfg.filter((b) => filt === "all" || String(b.edition || "").toLowerCase() === filt);
+  lfgGrid.innerHTML = lfgList.length
+    ? lfgList.map((b) => `
+        <div class="lfg-card">
+          <div class="lobby-top">
+            <strong style="color:#fff;">${escapeHtml(b.gamertag || "Spartan")}</strong>
+            <span class="game-presence-badge">${escapeHtml(String(b.edition || "faberce").toUpperCase())}</span>
+          </div>
+          <div style="font-size:0.84rem;color:var(--text-dim);">${escapeHtml(b.message || "Looking for players")}</div>
+          <div style="font-size:0.74rem;color:var(--gold);">Needs ${Number(b.slots_needed || 1)} slot(s) &bull; ${formatAgeSec(b.created_at)}</div>
+        </div>
+      `).join("")
+    : `<div class="sub-card" style="grid-column:1/-1;color:var(--text-muted);">No LFG beacons active. Post an LFG beacon from FaberOnline&rsquo;s Social Hub.</div>`;
+}
+
+async function fetchFileshare() {
+  try {
+    const res = await fetch(`/api/fileshare?t=${Date.now()}`, { cache: "no-store" });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      state.fileshareItems = Array.isArray(data.items) ? data.items : [];
+      if (state.view === "fileshare") renderFileshareView();
+    }
+  } catch (_) {}
+}
+
+function renderFileshareView() {
+  const grid = document.getElementById("fileshareGrid");
+  const tag = document.getElementById("fileshareCountTag");
+  if (!grid) return;
+
+  const filt = state.fileshareFilter || "all";
+  const list = state.fileshareItems.filter((it) => filt === "all" || String(it.edition || "").toLowerCase() === filt);
+  if (tag) tag.textContent = `${list.length} CAPTURE${list.length === 1 ? "" : "S"}`;
+
+  grid.innerHTML = list.length
+    ? list.map((it) => {
+        const b64 = String(it.image_b64 || "");
+        const mime = b64.startsWith("/9j/") ? "image/jpeg" : "image/png";
+        const src = b64 ? `data:${mime};base64,${b64}` : "";
+        return `
+          <div class="fs-card">
+            ${src ? `<img class="fs-thumb" src="${src}" alt="${escapeHtml(it.title || "Capture")}" loading="lazy" />` : `<div class="fs-thumb"></div>`}
+            <div class="fs-body">
+              <div class="lobby-top">
+                <div class="fs-title">${escapeHtml(it.title || "F10 Capture")}</div>
+                <span class="game-presence-badge">${escapeHtml(String(it.edition || "faberce").toUpperCase())}</span>
+              </div>
+              <div class="lobby-meta">
+                <span>By <strong>${escapeHtml(it.gamertag || "Spartan")}</strong></span>
+                <span>&bull; ${formatAgeSec(it.created_at)}</span>
+                <span style="margin-left:auto;color:var(--gold);">&hearts; ${Number(it.likes || 0)}</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("")
+    : `<div class="sub-card" style="grid-column:1/-1;color:var(--text-dim);">No shared F10 captures uploaded yet. Press <strong>F10</strong> in-game and share captures from FaberOnline&rsquo;s Locker / File Share drawer.</div>`;
+}
+
 function updateHeaderAuthUi() {
   const connectBtn = document.getElementById("connectBtn");
   const pillBtn = document.getElementById("profilePillBtn");
@@ -3043,6 +3327,26 @@ function bindEvents() {
     setActiveView("directory");
     renderDirectory();
   });
+
+  document.querySelectorAll("#lobbiesFilterBar [data-lobbyed]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#lobbiesFilterBar [data-lobbyed]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.lobbyFilter = btn.getAttribute("data-lobbyed") || "all";
+      renderLobbiesView();
+    });
+  });
+  document.getElementById("refreshLobbiesBtn")?.addEventListener("click", fetchLiveLobbies);
+
+  document.querySelectorAll("#fileshareFilterBar [data-fsed]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#fileshareFilterBar [data-fsed]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.fileshareFilter = btn.getAttribute("data-fsed") || "all";
+      renderFileshareView();
+    });
+  });
+  document.getElementById("refreshFileshareBtn")?.addEventListener("click", fetchFileshare);
 
   document.getElementById("playerSearchForm")?.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -3310,6 +3614,7 @@ function bindEvents() {
       saveLocalPersistence();
       updateHeaderAuthUi();
       await fetchLiveStats();
+      closePairModal();
       showToast(`Signed in as ${data.account.username}`);
     } catch (err) {
       if (st) { st.textContent = err.message; st.style.color = "#fb7185"; }
@@ -3401,9 +3706,10 @@ async function initHaloStats() {
   updateHeaderAuthUi();
   renderDirectory();
   updateChallengeCountdowns();
-  await Promise.all([fetchLiveStats(), fetchLiveEvents(), fetchAssetPacks(), pollSocialHub()]);
+  await Promise.all([fetchLiveStats(), fetchLiveEvents(), fetchAssetPacks(), fetchLiveLobbies(), fetchFileshare(), pollSocialHub()]);
   setInterval(updateChallengeCountdowns, 1000);
   setInterval(pollSocialHub, 10000);
+  setInterval(fetchLiveLobbies, 15000);
   setInterval(fetchLiveStats, 25000);
 }
 

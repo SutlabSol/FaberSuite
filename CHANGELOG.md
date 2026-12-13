@@ -1,5 +1,40 @@
 # Changelog
 
+## [4.4.0] - FaberOnline v4.4.0
+- **Season 3: *The Silent Foundry* (`s3_foundry`):** Added 16 Weapon Skins (`WSKIN:0..15`) and 16 Armor Skins (`ASKIN:0..15`) across 4 free starter finishes and 24 earnable Season 3 coatings (bringing the permanent catalog to 161 items across Seasons 1–3) selectable under **05 SPARTAN -> CUSTOMIZE -> 3. SEASONS** (`WPN SKINS` & `ARMOR SKINS`) and synced via `halostats.cc`.
+- **Season 2/3 Challenges & Navigation:** Added `[WEEKLY]` and `[S2/S3]` challenge filter tabs plus a quick `[SEASONS ->]` jump button in **01 COMMUNITY**, backed by three non-expiring Season 2/3 challenges (`Reclaimer Veteran`, `Foundry Arsenal`, `Silent Sentinel`) in `/api/challenges`.
+- **Client-Side Skin Shader Pass & Opt-Outs:** Added purely visual client-side diffuse/specular/pulse modulation in `FaberCore` for local first-person weapons, first-person hands, third-person Spartans, and held weapons without modifying `.map` files or netcode, paired with **Weapon Skins** and **Armor Skins** toggles in Settings (`cosmetics.show_weapon_skins`, `cosmetics.show_armor_skins`, `HALO_COSMETICS_WSKINS`, `HALO_COSMETICS_ASKINS`).
+- **`FaberOnlineLite.dll` v4.4.0:** Kept `faber_lite_query_api(1U)` ABI v1 frozen while serving `"weapon_skin"`, `"armor_skin"`, `"weapon_skins_enabled"`, and `"armor_skins_enabled"` via `faber_lite_get_extra_cosmetic()`.
+
+## [4.3.0] - FaberOnline v4.3.0
+- **16 Mythic Armor Effects (`FX_ID:0..15`):** Added 4 free starter armor effects (*None*, *Shield Shimmer*, *Cryo Mist*, *Overcharge Sparks*) and 12 Season 2 *Reclaimer* particle effects (including *Blue Flame*, *Solar Flame*, *Grunt Birthday*, *Flood Pestilence*, *Cartographer Halo*, *Slipspace Lightning*, *Hardlight Crown*, and *Mythic Supernova*) selectable in **05 SPARTAN -> CUSTOMIZE -> 3. SEASONS -> ARMOR FX** and synced across `halostats.cc`, `cosmetics.txt`, and `FaberOnlineLite.dll`.
+- **Client-Side Opt-Out Toggles:** Added **Custom Visors** and **Armor Effects** toggles in the Settings drawer (`cosmetics.show_visors`, `cosmetics.show_armor_fx`) and `HALO_COSMETICS_VISORS` / `HALO_COSMETICS_ARMOR_FX` environment controls so players can disable custom visors or armor particles locally at any time.
+- **`FaberCore` & `FaberOnlineLite.dll` v4.3.0:** Rendered client-side armor particle emitters anchored to third-person/multiplayer Spartan head & spine markers with line-of-sight occlusion and first-person auto-suppression, and extended `faber_lite_get_extra_cosmetic()` with `"armor_fx"`, `"armor_fx_enabled"`, and `"visor_enabled"` while preserving ABI v1 (`faber_lite_query_api(1U)`).
+
+## [4.2.0] - FaberOnline v4.2.0
+- **Season 2: Installation 04 Reclaimer (`s2_reclaimer`):** Added 24 original Season 2 nameplates (`np_157..np_180`) across Battlefronts, Factions, and Mythic tiers plus 32 bespoke clean-room Season 2 emblem foregrounds (`164..195`), extending `emblems_fg_atlas.png` to `1024x832` (`196` emblems total).
+- **16 Custom Visor Styles (`0..15`):** Added 4 free starter visors and 12 earnable Season 2 metallic visor tints synced across `FaberOnline`, `halostats.cc`, `cosmetics.txt` / `faberce_cosmetics.txt` (`VISOR_STYLE:`), and `FaberOnlineLite.dll`.
+- **Seasons & Customize UI (`05 SPARTAN -> CUSTOMIZE` + `/api/seasons`):** Added `S2 (32)` emblem filtering, the `S2: Reclaimer (24)` pack tab in `2. NAMEPLATES`, and a 4-category browser (`S1 PLATES`, `S2 PLATES`, `S2 EMBLEMS`, `VISORS (16)`) with Season 1 & Season 2 progress tracking in `3. SEASONS`.
+- **Backwards-Compatible `FaberOnlineLite.dll` v4.2.0:** Kept `faber_lite_query_api(1U)` ABI v1 intact while adding additive `faber_lite_get_extra_cosmetic("visor_style" | "visor_fallback" | "cosmetics_version")` and `fl_loader_get_extra_cosmetic()` in `port/faberlite_sdk/`.
+
+## [4.1.2] - FaberOnline v4.1.2
+- Aligned all 164 clean-room emblem foreground names (`k_fg_names` in FaberOnline and `g_emblem_fg_names` in FaberCore) and all 16 emblem background shapes (`emblems_bg_atlas.png` + `web/faberlive/app.js`) 1:1 with `tools/generate_original_emblems.py`, and updated emblem filters to `ALL (164)`, `CLASSIC (24)`, and `FRAMED (140)`.
+- Redesigned all 10 Halo CE weapon mastery nameplates (`np_16..np_55`) and `mcc_weapon_mask[10]` with multi-part mechanical silhouettes and Halo CE signatures (M6D Smart-Link optic & knuckle guard, MA5B cyan ammo counter, M90 emerald tritium sights, S2 AM Oracle scope & muzzle brake, M19 SPNKr twin tubes & scope, Plasma Pistol emerald core, Plasma Rifle cyan core, Needler magenta Blamite crystals, M7057 perforated shroud & pilot flame, Fuel Rod Gun top clip & cannon bell).
+- Hid Armor editing in FaberOnline (`05 SPARTAN` -> `CUSTOMIZE` now shows `1. EMBLEMS`, `2. NAMEPLATES`, `3. SEASONS`) and moved the Clan Tag editor directly into `2. NAMEPLATES`.
+- Hardened cross-suite armor preservation: `fs_faberlive_cosmetics_save()`, `FaberOnlineLite.dll`, and post-exit Hub reloads now preserve in-game `ARMOR:` settings across `faberce_cosmetics.txt`, `%LOCALAPPDATA%\FaberOnline\cosmetics.txt`, and `halostats.cc`.
+
+## [4.1.1] - FaberOnline v4.1.1
+- Fixed File Share uploads in **04 WORKSHOP**: screenshots now validate PNG/JPEG headers cleanly (up to 380 KB), sort newest-first, preserve custom map folder selections across refreshes, escape metadata safely, and upload on a background worker thread so the UI never freezes.
+- Fixed thread safety and edge cases across **01 COMMUNITY**, **03 LOBBIES**, and the **FIRETEAM** rail: added locking around shared social state, fixed the active live-event indicator, fixed the Fireteam `READY` toggle and Leader `LAUNCH` broadcast, prevented 1st-use lobby auto-join lockups, and fixed Fireteam Quick Chat input priority across all 5 panels.
+- Reduced stack memory usage in `fs_audio.c` by streaming UI audio effects in small 4 KB chunks.
+- Fixed `faberonline` presence normalization and cleaned up remaining legacy `FaberSuite` / `FaberLive` branding on `halostats.cc` (`web/faberlive/`), and modernized `tools/test_clean_assets.py` to verify synchronized SemVer strings dynamically.
+
+## [4.1.0] - FaberOnline v4.1.0
+- Fixed end-to-end emblem and cosmetics sync between FaberOnline, FaberOnlineLite.dll, FaberCE / OpenForge, and `halostats.cc`: mirrored `faberce_cosmetics.txt` to shared `%LOCALAPPDATA%\FaberOnline\cosmetics.txt`, wired `FaberOnlineLite.dll` to load local & cloud cosmetics cleanly (preventing zero-emblem overwrites), and synced heartbeat cosmetics + `country_idx` / `clan_tag` back into `spartan_profiles`.
+- Enforced real progression unlocks on base-game nameplates (`np_00..np_83`) and emblem backgrounds (`0..15`) in FaberOnline's Locker / Customize UI matching in-game Career Level, Achievement, and Weapon Kill requirements, with live `cur / target` progress bars.
+- Redesigned all 40 Weapon Mastery nameplate silhouettes (`np_16..np_55`) to look unmistakably like the 10 Halo CE weapons (M6D Magnum, MA5B Assault Rifle, M90 Shotgun, S2 AM Sniper, M19 SPNKr Rocket Launcher, Plasma Pistol, Plasma Rifle, Needler, M7057 Flamethrower, Fuel Rod Gun) and bumped cache invalidation to `4.1.0`.
+- Refreshed `halostats.cc` (`web/faberlive/`) to FaberOnline v4.1.0 styling with live **Lobbies & LFG** and **File Share** gallery views, updated Sign In / 6-digit hardware linking instructions, and clear documentation of Ed25519 zero-PII device verification.
+
 ## [4.0.0] - FaberOnline v4.0.0
 - Redesigned the launcher around five stepped Halo CE blades (`01 COMMUNITY`, `02 PLAY`, `03 LOBBIES`, `04 WORKSHOP`, `05 SPARTAN`), a collapsible right-hand `FIRETEAM` rail, and top-right slide-over drawers for Downloads and Settings.
 - Added Community feed cards with featured weekly packs, weekly challenge progress bars, quick-resume launch, and File Share screenshot previews.

@@ -1654,6 +1654,10 @@ void hud_draw_screen(
 				hud_show_action_response(player_index);
 			hud_play_unit_sounds(player, FALSE);
 		}
+		/* port: client-side Mythic Armor Effects (port/linux/game/firefight_hud.c) */
+		if (!cinematic_in_progress())
+			firefight_hud_draw_armor_fx();
+
 		/* port: the campaign's score and time at the bottom right
 		(game.campaign_score: port/linux/game/campaign_score.c), and the
 		skulls on, their icons, above it (port/linux/game/skulls.c) */

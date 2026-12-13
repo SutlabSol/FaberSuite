@@ -35,6 +35,10 @@ void fs_config_set_defaults(struct fs_config *cfg)
 	cfg->discord_rpc = 1;
 	cfg->fireteam_rail_open = 1;
 	cfg->first_run_done = 0;
+	cfg->show_custom_visors = 1;
+	cfg->show_armor_fx = 1;
+	cfg->show_weapon_skins = 1;
+	cfg->show_armor_skins = 1;
 	snprintf(cfg->maps_dir, sizeof(cfg->maps_dir), "GAME MAPS");
 	snprintf(cfg->shared_forge_dir, sizeof(cfg->shared_forge_dir), "Suite\\SharedForge");
 	snprintf(cfg->api_base_url, sizeof(cfg->api_base_url), "https://halostats.cc");
@@ -197,6 +201,10 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 	if (cfg->ui_sound_volume > 100) cfg->ui_sound_volume = 100;
 	read_bool_key(res.toptab, "ui.smooth_motion", &cfg->smooth_motion);
 	read_bool_key(res.toptab, "ui.first_run_done", &cfg->first_run_done);
+	read_bool_key(res.toptab, "cosmetics.show_visors", &cfg->show_custom_visors);
+	read_bool_key(res.toptab, "cosmetics.show_armor_fx", &cfg->show_armor_fx);
+	read_bool_key(res.toptab, "cosmetics.show_weapon_skins", &cfg->show_weapon_skins);
+	read_bool_key(res.toptab, "cosmetics.show_armor_skins", &cfg->show_armor_skins);
 
 	read_str_key(res.toptab, "paths.maps_dir", cfg->maps_dir, sizeof(cfg->maps_dir));
 	read_str_key(res.toptab, "paths.shared_forge_dir", cfg->shared_forge_dir, sizeof(cfg->shared_forge_dir));
@@ -292,6 +300,11 @@ int fs_config_save(const struct fs_config *cfg, const char *toml_path)
 		cfg->discord_rpc ? "true" : "false",
 		cfg->fireteam_rail_open ? "true" : "false",
 		cfg->api_base_url);
+	fprintf(f, "[cosmetics]\nshow_visors = %s\nshow_armor_fx = %s\nshow_weapon_skins = %s\nshow_armor_skins = %s\n\n",
+		cfg->show_custom_visors ? "true" : "false",
+		cfg->show_armor_fx ? "true" : "false",
+		cfg->show_weapon_skins ? "true" : "false",
+		cfg->show_armor_skins ? "true" : "false");
 	fprintf(f, "[linked_installs]\n");
 	{
 		static const char *const k_link_names[9] = {

@@ -5,12 +5,13 @@
 
 import {
   CORS_HEADERS,
+  MEM_STORE,
   jsonResponse,
   nowSec,
   resolveAccountByToken,
   verifyGameClientRequest
 } from "../_lib/security.js";
-import { ensureSeasonsSchema, resolveOwnerKey } from "../_lib/seasons_ledger.js";
+import { ensureSeasonsSchema, grantCreditsIdempotent, resolveOwnerKey } from "../_lib/seasons_ledger.js";
 
 const MEM_CLAIMS = new Set();
 
@@ -44,7 +45,9 @@ async function computeChallengesForPlayer(db, playerId, ownerId) {
   const periodKey = getPeriodKey();
   let totalMatches = 0;
   let totalHeadshots = 0;
+  let totalKills = 0;
   let campaignCoop = 0;
+  let achScore = 0;
 
   if (db && playerId) {
     try {
@@ -54,9 +57,17 @@ async function computeChallengesForPlayer(db, playerId, ownerId) {
         const car = parsed.career || {};
         totalMatches = Number(car.total_matches || 0);
         totalHeadshots = Number(car.total_headshots || 0);
+        totalKills = Number(car.total_kills || 0);
         campaignCoop = Number(car.campaign_missions_completed || 0);
+        achScore = Number(parsed.combined_gamerscore || parsed.achievement_score || car.achievement_score || 0);
       }
     } catch (_) {}
+  } else if (playerId) {
+    const pm = MEM_STORE.profileMetrics.get(playerId);
+    if (pm) {
+      totalMatches = Number(pm.total_matches || 0);
+      achScore = Number(pm.combined_gamerscore || 0);
+    }
   }
 
   const defs = [
@@ -64,6 +75,8 @@ async function computeChallengesForPlayer(db, playerId, ownerId) {
       id: "community_map_tester",
       title: "Community Map Tester",
       edition: "FaberCE / OpenForge",
+      group: "weekly",
+      period_key: periodKey,
       current: Math.min(2, totalMatches > 0 ? 1 + (totalMatches % 2) : 0),
       target: 2,
       reward_cr: 300
@@ -72,6 +85,8 @@ async function computeChallengesForPlayer(db, playerId, ownerId) {
       id: "precision_marksman",
       title: "Precision Marksman",
       edition: "FaberCE",
+      group: "weekly",
+      period_key: periodKey,
       current: Math.min(20, totalHeadshots % 21),
       target: 20,
       reward_cr: 250
@@ -80,9 +95,41 @@ async function computeChallengesForPlayer(db, playerId, ownerId) {
       id: "coop_squad_up",
       title: "Co-op Squad Up (Fireteam)",
       edition: "Any Co-op",
+      group: "weekly",
+      period_key: periodKey,
       current: Math.min(1, campaignCoop > 0 ? 1 : 0),
       target: 1,
       reward_cr: 400
+    },
+    {
+      id: "s2_reclaimer_veteran",
+      title: "Reclaimer Veteran (Matches)",
+      edition: "Season 2",
+      group: "season",
+      period_key: "S2S3",
+      current: Math.min(10, totalMatches),
+      target: 10,
+      reward_cr: 350
+    },
+    {
+      id: "s3_foundry_arsenal",
+      title: "Foundry Arsenal (Kills)",
+      edition: "Season 3",
+      group: "season",
+      period_key: "S2S3",
+      current: Math.min(250, totalKills),
+      target: 250,
+      reward_cr: 500
+    },
+    {
+      id: "s3_silent_sentinel",
+      title: "Silent Sentinel (Score)",
+      edition: "Season 3",
+      group: "season",
+      period_key: "S2S3",
+      current: Math.min(500, achScore),
+      target: 500,
+      reward_cr: 450
     }
   ];
 
@@ -90,15 +137,15 @@ async function computeChallengesForPlayer(db, playerId, ownerId) {
   if (db && ownerId) {
     const rows = (
       await db
-        .prepare("SELECT challenge_key FROM challenge_claims WHERE owner_id = ?1 AND challenge_key LIKE ?2")
+        .prepare("SELECT challenge_key FROM challenge_claims WHERE owner_id = ?1 AND (challenge_key LIKE ?2 OR challenge_key LIKE 'S2S3:%')")
         .bind(ownerId, `${periodKey}:%`)
         .all()
     )?.results || [];
     for (const r of rows) claimedSet.add(r.challenge_key);
   } else if (ownerId) {
     for (const d of defs) {
-      const k = `${ownerId}|${periodKey}:${d.id}`;
-      if (MEM_CLAIMS.has(k)) claimedSet.add(`${periodKey}:${d.id}`);
+      const fk = `${d.period_key}:${d.id}`;
+      if (MEM_CLAIMS.has(`${ownerId}|${fk}`)) claimedSet.add(fk);
     }
   }
 
@@ -106,7 +153,7 @@ async function computeChallengesForPlayer(db, playerId, ownerId) {
     period_key: periodKey,
     challenges: defs.map((d) => ({
       ...d,
-      claimed: claimedSet.has(`${periodKey}:${d.id}`) ? 1 : 0
+      claimed: claimedSet.has(`${d.period_key}:${d.id}`) ? 1 : 0
     }))
   };
 }
@@ -172,7 +219,7 @@ export async function onRequestPost(context) {
       return jsonResponse({ ok: false, error: "Challenge objective not yet complete." }, 400);
     }
 
-    const fullKey = `${state.period_key}:${ch.id}`;
+    const fullKey = `${ch.period_key || state.period_key}:${ch.id}`;
     const grantKey = `chal:${ownerId}:${fullKey}`;
     const now = nowSec();
 
@@ -196,6 +243,7 @@ export async function onRequestPost(context) {
       ]);
     } else {
       MEM_CLAIMS.add(`${ownerId}|${fullKey}`);
+      await grantCreditsIdempotent(null, ownerId, grantKey, ch.reward_cr, `Challenge: ${ch.title}`);
     }
 
     const refreshed = await computeChallengesForPlayer(db, pid, ownerId);

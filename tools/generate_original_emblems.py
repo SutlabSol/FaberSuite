@@ -43,6 +43,69 @@ PRI = "#FF1818"
 SEC = "#18FF18"
 DRK = "#1828FF"
 
+CORE_NAMES: list[str] = [
+    "Wolf", "Falcon", "Anvil", "Orbital Compass",
+    "Crossed Sabers", "Sentinel Eye", "Crown", "Nova Star",
+    "Dragon", "Lion", "Owl", "Shark",
+    "Scorpion", "Lightning", "Anchor", "Rocket",
+    "Shield Crest", "Atomic", "Cyber Skull",
+    "Ace of Spades", "Prism Diamond", "Trident", "Winged Blade",
+    "Hex Star",
+]
+
+FRAME_SUFFIXES: list[str] = ["", "Ring", "Hex", "Octa", "Arc", "Wings", "Crest"]
+
+BG_NAMES: list[str] = [
+    "None", "Circle", "Shield", "Diamond", "Hexagon", "Octagon", "Cross", "Square",
+    "Star", "Banner", "Chevron", "Oval", "Cog Gear", "Winged Crest", "Forerunner Ring", "Mythic Laurel",
+]
+
+# Season 2: Installation 04 Reclaimer — 32 bespoke unlockable emblems (IDs 164..195)
+SEASON2_EMBLEM_DEFS: list[tuple[int, str, str, str, int, int]] = [
+    # Tier 1 (50 cR, 8 emblems: 164..171)
+    (164, "s2_em_164", "s2_spartan_visor",  "Spartan Visor",     1,  50),
+    (165, "s2_em_165", "s2_energy_blade",   "Energy Blade",      1,  50),
+    (166, "s2_em_166", "s2_orbital_ring",   "Orbital Ring",      1,  50),
+    (167, "s2_em_167", "s2_drop_pod",       "Drop Pod",          1,  50),
+    (168, "s2_em_168", "s2_warthog_wheel",  "Warthog Wheel",     1,  50),
+    (169, "s2_em_169", "s2_plasma_core",    "Plasma Core",       1,  50),
+    (170, "s2_em_170", "s2_biohazard",      "Biohazard",         1,  50),
+    (171, "s2_em_171", "s2_radiation",      "Radiation",         1,  50),
+    # Tier 2 (75 cR, 8 emblems: 172..179)
+    (172, "s2_em_172", "s2_crosshairs",     "Crosshairs",        2,  75),
+    (173, "s2_em_173", "s2_flaming_skull",  "Flaming Skull",     2,  75),
+    (174, "s2_em_174", "s2_valkyrie_helm",  "Valkyrie Helm",     2,  75),
+    (175, "s2_em_175", "s2_twin_axes",      "Twin Axes",         2,  75),
+    (176, "s2_em_176", "s2_phoenix_rising", "Phoenix Rising",    2,  75),
+    (177, "s2_em_177", "s2_cobra_strike",   "Cobra Strike",      2,  75),
+    (178, "s2_em_178", "s2_bear_claw",      "Bear Claw",         2,  75),
+    (179, "s2_em_179", "s2_hornet",         "Hornet",            2,  75),
+    # Tier 3 (100 cR, 8 emblems: 180..187)
+    (180, "s2_em_180", "s2_spartan_spear",  "Spartan Spear",     3, 100),
+    (181, "s2_em_181", "s2_killstreak_star","Killstreak Star",   3, 100),
+    (182, "s2_em_182", "s2_flag_runner",    "Flag Runner",       3, 100),
+    (183, "s2_em_183", "s2_crown_skull",    "Crown Skull",       3, 100),
+    (184, "s2_em_184", "s2_forerunner_glyph","Forerunner Glyph", 3, 100),
+    (185, "s2_em_185", "s2_sentinel_beam",  "Sentinel Beam",     3, 100),
+    (186, "s2_em_186", "s2_flood_spore",    "Flood Spore",       3, 100),
+    (187, "s2_em_187", "s2_aegis_gate",     "Aegis Gate",        3, 100),
+    # Tier 4 (150 cR, 4 emblems: 188..191)
+    (188, "s2_em_188", "s2_slipspace_portal","Slipspace Portal", 4, 150),
+    (189, "s2_em_189", "s2_supernova",      "Supernova",         4, 150),
+    (190, "s2_em_190", "s2_tactical_compass","Tactical Compass", 4, 150),
+    (191, "s2_em_191", "s2_winged_chevron", "Winged Chevron",    4, 150),
+    # Tier 5 (200 cR, 4 emblems: 192..195)
+    (192, "s2_em_192", "s2_iron_fist",      "Iron Fist",         5, 200),
+    (193, "s2_em_193", "s2_manta",          "Manta",             5, 200),
+    (194, "s2_em_194", "s2_juggernaut",     "Juggernaut",        5, 200),
+    (195, "s2_em_195", "s2_reclaimer_crest","Reclaimer Crest",   5, 200),
+]
+
+FG_NAMES: list[str] = list(CORE_NAMES) + [
+    f"{CORE_NAMES[(slot - 24) % len(CORE_NAMES)]} ({FRAME_SUFFIXES[1 + (((slot - 24) // len(CORE_NAMES)) % 6)]})"
+    for slot in range(24, 164)
+] + [row[3] for row in SEASON2_EMBLEM_DEFS]
+
 
 def _star(cx: float, cy: float, r_out: float, r_in: float, pts: int = 5, rot_deg: float = -90.0) -> str:
     coords = []
@@ -304,47 +367,230 @@ def _rank_chevrons_or_pips(variant: int) -> str:
     return f'<polygon points="{_star(64, 14, 7, 3, 4)}" fill="{SEC}" stroke="{DRK}" stroke-width="1.5"/>'
 
 
+def build_season2_emblem_svgs() -> list[str]:
+    items = [
+        # 164: Spartan Visor
+        f'<polygon points="36,24 92,24 104,50 94,96 76,106 52,106 34,96 24,50" fill="{PRI}" stroke="{DRK}" stroke-width="4" stroke-linejoin="round"/>'
+        f'<polygon points="36,46 92,46 86,70 42,70" fill="{SEC}" stroke="{DRK}" stroke-width="3.5" stroke-linejoin="round"/>'
+        f'<polygon points="50,24 78,24 74,36 54,36" fill="{SEC}" stroke="{DRK}" stroke-width="2.5"/>'
+        f'<rect x="50" y="84" width="28" height="10" rx="3" fill="{DRK}"/>',
+        # 165: Energy Blade
+        f'<path d="M40,22 C24,50 26,82 42,108 C48,82 54,54 54,30 Z" fill="{PRI}" stroke="{DRK}" stroke-width="3.5" stroke-linejoin="round"/>'
+        f'<path d="M88,22 C104,50 102,82 86,108 C80,82 74,54 74,30 Z" fill="{PRI}" stroke="{DRK}" stroke-width="3.5" stroke-linejoin="round"/>'
+        f'<rect x="44" y="54" width="40" height="14" rx="4" fill="{SEC}" stroke="{DRK}" stroke-width="3.5"/>'
+        f'<circle cx="64" cy="61" r="5" fill="{DRK}"/>',
+        # 166: Orbital Ring
+        f'<circle cx="64" cy="64" r="24" fill="{SEC}" stroke="{DRK}" stroke-width="3.5"/>'
+        f'<ellipse cx="64" cy="64" rx="54" ry="20" transform="rotate(-24 64 64)" fill="none" stroke="{PRI}" stroke-width="9"/>'
+        f'<ellipse cx="64" cy="64" rx="54" ry="20" transform="rotate(-24 64 64)" fill="none" stroke="{DRK}" stroke-width="3"/>'
+        f'<circle cx="102" cy="46" r="6" fill="{SEC}" stroke="{DRK}" stroke-width="2.5"/>',
+        # 167: Drop Pod
+        f'<polygon points="52,20 76,20 90,46 94,88 74,108 54,108 34,88 38,46" fill="{PRI}" stroke="{DRK}" stroke-width="4" stroke-linejoin="round"/>'
+        f'<polygon points="48,44 80,44 76,74 52,74" fill="{SEC}" stroke="{DRK}" stroke-width="3"/>'
+        f'<polygon points="22,86 38,68 42,96" fill="{SEC}" stroke="{DRK}" stroke-width="3"/><polygon points="106,86 90,68 86,96" fill="{SEC}" stroke="{DRK}" stroke-width="3"/>',
+        # 168: Warthog Wheel
+        f'<circle cx="64" cy="64" r="46" fill="{PRI}" stroke="{DRK}" stroke-width="5"/>'
+        f'<circle cx="64" cy="64" r="28" fill="{SEC}" stroke="{DRK}" stroke-width="4"/>'
+        f'<rect x="59" y="34" width="10" height="60" fill="{DRK}"/><rect x="34" y="59" width="60" height="10" fill="{DRK}"/>'
+        f'<circle cx="64" cy="64" r="10" fill="{PRI}" stroke="{DRK}" stroke-width="3"/>',
+        # 169: Plasma Core
+        f'<circle cx="64" cy="64" r="44" fill="none" stroke="{PRI}" stroke-width="8" stroke-dasharray="28 12"/>'
+        f'<polygon points="{_star(64, 64, 34, 15, 6)}" fill="{SEC}" stroke="{DRK}" stroke-width="3.5" stroke-linejoin="round"/>'
+        f'<circle cx="64" cy="64" r="10" fill="{PRI}" stroke="{DRK}" stroke-width="3"/>',
+        # 170: Biohazard
+        f'<g fill="none" stroke="{PRI}" stroke-width="9"><circle cx="64" cy="40" r="20"/><circle cx="43" cy="76" r="20"/><circle cx="85" cy="76" r="20"/></g>'
+        f'<circle cx="64" cy="64" r="14" fill="{SEC}" stroke="{DRK}" stroke-width="4"/>'
+        f'<circle cx="64" cy="64" r="5" fill="{DRK}"/>',
+        # 171: Radiation
+        f'<circle cx="64" cy="64" r="46" fill="{SEC}" stroke="{DRK}" stroke-width="4"/>'
+        f'<path d="M64,64 L44,24 A44,44 0 0,1 84,24 Z" fill="{PRI}" stroke="{DRK}" stroke-width="3"/>'
+        f'<path d="M64,64 L104,76 A44,44 0 0,1 80,104 Z" fill="{PRI}" stroke="{DRK}" stroke-width="3"/>'
+        f'<path d="M64,64 L48,104 A44,44 0 0,1 24,76 Z" fill="{PRI}" stroke="{DRK}" stroke-width="3"/>'
+        f'<circle cx="64" cy="64" r="11" fill="{SEC}" stroke="{DRK}" stroke-width="3.5"/>',
+        # 172: Crosshairs
+        f'<circle cx="64" cy="64" r="42" fill="none" stroke="{PRI}" stroke-width="7"/>'
+        f'<circle cx="64" cy="64" r="22" fill="none" stroke="{SEC}" stroke-width="5"/>'
+        f'<rect x="60" y="10" width="8" height="28" fill="{SEC}" stroke="{DRK}" stroke-width="2.5"/><rect x="60" y="90" width="8" height="28" fill="{SEC}" stroke="{DRK}" stroke-width="2.5"/>'
+        f'<rect x="10" y="60" width="28" height="8" fill="{SEC}" stroke="{DRK}" stroke-width="2.5"/><rect x="90" y="60" width="28" height="8" fill="{SEC}" stroke="{DRK}" stroke-width="2.5"/>'
+        f'<circle cx="64" cy="64" r="6" fill="{PRI}"/>',
+        # 173: Flaming Skull
+        f'<path d="M26,56 C24,34 44,14 64,14 C72,26 88,18 96,38 C108,50 104,72 86,80 L84,104 H44 L42,80 C24,72 22,64 26,56 Z" fill="{SEC}" stroke="{DRK}" stroke-width="3.5"/>'
+        f'<polygon points="44,40 84,40 90,64 78,78 78,96 50,96 50,78 38,64" fill="{PRI}" stroke="{DRK}" stroke-width="3.5"/>'
+        f'<circle cx="52" cy="62" r="7" fill="{DRK}"/><circle cx="76" cy="62" r="7" fill="{DRK}"/>',
+        # 174: Valkyrie Helm
+        f'<polygon points="16,32 42,48 44,28 64,18 84,28 86,48 112,32 100,66 86,102 64,110 42,102 28,66" fill="{PRI}" stroke="{DRK}" stroke-width="4" stroke-linejoin="round"/>'
+        f'<polygon points="44,54 84,54 78,86 64,96 50,86" fill="{SEC}" stroke="{DRK}" stroke-width="3"/>'
+        f'<rect x="58" y="34" width="12" height="36" fill="{DRK}"/>',
+        # 175: Twin Axes
+        f'<path d="M28,26 L98,96 L90,104 L20,34 Z" fill="{SEC}" stroke="{DRK}" stroke-width="3"/>'
+        f'<path d="M100,26 L30,96 L38,104 L108,34 Z" fill="{SEC}" stroke="{DRK}" stroke-width="3"/>'
+        f'<path d="M18,46 C14,26 28,16 48,22 L38,44 Z" fill="{PRI}" stroke="{DRK}" stroke-width="3.5"/>'
+        f'<path d="M110,46 C114,26 100,16 80,22 L90,44 Z" fill="{PRI}" stroke="{DRK}" stroke-width="3.5"/>',
+        # 176: Phoenix Rising
+        f'<path d="M64,18 L74,40 L114,28 L94,58 L108,76 L76,78 L64,112 L52,78 L20,76 L34,58 L14,28 L54,40 Z" fill="{PRI}" stroke="{DRK}" stroke-width="3.5" stroke-linejoin="round"/>'
+        f'<polygon points="64,32 76,58 64,96 52,58" fill="{SEC}" stroke="{DRK}" stroke-width="3"/>',
+        # 177: Cobra Strike
+        f'<path d="M64,18 C92,18 104,40 94,64 C84,82 72,82 72,108 H56 C56,82 44,82 34,64 C24,40 36,18 64,18 Z" fill="{PRI}" stroke="{DRK}" stroke-width="4"/>'
+        f'<polygon points="64,32 82,52 70,84 58,84 46,52" fill="{SEC}" stroke="{DRK}" stroke-width="3"/>'
+        f'<polygon points="50,42 58,48 48,50" fill="{DRK}"/><polygon points="78,42 70,48 80,50" fill="{DRK}"/>',
+        # 178: Bear Claw
+        f'<ellipse cx="64" cy="78" rx="30" ry="24" fill="{PRI}" stroke="{DRK}" stroke-width="4"/>'
+        f'<ellipse cx="32" cy="40" rx="8" ry="16" transform="rotate(-18 32 40)" fill="{SEC}" stroke="{DRK}" stroke-width="3"/>'
+        f'<ellipse cx="52" cy="28" rx="8" ry="16" transform="rotate(-6 52 28)" fill="{SEC}" stroke="{DRK}" stroke-width="3"/>'
+        f'<ellipse cx="76" cy="28" rx="8" ry="16" transform="rotate(6 76 28)" fill="{SEC}" stroke="{DRK}" stroke-width="3"/>'
+        f'<ellipse cx="96" cy="40" rx="8" ry="16" transform="rotate(18 96 40)" fill="{SEC}" stroke="{DRK}" stroke-width="3"/>',
+        # 179: Hornet
+        f'<polygon points="64,18 76,42 110,36 88,62 74,108 54,108 40,62 18,36 52,42" fill="{PRI}" stroke="{DRK}" stroke-width="4" stroke-linejoin="round"/>'
+        f'<polygon points="48,54 80,54 74,78 54,78" fill="{SEC}" stroke="{DRK}" stroke-width="3"/>'
+        f'<rect x="54" y="64" width="20" height="6" fill="{DRK}"/>',
+        # 180: Spartan Spear
+        f'<rect x="58" y="42" width="12" height="70" fill="{SEC}" stroke="{DRK}" stroke-width="3"/>'
+        f'<polygon points="64,12 86,52 64,44 42,52" fill="{PRI}" stroke="{DRK}" stroke-width="4" stroke-linejoin="round"/>'
+        f'<rect x="44" y="54" width="40" height="8" rx="3" fill="{PRI}" stroke="{DRK}" stroke-width="2.5"/>',
+        # 181: Killstreak Star
+        f'<polygon points="{_star(64, 64, 52, 22, 5)}" fill="{PRI}" stroke="{DRK}" stroke-width="4" stroke-linejoin="round"/>'
+        f'<polygon points="{_star(64, 64, 28, 12, 5, -54)}" fill="{SEC}" stroke="{DRK}" stroke-width="3"/>',
+        # 182: Flag Runner
+        f'<rect x="28" y="18" width="10" height="94" rx="3" fill="{SEC}" stroke="{DRK}" stroke-width="3"/>'
+        f'<path d="M38,24 H104 L88,48 L104,72 H38 Z" fill="{PRI}" stroke="{DRK}" stroke-width="4" stroke-linejoin="round"/>'
+        f'<polygon points="66,34 78,48 66,62 54,48" fill="{SEC}" stroke="{DRK}" stroke-width="2.5"/>',
+        # 183: Crown Skull
+        f'<path d="M34,42 L40,18 L54,32 L64,14 L74,32 L88,18 L94,42 Z" fill="{SEC}" stroke="{DRK}" stroke-width="3.5" stroke-linejoin="round"/>'
+        f'<polygon points="36,44 92,44 98,68 82,84 82,106 46,106 46,84 30,68" fill="{PRI}" stroke="{DRK}" stroke-width="4" stroke-linejoin="round"/>'
+        f'<circle cx="52" cy="64" r="8" fill="{DRK}"/><circle cx="76" cy="64" r="8" fill="{DRK}"/><rect x="54" y="92" width="20" height="8" fill="{SEC}"/>',
+        # 184: Forerunner Glyph
+        f'<circle cx="64" cy="64" r="46" fill="none" stroke="{PRI}" stroke-width="9"/>'
+        f'<polygon points="{_poly(64, 64, 30, 3)}" fill="none" stroke="{SEC}" stroke-width="7"/>'
+        f'<circle cx="64" cy="64" r="9" fill="{PRI}" stroke="{DRK}" stroke-width="3"/>',
+        # 185: Sentinel Beam
+        f'<polygon points="64,16 106,64 64,112 22,64" fill="{PRI}" stroke="{DRK}" stroke-width="4"/>'
+        f'<circle cx="64" cy="64" r="18" fill="{SEC}" stroke="{DRK}" stroke-width="4"/>'
+        f'<rect x="14" y="60" width="100" height="8" fill="{SEC}" opacity="0.9"/>'
+        f'<circle cx="64" cy="64" r="7" fill="{DRK}"/>',
+        # 186: Flood Spore
+        f'<ellipse cx="64" cy="62" rx="34" ry="26" fill="{PRI}" stroke="{DRK}" stroke-width="4"/>'
+        f'<path d="M36,78 L20,104 M52,84 L46,110 M76,84 L82,110 M92,78 L108,104" stroke="{SEC}" stroke-width="7" stroke-linecap="round"/>'
+        f'<circle cx="52" cy="56" r="7" fill="{SEC}"/><circle cx="74" cy="54" r="5" fill="{SEC}"/><circle cx="64" cy="68" r="4" fill="{DRK}"/>',
+        # 187: Aegis Gate
+        f'<path d="M24,22 H104 V68 C104,96 64,112 64,112 C64,112 24,96 24,68 Z" fill="{PRI}" stroke="{DRK}" stroke-width="4"/>'
+        f'<polygon points="44,38 84,38 84,84 44,84" fill="{SEC}" stroke="{DRK}" stroke-width="3.5"/>'
+        f'<rect x="58" y="22" width="12" height="86" fill="{DRK}"/>',
+        # 188: Slipspace Portal
+        f'<polygon points="{_poly(64, 64, 50, 8, -67.5)}" fill="{PRI}" stroke="{DRK}" stroke-width="4"/>'
+        f'<polygon points="{_poly(64, 64, 34, 8, -45)}" fill="{SEC}" stroke="{DRK}" stroke-width="3.5"/>'
+        f'<polygon points="{_star(64, 64, 22, 8, 4)}" fill="{PRI}" stroke="{DRK}" stroke-width="2.5"/>',
+        # 189: Supernova
+        f'<polygon points="{_star(64, 64, 54, 14, 12)}" fill="{PRI}" stroke="{DRK}" stroke-width="3.5"/>'
+        f'<circle cx="64" cy="64" r="18" fill="{SEC}" stroke="{DRK}" stroke-width="4"/>',
+        # 190: Tactical Compass
+        f'<polygon points="{_star(64, 64, 52, 16, 4)}" fill="{PRI}" stroke="{DRK}" stroke-width="4" stroke-linejoin="round"/>'
+        f'<polygon points="{_star(64, 64, 34, 10, 4, -45)}" fill="{SEC}" stroke="{DRK}" stroke-width="3"/>'
+        f'<circle cx="64" cy="64" r="8" fill="{PRI}" stroke="{DRK}" stroke-width="2.5"/>',
+        # 191: Winged Chevron
+        f'<polygon points="14,30 48,46 64,22 80,46 114,30 98,66 64,50 30,66" fill="{SEC}" stroke="{DRK}" stroke-width="3.5"/>'
+        f'<polygon points="26,72 64,46 102,72 102,94 64,68 26,94" fill="{PRI}" stroke="{DRK}" stroke-width="4" stroke-linejoin="round"/>',
+        # 192: Iron Fist
+        f'<polygon points="34,34 94,34 98,74 82,92 82,108 46,108 46,92 30,74" fill="{PRI}" stroke="{DRK}" stroke-width="4" stroke-linejoin="round"/>'
+        f'<rect x="38" y="34" width="12" height="28" fill="{SEC}" stroke="{DRK}" stroke-width="3"/>'
+        f'<rect x="52" y="32" width="12" height="30" fill="{SEC}" stroke="{DRK}" stroke-width="3"/>'
+        f'<rect x="66" y="32" width="12" height="30" fill="{SEC}" stroke="{DRK}" stroke-width="3"/>'
+        f'<rect x="80" y="34" width="12" height="28" fill="{SEC}" stroke="{DRK}" stroke-width="3"/>',
+        # 193: Manta
+        f'<path d="M64,18 L92,50 L114,62 L84,82 L70,110 L64,92 L58,110 L44,82 L14,62 L36,50 Z" fill="{PRI}" stroke="{DRK}" stroke-width="4" stroke-linejoin="round"/>'
+        f'<polygon points="64,34 80,62 64,84 48,62" fill="{SEC}" stroke="{DRK}" stroke-width="3"/>',
+        # 194: Juggernaut
+        f'<polygon points="24,40 48,22 80,22 104,40 94,88 64,108 34,88" fill="{PRI}" stroke="{DRK}" stroke-width="4" stroke-linejoin="round"/>'
+        f'<polygon points="40,48 88,48 80,82 64,92 48,82" fill="{SEC}" stroke="{DRK}" stroke-width="3.5"/>'
+        f'<polygon points="48,58 60,64 48,70" fill="{DRK}"/><polygon points="80,58 68,64 80,70" fill="{DRK}"/>',
+        # 195: Reclaimer Crest
+        f'<polygon points="64,12 108,36 96,92 64,114 32,92 20,36" fill="{PRI}" stroke="{DRK}" stroke-width="4" stroke-linejoin="round"/>'
+        f'<circle cx="64" cy="56" r="22" fill="{SEC}" stroke="{DRK}" stroke-width="4"/>'
+        f'<polygon points="64,22 76,56 64,96 52,56" fill="{PRI}" stroke="{DRK}" stroke-width="3"/>',
+    ]
+    assert len(items) == 32
+    return [_wrap_svg(s) for s in items]
+
+
 def build_emblem_svgs() -> list[str]:
     svgs: list[str] = []
-    # First 24 are pure clean iconic silhouettes without extra outer clutter (matches Board 2 top row)
+    # First 24 are pure clean iconic silhouettes without extra outer clutter
     for i in range(24):
         svgs.append(_wrap_svg(CORES[i]()))
-    # Remaining 140 slots (24..163) systematically vary core x frame x top pip + subtle scale
+    # Slots 24..163 systematically vary core x frame x top pip + subtle scale
     for slot in range(24, 164):
         idx = slot - 24
         c_idx = idx % len(CORES)
         f_idx = 1 + ((idx // len(CORES)) % 6)
         v_idx = (idx // (len(CORES) * 6)) % 4
-        # Slight scale down of core so outer frame never crowds
         inner = (
             _outer_frame(f_idx)
             + _rank_chevrons_or_pips(v_idx)
             + f'<g transform="translate(64,64) scale(0.76) translate(-64,-64)">{CORES[c_idx]()}</g>'
         )
         svgs.append(_wrap_svg(inner))
-    assert len(svgs) == 164
+    # Slots 164..195: 32 bespoke Season 2 Reclaimer emblems
+    svgs.extend(build_season2_emblem_svgs())
+    assert len(svgs) == 196
     return svgs
 
 
 def build_background_svgs() -> list[str]:
-    # Index 0 is empty ("None")
+    # Index 0 is empty ("None"); indices 1..15 match BG_NAMES 1:1
+    cog_pts = " ".join(
+        f"{64 + (58 if (i % 4) in (0, 1) else 45) * math.cos(math.radians(-90 + (i // 2) * 22.5 + (-7 if i % 2 == 0 else 7))):.1f},"
+        f"{64 + (58 if (i % 4) in (0, 1) else 45) * math.sin(math.radians(-90 + (i // 2) * 22.5 + (-7 if i % 2 == 0 else 7))):.1f}"
+        for i in range(32)
+    )
     bgs: list[str] = [""]
     shapes = [
-        '<circle cx="64" cy="64" r="56" fill="#CCCCCC" stroke="#181818" stroke-width="6"/>',
-        f'<polygon points="{_poly(64, 64, 58, 6)}" fill="#CCCCCC" stroke="#181818" stroke-width="6"/>',
-        f'<polygon points="{_poly(64, 64, 58, 8, -67.5)}" fill="#CCCCCC" stroke="#181818" stroke-width="6"/>',
-        f'<polygon points="{_poly(64, 64, 58, 4)}" fill="#CCCCCC" stroke="#181818" stroke-width="6"/>',
-        '<path d="M18,20 H110 V72 C110,100 64,118 64,118 C64,118 18,100 18,72 Z" fill="#CCCCCC" stroke="#181818" stroke-width="6"/>',
-        '<rect x="14" y="14" width="100" height="100" rx="18" fill="#CCCCCC" stroke="#181818" stroke-width="6"/>',
-        f'<polygon points="{_star(64, 64, 60, 44, 10)}" fill="#CCCCCC" stroke="#181818" stroke-width="5"/>',
-        f'<polygon points="{_star(64, 64, 60, 28, 4)}" fill="#CCCCCC" stroke="#181818" stroke-width="5"/>',
-        '<circle cx="64" cy="64" r="56" fill="#AAAAAA" stroke="#181818" stroke-width="6"/><circle cx="64" cy="64" r="40" fill="#EEEEEE"/>',
-        f'<polygon points="{_poly(64, 64, 58, 6)}" fill="#999999" stroke="#181818" stroke-width="6"/><polygon points="{_poly(64, 64, 42, 6)}" fill="#EEEEEE"/>',
-        '<rect x="14" y="24" width="100" height="80" rx="10" fill="#BBBBBB" stroke="#181818" stroke-width="6"/><rect x="14" y="48" width="100" height="32" fill="#FFFFFF"/>',
-        '<ellipse cx="64" cy="64" rx="58" ry="44" fill="#CCCCCC" stroke="#181818" stroke-width="6"/>',
-        '<polygon points="14,16 114,16 114,88 64,116 14,88" fill="#CCCCCC" stroke="#181818" stroke-width="6"/>',
-        '<path d="M64,10 L114,44 L96,110 H32 L14,44 Z" fill="#CCCCCC" stroke="#181818" stroke-width="6"/>',
-        f'<polygon points="{_star(64, 64, 60, 46, 6)}" fill="#CCCCCC" stroke="#181818" stroke-width="6"/>',
+        # 1: Circle
+        '<circle cx="64" cy="64" r="56" fill="#CCCCCC" stroke="#181818" stroke-width="6"/><circle cx="64" cy="64" r="42" fill="#E6E6E6"/>',
+        # 2: Shield
+        '<path d="M18,18 H110 V66 C110,96 64,116 64,116 C64,116 18,96 18,66 Z" fill="#CCCCCC" stroke="#181818" stroke-width="6" stroke-linejoin="round"/>'
+        '<path d="M28,28 H100 V64 C100,87 64,104 64,104 C64,104 28,87 28,64 Z" fill="#E6E6E6"/>',
+        # 3: Diamond
+        f'<polygon points="{_poly(64, 64, 58, 4, -90)}" fill="#CCCCCC" stroke="#181818" stroke-width="6" stroke-linejoin="round"/>'
+        f'<polygon points="{_poly(64, 64, 42, 4, -90)}" fill="#E6E6E6"/>',
+        # 4: Hexagon
+        f'<polygon points="{_poly(64, 64, 58, 6, -90)}" fill="#CCCCCC" stroke="#181818" stroke-width="6" stroke-linejoin="round"/>'
+        f'<polygon points="{_poly(64, 64, 42, 6, -90)}" fill="#E6E6E6"/>',
+        # 5: Octagon
+        f'<polygon points="{_poly(64, 64, 58, 8, -67.5)}" fill="#CCCCCC" stroke="#181818" stroke-width="6" stroke-linejoin="round"/>'
+        f'<polygon points="{_poly(64, 64, 43, 8, -67.5)}" fill="#E6E6E6"/>',
+        # 6: Cross (heraldic flared cross)
+        '<path d="M42,12 H86 L80,44 L116,42 V86 L80,82 L86,116 H42 L48,82 L12,86 V42 L48,44 Z" fill="#CCCCCC" stroke="#181818" stroke-width="6" stroke-linejoin="round"/>'
+        '<rect x="46" y="46" width="36" height="36" rx="4" fill="#E6E6E6"/>',
+        # 7: Square
+        '<rect x="14" y="14" width="100" height="100" rx="14" fill="#CCCCCC" stroke="#181818" stroke-width="6"/>'
+        '<rect x="26" y="26" width="76" height="76" rx="8" fill="#E6E6E6"/>',
+        # 8: Star
+        f'<polygon points="{_star(64, 64, 60, 26, 5, -90)}" fill="#CCCCCC" stroke="#181818" stroke-width="5.5" stroke-linejoin="round"/>'
+        f'<polygon points="{_star(64, 64, 41, 18, 5, -90)}" fill="#E6E6E6"/>',
+        # 9: Banner (swallowtail military banner)
+        '<path d="M22,12 H106 V114 L64,90 L22,114 Z" fill="#CCCCCC" stroke="#181818" stroke-width="6" stroke-linejoin="round"/>'
+        '<path d="M32,22 H96 V94 L64,76 L32,94 Z" fill="#E6E6E6"/>',
+        # 10: Chevron (tactical chevron crest)
+        '<path d="M14,22 L64,46 L114,22 V82 L64,114 L14,82 Z" fill="#CCCCCC" stroke="#181818" stroke-width="6" stroke-linejoin="round"/>'
+        '<path d="M24,36 L64,56 L104,36 V75 L64,101 L24,75 Z" fill="#E6E6E6"/>',
+        # 11: Oval
+        '<ellipse cx="64" cy="64" rx="58" ry="44" fill="#CCCCCC" stroke="#181818" stroke-width="6"/>'
+        '<ellipse cx="64" cy="64" rx="44" ry="31" fill="#E6E6E6"/>',
+        # 12: Cog Gear
+        f'<polygon points="{cog_pts}" fill="#CCCCCC" stroke="#181818" stroke-width="5.5" stroke-linejoin="round"/>'
+        '<circle cx="64" cy="64" r="32" fill="#EAEAEA" stroke="#181818" stroke-width="4"/>',
+        # 13: Winged Crest
+        '<path d="M10,36 L44,44 L50,24 L64,16 L78,24 L84,44 L118,36 L108,54 L88,58 L104,68 L84,74 L64,108 L44,74 L24,68 L40,58 L20,54 Z" fill="#CCCCCC" stroke="#181818" stroke-width="5.5" stroke-linejoin="round"/>'
+        '<path d="M40,34 H88 V66 C88,86 64,98 64,98 C64,98 40,86 40,66 Z" fill="#E8E8E8" stroke="#181818" stroke-width="4"/>',
+        # 14: Forerunner Ring
+        '<circle cx="64" cy="64" r="56" fill="#CCCCCC" stroke="#181818" stroke-width="6"/>'
+        '<circle cx="64" cy="64" r="39" fill="#EAEAEA" stroke="#181818" stroke-width="4"/>'
+        '<rect x="57" y="8" width="14" height="16" fill="#181818"/><rect x="57" y="104" width="14" height="16" fill="#181818"/>'
+        '<rect x="8" y="57" width="16" height="14" fill="#181818"/><rect x="104" y="57" width="16" height="14" fill="#181818"/>',
+        # 15: Mythic Laurel
+        '<path d="M20,40 C10,64 16,96 48,110 L54,100 C30,88 26,64 32,46 Z" fill="#CCCCCC" stroke="#181818" stroke-width="4.5" stroke-linejoin="round"/>'
+        '<path d="M108,40 C118,64 112,96 80,110 L74,100 C98,88 102,64 96,46 Z" fill="#CCCCCC" stroke="#181818" stroke-width="4.5" stroke-linejoin="round"/>'
+        '<circle cx="64" cy="62" r="40" fill="#E6E6E6" stroke="#181818" stroke-width="5.5"/>'
+        '<polygon points="52,20 64,10 76,20 64,26" fill="#EEEEEE" stroke="#181818" stroke-width="3.5"/>',
     ]
     for s in shapes:
         bgs.append(_wrap_svg(s))
@@ -501,7 +747,7 @@ def write_ce_slim_header(out_header: Path, fg_blobs: list[tuple[bytes, int]], bg
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--ce-root", default=str(Path(r"C:\Users\LeviB\Projects\FaberCE\FaberCE - Testing")))
+    ap.add_argument("--ce-root", default="")
     ap.add_argument("--cache-json", default="")
     args = ap.parse_args()
 
@@ -605,13 +851,14 @@ def main() -> None:
                 bg_rgba[di + 3] = 255
     (web_dir / "emblems_bg_atlas.png").write_bytes(make_png_rgba(bg_w, bg_h, bytes(bg_rgba)))
 
-    ce_hdr = Path(args.ce_root) / "port" / "linux" / "game" / "mcc_emblem_nameplate_data.h"
-    write_ce_slim_header(ce_hdr, fg_blobs, bg_blobs)
+    if args.ce_root:
+        ce_hdr = Path(args.ce_root) / "port" / "linux" / "game" / "mcc_emblem_nameplate_data.h"
+        write_ce_slim_header(ce_hdr, fg_blobs, bg_blobs)
+        print(f"Generated 164 clean-room emblems + 16 backgrounds -> {web_dir} and {ce_hdr}")
+    print(f"Generated {len(fg_blobs)} clean-room emblems + {len(bg_blobs)} backgrounds -> {web_dir}")
 
     if args.cache_json:
         Path(args.cache_json).write_text(json.dumps(data), encoding="utf-8")
-
-    print(f"Generated 164 clean-room emblems + 16 backgrounds -> {web_dir} and {ce_hdr}")
 
 
 if __name__ == "__main__":

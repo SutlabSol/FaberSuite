@@ -216,7 +216,7 @@ int fs_v4_http_req(
 		hdrs[0] = '\0';
 	if (hdrs[0]) MultiByteToWideChar(CP_UTF8, 0, hdrs, -1, whdrs, 1024);
 
-	ses = WinHttpOpen(L"FaberOnline/4.0.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+	ses = WinHttpOpen(L"FaberOnline/4.4.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
 	if (!ses) return 0;
 	WinHttpSetTimeouts(ses, 4000, 4000, 8000, 8000);
 	con = WinHttpConnect(ses, whost, port, 0);
@@ -555,10 +555,10 @@ static void v4_parse_challenges_json(struct fs_social_v4_state *v4, const char *
 	struct fs_challenge_entry tmp[FS_MAX_CHALLENGES];
 	int cnt = 0;
 
-	toks = (jsmntok_t *)calloc(256, sizeof(jsmntok_t));
+	toks = (jsmntok_t *)calloc(512, sizeof(jsmntok_t));
 	if (!toks) return;
 	jsmn_init(&p);
-	r = jsmn_parse(&p, js, strlen(js), toks, 256);
+	r = jsmn_parse(&p, js, strlen(js), toks, 512);
 	if (r < 1 || toks[0].type != JSMN_OBJECT) { free(toks); return; }
 
 	memset(tmp, 0, sizeof(tmp));
@@ -573,16 +573,24 @@ static void v4_parse_challenges_json(struct fs_social_v4_state *v4, const char *
 				{
 					struct fs_challenge_entry *c = &tmp[cnt++];
 					int m, f = cur + 1;
+					char grp[16] = "";
 					for (m = 0; m < toks[cur].size; m++)
 					{
 						if (v4_jsmn_eq(js, &toks[f], "id")) v4_tok_str(js, &toks[f + 1], c->id, sizeof(c->id));
 						else if (v4_jsmn_eq(js, &toks[f], "title")) v4_tok_str(js, &toks[f + 1], c->title, sizeof(c->title));
 						else if (v4_jsmn_eq(js, &toks[f], "edition")) v4_tok_str(js, &toks[f + 1], c->edition, sizeof(c->edition));
+						else if (v4_jsmn_eq(js, &toks[f], "group")) v4_tok_str(js, &toks[f + 1], grp, sizeof(grp));
 						else if (v4_jsmn_eq(js, &toks[f], "current")) c->current = v4_tok_int(js, &toks[f + 1]);
 						else if (v4_jsmn_eq(js, &toks[f], "target")) c->target = v4_tok_int(js, &toks[f + 1]);
 						else if (v4_jsmn_eq(js, &toks[f], "reward_cr")) c->reward_cr = v4_tok_int(js, &toks[f + 1]);
 						else if (v4_jsmn_eq(js, &toks[f], "claimed")) c->claimed = v4_tok_int(js, &toks[f + 1]);
 						f = v4_jsmn_skip(toks, f + 1);
+					}
+					if (_stricmp(grp, "season") == 0 ||
+						strncmp(c->id, "s2_", 3) == 0 ||
+						strncmp(c->id, "s3_", 3) == 0)
+					{
+						c->is_seasonal = 1;
 					}
 				}
 				cur = v4_jsmn_skip(toks, cur);
@@ -616,7 +624,7 @@ static void v4_parse_events_json(struct fs_social_v4_state *v4, const char *js)
 #endif
 		snprintf(v4->event_title, sizeof(v4->event_title), "%s", t);
 		snprintf(v4->event_desc, sizeof(v4->event_desc), "%s", d[0] ? d : "Live weekend multiplayer & community playlist active.");
-		v4->event_active = act ? 1 : 1;
+		v4->event_active = act ? 1 : 0;
 #ifdef _WIN32
 		if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
 #endif
@@ -649,7 +657,8 @@ static DWORD WINAPI v4_worker_proc(LPVOID param)
 
 		if (live)
 		{
-			snprintf(self_pid, sizeof(self_pid), "%s", live->player_id);
+			const char *apid = fs_faberlive_active_profile_id(live);
+			snprintf(self_pid, sizeof(self_pid), "%s", (apid && apid[0]) ? apid : live->player_id);
 			snprintf(self_tag, sizeof(self_tag), "%s", live->gamertag[0] ? live->gamertag : "Spartan");
 			np = live->cosmetics.nameplate;
 			fg = live->cosmetics.fg;
@@ -826,21 +835,36 @@ void fs_social_v4_seed_preview(struct fs_social_v4_state *v4)
 	snprintf(v4->lfg[2].message, 112, "Co-op Punchbowl campaign playthrough");
 	v4->lfg[2].slots_needed = 1;
 
-	v4->challenge_count = 3;
+	v4->challenge_count = 6;
 	snprintf(v4->challenges[0].id, 40, "community_map_tester");
 	snprintf(v4->challenges[0].title, 64, "Community Map Tester (Play 2 Custom Games)");
 	snprintf(v4->challenges[0].edition, 32, "FaberCE / OpenForge");
-	v4->challenges[0].current = 2; v4->challenges[0].target = 2; v4->challenges[0].reward_cr = 300; v4->challenges[0].claimed = 0;
+	v4->challenges[0].current = 2; v4->challenges[0].target = 2; v4->challenges[0].reward_cr = 300; v4->challenges[0].claimed = 0; v4->challenges[0].is_seasonal = 0;
 
 	snprintf(v4->challenges[1].id, 40, "precision_marksman");
 	snprintf(v4->challenges[1].title, 64, "Precision Marksman (20 Pistol Headshots)");
 	snprintf(v4->challenges[1].edition, 32, "FaberCE");
-	v4->challenges[1].current = 14; v4->challenges[1].target = 20; v4->challenges[1].reward_cr = 250; v4->challenges[1].claimed = 0;
+	v4->challenges[1].current = 14; v4->challenges[1].target = 20; v4->challenges[1].reward_cr = 250; v4->challenges[1].claimed = 0; v4->challenges[1].is_seasonal = 0;
 
 	snprintf(v4->challenges[2].id, 40, "coop_squad_up");
 	snprintf(v4->challenges[2].title, 64, "Co-op Squad Up (Finish 1 Fireteam Game)");
 	snprintf(v4->challenges[2].edition, 32, "Any Co-op");
-	v4->challenges[2].current = 0; v4->challenges[2].target = 1; v4->challenges[2].reward_cr = 400; v4->challenges[2].claimed = 0;
+	v4->challenges[2].current = 0; v4->challenges[2].target = 1; v4->challenges[2].reward_cr = 400; v4->challenges[2].claimed = 0; v4->challenges[2].is_seasonal = 0;
+
+	snprintf(v4->challenges[3].id, 40, "s2_reclaimer_veteran");
+	snprintf(v4->challenges[3].title, 64, "Reclaimer Veteran (Complete 10 Matches)");
+	snprintf(v4->challenges[3].edition, 32, "Season 2");
+	v4->challenges[3].current = 10; v4->challenges[3].target = 10; v4->challenges[3].reward_cr = 350; v4->challenges[3].claimed = 0; v4->challenges[3].is_seasonal = 1;
+
+	snprintf(v4->challenges[4].id, 40, "s3_foundry_arsenal");
+	snprintf(v4->challenges[4].title, 64, "Foundry Arsenal (250 Career Kills)");
+	snprintf(v4->challenges[4].edition, 32, "Season 3");
+	v4->challenges[4].current = 185; v4->challenges[4].target = 250; v4->challenges[4].reward_cr = 500; v4->challenges[4].claimed = 0; v4->challenges[4].is_seasonal = 1;
+
+	snprintf(v4->challenges[5].id, 40, "s3_silent_sentinel");
+	snprintf(v4->challenges[5].title, 64, "Silent Sentinel (500G Suite Score)");
+	snprintf(v4->challenges[5].edition, 32, "Season 3");
+	v4->challenges[5].current = 340; v4->challenges[5].target = 500; v4->challenges[5].reward_cr = 450; v4->challenges[5].claimed = 0; v4->challenges[5].is_seasonal = 1;
 
 	snprintf(v4->party_id, 48, "ft_demo");
 	snprintf(v4->party_leader_id, 24, "SELF");
@@ -871,16 +895,25 @@ void fs_social_v4_init(struct fs_social_v4_state *v4, const char *api_base_url, 
 	snprintf(v4->host_title, sizeof(v4->host_title), "FaberOnline Custom Lobby");
 	snprintf(v4->host_map, sizeof(v4->host_map), "Blood Gulch");
 	snprintf(v4->host_mode, sizeof(v4->host_mode), "CTF");
-	v4->challenge_count = 3;
+	v4->challenge_count = 6;
 	snprintf(v4->challenges[0].id, 40, "community_map_tester");
 	snprintf(v4->challenges[0].title, 64, "Community Map Tester (Play 2 Custom Games)");
-	v4->challenges[0].target = 2; v4->challenges[0].reward_cr = 300;
+	v4->challenges[0].target = 2; v4->challenges[0].reward_cr = 300; v4->challenges[0].is_seasonal = 0;
 	snprintf(v4->challenges[1].id, 40, "precision_marksman");
 	snprintf(v4->challenges[1].title, 64, "Precision Marksman (20 Pistol Headshots)");
-	v4->challenges[1].target = 20; v4->challenges[1].reward_cr = 250;
+	v4->challenges[1].target = 20; v4->challenges[1].reward_cr = 250; v4->challenges[1].is_seasonal = 0;
 	snprintf(v4->challenges[2].id, 40, "coop_squad_up");
 	snprintf(v4->challenges[2].title, 64, "Co-op Squad Up (Finish 1 Fireteam Game)");
-	v4->challenges[2].target = 1; v4->challenges[2].reward_cr = 400;
+	v4->challenges[2].target = 1; v4->challenges[2].reward_cr = 400; v4->challenges[2].is_seasonal = 0;
+	snprintf(v4->challenges[3].id, 40, "s2_reclaimer_veteran");
+	snprintf(v4->challenges[3].title, 64, "Reclaimer Veteran (Complete 10 Matches)");
+	v4->challenges[3].target = 10; v4->challenges[3].reward_cr = 350; v4->challenges[3].is_seasonal = 1;
+	snprintf(v4->challenges[4].id, 40, "s3_foundry_arsenal");
+	snprintf(v4->challenges[4].title, 64, "Foundry Arsenal (250 Career Kills)");
+	v4->challenges[4].target = 250; v4->challenges[4].reward_cr = 500; v4->challenges[4].is_seasonal = 1;
+	snprintf(v4->challenges[5].id, 40, "s3_silent_sentinel");
+	snprintf(v4->challenges[5].title, 64, "Silent Sentinel (500G Suite Score)");
+	v4->challenges[5].target = 500; v4->challenges[5].reward_cr = 450; v4->challenges[5].is_seasonal = 1;
 
 #ifdef _WIN32
 	{
@@ -924,6 +957,7 @@ void fs_social_v4_tick(struct fs_social_v4_state *v4, struct fs_faberlive_state 
 			ctx->live = live;
 			v4->req_refresh = 1;
 			v4->thread = (void *)CreateThread(NULL, 0, v4_worker_proc, ctx, 0, NULL);
+			if (!v4->thread) free(ctx);
 		}
 	}
 	now = (unsigned long)GetTickCount();
@@ -939,6 +973,19 @@ void fs_social_v4_tick(struct fs_social_v4_state *v4, struct fs_faberlive_state 
 }
 
 /* ---------- 01 COMMUNITY Render & Click ---------- */
+
+static const char *v4_pretty_edition(const char *slug)
+{
+	if (!slug || !slug[0]) return "Hub";
+	if (_stricmp(slug, "faberonline") == 0 || _stricmp(slug, "fabersuite") == 0) return "Hub";
+	if (_stricmp(slug, "faberce") == 0) return "FaberCE";
+	if (_stricmp(slug, "openforge") == 0) return "OpenForge";
+	if (_stricmp(slug, "spv3") == 0) return "SPV3";
+	if (_stricmp(slug, "stubbs") == 0) return "Stubbs";
+	if (_stricmp(slug, "opence") == 0) return "OpenCE";
+	if (_stricmp(slug, "xbox") == 0 || _stricmp(slug, "original_xbox") == 0) return "Xbox";
+	return slug;
+}
 
 static const int k_quick_eds[4] = { FS_ED_FABERCE, FS_ED_OPENFORGE, FS_ED_SPV3, FS_ED_XBOX };
 
@@ -975,6 +1022,9 @@ void fs_social_v4_render_community(
 	int i;
 	(void)live;
 
+#ifdef _WIN32
+	if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
+#endif
 	/* 1. Weekend / Live Community Event Banner */
 	fs_art_draw_glass_panel(art, x, y, w, ban_h, 10.0f * sc,
 		22, 42, 68, 240, 245, 166, 35, 220, 1);
@@ -1036,12 +1086,16 @@ void fs_social_v4_render_community(
 				const struct fs_lobby_entry *lb = &v4->lobbies[i];
 				fs_art_draw_rounded_box(art, x + 10.0f * sc, ry, lw - 20.0f * sc, row_h - 5.0f * sc, 7.0f * sc,
 					T->surf_r, T->surf_g, T->surf_b, 218);
-				snprintf(line, sizeof(line), "[%s] %s  (%d/%d)", lb->edition, lb->title, lb->players, lb->max_players);
+				snprintf(line, sizeof(line), "[%s] %s  (%d/%d)", v4_pretty_edition(lb->edition), lb->title, lb->players, lb->max_players);
 				fs_art_draw_text(art, FS_FONT_BOLD, line, x + 18.0f * sc, ry + 5.0f * sc, v4_px(11.0f, sc), T->txt_r, T->txt_g, T->txt_b, 255, lw - 122.0f * sc);
 				snprintf(line, sizeof(line), "%s  |  %s  |  Host: %s", lb->map_name, lb->gametype, lb->host_gamertag);
 				fs_art_draw_text(art, FS_FONT_REGULAR, line, x + 18.0f * sc, ry + 22.0f * sc, v4_px(9.5f, sc), T->mut_r, T->mut_g, T->mut_b, 255, lw - 122.0f * sc);
-				fs_art_button(art, x + lw - 92.0f * sc, ry + 7.0f * sc, 74.0f * sc, row_h - 19.0f * sc, "JOIN",
-					v4_pt_in(mx, my, x + lw - 92.0f * sc, ry + 7.0f * sc, 74.0f * sc, row_h - 19.0f * sc), 1, 34, 197, 94, v4_px(10.0f, sc));
+				{
+					float jh = row_h - 19.0f * sc;
+					if (jh < 20.0f * sc) jh = 20.0f * sc;
+					fs_art_button(art, x + lw - 92.0f * sc, ry + 7.0f * sc, 74.0f * sc, jh, "JOIN",
+						v4_pt_in(mx, my, x + lw - 92.0f * sc, ry + 7.0f * sc, 74.0f * sc, jh), 1, 34, 197, 94, v4_px(10.0f, sc));
+				}
 			}
 			else if (i == 0 && v4->lobby_count == 0)
 			{
@@ -1051,17 +1105,40 @@ void fs_social_v4_render_community(
 		}
 	}
 
-	/* 4. Bottom-Left Bottom: Weekly Spartan Challenges */
+	/* 4. Bottom-Left Bottom: Weekly & Season 2/3 Spartan Challenges */
 	fs_art_draw_glass_panel(art, x, chal_y, lw, chal_h, 10.0f * sc,
 		T->panel_r, T->panel_g, T->panel_b, 234, 245, 166, 35, 185, 0);
-	fs_art_draw_text(art, FS_FONT_BOLD, "WEEKLY SPARTAN CHALLENGES  |  EARN cR",
-		x + 12.0f * sc, chal_y + 9.0f * sc, v4_px(11.5f, sc), 245, 184, 61, 255, lw - 24.0f * sc);
 	{
+		float btn_seas_w = floorf(74.0f * sc);
+		float btn_s23_w  = floorf(56.0f * sc);
+		float btn_wk_w   = floorf(60.0f * sc);
+		float bx_seas = x + lw - 10.0f * sc - btn_seas_w;
+		float bx_s23  = bx_seas - 4.0f * sc - btn_s23_w;
+		float bx_wk   = bx_s23 - 4.0f * sc - btn_wk_w;
+		float by_hdr  = chal_y + 5.0f * sc;
 		float cy0 = chal_y + 32.0f * sc;
 		float ch_row = floorf((chal_h - 38.0f * sc) / 3.0f);
-		for (i = 0; i < v4->challenge_count && i < 3; i++)
+		int vis_idx[3], vis_cnt = 0;
+		fs_art_draw_text(art, FS_FONT_BOLD, "SPARTAN CHALLENGES  |  cR",
+			x + 12.0f * sc, chal_y + 9.0f * sc, v4_px(11.0f, sc), 245, 184, 61, 255, bx_wk - x - 18.0f * sc);
+		fs_art_pill_button(art, bx_wk, by_hdr, btn_wk_w, 21.0f * sc, "WEEKLY",
+			v4_pt_in(mx, my, bx_wk, by_hdr, btn_wk_w, 21.0f * sc), v4->chal_filter_mode == 0,
+			245, 166, 35, v4_px(8.5f, sc));
+		fs_art_pill_button(art, bx_s23, by_hdr, btn_s23_w, 21.0f * sc, "S2/S3",
+			v4_pt_in(mx, my, bx_s23, by_hdr, btn_s23_w, 21.0f * sc), v4->chal_filter_mode == 1,
+			244, 114, 182, v4_px(8.5f, sc));
+		fs_art_pill_button(art, bx_seas, by_hdr, btn_seas_w, 21.0f * sc, "SEASONS ->",
+			v4_pt_in(mx, my, bx_seas, by_hdr, btn_seas_w, 21.0f * sc), 0,
+			56, 189, 248, v4_px(8.5f, sc));
+
+		for (i = 0; i < v4->challenge_count && vis_cnt < 3; i++)
 		{
-			const struct fs_challenge_entry *ch = &v4->challenges[i];
+			if ((v4->challenges[i].is_seasonal ? 1 : 0) == (v4->chal_filter_mode ? 1 : 0))
+				vis_idx[vis_cnt++] = i;
+		}
+		for (i = 0; i < vis_cnt; i++)
+		{
+			const struct fs_challenge_entry *ch = &v4->challenges[vis_idx[i]];
 			float ry = cy0 + (float)i * ch_row;
 			float pct = (ch->target > 0) ? (float)ch->current / (float)ch->target : 0.0f;
 			int ready_claim = (ch->current >= ch->target && !ch->claimed);
@@ -1070,7 +1147,9 @@ void fs_social_v4_render_community(
 			fs_art_draw_rounded_box(art, x + 12.0f * sc, ry + 18.0f * sc, lw - 134.0f * sc, 7.0f * sc, 3.5f * sc, T->chrome_r, T->chrome_g, T->chrome_b, 235);
 			if (pct > 0.01f)
 				fs_art_draw_visor_bar(art, x + 13.0f * sc, ry + 19.0f * sc, (lw - 136.0f * sc) * pct, 5.0f * sc,
-					ready_claim ? 34 : 56, ready_claim ? 197 : 189, ready_claim ? 94 : 248, 255);
+					ready_claim ? 34 : (ch->is_seasonal ? 244 : 56),
+					ready_claim ? 197 : (ch->is_seasonal ? 114 : 189),
+					ready_claim ? 94 : (ch->is_seasonal ? 182 : 248), 255);
 			snprintf(line, sizeof(line), ch->claimed ? "CLAIMED" : (ready_claim ? "CLAIM +%d" : "%d/%d (+%d)"),
 				ready_claim ? ch->reward_cr : ch->current, ch->target, ch->reward_cr);
 			fs_art_pill_button(art, x + lw - 112.0f * sc, ry + 3.0f * sc, 98.0f * sc, 23.0f * sc, line,
@@ -1118,6 +1197,9 @@ void fs_social_v4_render_community(
 	}
 	fs_art_pill_button(art, rx + 12.0f * sc, f10_y + f10_h - 34.0f * sc, rw - 24.0f * sc, 25.0f * sc, "OPEN FILE SHARE GALLERY ->",
 		v4_pt_in(mx, my, rx + 12.0f * sc, f10_y + f10_h - 34.0f * sc, rw - 24.0f * sc, 25.0f * sc), 0, T->pri_r, T->pri_g, T->pri_b, v4_px(10.0f, sc));
+#ifdef _WIN32
+	if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
+#endif
 }
 
 int fs_social_v4_click_community(
@@ -1179,10 +1261,20 @@ int fs_social_v4_click_community(
 	{
 		float row_y = bot_y + 36.0f * sc;
 		float row_h = floorf((lby_h - 44.0f * sc) / 3.0f);
-		for (i = 0; i < 3 && i < v4->lobby_count; i++)
+		float jh = row_h - 19.0f * sc;
+		int lcnt;
+		if (jh < 20.0f * sc) jh = 20.0f * sc;
+#ifdef _WIN32
+		if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
+#endif
+		lcnt = v4->lobby_count;
+#ifdef _WIN32
+		if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
+#endif
+		for (i = 0; i < 3 && i < lcnt; i++)
 		{
 			float ry = row_y + (float)i * row_h;
-			if (v4_pt_in(mx, my, x + lw - 92.0f * sc, ry + 7.0f * sc, 74.0f * sc, row_h - 19.0f * sc))
+			if (v4_pt_in(mx, my, x + lw - 92.0f * sc, ry + 7.0f * sc, 74.0f * sc, jh))
 			{
 				out_act->kind = FS_V4_ACT_JOIN_LOBBY;
 				out_act->int_arg = i;
@@ -1191,21 +1283,64 @@ int fs_social_v4_click_community(
 		}
 	}
 	{
+		float btn_seas_w = floorf(74.0f * sc);
+		float btn_s23_w  = floorf(56.0f * sc);
+		float btn_wk_w   = floorf(60.0f * sc);
+		float bx_seas = x + lw - 10.0f * sc - btn_seas_w;
+		float bx_s23  = bx_seas - 4.0f * sc - btn_s23_w;
+		float bx_wk   = bx_s23 - 4.0f * sc - btn_wk_w;
+		float by_hdr  = chal_y + 5.0f * sc;
 		float cy0 = chal_y + 32.0f * sc;
 		float ch_row = floorf((chal_h - 38.0f * sc) / 3.0f);
-		for (i = 0; i < v4->challenge_count && i < 3; i++)
+		int vis_idx[3] = { -1, -1, -1 }, vis_cnt = 0;
+		int cidx_ready[3] = { 0, 0, 0 }, crew[3] = { 0, 0, 0 };
+
+		if (v4_pt_in(mx, my, bx_wk, by_hdr, btn_wk_w, 21.0f * sc))
+		{
+			v4->chal_filter_mode = 0;
+			return 0;
+		}
+		if (v4_pt_in(mx, my, bx_s23, by_hdr, btn_s23_w, 21.0f * sc))
+		{
+			v4->chal_filter_mode = 1;
+			return 0;
+		}
+		if (v4_pt_in(mx, my, bx_seas, by_hdr, btn_seas_w, 21.0f * sc))
+		{
+			out_act->kind = FS_V4_ACT_OPEN_SEASONS;
+			return 1;
+		}
+
+#ifdef _WIN32
+		if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
+#endif
+		for (i = 0; i < v4->challenge_count && vis_cnt < 3; i++)
 		{
 			const struct fs_challenge_entry *ch = &v4->challenges[i];
+			if ((ch->is_seasonal ? 1 : 0) == (v4->chal_filter_mode ? 1 : 0))
+			{
+				vis_idx[vis_cnt] = i;
+				cidx_ready[vis_cnt] = (ch->current >= ch->target && !ch->claimed);
+				crew[vis_cnt] = ch->reward_cr;
+				vis_cnt++;
+			}
+		}
+#ifdef _WIN32
+		if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
+#endif
+		for (i = 0; i < vis_cnt; i++)
+		{
 			float ry = cy0 + (float)i * ch_row;
-			if (ch->current >= ch->target && !ch->claimed &&
+			int real_i = vis_idx[i];
+			if (real_i >= 0 && cidx_ready[i] &&
 				v4_pt_in(mx, my, x + lw - 112.0f * sc, ry + 3.0f * sc, 98.0f * sc, 23.0f * sc))
 			{
-				if (v4->preview_mode) v4->challenges[i].claimed = 1;
+				if (v4->preview_mode) v4->challenges[real_i].claimed = 1;
 #ifdef _WIN32
-				else { InterlockedExchange(&v4->req_claim_idx, i); if (v4->ev) SetEvent((HANDLE)v4->ev); }
+				else { InterlockedExchange(&v4->req_claim_idx, real_i); if (v4->ev) SetEvent((HANDLE)v4->ev); }
 #endif
 				out_act->kind = FS_V4_ACT_TOAST;
-				snprintf(out_act->str_arg, sizeof(out_act->str_arg), "Claiming +%d cR challenge reward...", ch->reward_cr);
+				snprintf(out_act->str_arg, sizeof(out_act->str_arg), "Claiming +%d cR challenge reward...", crew[i]);
 				return 1;
 			}
 		}
@@ -1252,6 +1387,9 @@ void fs_social_v4_render_lobbies(
 	int i, shown = 0;
 	char line[200];
 
+#ifdef _WIN32
+	if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
+#endif
 	/* Edition Filter Pills + HOST LOBBY */
 	for (i = 0; i < 5; i++)
 	{
@@ -1289,6 +1427,7 @@ void fs_social_v4_render_lobbies(
 		float ry0 = list_y + (v4->host_modal_open ? 128.0f : 38.0f) * sc;
 		float rh = floorf(56.0f * sc), rgap = floorf(7.0f * sc);
 		int max_r = (int)((list_h - (v4->host_modal_open ? 136.0f : 46.0f) * sc) / (rh + rgap));
+		if (max_r < 0) max_r = 0;
 		for (i = 0; i < v4->lobby_count && shown < max_r; i++)
 		{
 			const struct fs_lobby_entry *lb = &v4->lobbies[i];
@@ -1297,7 +1436,7 @@ void fs_social_v4_render_lobbies(
 			ry = ry0 + (float)shown * (rh + rgap);
 			shown++;
 			fs_art_draw_rounded_box(art, x + 10.0f * sc, ry, lw - 20.0f * sc, rh, 8.0f * sc, T->surf_r, T->surf_g, T->surf_b, 224);
-			snprintf(line, sizeof(line), "[%s] %s", lb->edition, lb->title);
+			snprintf(line, sizeof(line), "[%s] %s", v4_pretty_edition(lb->edition), lb->title);
 			fs_art_draw_text(art, FS_FONT_BOLD, line, x + 18.0f * sc, ry + 7.0f * sc, v4_px(12.0f, sc), T->txt_r, T->txt_g, T->txt_b, 255, lw - 180.0f * sc);
 			snprintf(line, sizeof(line), "%s  |  %s  |  %d/%d Players  |  %s", lb->map_name, lb->gametype, lb->players, lb->max_players, lb->host_gamertag);
 			fs_art_draw_text(art, FS_FONT_REGULAR, line, x + 18.0f * sc, ry + 28.0f * sc, v4_px(10.0f, sc), T->mut_r, T->mut_g, T->mut_b, 255, lw - 180.0f * sc);
@@ -1324,7 +1463,7 @@ void fs_social_v4_render_lobbies(
 		float by = list_y + 38.0f * sc + (float)i * floorf(46.0f * sc);
 		const struct fs_lfg_entry *b = &v4->lfg[i];
 		fs_art_draw_rounded_box(art, rx + 10.0f * sc, by, rw - 20.0f * sc, 40.0f * sc, 7.0f * sc, T->surf_r, T->surf_g, T->surf_b, 220);
-		snprintf(line, sizeof(line), "%s [%s] (+%d)", b->gamertag, b->edition, b->slots_needed);
+		snprintf(line, sizeof(line), "%s [%s] (+%d)", b->gamertag, v4_pretty_edition(b->edition), b->slots_needed);
 		fs_art_draw_text(art, FS_FONT_BOLD, line, rx + 16.0f * sc, by + 5.0f * sc, v4_px(10.0f, sc), T->txt_r, T->txt_g, T->txt_b, 255, rw - 32.0f * sc);
 		fs_art_draw_text(art, FS_FONT_REGULAR, b->message, rx + 16.0f * sc, by + 20.0f * sc, v4_px(9.5f, sc), T->mut_r, T->mut_g, T->mut_b, 255, rw - 32.0f * sc);
 	}
@@ -1352,6 +1491,9 @@ void fs_social_v4_render_lobbies(
 		fs_art_button(art, rx + rw - 66.0f * sc, in_y, 56.0f * sc, 28.0f * sc, "SEND",
 			v4_pt_in(mx, my, rx + rw - 66.0f * sc, in_y, 56.0f * sc, 28.0f * sc), 1, 167, 139, 250, v4_px(10.0f, sc));
 	}
+#ifdef _WIN32
+	if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
+#endif
 }
 
 int fs_social_v4_click_lobbies(
@@ -1428,7 +1570,13 @@ int fs_social_v4_click_lobbies(
 		float ry0 = list_y + (v4->host_modal_open ? 128.0f : 38.0f) * sc;
 		float rh = floorf(56.0f * sc), rgap = floorf(7.0f * sc);
 		int max_r = (int)((list_h - (v4->host_modal_open ? 136.0f : 46.0f) * sc) / (rh + rgap));
-		for (i = 0; i < v4->lobby_count && shown < max_r; i++)
+		int lcnt, match_idx = -1;
+		if (max_r < 0) max_r = 0;
+#ifdef _WIN32
+		if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
+#endif
+		lcnt = v4->lobby_count;
+		for (i = 0; i < lcnt && shown < max_r; i++)
 		{
 			float ry;
 			if (!v4_lobby_matches_filter(&v4->lobbies[i], v4->lobby_filter_idx)) continue;
@@ -1436,10 +1584,18 @@ int fs_social_v4_click_lobbies(
 			shown++;
 			if (v4_pt_in(mx, my, x + lw - 98.0f * sc, ry + 12.0f * sc, 80.0f * sc, 28.0f * sc))
 			{
-				out_act->kind = FS_V4_ACT_JOIN_LOBBY;
-				out_act->int_arg = i;
-				return 1;
+				match_idx = i;
+				break;
 			}
+		}
+#ifdef _WIN32
+		if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
+#endif
+		if (match_idx >= 0)
+		{
+			out_act->kind = FS_V4_ACT_JOIN_LOBBY;
+			out_act->int_arg = match_idx;
+			return 1;
 		}
 	}
 
@@ -1493,14 +1649,21 @@ void fs_social_v4_render_fireteam_rail(
 	const struct fs_theme_palette *T = fs_art_get_theme(art);
 	float s = w / 234.0f;
 	float sc = s < 0.85f ? 0.85f : (s > 1.12f ? 1.12f : s);
-	int in_party = (v4->party_id[0] != '\0');
-	int is_leader = (!in_party || !live || !v4->party_leader_id[0] ||
-		strcmp(v4->party_leader_id, live->player_id) == 0 || strcmp(v4->party_leader_id, "SELF") == 0);
+	const char *self_pid = live ? fs_faberlive_active_profile_id(live) : "";
+	int in_party, is_leader;
 	float row_y = y + 66.0f * sc;
 	float fr_y = row_y + 186.0f * sc;
 	float in_y = y + h - 38.0f * sc;
 	int i;
 	char hdr[64], line[120];
+
+#ifdef _WIN32
+	if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
+#endif
+	in_party = (v4->party_id[0] != '\0');
+	is_leader = (!in_party || !live || !v4->party_leader_id[0] ||
+		strcmp(v4->party_leader_id, (self_pid && self_pid[0]) ? self_pid : live->player_id) == 0 ||
+		strcmp(v4->party_leader_id, "SELF") == 0);
 
 	fs_art_draw_glass_panel(art, x, y, w, h, 11.0f * sc,
 		T->chrome_r, T->chrome_g, T->chrome_b, 240, T->pri_r, T->pri_g, T->pri_b, 190, 0);
@@ -1556,7 +1719,7 @@ void fs_social_v4_render_fireteam_rail(
 			float fy = fr_y + 18.0f * sc + (float)i * 36.0f * sc;
 			fs_art_draw_rounded_box(art, x + 10.0f * sc, fy, w - 20.0f * sc, 32.0f * sc, 6.0f * sc, T->surf_r, T->surf_g, T->surf_b, 200);
 			fs_art_draw_text(art, FS_FONT_BOLD, fe->gamertag, x + 16.0f * sc, fy + 4.0f * sc, v4_px(10.0f, sc), T->txt_r, T->txt_g, T->txt_b, 255, w - 76.0f * sc);
-			snprintf(line, sizeof(line), "%s", fe->active_game[0] ? fe->active_game : (fe->online ? "Hub" : "Offline"));
+			snprintf(line, sizeof(line), "%s", fe->active_game[0] ? v4_pretty_edition(fe->active_game) : (fe->online ? "Hub" : "Offline"));
 			fs_art_draw_text(art, FS_FONT_REGULAR, line, x + 16.0f * sc, fy + 17.0f * sc, v4_px(8.5f, sc), T->mut_r, T->mut_g, T->mut_b, 255, w - 76.0f * sc);
 			if (fe->online)
 				fs_art_pill_button(art, x + w - 58.0f * sc, fy + 6.0f * sc, 44.0f * sc, 20.0f * sc, "JOIN",
@@ -1576,6 +1739,9 @@ void fs_social_v4_render_fireteam_rail(
 	fs_art_draw_text(art, FS_FONT_REGULAR, v4->rail_chat_draft[0] ? v4->rail_chat_draft : "Quick Fireteam chat...",
 		x + 16.0f * sc, in_y + 6.0f * sc, v4_px(9.5f, sc), v4->rail_chat_draft[0] ? T->txt_r : T->mut_r,
 		v4->rail_chat_draft[0] ? T->txt_g : T->mut_g, v4->rail_chat_draft[0] ? T->txt_b : T->mut_b, 255, w - 32.0f * sc);
+#ifdef _WIN32
+	if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
+#endif
 }
 
 int fs_social_v4_click_fireteam_rail(
@@ -1587,9 +1753,10 @@ int fs_social_v4_click_fireteam_rail(
 {
 	float s = w / 234.0f;
 	float sc = s < 0.85f ? 0.85f : (s > 1.12f ? 1.12f : s);
-	int in_party = (v4->party_id[0] != '\0');
-	int is_leader = (!in_party || !live || !v4->party_leader_id[0] ||
-		strcmp(v4->party_leader_id, live->player_id) == 0 || strcmp(v4->party_leader_id, "SELF") == 0);
+	const char *self_pid_raw = live ? fs_faberlive_active_profile_id(live) : "";
+	const char *self_pid = (self_pid_raw && self_pid_raw[0]) ? self_pid_raw : (live ? live->player_id : "");
+	int in_party, is_leader, cur_ready = 0;
+	char target_ed[24] = "faberce";
 	float row_y = y + 66.0f * sc;
 	float fr_y = row_y + 186.0f * sc;
 	float in_y = y + h - 38.0f * sc;
@@ -1597,6 +1764,26 @@ int fs_social_v4_click_fireteam_rail(
 
 	if (!out_act) return 0;
 	memset(out_act, 0, sizeof(*out_act));
+
+#ifdef _WIN32
+	if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
+#endif
+	in_party = (v4->party_id[0] != '\0');
+	is_leader = (!in_party || !live || !v4->party_leader_id[0] ||
+		strcmp(v4->party_leader_id, self_pid) == 0 || strcmp(v4->party_leader_id, "SELF") == 0);
+	if (v4->party_target_edition[0])
+		snprintf(target_ed, sizeof(target_ed), "%s", v4->party_target_edition);
+	for (i = 0; i < v4->party_member_count && i < FS_MAX_PARTY; i++)
+	{
+		if (strcmp(v4->party_members[i].player_id, self_pid) == 0)
+		{
+			cur_ready = v4->party_members[i].ready ? 1 : 0;
+			break;
+		}
+	}
+#ifdef _WIN32
+	if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
+#endif
 
 	if (!in_party && v4_pt_in(mx, my, x + 10.0f * sc, y + 34.0f * sc, w - 20.0f * sc, 26.0f * sc))
 	{
@@ -1621,33 +1808,51 @@ int fs_social_v4_click_fireteam_rail(
 		{
 			if (is_leader)
 			{
-				out_act->kind = FS_V4_ACT_LAUNCH_FIRETEAM;
-				snprintf(out_act->slug, sizeof(out_act->slug), "%s", v4->party_target_edition[0] ? v4->party_target_edition : "faberce");
-				return 1;
-			}
-			else
-			{
 #ifdef _WIN32
 				if (!v4->preview_mode)
 				{
 					if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
-					snprintf(v4->post_p1, sizeof(v4->post_p1), "1");
+					snprintf(v4->post_p1, sizeof(v4->post_p1), "%s", target_ed);
+					v4->post_p4[0] = '\0';
+					if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
+					InterlockedExchange(&v4->req_post_kind, 6);
+					if (v4->ev) SetEvent((HANDLE)v4->ev);
+				}
+#endif
+				out_act->kind = FS_V4_ACT_LAUNCH_FIRETEAM;
+				snprintf(out_act->slug, sizeof(out_act->slug), "%s", target_ed);
+				return 1;
+			}
+			else
+			{
+				int next_ready = cur_ready ? 0 : 1;
+#ifdef _WIN32
+				if (!v4->preview_mode)
+				{
+					if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
+					snprintf(v4->post_p1, sizeof(v4->post_p1), "%d", next_ready);
 					if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
 					InterlockedExchange(&v4->req_post_kind, 4);
 					if (v4->ev) SetEvent((HANDLE)v4->ev);
 				}
 #endif
 				out_act->kind = FS_V4_ACT_TOAST;
-				snprintf(out_act->str_arg, sizeof(out_act->str_arg), "Toggled Fireteam Ready status.");
+				snprintf(out_act->str_arg, sizeof(out_act->str_arg),
+					next_ready ? "Marked Ready in Fireteam." : "Marked Not Ready in Fireteam.");
 				return 1;
 			}
 		}
 		if (v4_pt_in(mx, my, x + 16.0f * sc + hw, y + 34.0f * sc, hw, 24.0f * sc))
 		{
+#ifdef _WIN32
+			if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
 			v4->party_id[0] = '\0';
 			v4->party_member_count = 0;
-#ifdef _WIN32
+			if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
 			if (!v4->preview_mode) { InterlockedExchange(&v4->req_post_kind, 5); if (v4->ev) SetEvent((HANDLE)v4->ev); }
+#else
+			v4->party_id[0] = '\0';
+			v4->party_member_count = 0;
 #endif
 			out_act->kind = FS_V4_ACT_TOAST;
 			snprintf(out_act->str_arg, sizeof(out_act->str_arg), "Left Fireteam.");

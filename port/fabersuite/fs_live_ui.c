@@ -17,7 +17,7 @@ struct fs_live_tab_desc
 
 static const struct fs_live_tab_desc k_live_tabs[FS_LIVE_TAB_COUNT] = {
 	{ "PROFILE",   "PRO", "Spartan Identity, Account Sign-In & 4,000G Card",        56, 189, 248 },
-	{ "CUSTOMIZE", "CUS", "Emblem, Nameplate & Armor Studio",                   74, 192, 255 },
+	{ "CUSTOMIZE", "CUS", "Emblem, Nameplate & Clan Studio",                   74, 192, 255 },
 	{ "FRIENDS",   "FRN", "Friends List, Requests & Online Spartans",               34, 197,  94 },
 	{ "GAMES",     "GAM", "Unified Edition Library & Per-Game Scoring",            249, 115,  22 },
 	{ "STATS",     "STA", "Service Record KPIs & 4-Game Progress",                  96, 165, 250 },
@@ -377,8 +377,10 @@ static void compute_profile_boxes(const struct fs_live_layout *L, struct profile
 static int collect_emblem_ids(int filter, int out_ids[FS_EMBLEM_FG_COUNT])
 {
 	int i, n = 0;
-	int start = (filter == 2) ? 47 : 0;
-	int end = (filter == 1) ? 47 : FS_EMBLEM_FG_COUNT;
+	int start = 0, end = FS_EMBLEM_FG_COUNT;
+	if (filter == 1) { start = 0; end = 24; }
+	else if (filter == 2) { start = 24; end = FS_EMBLEM_STOCK_COUNT; }
+	else if (filter == 3) { start = FS_EMBLEM_STOCK_COUNT; end = FS_EMBLEM_FG_COUNT; }
 	for (i = start; i < end; i++) out_ids[n++] = i;
 	return n;
 }
@@ -408,41 +410,255 @@ static int collect_np_ids_for_pack(
 		{
 			const struct fs_pack_nameplate *it = fs_cosmetics_pack_np_get(pk->first_item + i);
 			if (!it) continue;
-			if (filter == 1 && strcmp(it->category, "Library") != 0) continue;
-			if (filter == 2 && strcmp(it->category, "Terminals") != 0) continue;
-			if (filter == 3 && !fs_faberlive_np_is_unlocked(live, it->id)) continue;
+			if (pk->season_num == 2)
+			{
+				if (filter == 1 && strcmp(it->category, "Battlefronts") != 0) continue;
+				if (filter == 2 && strcmp(it->category, "Factions") != 0) continue;
+				if (filter == 3 && strcmp(it->category, "Mythic") != 0) continue;
+			}
+			else
+			{
+				if (filter == 1 && strcmp(it->category, "Library") != 0) continue;
+				if (filter == 2 && strcmp(it->category, "Terminals") != 0) continue;
+				if (filter == 3 && !fs_faberlive_np_is_unlocked(live, it->id)) continue;
+			}
 			out_ids[n++] = it->id;
 		}
 	}
 	return n;
 }
 
-static int collect_season_ids(int tier_filter, int out_ids[FS_MAX_PACK_NAMEPLATES])
+static int collect_season_ids(int season_num, int tier_filter, int out_ids[FS_MAX_PACK_NAMEPLATES])
 {
 	int i, total = fs_cosmetics_pack_np_count(), n = 0;
 	for (i = 0; i < total && n < FS_MAX_PACK_NAMEPLATES; i++)
 	{
 		const struct fs_pack_nameplate *it = fs_cosmetics_pack_np_get(i);
+		const struct fs_cosmetic_pack *pk;
 		if (!it) continue;
+		pk = fs_cosmetics_pack_get(it->pack_idx);
+		if (!pk || pk->season_num != season_num) continue;
 		if (tier_filter > 0 && it->tier != tier_filter) continue;
 		out_ids[n++] = it->id;
 	}
 	return n;
 }
 
+static int collect_s2_emblem_ids(int tier_filter, int out_ids[FS_EMBLEM_FG_COUNT])
+{
+	int fg, n = 0;
+	for (fg = FS_EMBLEM_STOCK_COUNT; fg < FS_EMBLEM_FG_COUNT; fg++)
+	{
+		if (tier_filter > 0 && fs_cosmetics_s2_emblem_tier(fg) != tier_filter) continue;
+		out_ids[n++] = fg;
+	}
+	return n;
+}
+
+static int collect_visor_ids(int tier_filter, int out_ids[FS_VISOR_STYLE_COUNT])
+{
+	int v, n = 0;
+	for (v = 0; v < FS_VISOR_STYLE_COUNT; v++)
+	{
+		const struct fs_visor_style_desc *vs = fs_cosmetics_visor_get(v);
+		if (tier_filter > 0 && (!vs || vs->tier != tier_filter)) continue;
+		out_ids[n++] = v;
+	}
+	return n;
+}
+
+static int collect_armor_fx_ids(int tier_filter, int out_ids[FS_ARMOR_FX_COUNT])
+{
+	int f, n = 0;
+	for (f = 0; f < FS_ARMOR_FX_COUNT; f++)
+	{
+		const struct fs_armor_fx_desc *fx = fs_cosmetics_armor_fx_get(f);
+		if (tier_filter > 0 && (!fx || fx->tier != tier_filter)) continue;
+		out_ids[n++] = f;
+	}
+	return n;
+}
+
+static int collect_weapon_skin_ids(int tier_filter, int out_ids[FS_WEAPON_SKIN_COUNT])
+{
+	int w, n = 0;
+	for (w = 0; w < FS_WEAPON_SKIN_COUNT; w++)
+	{
+		const struct fs_skin_desc *sk = fs_cosmetics_weapon_skin_get(w);
+		if (tier_filter > 0 && (!sk || sk->tier != tier_filter)) continue;
+		out_ids[n++] = w;
+	}
+	return n;
+}
+
+static int collect_armor_skin_ids(int tier_filter, int out_ids[FS_ARMOR_SKIN_COUNT])
+{
+	int a, n = 0;
+	for (a = 0; a < FS_ARMOR_SKIN_COUNT; a++)
+	{
+		const struct fs_skin_desc *sk = fs_cosmetics_armor_skin_get(a);
+		if (tier_filter > 0 && (!sk || sk->tier != tier_filter)) continue;
+		out_ids[n++] = a;
+	}
+	return n;
+}
+
+static void draw_skin_swatch(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	const struct fs_skin_desc *sk,
+	unsigned char alpha)
+{
+	if (!art || !sk || w <= 4.0f || h <= 4.0f) return;
+	fs_art_fill_rect(art->renderer, x, y, w, h, sk->lo_r, sk->lo_g, sk->lo_b, alpha);
+	fs_art_fill_rect(art->renderer, x, y, floorf(w * 0.60f), floorf(h * 0.56f), sk->hi_r, sk->hi_g, sk->hi_b, alpha);
+	if (sk->pattern == FS_SKIN_PAT_CAMO)
+	{
+		fs_art_fill_rect(art->renderer, x + floorf(w * 0.18f), y + floorf(h * 0.42f), floorf(w * 0.28f), floorf(h * 0.32f),
+			sk->hi_r, sk->hi_g, sk->hi_b, alpha);
+		fs_art_fill_rect(art->renderer, x + floorf(w * 0.64f), y + floorf(h * 0.16f), floorf(w * 0.24f), floorf(h * 0.36f),
+			sk->spec_r, sk->spec_g, sk->spec_b, (unsigned char)(alpha * 3 / 4));
+	}
+	else if (sk->pattern == FS_SKIN_PAT_ALLOY || sk->pattern == FS_SKIN_PAT_MATTE)
+	{
+		fs_art_fill_rect(art->renderer, x + floorf(w * 0.08f), y + floorf(h * 0.18f), floorf(w * 0.84f), floorf(h * 0.18f),
+			sk->spec_r, sk->spec_g, sk->spec_b, (unsigned char)(sk->pattern == FS_SKIN_PAT_ALLOY ? (alpha * 4 / 5) : (alpha / 3)));
+	}
+	else if (sk->pattern == FS_SKIN_PAT_STRIPE || sk->pattern == FS_SKIN_PAT_HAZARD)
+	{
+		float sx;
+		for (sx = 0.12f; sx < 0.85f; sx += 0.28f)
+		{
+			fs_art_fill_rect(art->renderer, x + floorf(w * sx), y + 1.0f, floorf(w * 0.13f), h - 2.0f,
+				sk->spec_r, sk->spec_g, sk->spec_b, (unsigned char)(alpha * 5 / 6));
+		}
+	}
+	else if (sk->pattern == FS_SKIN_PAT_CIRCUIT)
+	{
+		fs_art_fill_rect(art->renderer, x + floorf(w * 0.12f), y + floorf(h * 0.38f), floorf(w * 0.76f), 2.0f,
+			sk->spec_r, sk->spec_g, sk->spec_b, alpha);
+		fs_art_fill_rect(art->renderer, x + floorf(w * 0.48f), y + floorf(h * 0.14f), 2.0f, floorf(h * 0.72f),
+			sk->spec_r, sk->spec_g, sk->spec_b, alpha);
+	}
+	else if (sk->pattern == FS_SKIN_PAT_MYTHIC)
+	{
+		fs_art_fill_rect(art->renderer, x + floorf(w * 0.15f), y + floorf(h * 0.20f), floorf(w * 0.70f), floorf(h * 0.28f),
+			sk->spec_r, sk->spec_g, sk->spec_b, alpha);
+		fs_art_fill_rect(art->renderer, x, y + h - 3.0f, w, 3.0f, 56, 189, 248, alpha);
+	}
+	fs_art_fill_rect(art->renderer, x, y + h - 2.0f, w, 2.0f, sk->spec_r, sk->spec_g, sk->spec_b, (unsigned char)(alpha * 4 / 5));
+}
+
+static void draw_armor_fx_swatch(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	const struct fs_armor_fx_desc *fx,
+	unsigned char alpha)
+{
+	float cx, cy;
+	if (!art || !fx || w <= 8.0f || h <= 8.0f) return;
+	cx = x + w * 0.5f;
+	cy = y + h * 0.5f;
+	fs_art_fill_rect(art->renderer, x, y, w, h, 8, 16, 30, alpha);
+	fs_art_fill_rect(art->renderer, x, y + h - 3.0f, w, 3.0f, fx->lo_r, fx->lo_g, fx->lo_b, alpha);
+	if (fx->style == FS_FX_NONE)
+	{
+		fs_art_fill_rect(art->renderer, cx - floorf(w * 0.16f), cy - 1.5f, floorf(w * 0.32f), 3.0f,
+			fx->hi_r, fx->hi_g, fx->hi_b, (unsigned char)(alpha * 2 / 3));
+		return;
+	}
+	/* Soft outer halo band */
+	fs_art_fill_rect(art->renderer, cx - floorf(h * 0.58f), cy - floorf(h * 0.34f),
+		floorf(h * 1.16f), floorf(h * 0.68f), fx->lo_r, fx->lo_g, fx->lo_b, (unsigned char)(alpha / 2));
+	if (fx->style == FS_FX_FLAME)
+	{
+		fs_art_fill_rect(art->renderer, cx - floorf(h * 0.32f), cy - floorf(h * 0.14f),
+			floorf(h * 0.64f), floorf(h * 0.44f), fx->lo_r, fx->lo_g, fx->lo_b, alpha);
+		fs_art_fill_rect(art->renderer, cx - floorf(h * 0.22f), cy - floorf(h * 0.36f),
+			floorf(h * 0.20f), floorf(h * 0.50f), fx->hi_r, fx->hi_g, fx->hi_b, alpha);
+		fs_art_fill_rect(art->renderer, cx + 2.0f, cy - floorf(h * 0.28f),
+			floorf(h * 0.22f), floorf(h * 0.44f), fx->hi_r, fx->hi_g, fx->hi_b, alpha);
+		fs_art_fill_rect(art->renderer, cx - 3.0f, cy - floorf(h * 0.08f),
+			6.0f, floorf(h * 0.28f), 255, 255, 255, (unsigned char)(alpha * 3 / 4));
+	}
+	else if (fx->style == FS_FX_RING)
+	{
+		float rw = floorf(h * 0.78f), rh = floorf(h * 0.34f);
+		fs_art_draw_rect(art->renderer, cx - rw * 0.5f, cy - rh * 0.5f, rw, rh, fx->hi_r, fx->hi_g, fx->hi_b, alpha);
+		fs_art_draw_rect(art->renderer, cx - rw * 0.34f, cy - rh * 0.85f, rw * 0.68f, rh * 0.55f, fx->lo_r, fx->lo_g, fx->lo_b, alpha);
+		fs_art_fill_rect(art->renderer, cx - 2.5f, cy - 2.5f, 5.0f, 5.0f, 255, 255, 255, alpha);
+	}
+	else if (fx->style == FS_FX_LIGHTNING)
+	{
+		fs_art_fill_rect(art->renderer, cx - floorf(w * 0.24f), cy - 4.0f, floorf(w * 0.26f), 2.5f, fx->hi_r, fx->hi_g, fx->hi_b, alpha);
+		fs_art_fill_rect(art->renderer, cx - 3.0f, cy - 4.0f, 6.0f, 8.0f, 255, 255, 255, alpha);
+		fs_art_fill_rect(art->renderer, cx, cy + 1.5f, floorf(w * 0.24f), 2.5f, fx->hi_r, fx->hi_g, fx->hi_b, alpha);
+	}
+	else if (fx->style == FS_FX_CONFETTI)
+	{
+		fs_art_fill_rect(art->renderer, cx - 14.0f, cy - 6.0f, 5.0f, 5.0f, 244, 114, 182, alpha);
+		fs_art_fill_rect(art->renderer, cx - 3.0f, cy - 9.0f, 5.0f, 5.0f, 253, 224, 71, alpha);
+		fs_art_fill_rect(art->renderer, cx + 8.0f, cy - 4.0f, 5.0f, 5.0f, 56, 189, 248, alpha);
+		fs_art_fill_rect(art->renderer, cx - 8.0f, cy + 3.0f, 5.0f, 5.0f, 52, 211, 153, alpha);
+		fs_art_fill_rect(art->renderer, cx + 4.0f, cy + 4.0f, 5.0f, 5.0f, 168, 85, 247, alpha);
+	}
+	else if (fx->style == FS_FX_SPORE)
+	{
+		fs_art_fill_rect(art->renderer, cx - 11.0f, cy - 5.0f, 6.0f, 6.0f, fx->hi_r, fx->hi_g, fx->hi_b, alpha);
+		fs_art_fill_rect(art->renderer, cx + 2.0f, cy - 8.0f, 7.0f, 7.0f, fx->lo_r, fx->lo_g, fx->lo_b, alpha);
+		fs_art_fill_rect(art->renderer, cx - 3.0f, cy + 2.0f, 5.0f, 5.0f, fx->hi_r, fx->hi_g, fx->hi_b, alpha);
+		fs_art_fill_rect(art->renderer, cx + 9.0f, cy + 1.0f, 4.0f, 4.0f, fx->hi_r, fx->hi_g, fx->hi_b, alpha);
+	}
+	else if (fx->style == FS_FX_SPARKS)
+	{
+		fs_art_fill_rect(art->renderer, cx - 12.0f, cy + 1.0f, 6.0f, 3.0f, fx->hi_r, fx->hi_g, fx->hi_b, alpha);
+		fs_art_fill_rect(art->renderer, cx - 2.0f, cy - 6.0f, 4.0f, 7.0f, 255, 255, 255, alpha);
+		fs_art_fill_rect(art->renderer, cx + 7.0f, cy - 2.0f, 7.0f, 3.0f, fx->hi_r, fx->hi_g, fx->hi_b, alpha);
+	}
+	else
+	{
+		/* AURA / MIST */
+		fs_art_fill_rect(art->renderer, cx - floorf(w * 0.28f), cy - 5.0f, floorf(w * 0.56f), 4.0f, fx->hi_r, fx->hi_g, fx->hi_b, alpha);
+		fs_art_fill_rect(art->renderer, cx - floorf(w * 0.18f), cy + 1.0f, floorf(w * 0.36f), 4.0f, fx->lo_r, fx->lo_g, fx->lo_b, alpha);
+	}
+}
+
+static int count_pack_owned(const struct fs_faberlive_state *live, const struct fs_cosmetic_pack *pk)
+{
+	int i, owned = 0;
+	if (!pk) return 0;
+	for (i = 0; i < pk->item_count; i++)
+	{
+		const struct fs_pack_nameplate *it = fs_cosmetics_pack_np_get(pk->first_item + i);
+		if (it && fs_faberlive_np_is_unlocked(live, it->id))
+			owned++;
+	}
+	return owned;
+}
+
+static void draw_visor_swatch(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	const struct fs_visor_style_desc *vs,
+	unsigned char alpha)
+{
+	if (!art || !vs || w <= 4.0f || h <= 4.0f) return;
+	fs_art_fill_rect(art->renderer, x, y, w, h, vs->lo_r, vs->lo_g, vs->lo_b, alpha);
+	fs_art_fill_rect(art->renderer, x, y, w, floorf(h * 0.56f), vs->hi_r, vs->hi_g, vs->hi_b, alpha);
+	fs_art_fill_rect(art->renderer, x + floorf(w * 0.10f), y + floorf(h * 0.22f),
+		floorf(w * 0.42f), floorf(h * 0.18f), 255, 255, 255, (unsigned char)(alpha / 2));
+}
+
 struct custom_boxes
 {
-	SDL_FRect subtab[4], btn_save;
+	SDL_FRect subtab[3], btn_save;
 	float left_w, right_x, right_w, body_y, body_h;
 	SDL_FRect em_slot_btn[3], swatch[FS_HALO_COLOR_COUNT];
 	SDL_FRect bg_prev, bg_next, sec_tog;
-	SDL_FRect np_disp_tog, np_corner_btn, ctry_prev, ctry_next;
+	SDL_FRect np_disp_tog, np_corner_btn, ctry_prev, ctry_next, clan_in;
 	SDL_FRect btn_unlock, btn_back_eq, btn_season_sync;
-	SDL_FRect sp_spartan, sp_elite, preset_prev, preset_next, clan_in;
-	SDL_FRect filt[4], pack_tab[4], np_subfilt[4], tier_filt[6], page_prev, page_next;
+	SDL_FRect filt[4], pack_tab[4], np_subfilt[4], season_cat[7], tier_filt[6], page_prev, page_next;
 	float grid_x, grid_y, grid_w, grid_h;
-	SDL_FRect ar_slots[8];
-	SDL_FRect ar_col_btn[3];
 };
 
 static void compute_custom_boxes(const struct fs_live_layout *L, struct custom_boxes *C, int subtab)
@@ -453,8 +669,8 @@ static void compute_custom_boxes(const struct fs_live_layout *L, struct custom_b
 	{
 		float gap = floorf(7.0f * s);
 		float save_w = floorf(192.0f * s);
-		float sw = floorf((L->cw - save_w - gap * 4.0f) / 4.0f);
-		for (i = 0; i < 4; i++)
+		float sw = floorf((L->cw - save_w - gap * 3.0f) / 3.0f);
+		for (i = 0; i < 3; i++)
 			C->subtab[i] = (SDL_FRect){ L->cx + (float)i * (sw + gap), L->cy, sw, floorf(30.0f * s) };
 		C->btn_save = (SDL_FRect){ L->cx + L->cw - save_w, L->cy, save_w, floorf(30.0f * s) };
 	}
@@ -465,10 +681,10 @@ static void compute_custom_boxes(const struct fs_live_layout *L, struct custom_b
 	C->right_x = L->cx + C->left_w + floorf(12.0f * s);
 	C->right_w = L->cw - C->left_w - floorf(12.0f * s);
 
-	/* Left panel controls (y anchored below 74*s preview card + summary) */
+	/* Left panel controls (y anchored below 72*s preview card + 4 summary lines) */
 	{
 		float lx = L->cx + floorf(12.0f * s), lw = C->left_w - floorf(24.0f * s);
-		float py = C->body_y + floorf(138.0f * s);
+		float py = C->body_y + floorf(162.0f * s);
 		float cw = floorf((lw - floorf(8.0f * s)) / 3.0f);
 		for (i = 0; i < 3; i++)
 			C->em_slot_btn[i] = (SDL_FRect){ lx + (float)i * (cw + floorf(4.0f * s)), py, cw, floorf(26.0f * s) };
@@ -497,21 +713,15 @@ static void compute_custom_boxes(const struct fs_live_layout *L, struct custom_b
 			C->bg_next = (SDL_FRect){ lx + lw - floorf(36.0f * s), bgy, floorf(36.0f * s), floorf(28.0f * s) };
 			C->sec_tog = (SDL_FRect){ lx, bgy + floorf(36.0f * s), lw, floorf(28.0f * s) };
 
-			/* Nameplate subtab left controls */
-			C->np_disp_tog   = (SDL_FRect){ lx, py, lw, floorf(30.0f * s) };
-			C->np_corner_btn = (SDL_FRect){ lx, py + floorf(38.0f * s), lw, floorf(30.0f * s) };
-			C->ctry_prev     = (SDL_FRect){ lx, py + floorf(82.0f * s), floorf(36.0f * s), floorf(28.0f * s) };
-			C->ctry_next     = (SDL_FRect){ lx + lw - floorf(36.0f * s), py + floorf(82.0f * s), floorf(36.0f * s), floorf(28.0f * s) };
-			C->btn_unlock    = (SDL_FRect){ lx, py + floorf(74.0f * s), lw, floorf(34.0f * s) };
-			C->btn_back_eq   = (SDL_FRect){ lx, py + floorf(116.0f * s), lw, floorf(28.0f * s) };
-			C->btn_season_sync = (SDL_FRect){ lx, C->body_y + C->body_h - floorf(42.0f * s), lw, floorf(30.0f * s) };
-
-			/* Armor subtab left controls */
-			C->sp_spartan  = (SDL_FRect){ lx, py, floorf((lw - floorf(6.0f * s)) * 0.5f), floorf(28.0f * s) };
-			C->sp_elite    = (SDL_FRect){ lx + floorf((lw - floorf(6.0f * s)) * 0.5f) + floorf(6.0f * s), py, floorf((lw - floorf(6.0f * s)) * 0.5f), floorf(28.0f * s) };
-			C->preset_prev = (SDL_FRect){ lx, py + floorf(44.0f * s), floorf(36.0f * s), floorf(28.0f * s) };
-			C->preset_next = (SDL_FRect){ lx + lw - floorf(36.0f * s), py + floorf(44.0f * s), floorf(36.0f * s), floorf(28.0f * s) };
-			C->clan_in     = (SDL_FRect){ lx, py + floorf(96.0f * s), lw, floorf(32.0f * s) };
+			/* Nameplate & Clan Tag subtab left controls */
+			C->np_disp_tog     = (SDL_FRect){ lx, py, lw, floorf(30.0f * s) };
+			C->np_corner_btn   = (SDL_FRect){ lx, py + floorf(38.0f * s), lw, floorf(30.0f * s) };
+			C->ctry_prev       = (SDL_FRect){ lx, py + floorf(76.0f * s), floorf(36.0f * s), floorf(28.0f * s) };
+			C->ctry_next       = (SDL_FRect){ lx + lw - floorf(36.0f * s), py + floorf(76.0f * s), floorf(36.0f * s), floorf(28.0f * s) };
+			C->clan_in         = (SDL_FRect){ lx, py + floorf(130.0f * s), lw, floorf(32.0f * s) };
+			C->btn_unlock      = (SDL_FRect){ lx, py + floorf(74.0f * s), lw, floorf(34.0f * s) };
+			C->btn_back_eq     = (SDL_FRect){ lx, py + floorf(116.0f * s), lw, floorf(28.0f * s) };
+			C->btn_season_sync = (SDL_FRect){ lx, C->body_y + C->body_h - floorf(40.0f * s), lw, floorf(28.0f * s) };
 		}
 	}
 
@@ -519,45 +729,44 @@ static void compute_custom_boxes(const struct fs_live_layout *L, struct custom_b
 	{
 		float rx = C->right_x + floorf(12.0f * s), rw = C->right_w - floorf(24.0f * s);
 		float fy = C->body_y + floorf(10.0f * s);
-		float pw = floorf(68.0f * s), fw = floorf(94.0f * s);
+		float pw = floorf(64.0f * s);
+		float avail_l, fw, scw;
+		C->page_next = (SDL_FRect){ rx + rw - pw, fy, pw, floorf(26.0f * s) };
+		C->page_prev = (SDL_FRect){ C->page_next.x - floorf(52.0f * s) - pw, fy, pw, floorf(26.0f * s) };
+		avail_l = (C->page_prev.x - floorf(8.0f * s)) - rx;
+
+		fw = floorf((avail_l - floorf(4.0f * s) * 3.0f) / 4.0f);
+		if (fw > floorf(92.0f * s)) fw = floorf(92.0f * s);
 		for (i = 0; i < 4; i++)
-			C->filt[i] = (SDL_FRect){ rx + (float)i * (fw + floorf(5.0f * s)), fy, fw, floorf(26.0f * s) };
+			C->filt[i] = (SDL_FRect){ rx + (float)i * (fw + floorf(4.0f * s)), fy, fw, floorf(26.0f * s) };
+
 		{
-			float ptw = floorf(148.0f * s);
+			float ptw = floorf((avail_l - floorf(6.0f * s) * 3.0f) / 4.0f);
+			if (ptw > floorf(142.0f * s)) ptw = floorf(142.0f * s);
 			for (i = 0; i < 4; i++)
 				C->pack_tab[i] = (SDL_FRect){ rx + (float)i * (ptw + floorf(6.0f * s)), fy, ptw, floorf(26.0f * s) };
 			for (i = 0; i < 4; i++)
 				C->np_subfilt[i] = (SDL_FRect){ rx + (float)i * (floorf(90.0f * s) + floorf(5.0f * s)), fy + floorf(32.0f * s), floorf(90.0f * s), floorf(23.0f * s) };
 		}
+		scw = floorf((avail_l - floorf(4.0f * s) * 4.0f) / 5.0f);
+		if (scw > floorf(98.0f * s)) scw = floorf(98.0f * s);
+		for (i = 0; i < 5; i++)
+			C->season_cat[i] = (SDL_FRect){ rx + (float)i * (scw + floorf(4.0f * s)), fy, scw, floorf(26.0f * s) };
+		{
+			float scw2 = floorf(96.0f * s);
+			C->season_cat[5] = (SDL_FRect){ rx, fy + floorf(30.0f * s), scw2, floorf(24.0f * s) };
+			C->season_cat[6] = (SDL_FRect){ rx + scw2 + floorf(5.0f * s), fy + floorf(30.0f * s), scw2, floorf(24.0f * s) };
+		}
 		{
 			float tfw = floorf(58.0f * s);
 			for (i = 0; i < 6; i++)
-				C->tier_filt[i] = (SDL_FRect){ rx + (float)i * (tfw + floorf(4.0f * s)), fy, tfw, floorf(26.0f * s) };
+				C->tier_filt[i] = (SDL_FRect){ rx + (float)i * (tfw + floorf(4.0f * s)), fy + floorf(58.0f * s), tfw, floorf(23.0f * s) };
 		}
-		C->page_next = (SDL_FRect){ rx + rw - pw, fy, pw, floorf(26.0f * s) };
-		C->page_prev = (SDL_FRect){ C->page_next.x - floorf(58.0f * s) - pw, fy, pw, floorf(26.0f * s) };
 
 		C->grid_x = rx;
-		C->grid_y = (subtab == 1) ? (C->body_y + floorf(70.0f * s)) : (C->body_y + floorf(44.0f * s));
+		C->grid_y = (subtab == 2) ? (C->body_y + floorf(94.0f * s)) : ((subtab == 1) ? (C->body_y + floorf(70.0f * s)) : (C->body_y + floorf(44.0f * s)));
 		C->grid_w = rw;
-		C->grid_h = (subtab == 1) ? (C->body_h - floorf(80.0f * s)) : (C->body_h - floorf(56.0f * s));
-
-		/* Armor subtab right boxes */
-		{
-			float sw = floorf((rw - floorf(8.0f * s)) * 0.5f);
-			float sh = floorf(40.0f * s);
-			for (i = 0; i < 8; i++)
-			{
-				int col = i % 2, row = i / 2;
-				C->ar_slots[i] = (SDL_FRect){ rx + (float)col * (sw + floorf(8.0f * s)), C->grid_y + (float)row * (sh + floorf(8.0f * s)), sw, sh };
-			}
-			{
-				float cy2 = C->grid_y + (sh + floorf(8.0f * s)) * 4.0f + floorf(10.0f * s);
-				float acw = floorf((rw - floorf(10.0f * s)) / 3.0f);
-				for (i = 0; i < 3; i++)
-					C->ar_col_btn[i] = (SDL_FRect){ rx + (float)i * (acw + floorf(5.0f * s)), cy2, acw, floorf(28.0f * s) };
-			}
-		}
+		C->grid_h = (subtab == 2) ? (C->body_h - floorf(104.0f * s)) : ((subtab == 1) ? (C->body_h - floorf(80.0f * s)) : (C->body_h - floorf(56.0f * s)));
 	}
 }
 
@@ -592,6 +801,12 @@ void fs_live_ui_init(struct fs_live_ui_state *ui)
 	memset(ui, 0, sizeof(*ui));
 	ui->active_tab = FS_LIVE_TAB_PROFILE;
 	ui->np_preview_id = -1;
+	ui->fg_preview_id = -1;
+	ui->visor_preview_id = -1;
+	ui->fx_preview_id = -1;
+	ui->wskin_preview_id = -1;
+	ui->askin_preview_id = -1;
+	ui->season_cat_tab = 0;
 }
 
 static void draw_text_wrapped_2(
@@ -1000,19 +1215,35 @@ static void render_customize_tab(
 	struct custom_boxes C;
 	float s = L->s;
 	const struct fs_faberce_cosmetics *c = &live->cosmetics;
-	static const char *const k_tabs[4] = { "1. EMBLEMS", "2. NAMEPLATES", "3. ARMOR & CLAN", "4. SEASONS" };
+	static const char *const k_tabs[3] = { "1. EMBLEMS", "2. NAMEPLATES", "3. SEASONS" };
 	char line[256];
 	int i;
-	int disp_np = ((ui->custom_subtab == 1 || ui->custom_subtab == 3) && ui->np_preview_id >= 0) ? ui->np_preview_id : c->nameplate;
+	int subtab = (ui->custom_subtab >= 0 && ui->custom_subtab < 3) ? ui->custom_subtab : 0;
+	int disp_np = ((subtab == 1 || (subtab == 2 && ui->season_cat_tab < 2)) && ui->np_preview_id >= 0) ? ui->np_preview_id : c->nameplate;
+	int disp_fg = ((subtab == 0 || (subtab == 2 && ui->season_cat_tab == 2)) && ui->fg_preview_id >= 0) ? ui->fg_preview_id : c->fg;
+	int disp_vs = (subtab == 2 && ui->season_cat_tab == 3 && ui->visor_preview_id >= 0) ? ui->visor_preview_id : c->visor_style;
+	int disp_fx = (subtab == 2 && ui->season_cat_tab == 4 && ui->fx_preview_id >= 0) ? ui->fx_preview_id : c->armor_fx;
+	int disp_ws = (subtab == 2 && ui->season_cat_tab == 5 && ui->wskin_preview_id >= 0) ? ui->wskin_preview_id : c->weapon_skin;
+	int disp_as = (subtab == 2 && ui->season_cat_tab == 6 && ui->askin_preview_id >= 0) ? ui->askin_preview_id : c->armor_skin;
 	const struct fs_pack_nameplate *disp_pack = fs_cosmetics_find_pack_np(disp_np);
-	int disp_locked = (disp_np >= FS_NAMEPLATE_STOCK_COUNT && !fs_faberlive_np_is_unlocked(live, disp_np));
+	const struct fs_visor_style_desc *disp_visor = fs_cosmetics_visor_get(disp_vs);
+	const struct fs_armor_fx_desc *disp_armor_fx = fs_cosmetics_armor_fx_get(disp_fx);
+	const struct fs_skin_desc *disp_wskin = fs_cosmetics_weapon_skin_get(disp_ws);
+	const struct fs_skin_desc *disp_askin = fs_cosmetics_armor_skin_get(disp_as);
+	int disp_locked = !fs_faberlive_np_is_unlocked(live, disp_np);
+	int disp_fg_locked = !fs_faberlive_emblem_fg_is_unlocked(live, disp_fg);
+	int disp_vs_locked = !fs_faberlive_visor_is_unlocked(live, disp_vs);
+	int disp_fx_locked = !fs_faberlive_armor_fx_is_unlocked(live, disp_fx);
+	int disp_ws_locked = !fs_faberlive_weapon_skin_is_unlocked(live, disp_ws);
+	int disp_as_locked = !fs_faberlive_armor_skin_is_unlocked(live, disp_as);
+	int any_locked_preview = (subtab == 0) ? disp_fg_locked : (subtab == 1 ? disp_locked : (disp_locked || disp_fg_locked || disp_vs_locked || disp_fx_locked || disp_ws_locked || disp_as_locked));
 
-	compute_custom_boxes(L, &C, ui->custom_subtab);
+	compute_custom_boxes(L, &C, subtab);
 
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < 3; i++)
 	{
 		fs_art_pill_button(art, C.subtab[i].x, C.subtab[i].y, C.subtab[i].w, C.subtab[i].h,
-			k_tabs[i], pt_in_rc(mx, my, &C.subtab[i]), ui->custom_subtab == i,
+			k_tabs[i], pt_in_rc(mx, my, &C.subtab[i]), subtab == i,
 			T->pri_r, T->pri_g, T->pri_b, lu_px(11.0f, s));
 	}
 	fs_art_button(art, C.btn_save.x, C.btn_save.y, C.btn_save.w, C.btn_save.h,
@@ -1030,13 +1261,22 @@ static void render_customize_tab(
 		char disp_tag[64];
 
 		fs_art_draw_glass_panel(art, px, py, pw, ph, 10.0f * s, T->surf_r, T->surf_g, T->surf_b, 245,
-			disp_locked ? 245 : 245, disp_locked ? 166 : 166, disp_locked ? 35 : 35, 200, 1);
+			any_locked_preview ? 245 : disp_visor->hi_r,
+			any_locked_preview ? 166 : disp_visor->hi_g,
+			any_locked_preview ? 35 : disp_visor->hi_b, 205, 1);
 		if (cos_ctx)
-			fs_cosmetics_draw_nameplate(cos_ctx, disp_np, px + 2.0f, py + 2.0f, pw - 4.0f, ph - 4.0f, disp_locked ? 210 : 250);
+			fs_cosmetics_draw_nameplate(cos_ctx, disp_np, px + 2.0f, py + 2.0f, pw - 4.0f, ph - 4.0f, any_locked_preview ? 210 : 250);
 		fs_art_fill_rect(art->renderer, px + 2.0f, py + 2.0f, pw - 4.0f, ph - 4.0f, 6, 12, 24, 58);
+		if (disp_visor)
+		{
+			fs_art_fill_rect(art->renderer, px + 3.0f, py + ph - 5.0f, pw - 6.0f, 3.0f,
+				disp_visor->lo_r, disp_visor->lo_g, disp_visor->lo_b, 235);
+			fs_art_fill_rect(art->renderer, px + 3.0f, py + ph - 5.0f, floorf((pw - 6.0f) * 0.62f), 3.0f,
+				disp_visor->hi_r, disp_visor->hi_g, disp_visor->hi_b, 245);
+		}
 		if (cos_ctx)
 		{
-			fs_cosmetics_draw_emblem(cos_ctx, c->fg, c->bg, c->secondary_layer,
+			fs_cosmetics_draw_emblem(cos_ctx, disp_fg, c->bg, c->secondary_layer,
 				c->primary_color, c->secondary_color, c->background_color,
 				px + 8.0f * s, py + (ph - ems) * 0.5f, ems, 255);
 		}
@@ -1052,31 +1292,103 @@ static void render_customize_tab(
 					? "FABERONLINE PROFILE  |  OVERLAY ONLY"
 					: "LIVE SYNCED VIA FABERONLINE";
 			fs_art_draw_text(art, FS_FONT_REGULAR,
-				disp_locked ? "SEASONAL PREVIEW  |  LOCKED" : sub_note,
+				any_locked_preview ? ((disp_pack || disp_fg_locked || disp_vs_locked || disp_fx_locked || disp_ws_locked || disp_as_locked) ? "SEASONAL PREVIEW  |  LOCKED" : "PROGRESSION PREVIEW  |  LOCKED") : sub_note,
 				px + ems + 18.0f * s, py + 39.0f * s, lu_px(10.5f, s),
-				disp_locked ? 56 : 166, disp_locked ? 189 : 234, disp_locked ? 248 : 255, 255, pw - ems - 26.0f * s);
+				any_locked_preview ? 56 : 166, any_locked_preview ? 189 : 234, any_locked_preview ? 248 : 255, 255, pw - ems - 26.0f * s);
 		}
 
-		snprintf(line, sizeof(line), "%s  |  BG: %s", fs_cosmetics_fg_name(c->fg), fs_cosmetics_bg_name(c->bg));
-		fs_art_draw_text(art, FS_FONT_BOLD, line, px, py + ph + floorf(8.0f * s), lu_px(12.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, pw);
+		snprintf(line, sizeof(line), "%s  |  BG: %s", fs_cosmetics_fg_name(disp_fg), fs_cosmetics_bg_name(c->bg));
+		fs_art_draw_text(art, FS_FONT_BOLD, line, px, py + ph + floorf(6.0f * s), lu_px(12.0f, s),
+			disp_fg_locked ? 245 : T->txt_r, disp_fg_locked ? 166 : T->txt_g, disp_fg_locked ? 35 : T->txt_b, 255, pw);
 		if (disp_pack)
 			snprintf(line, sizeof(line), "NP: %s (%s - %d cR)", fs_cosmetics_nameplate_name(disp_np), disp_pack->category, disp_pack->cost_cr);
 		else
 			snprintf(line, sizeof(line), "NP: %s", fs_cosmetics_nameplate_name(disp_np));
-		fs_art_draw_text(art, FS_FONT_REGULAR, line, px, py + ph + floorf(26.0f * s), lu_px(11.5f, s),
+		fs_art_draw_text(art, FS_FONT_REGULAR, line, px, py + ph + floorf(23.0f * s), lu_px(11.0f, s),
 			disp_locked ? 245 : T->mut_r, disp_locked ? 166 : T->mut_g, disp_locked ? 35 : T->mut_b, 255, pw);
-
-		if (ui->custom_subtab == 0)
+		if (disp_visor || disp_armor_fx)
 		{
-			static const char *const k_cslot[3] = { "PRIMARY", "SECOND", "BG COL" };
-			int active_col = (ui->emblem_color_slot == 0) ? c->primary_color
-				: (ui->emblem_color_slot == 1 ? c->secondary_color : c->background_color);
-			for (i = 0; i < 3; i++)
+			float vy = py + ph + floorf(41.0f * s);
+			float half_w = floorf(pw * 0.49f);
+			if (disp_visor)
 			{
-				fs_art_pill_button(art, C.em_slot_btn[i].x, C.em_slot_btn[i].y, C.em_slot_btn[i].w, C.em_slot_btn[i].h,
-					k_cslot[i], pt_in_rc(mx, my, &C.em_slot_btn[i]), ui->emblem_color_slot == i, T->pri_r, T->pri_g, T->pri_b, lu_px(10.0f, s));
+				draw_visor_swatch(art, px, vy + floorf(2.0f * s), floorf(14.0f * s), floorf(9.0f * s), disp_visor, 255);
+				snprintf(line, sizeof(line), "Visor: %s", disp_visor->name);
+				fs_art_draw_text(art, FS_FONT_REGULAR, line, px + floorf(18.0f * s), vy, lu_px(9.5f, s),
+					disp_vs_locked ? 245 : disp_visor->hi_r, disp_vs_locked ? 166 : disp_visor->hi_g, disp_vs_locked ? 35 : disp_visor->hi_b,
+					255, half_w - floorf(20.0f * s));
 			}
-			render_color_swatches(art, &C, active_col, mx, my);
+			if (disp_armor_fx)
+			{
+				float fx_x = px + floorf(pw * 0.51f);
+				fs_art_fill_rect(art->renderer, fx_x, vy + floorf(2.0f * s), floorf(10.0f * s), floorf(10.0f * s),
+					disp_armor_fx->hi_r, disp_armor_fx->hi_g, disp_armor_fx->hi_b, 255);
+				snprintf(line, sizeof(line), "FX: %s", disp_armor_fx->name);
+				fs_art_draw_text(art, FS_FONT_REGULAR, line, fx_x + floorf(14.0f * s), vy, lu_px(9.5f, s),
+					disp_fx_locked ? 245 : disp_armor_fx->hi_r, disp_fx_locked ? 166 : disp_armor_fx->hi_g, disp_fx_locked ? 35 : disp_armor_fx->hi_b,
+					255, pw - floorf(pw * 0.51f) - floorf(16.0f * s));
+			}
+		}
+		if (disp_wskin || disp_askin)
+		{
+			float wy = py + ph + floorf(57.0f * s);
+			float half_w = floorf(pw * 0.49f);
+			if (disp_wskin)
+			{
+				draw_skin_swatch(art, px, wy + floorf(2.0f * s), floorf(14.0f * s), floorf(9.0f * s), disp_wskin, 255);
+				snprintf(line, sizeof(line), "Wpn: %s", disp_wskin->name);
+				fs_art_draw_text(art, FS_FONT_REGULAR, line, px + floorf(18.0f * s), wy, lu_px(9.5f, s),
+					disp_ws_locked ? 245 : disp_wskin->hi_r, disp_ws_locked ? 166 : disp_wskin->hi_g, disp_ws_locked ? 35 : disp_wskin->hi_b,
+					255, half_w - floorf(20.0f * s));
+			}
+			if (disp_askin)
+			{
+				float ax = px + floorf(pw * 0.51f);
+				draw_skin_swatch(art, ax, wy + floorf(2.0f * s), floorf(14.0f * s), floorf(9.0f * s), disp_askin, 255);
+				snprintf(line, sizeof(line), "Arm: %s", disp_askin->name);
+				fs_art_draw_text(art, FS_FONT_REGULAR, line, ax + floorf(18.0f * s), wy, lu_px(9.5f, s),
+					disp_as_locked ? 245 : disp_askin->hi_r, disp_as_locked ? 166 : disp_askin->hi_g, disp_as_locked ? 35 : disp_askin->hi_b,
+					255, pw - floorf(pw * 0.51f) - floorf(20.0f * s));
+			}
+		}
+
+		if (subtab == 0)
+		{
+			if (disp_fg_locked)
+			{
+				int em_cost = fs_cosmetics_s2_emblem_cost(disp_fg);
+				int em_tier = fs_cosmetics_s2_emblem_tier(disp_fg);
+				int afford = (live->seasons.credits_balance >= em_cost);
+				float ly = C.np_disp_tog.y;
+				fs_art_draw_glass_panel(art, px, ly, pw, floorf(66.0f * s), 9.0f * s,
+					T->surf_r, T->surf_g, T->surf_b, 240, 245, 166, 35, 185, 0);
+				snprintf(line, sizeof(line), "LOCKED  |  SEASON 2 EMBLEM (T%d)", em_tier);
+				fs_art_draw_text(art, FS_FONT_BOLD, line, px + 10.0f * s, ly + 10.0f * s, lu_px(11.0f, s), 245, 166, 35, 255, pw - 20.0f * s);
+				snprintf(line, sizeof(line), "Cost: %d cR   |   Wallet: %d cR", em_cost, live->seasons.credits_balance);
+				fs_art_draw_text(art, FS_FONT_REGULAR, line, px + 10.0f * s, ly + 32.0f * s, lu_px(11.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, pw - 20.0f * s);
+				snprintf(line, sizeof(line), afford ? "UNLOCK FOR %d cR" : "NEED %d MORE cR",
+					afford ? em_cost : (em_cost - live->seasons.credits_balance));
+				fs_art_button(art, C.btn_unlock.x, C.btn_unlock.y, C.btn_unlock.w, C.btn_unlock.h,
+					live->seasons.busy ? "UNLOCKING..." : line,
+					pt_in_rc(mx, my, &C.btn_unlock), afford,
+					afford ? 34 : 100, afford ? 197 : 116, afford ? 94 : 139, lu_px(11.5f, s));
+				fs_art_pill_button(art, C.btn_back_eq.x, C.btn_back_eq.y, C.btn_back_eq.w, C.btn_back_eq.h,
+					"BACK TO EQUIPPED", pt_in_rc(mx, my, &C.btn_back_eq), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(10.5f, s));
+				fs_art_draw_text(art, FS_FONT_REGULAR, live->seasons.status_msg,
+					px, C.btn_back_eq.y + floorf(38.0f * s), lu_px(10.5f, s), T->mut_r, T->mut_g, T->mut_b, 255, pw);
+			}
+			else
+			{
+				static const char *const k_cslot[3] = { "PRIMARY", "SECOND", "BG COL" };
+				int active_col = (ui->emblem_color_slot == 0) ? c->primary_color
+					: (ui->emblem_color_slot == 1 ? c->secondary_color : c->background_color);
+				for (i = 0; i < 3; i++)
+				{
+					fs_art_pill_button(art, C.em_slot_btn[i].x, C.em_slot_btn[i].y, C.em_slot_btn[i].w, C.em_slot_btn[i].h,
+						k_cslot[i], pt_in_rc(mx, my, &C.em_slot_btn[i]), ui->emblem_color_slot == i, T->pri_r, T->pri_g, T->pri_b, lu_px(10.0f, s));
+				}
+				render_color_swatches(art, &C, active_col, mx, my);
+			}
 
 			/* Background & Secondary Detail */
 			fs_art_button(art, C.bg_prev.x, C.bg_prev.y, C.bg_prev.w, C.bg_prev.h, "<",
@@ -1092,8 +1404,25 @@ static void render_customize_tab(
 			fs_art_pill_button(art, C.sec_tog.x, C.sec_tog.y, C.sec_tog.w, C.sec_tog.h,
 				c->secondary_layer ? "DETAIL LAYER: ON" : "DETAIL LAYER: OFF",
 				pt_in_rc(mx, my, &C.sec_tog), c->secondary_layer, 34, 197, 94, lu_px(11.0f, s));
+			{
+				int b_idx, bg_unl = 0;
+				char next_req[64] = "";
+				for (b_idx = 0; b_idx < FS_EMBLEM_BG_COUNT; b_idx++)
+				{
+					if (fs_faberlive_emblem_bg_unlocked(live, b_idx, NULL, 0))
+						bg_unl++;
+					else if (!next_req[0])
+						fs_faberlive_emblem_bg_unlocked(live, b_idx, next_req, sizeof(next_req));
+				}
+				if (next_req[0])
+					snprintf(line, sizeof(line), "BGs: %d/16  |  Next: %s", bg_unl, next_req);
+				else
+					snprintf(line, sizeof(line), "BGs: 16/16 UNLOCKED");
+				fs_art_draw_text(art, FS_FONT_REGULAR, line, px, C.sec_tog.y + C.sec_tog.h + floorf(8.0f * s),
+					lu_px(10.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, pw);
+			}
 		}
-		else if (ui->custom_subtab == 1)
+		else if (subtab == 1)
 		{
 			if (disp_locked && disp_pack)
 			{
@@ -1119,6 +1448,29 @@ static void render_customize_tab(
 				fs_art_draw_text(art, FS_FONT_REGULAR, live->seasons.status_msg,
 					px, C.btn_back_eq.y + floorf(38.0f * s), lu_px(10.5f, s), T->mut_r, T->mut_g, T->mut_b, 255, pw);
 			}
+			else if (disp_locked)
+			{
+				float ly = C.np_disp_tog.y;
+				char req[64] = "";
+				int cur = 0, tgt = 1;
+				float pct = 0.0f;
+				fs_faberlive_base_np_unlocked(live, disp_np, req, sizeof(req), &cur, &tgt);
+				if (tgt > 0) pct = (float)cur / (float)tgt;
+				if (pct < 0.0f) pct = 0.0f;
+				if (pct > 1.0f) pct = 1.0f;
+				fs_art_draw_glass_panel(art, px, ly, pw, floorf(66.0f * s), 9.0f * s,
+					T->surf_r, T->surf_g, T->surf_b, 240, 245, 166, 35, 185, 0);
+				fs_art_draw_text(art, FS_FONT_BOLD, "LOCKED  |  PROGRESSION UNLOCK",
+					px + 10.0f * s, ly + 10.0f * s, lu_px(11.0f, s), 245, 166, 35, 255, pw - 20.0f * s);
+				snprintf(line, sizeof(line), "%s   (%d / %d)", req, cur, tgt);
+				fs_art_draw_text(art, FS_FONT_REGULAR, line,
+					px + 10.0f * s, ly + 31.0f * s, lu_px(11.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, pw - 20.0f * s);
+				fs_art_fill_rect(art->renderer, px + 10.0f * s, ly + 52.0f * s, pw - 20.0f * s, floorf(5.0f * s), 18, 28, 48, 220);
+				if (pct > 0.0f)
+					fs_art_fill_rect(art->renderer, px + 10.0f * s, ly + 52.0f * s, (pw - 20.0f * s) * pct, floorf(5.0f * s), 245, 166, 35, 240);
+				fs_art_pill_button(art, C.btn_back_eq.x, C.btn_back_eq.y, C.btn_back_eq.w, C.btn_back_eq.h,
+					"BACK TO EQUIPPED", pt_in_rc(mx, my, &C.btn_back_eq), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(10.5f, s));
+			}
 			else
 			{
 				snprintf(line, sizeof(line), "HUD NAMEPLATE DISPLAY: %s", c->nameplate_enabled ? "ON" : "OFF");
@@ -1137,118 +1489,175 @@ static void render_customize_tab(
 					lu_px(11.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, pw - (C.ctry_prev.w + 12.0f * s) * 2.0f);
 				fs_art_button(art, C.ctry_next.x, C.ctry_next.y, C.ctry_next.w, C.ctry_next.h, ">",
 					pt_in_rc(mx, my, &C.ctry_next), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(13.0f, s));
+
+				fs_art_draw_text(art, FS_FONT_BOLD, "CLAN TAG (MAX 4 CHARS, CLICK TO EDIT):",
+					px, C.clan_in.y - floorf(17.0f * s), lu_px(10.0f, s), T->sec_r, T->sec_g, T->sec_b, 255, pw);
+				fs_art_draw_glass_panel(art, C.clan_in.x, C.clan_in.y, C.clan_in.w, C.clan_in.h, 8.0f * s,
+					T->surf_r, T->surf_g, T->surf_b, 245,
+					ui->editing_clan ? 245 : T->border_r, ui->editing_clan ? 166 : T->border_g, ui->editing_clan ? 35 : T->border_b, 220, ui->editing_clan);
+				{
+					const char *show = ui->editing_clan
+						? (ui->clan_input[0] ? ui->clan_input : "Type 1-4 chars + Enter...")
+						: (c->clan_tag[0] ? c->clan_tag : "(None - click to set clan tag)");
+					fs_art_draw_text(art, FS_FONT_BOLD, show, C.clan_in.x + 12.0f * s, C.clan_in.y + 8.0f * s,
+						lu_px(12.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, C.clan_in.w - 24.0f * s);
+				}
 			}
 
 			fs_art_draw_text(art, FS_FONT_REGULAR,
-				"Syncs across FaberOnline, FaberCE, OpenForge, SPV3 & Stubbs scoreboards.",
-				px, C.body_y + C.body_h - floorf(28.0f * s), lu_px(10.5f, s), T->mut_r, T->mut_g, T->mut_b, 255, pw);
-		}
-		else if (ui->custom_subtab == 2)
-		{
-			int preset = (c->armor_species == 1) ? c->elite_preset : c->spartan_preset;
-			const char *pname = (c->armor_species == 1)
-				? fs_cosmetics_elite_preset_name(preset)
-				: fs_cosmetics_spartan_preset_name(preset);
-
-			fs_art_pill_button(art, C.sp_spartan.x, C.sp_spartan.y, C.sp_spartan.w, C.sp_spartan.h,
-				"SPARTAN-II", pt_in_rc(mx, my, &C.sp_spartan), c->armor_species == 0, 56, 189, 248, lu_px(11.0f, s));
-			fs_art_pill_button(art, C.sp_elite.x, C.sp_elite.y, C.sp_elite.w, C.sp_elite.h,
-				"SANGHEILI ELITE", pt_in_rc(mx, my, &C.sp_elite), c->armor_species == 1, 167, 139, 250, lu_px(11.0f, s));
-
-			fs_art_button(art, C.preset_prev.x, C.preset_prev.y, C.preset_prev.w, C.preset_prev.h, "<",
-				pt_in_rc(mx, my, &C.preset_prev), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(13.0f, s));
-			fs_art_draw_glass_panel(art, C.preset_prev.x + C.preset_prev.w + 6.0f * s, C.preset_prev.y,
-				pw - (C.preset_prev.w + 6.0f * s) * 2.0f, C.preset_prev.h, 7.0f * s, T->surf_r, T->surf_g, T->surf_b, 240, T->border_r, T->border_g, T->border_b, 180, 0);
-			fs_art_draw_text(art, FS_FONT_BOLD, pname, C.preset_prev.x + C.preset_prev.w + 14.0f * s, C.preset_prev.y + 6.0f * s,
-				lu_px(11.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, pw - (C.preset_prev.w + 12.0f * s) * 2.0f);
-			fs_art_button(art, C.preset_next.x, C.preset_next.y, C.preset_next.w, C.preset_next.h, ">",
-				pt_in_rc(mx, my, &C.preset_next), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(13.0f, s));
-
-			fs_art_draw_text(art, FS_FONT_BOLD, "CLAN TAG (MAX 4 CHARS, CLICK TO EDIT):",
-				px, C.clan_in.y - floorf(18.0f * s), lu_px(10.5f, s), T->sec_r, T->sec_g, T->sec_b, 255, pw);
-			fs_art_draw_glass_panel(art, C.clan_in.x, C.clan_in.y, C.clan_in.w, C.clan_in.h, 8.0f * s,
-				T->surf_r, T->surf_g, T->surf_b, 245,
-				ui->editing_clan ? 245 : T->border_r, ui->editing_clan ? 166 : T->border_g, ui->editing_clan ? 35 : T->border_b, 220, ui->editing_clan);
-			{
-				const char *show = ui->editing_clan
-					? (ui->clan_input[0] ? ui->clan_input : "Type 1-4 chars + Enter...")
-					: (c->clan_tag[0] ? c->clan_tag : "(None - click to set clan tag)");
-				fs_art_draw_text(art, FS_FONT_BOLD, show, C.clan_in.x + 12.0f * s, C.clan_in.y + 8.0f * s,
-					lu_px(12.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, C.clan_in.w - 24.0f * s);
-			}
+				"Armor is customized in-game & auto-syncs across FaberSuite.",
+				px, C.body_y + C.body_h - floorf(42.0f * s), lu_px(9.5f, s), T->sec_r, T->sec_g, T->sec_b, 255, pw);
 			fs_art_draw_text(art, FS_FONT_REGULAR,
-				"Xbox Elite models auto-extract inside FaberCE from stock donor maps.",
-				px, C.body_y + C.body_h - floorf(30.0f * s), lu_px(11.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, pw);
+				"Nameplates sync across FaberOnline, FaberCE, OpenForge, SPV3 & Stubbs.",
+				px, C.body_y + C.body_h - floorf(24.0f * s), lu_px(9.5f, s), T->mut_r, T->mut_g, T->mut_b, 255, pw);
 		}
 		else
 		{
-			/* 4. SEASONS Left Column: Unlock Action (if previewing locked) + Active Season Card + Wallet */
-			const struct fs_cosmetic_pack *pk = fs_cosmetics_pack_get(0);
-			int s1_total = pk ? pk->item_count : 57;
-			int s1_owned = live->seasons.unlocked_count;
+			/* 3. SEASONS Left Column: Unlock Action (if previewing locked) + S1/S2/S3 Cards + Wallet */
+			const struct fs_cosmetic_pack *pk1 = fs_cosmetics_pack_get(0);
+			const struct fs_cosmetic_pack *pk2 = fs_cosmetics_pack_get(1);
+			int s1_total = pk1 ? pk1->item_count : 57;
+			int s1_owned = count_pack_owned(live, pk1);
+			int s2_np_tot = pk2 ? pk2->item_count : 24;
+			int s2_owned = count_pack_owned(live, pk2) + live->seasons.unlocked_emblems_count + live->seasons.unlocked_visors_count + live->seasons.unlocked_fx_count;
+			int s2_total = s2_np_tot + 32 + 12 + 12;
+			int s3_owned = live->seasons.unlocked_wskin_count + live->seasons.unlocked_askin_count;
+			int s3_total = 24;
 			float sy = C.np_disp_tog.y;
-			float pct = s1_total > 0 ? (float)s1_owned / (float)s1_total : 0.0f;
-			if (pct > 1.0f) pct = 1.0f;
+			float pct1 = s1_total > 0 ? (float)s1_owned / (float)s1_total : 0.0f;
+			float pct2 = s2_total > 0 ? (float)s2_owned / (float)s2_total : 0.0f;
+			float pct3 = s3_total > 0 ? (float)s3_owned / (float)s3_total : 0.0f;
+			int sel_kind = -1, sel_cost = 0;
+			const char *sel_name = NULL;
+			if (pct1 > 1.0f) pct1 = 1.0f;
+			if (pct2 > 1.0f) pct2 = 1.0f;
+			if (pct3 > 1.0f) pct3 = 1.0f;
 
-			if (disp_locked && disp_pack)
+			if (ui->season_cat_tab < 2 && disp_locked && disp_pack)
 			{
-				int afford = (live->seasons.credits_balance >= disp_pack->cost_cr);
-				if (afford)
-					snprintf(line, sizeof(line), "UNLOCK %s (%d cR)", disp_pack->name, disp_pack->cost_cr);
-				else
-					snprintf(line, sizeof(line), "NEED %d MORE cR", disp_pack->cost_cr - live->seasons.credits_balance);
-				fs_art_button(art, px, sy, pw, floorf(30.0f * s), live->seasons.busy ? "UNLOCKING..." : line,
-					pt_in(mx, my, px, sy, pw, floorf(30.0f * s)), afford,
-					afford ? 34 : 100, afford ? 197 : 116, afford ? 94 : 139, lu_px(10.5f, s));
-				sy += floorf(36.0f * s);
+				sel_kind = 0; sel_cost = disp_pack->cost_cr; sel_name = disp_pack->name;
+			}
+			else if (ui->season_cat_tab == 2 && disp_fg_locked)
+			{
+				sel_kind = 1; sel_cost = fs_cosmetics_s2_emblem_cost(disp_fg); sel_name = fs_cosmetics_fg_name(disp_fg);
+			}
+			else if (ui->season_cat_tab == 3 && disp_vs_locked && disp_visor)
+			{
+				sel_kind = 2; sel_cost = disp_visor->cost_cr; sel_name = disp_visor->name;
+			}
+			else if (ui->season_cat_tab == 4 && disp_fx_locked && disp_armor_fx)
+			{
+				sel_kind = 3; sel_cost = disp_armor_fx->cost_cr; sel_name = disp_armor_fx->name;
+			}
+			else if (ui->season_cat_tab == 5 && disp_ws_locked && disp_wskin)
+			{
+				sel_kind = 4; sel_cost = disp_wskin->cost_cr; sel_name = disp_wskin->name;
+			}
+			else if (ui->season_cat_tab == 6 && disp_as_locked && disp_askin)
+			{
+				sel_kind = 5; sel_cost = disp_askin->cost_cr; sel_name = disp_askin->name;
 			}
 
-			/* Season 1 Progress Box */
-			fs_art_draw_glass_panel(art, px, sy, pw, floorf(84.0f * s), 9.0f * s,
+			if (sel_kind >= 0)
+			{
+				int afford = (live->seasons.credits_balance >= sel_cost);
+				float back_w = floorf(64.0f * s);
+				float unl_w = pw - back_w - floorf(6.0f * s);
+				if (afford)
+					snprintf(line, sizeof(line), "UNLOCK %s (%d cR)", sel_name ? sel_name : "ITEM", sel_cost);
+				else
+					snprintf(line, sizeof(line), "NEED %d MORE cR", sel_cost - live->seasons.credits_balance);
+				fs_art_button(art, px, sy, unl_w, floorf(28.0f * s), live->seasons.busy ? "UNLOCKING..." : line,
+					pt_in(mx, my, px, sy, unl_w, floorf(28.0f * s)), afford,
+					afford ? 34 : 100, afford ? 197 : 116, afford ? 94 : 139, lu_px(10.0f, s));
+				fs_art_pill_button(art, px + unl_w + floorf(6.0f * s), sy, back_w, floorf(28.0f * s), "BACK",
+					pt_in(mx, my, px + unl_w + floorf(6.0f * s), sy, back_w, floorf(28.0f * s)), 0,
+					T->pri_r, T->pri_g, T->pri_b, lu_px(9.5f, s));
+				sy += floorf(32.0f * s);
+			}
+
+			/* Season 1 Compact Progress Box */
+			fs_art_draw_glass_panel(art, px, sy, pw, floorf(46.0f * s), 8.0f * s,
 				T->surf_r, T->surf_g, T->surf_b, 240, 245, 166, 35, 180, 0);
-			fs_art_draw_text(art, FS_FONT_BOLD, "SEASON 1: CE ARCHIVES", px + 10.0f * s, sy + 8.0f * s,
-				lu_px(11.5f, s), 245, 166, 35, 255, pw - 96.0f * s);
-			fs_art_draw_text_right(art, FS_FONT_BOLD, "NEVER EXPIRES", px + pw - 10.0f * s, sy + 9.0f * s,
-				lu_px(9.5f, s), 52, 211, 153, 255, 86.0f * s);
-			snprintf(line, sizeof(line), "%d / %d Unlocked  |  Library & Terminals", s1_owned, s1_total);
-			fs_art_draw_text(art, FS_FONT_REGULAR, line, px + 10.0f * s, sy + 27.0f * s,
-				lu_px(10.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, pw - 20.0f * s);
-			fs_art_draw_rounded_box(art, px + 10.0f * s, sy + 46.0f * s, pw - 20.0f * s, floorf(7.0f * s), 3.5f * s,
+			fs_art_draw_text(art, FS_FONT_BOLD, "SEASON 1: CE ARCHIVES", px + 10.0f * s, sy + 5.0f * s,
+				lu_px(10.0f, s), 245, 166, 35, 255, pw - 96.0f * s);
+			fs_art_draw_text_right(art, FS_FONT_BOLD, "PERMANENT", px + pw - 10.0f * s, sy + 5.0f * s,
+				lu_px(8.0f, s), 52, 211, 153, 255, 86.0f * s);
+			snprintf(line, sizeof(line), "%d / %d Plates  |  Library & Terminals", s1_owned, s1_total);
+			fs_art_draw_text(art, FS_FONT_REGULAR, line, px + 10.0f * s, sy + 20.0f * s,
+				lu_px(9.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, pw - 20.0f * s);
+			fs_art_draw_rounded_box(art, px + 10.0f * s, sy + 35.0f * s, pw - 20.0f * s, floorf(5.0f * s), 2.5f * s,
 				T->chrome_r, T->chrome_g, T->chrome_b, 235);
 			if (s1_owned > 0)
 			{
-				fs_art_draw_visor_bar(art, px + 11.0f * s, sy + 47.0f * s,
-					(pw - 22.0f * s) * pct < 10.0f * s ? 10.0f * s : (pw - 22.0f * s) * pct, floorf(5.0f * s), 245, 166, 35, 255);
+				fs_art_draw_visor_bar(art, px + 11.0f * s, sy + 36.0f * s,
+					(pw - 22.0f * s) * pct1 < 8.0f * s ? 8.0f * s : (pw - 22.0f * s) * pct1, floorf(3.0f * s), 245, 166, 35, 255);
 			}
-			fs_art_draw_text(art, FS_FONT_REGULAR, "Next Drops: S2 Armor & Visors  |  S3 Mythic FX",
-				px + 10.0f * s, sy + 61.0f * s, lu_px(9.5f, s), T->mut_r, T->mut_g, T->mut_b, 255, pw - 20.0f * s);
-			sy += floorf(92.0f * s);
+			sy += floorf(50.0f * s);
+
+			/* Season 2 Compact Progress Box */
+			fs_art_draw_glass_panel(art, px, sy, pw, floorf(46.0f * s), 8.0f * s,
+				T->surf_r, T->surf_g, T->surf_b, 240, 56, 189, 248, 185, 0);
+			fs_art_draw_text(art, FS_FONT_BOLD, "SEASON 2: RECLAIMER", px + 10.0f * s, sy + 5.0f * s,
+				lu_px(10.0f, s), 56, 189, 248, 255, pw - 96.0f * s);
+			fs_art_draw_text_right(art, FS_FONT_BOLD, "PERMANENT", px + pw - 10.0f * s, sy + 5.0f * s,
+				lu_px(8.0f, s), 52, 211, 153, 255, 86.0f * s);
+			snprintf(line, sizeof(line), "%d / %d Unlocked  |  Plates, Emblems, Visors, FX", s2_owned, s2_total);
+			fs_art_draw_text(art, FS_FONT_REGULAR, line, px + 10.0f * s, sy + 20.0f * s,
+				lu_px(9.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, pw - 20.0f * s);
+			fs_art_draw_rounded_box(art, px + 10.0f * s, sy + 35.0f * s, pw - 20.0f * s, floorf(5.0f * s), 2.5f * s,
+				T->chrome_r, T->chrome_g, T->chrome_b, 235);
+			if (s2_owned > 0)
+			{
+				fs_art_draw_visor_bar(art, px + 11.0f * s, sy + 36.0f * s,
+					(pw - 22.0f * s) * pct2 < 8.0f * s ? 8.0f * s : (pw - 22.0f * s) * pct2, floorf(3.0f * s), 52, 211, 153, 255);
+			}
+			sy += floorf(50.0f * s);
+
+			/* Season 3 Compact Progress Box */
+			fs_art_draw_glass_panel(art, px, sy, pw, floorf(46.0f * s), 8.0f * s,
+				T->surf_r, T->surf_g, T->surf_b, 240, 244, 114, 182, 185, 0);
+			fs_art_draw_text(art, FS_FONT_BOLD, "SEASON 3: SILENT FOUNDRY", px + 10.0f * s, sy + 5.0f * s,
+				lu_px(10.0f, s), 244, 114, 182, 255, pw - 96.0f * s);
+			fs_art_draw_text_right(art, FS_FONT_BOLD, "LIVE NOW", px + pw - 10.0f * s, sy + 5.0f * s,
+				lu_px(8.0f, s), 103, 232, 249, 255, 86.0f * s);
+			snprintf(line, sizeof(line), "%d / %d Unlocked  |  Weapon & Armor Skins", s3_owned, s3_total);
+			fs_art_draw_text(art, FS_FONT_REGULAR, line, px + 10.0f * s, sy + 20.0f * s,
+				lu_px(9.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, pw - 20.0f * s);
+			fs_art_draw_rounded_box(art, px + 10.0f * s, sy + 35.0f * s, pw - 20.0f * s, floorf(5.0f * s), 2.5f * s,
+				T->chrome_r, T->chrome_g, T->chrome_b, 235);
+			if (s3_owned > 0)
+			{
+				fs_art_draw_visor_bar(art, px + 11.0f * s, sy + 36.0f * s,
+					(pw - 22.0f * s) * pct3 < 8.0f * s ? 8.0f * s : (pw - 22.0f * s) * pct3, floorf(3.0f * s), 244, 114, 182, 255);
+			}
+			sy += floorf(50.0f * s);
 
 			/* Credits Balance & Earn Guide Box */
-			if (sy + floorf(88.0f * s) < C.btn_season_sync.y)
+			if (sy + floorf(66.0f * s) < C.btn_season_sync.y)
 			{
-				float wh = C.btn_season_sync.y - sy - floorf(8.0f * s);
-				fs_art_draw_glass_panel(art, px, sy, pw, wh, 9.0f * s,
+				float wh = C.btn_season_sync.y - sy - floorf(6.0f * s);
+				fs_art_draw_glass_panel(art, px, sy, pw, wh, 8.0f * s,
 					T->surf_r, T->surf_g, T->surf_b, 238, 56, 189, 248, 175, 0);
 				snprintf(line, sizeof(line), "%d cR", live->seasons.credits_balance);
-				fs_art_draw_text(art, FS_FONT_HALO, line, px + 10.0f * s, sy + 8.0f * s,
-					lu_px(18.0f, s), 245, 166, 35, 255, pw * 0.55f);
+				fs_art_draw_text(art, FS_FONT_HALO, line, px + 10.0f * s, sy + 6.0f * s,
+					lu_px(16.0f, s), 245, 166, 35, 255, pw * 0.55f);
 				snprintf(line, sizeof(line), "Earned %d", live->seasons.lifetime_earned);
-				fs_art_draw_text_right(art, FS_FONT_REGULAR, line, px + pw - 10.0f * s, sy + 11.0f * s,
-					lu_px(10.5f, s), T->mut_r, T->mut_g, T->mut_b, 255, pw * 0.42f);
+				fs_art_draw_text_right(art, FS_FONT_REGULAR, line, px + pw - 10.0f * s, sy + 9.0f * s,
+					lu_px(10.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, pw * 0.42f);
 				fs_art_draw_text(art, FS_FONT_REGULAR, "Earn: Challenges +50 | Rank +100 | 50G +25 | Match +15",
-					px + 10.0f * s, sy + 36.0f * s, lu_px(9.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, pw - 20.0f * s);
-				if (wh >= floorf(74.0f * s))
+					px + 10.0f * s, sy + 30.0f * s, lu_px(9.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, pw - 20.0f * s);
+				if (wh >= floorf(62.0f * s))
 				{
 					fs_art_draw_text(art, FS_FONT_REGULAR, live->seasons.status_msg,
-						px + 10.0f * s, sy + 54.0f * s, lu_px(9.5f, s),
+						px + 10.0f * s, sy + 46.0f * s, lu_px(9.0f, s),
 						live->seasons.status_ok ? 52 : 251, live->seasons.status_ok ? 211 : 113, live->seasons.status_ok ? 153 : 133, 255, pw - 20.0f * s);
 				}
 			}
 
 			fs_art_button(art, C.btn_season_sync.x, C.btn_season_sync.y, C.btn_season_sync.w, C.btn_season_sync.h,
 				live->seasons.busy ? "SYNCING..." : "SYNC CREDITS & SEASON WALLET",
-				pt_in_rc(mx, my, &C.btn_season_sync), 0, 56, 189, 248, lu_px(10.5f, s));
+				pt_in_rc(mx, my, &C.btn_season_sync), 0, 56, 189, 248, lu_px(10.0f, s));
 		}
 	}
 
@@ -1256,32 +1665,33 @@ static void render_customize_tab(
 	fs_art_draw_glass_panel(art, C.right_x, C.body_y, C.right_w, C.body_h, 12.0f * s,
 		T->panel_r, T->panel_g, T->panel_b, 238, T->border_r, T->border_g, T->border_b, 195, 0);
 
-	if (ui->custom_subtab == 0)
+	if (subtab == 0)
 	{
-		static const char *const k_efilt[3] = { "ALL (164)", "HALO 3 (47)", "HALO 4 (117)" };
+		static const char *const k_efilt[4] = { "ALL (196)", "CLASSIC (24)", "FRAMED (140)", "S2 (32)" };
 		int ids[FS_EMBLEM_FG_COUNT], total, per_page = 32, pages, pg, cols = 8, rows = 4;
 		float gap = floorf(7.0f * s);
 		float cw = floorf((C.grid_w - gap * (float)(cols - 1)) / (float)cols);
 		float ch = floorf((C.grid_h - gap * (float)(rows - 1)) / (float)rows);
 
 		total = collect_emblem_ids(ui->emblem_filter, ids);
-		pages = (total + per_page - 1) / per_page;
+		pages = (total > 0) ? ((total + per_page - 1) / per_page) : 1;
 		pg = ui->emblem_page;
 		if (pg >= pages) pg = pages - 1;
 		if (pg < 0) pg = 0;
 
-		for (i = 0; i < 3; i++)
+		for (i = 0; i < 4; i++)
 		{
 			fs_art_pill_button(art, C.filt[i].x, C.filt[i].y, C.filt[i].w, C.filt[i].h, k_efilt[i],
-				pt_in_rc(mx, my, &C.filt[i]), ui->emblem_filter == i, T->pri_r, T->pri_g, T->pri_b, lu_px(10.0f, s));
+				pt_in_rc(mx, my, &C.filt[i]), ui->emblem_filter == i,
+				(i == 3) ? 52 : T->pri_r, (i == 3) ? 211 : T->pri_g, (i == 3) ? 153 : T->pri_b, lu_px(9.5f, s));
 		}
 		fs_art_button(art, C.page_prev.x, C.page_prev.y, C.page_prev.w, C.page_prev.h, "< PREV",
-			pt_in_rc(mx, my, &C.page_prev), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(10.5f, s));
+			pt_in_rc(mx, my, &C.page_prev), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(10.0f, s));
 		snprintf(line, sizeof(line), "%d / %d", pg + 1, pages);
-		fs_art_draw_text(art, FS_FONT_BOLD, line, C.page_prev.x + C.page_prev.w + 14.0f * s, C.page_prev.y + 5.0f * s,
-			lu_px(11.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, 56.0f * s);
+		fs_art_draw_text(art, FS_FONT_BOLD, line, C.page_prev.x + C.page_prev.w + 10.0f * s, C.page_prev.y + 5.0f * s,
+			lu_px(11.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, 50.0f * s);
 		fs_art_button(art, C.page_next.x, C.page_next.y, C.page_next.w, C.page_next.h, "NEXT >",
-			pt_in_rc(mx, my, &C.page_next), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(10.5f, s));
+			pt_in_rc(mx, my, &C.page_next), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(10.0f, s));
 
 		for (i = 0; i < per_page; i++)
 		{
@@ -1289,38 +1699,51 @@ static void render_customize_tab(
 			int col = i % cols, row = i / cols;
 			float gx = C.grid_x + (float)col * (cw + gap);
 			float gy = C.grid_y + (float)row * (ch + gap);
-			int fg_id, sel, hov;
+			int fg_id, sel, prev, locked, hov;
 			float isz;
 			if (idx >= total) break;
 			fg_id = ids[idx];
 			sel = (fg_id == c->fg);
+			prev = (fg_id == ui->fg_preview_id);
+			locked = !fs_faberlive_emblem_fg_is_unlocked(live, fg_id);
 			hov = pt_in(mx, my, gx, gy, cw, ch);
 			fs_art_draw_glass_panel(art, gx, gy, cw, ch, 8.0f * s,
-				sel ? T->surf_r : T->chrome_r, sel ? T->surf_g : T->chrome_g, sel ? T->surf_b : T->chrome_b, sel ? 245 : 225,
-				sel ? 245 : (hov ? T->pri_r : T->border_r), sel ? 166 : (hov ? T->pri_g : T->border_g),
-				sel ? 35 : (hov ? T->pri_b : T->border_b), sel ? 255 : 165, sel);
+				(sel || prev) ? T->surf_r : T->chrome_r, (sel || prev) ? T->surf_g : T->chrome_g, (sel || prev) ? T->surf_b : T->chrome_b, (sel || prev) ? 245 : 225,
+				sel ? 245 : (prev ? 56 : (locked ? 245 : (hov ? T->pri_r : T->border_r))),
+				sel ? 166 : (prev ? 189 : (locked ? 166 : (hov ? T->pri_g : T->border_g))),
+				sel ? 35 : (prev ? 248 : (locked ? 35 : (hov ? T->pri_b : T->border_b))),
+				(sel || prev) ? 255 : 165, sel || prev);
 			isz = floorf((cw < ch - 18.0f * s ? cw : ch - 18.0f * s) - 8.0f * s);
 			if (isz > 56.0f * s) isz = 56.0f * s;
 			if (cos_ctx)
 			{
 				fs_cosmetics_draw_emblem(cos_ctx, fg_id, c->bg, c->secondary_layer,
 					c->primary_color, c->secondary_color, c->background_color,
-					gx + (cw - isz) * 0.5f, gy + 4.0f * s, isz, 255);
+					gx + (cw - isz) * 0.5f, gy + 4.0f * s, isz, locked ? 150 : 255);
+			}
+			if (locked)
+			{
+				char crb[16];
+				snprintf(crb, sizeof(crb), "%dcR", fs_cosmetics_s2_emblem_cost(fg_id));
+				fs_art_draw_text_right(art, FS_FONT_BOLD, crb, gx + cw - 4.0f * s, gy + 3.0f * s,
+					lu_px(8.0f, s), 245, 166, 35, 255, 36.0f * s);
 			}
 			fs_art_draw_text(art, FS_FONT_REGULAR, fs_cosmetics_fg_name(fg_id),
 				gx + 4.0f * s, gy + ch - floorf(16.0f * s), lu_px(9.5f, s),
-				sel ? 245 : T->mut_r, sel ? 166 : T->mut_g, sel ? 35 : T->mut_b, 255, cw - 8.0f * s);
+				sel ? 245 : (locked ? 245 : T->mut_r), sel ? 166 : (locked ? 166 : T->mut_g), sel ? 35 : (locked ? 35 : T->mut_b), 255, cw - 8.0f * s);
 		}
 	}
-	else if (ui->custom_subtab == 1)
+	else if (subtab == 1)
 	{
 		int pk_cnt = fs_cosmetics_pack_count();
 		int tab_cnt = 1 + (pk_cnt > 3 ? 3 : pk_cnt);
 		int pack_tab = (ui->np_pack_tab >= 0 && ui->np_pack_tab < tab_cnt) ? ui->np_pack_tab : 0;
+		const struct fs_cosmetic_pack *active_pk = (pack_tab > 0) ? fs_cosmetics_pack_get(pack_tab - 1) : NULL;
 		int ids[FS_MAX_PACK_NAMEPLATES], total, per_page = 10, pages, pg, cols = 2, rows = 5;
 		float gap, cw, ch;
 		static const char *const k_base_sub[4] = { "ALL (84)", "CORE (16)", "WEAPONS", "FLAGS/EV" };
-		static const char *const k_pack_sub[4] = { "ALL", "LIBRARY", "TERMINALS", "OWNED" };
+		static const char *const k_s1_sub[4]   = { "ALL", "LIBRARY", "TERMINALS", "OWNED" };
+		static const char *const k_s2_sub[4]   = { "ALL (24)", "FRONTS", "FACTIONS", "MYTHIC" };
 		compute_np_grid(C.grid_x, C.grid_y, C.grid_w, C.grid_h, s, &cols, &rows, &per_page, &gap, &cw, &ch);
 
 		for (i = 0; i < tab_cnt; i++)
@@ -1334,7 +1757,7 @@ static void render_customize_tab(
 			}
 			fs_art_pill_button(art, C.pack_tab[i].x, C.pack_tab[i].y, C.pack_tab[i].w, C.pack_tab[i].h, pblbl,
 				pt_in_rc(mx, my, &C.pack_tab[i]), pack_tab == i,
-				(i == 0) ? T->pri_r : 245, (i == 0) ? T->pri_g : 166, (i == 0) ? T->pri_b : 35, lu_px(10.0f, s));
+				(i == 0) ? T->pri_r : (i == 2 ? 52 : 245), (i == 0) ? T->pri_g : (i == 2 ? 211 : 166), (i == 0) ? T->pri_b : (i == 2 ? 153 : 35), lu_px(9.5f, s));
 		}
 
 		total = collect_np_ids_for_pack(pack_tab, ui->np_filter, live, ids);
@@ -1353,17 +1776,18 @@ static void render_customize_tab(
 
 		for (i = 0; i < 4; i++)
 		{
+			const char *slbl = (pack_tab == 0) ? k_base_sub[i]
+				: ((active_pk && active_pk->season_num == 2) ? k_s2_sub[i] : k_s1_sub[i]);
 			fs_art_pill_button(art, C.np_subfilt[i].x, C.np_subfilt[i].y, C.np_subfilt[i].w, C.np_subfilt[i].h,
-				pack_tab == 0 ? k_base_sub[i] : k_pack_sub[i],
-				pt_in_rc(mx, my, &C.np_subfilt[i]), ui->np_filter == i, T->pri_r, T->pri_g, T->pri_b, lu_px(9.5f, s));
+				slbl, pt_in_rc(mx, my, &C.np_subfilt[i]), ui->np_filter == i, T->pri_r, T->pri_g, T->pri_b, lu_px(9.5f, s));
 		}
 		if (pack_tab == 0)
-			snprintf(line, sizeof(line), "STOCK: 84 / 84");
+			snprintf(line, sizeof(line), "STOCK: %d / 84 UNLOCKED", fs_faberlive_count_base_np_unlocked(live));
 		else
 		{
-			const struct fs_cosmetic_pack *pk = fs_cosmetics_pack_get(pack_tab - 1);
-			snprintf(line, sizeof(line), "SEASON %d: %d / %d UNLOCKED", pk ? pk->season_num : 1,
-				live->seasons.unlocked_count, pk ? pk->item_count : 0);
+			int pk_own = count_pack_owned(live, active_pk);
+			snprintf(line, sizeof(line), "SEASON %d: %d / %d UNLOCKED", active_pk ? active_pk->season_num : 1,
+				pk_own, active_pk ? active_pk->item_count : 0);
 		}
 		fs_art_draw_text_right(art, FS_FONT_BOLD, line, C.grid_x + C.grid_w, C.np_subfilt[0].y + 4.0f * s,
 			lu_px(10.0f, s), 245, 166, 35, 255, 200.0f * s);
@@ -1377,12 +1801,12 @@ static void render_customize_tab(
 			int np_id, eq, prev, locked, hov;
 			float strip_w, strip_h, info_x, info_w;
 			const struct fs_pack_nameplate *pinfo;
-			char badge[24];
+			char badge[32];
 			if (idx >= total) break;
 			np_id = ids[idx];
 			eq = (np_id == c->nameplate);
 			prev = (np_id == ui->np_preview_id);
-			locked = (np_id >= FS_NAMEPLATE_STOCK_COUNT && !fs_faberlive_np_is_unlocked(live, np_id));
+			locked = !fs_faberlive_np_is_unlocked(live, np_id);
 			pinfo = fs_cosmetics_find_pack_np(np_id);
 			hov = pt_in(mx, my, gx, gy, cw, ch);
 			fs_art_draw_glass_panel(art, gx, gy, cw, ch, 7.0f * s,
@@ -1395,11 +1819,21 @@ static void render_customize_tab(
 			strip_w = floorf(strip_h * 5.2f);
 			if (strip_w > cw - floorf(104.0f * s)) strip_w = cw - floorf(104.0f * s);
 			if (cos_ctx)
-				fs_cosmetics_draw_nameplate(cos_ctx, np_id, gx + 4.0f * s, gy + 4.0f * s, strip_w, strip_h, locked ? 150 : 255);
+				fs_cosmetics_draw_nameplate(cos_ctx, np_id, gx + 4.0f * s, gy + 4.0f * s, strip_w, strip_h, locked ? 140 : 255);
 			info_x = gx + strip_w + floorf(8.0f * s);
 			info_w = (gx + cw - floorf(6.0f * s)) - info_x;
 			if (eq) snprintf(badge, sizeof(badge), "EQUIPPED");
 			else if (locked && pinfo) snprintf(badge, sizeof(badge), "%d cR", pinfo->cost_cr);
+			else if (locked)
+			{
+				char req_s[64] = "";
+				int cur_v = 0, tgt_v = 1;
+				fs_faberlive_base_np_unlocked(live, np_id, req_s, sizeof(req_s), &cur_v, &tgt_v);
+				if (tgt_v > 1)
+					snprintf(badge, sizeof(badge), "LOCKED (%d/%d)", cur_v, tgt_v);
+				else
+					snprintf(badge, sizeof(badge), "%s", req_s[0] ? req_s : "LOCKED");
+			}
 			else snprintf(badge, sizeof(badge), "OWNED");
 			fs_art_draw_text(art, FS_FONT_BOLD, fs_cosmetics_nameplate_name(np_id),
 				info_x, gy + floorf(5.0f * s), lu_px(9.5f, s),
@@ -1411,74 +1845,87 @@ static void render_customize_tab(
 				255, info_w);
 		}
 	}
-	else if (ui->custom_subtab == 2)
-	{
-		int slot_n = (c->armor_species == 1) ? 4 : 8;
-		int max_p = (c->armor_species == 1) ? 2 : 4;
-		static const char *const k_aclbl[3] = { "ARMOR PRIMARY", "ARMOR SECOND", "VISOR / PLASMA" };
-		int acol = (ui->armor_color_slot == 0) ? c->armor_primary
-			: (ui->armor_color_slot == 1 ? c->armor_secondary : c->armor_visor);
-
-		fs_art_draw_text(art, FS_FONT_BOLD, "MODULAR ARMOR REGION PERMUTATIONS (CLICK TO CYCLE):",
-			C.grid_x, C.body_y + floorf(14.0f * s), lu_px(12.5f, s), T->sec_r, T->sec_g, T->sec_b, 255, C.grid_w);
-
-		for (i = 0; i < slot_n; i++)
-		{
-			const SDL_FRect *rc = &C.ar_slots[i];
-			int hov = pt_in_rc(mx, my, rc);
-			int perm = c->armor_regions[i] % max_p;
-			fs_art_draw_glass_panel(art, rc->x, rc->y, rc->w, rc->h, 8.0f * s,
-				hov ? T->surf_r : T->chrome_r, hov ? T->surf_g : T->chrome_g, hov ? T->surf_b : T->chrome_b, 232,
-				hov ? T->pri_r : T->border_r, hov ? T->pri_g : T->border_g, hov ? T->pri_b : T->border_b, 190, hov);
-			fs_art_draw_text(art, FS_FONT_BOLD, fs_cosmetics_armor_slot_name(c->armor_species, i),
-				rc->x + 12.0f * s, rc->y + 11.0f * s, lu_px(11.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, rc->w - 94.0f * s);
-			snprintf(line, sizeof(line), "PERM %d/%d", perm + 1, max_p);
-			fs_art_draw_text_right(art, FS_FONT_BOLD, line, rc->x + rc->w - 12.0f * s, rc->y + 11.0f * s,
-				lu_px(11.5f, s), 245, 166, 35, 255, 76.0f * s);
-		}
-
-		for (i = 0; i < 3; i++)
-		{
-			fs_art_pill_button(art, C.ar_col_btn[i].x, C.ar_col_btn[i].y, C.ar_col_btn[i].w, C.ar_col_btn[i].h,
-				k_aclbl[i], pt_in_rc(mx, my, &C.ar_col_btn[i]), ui->armor_color_slot == i, 245, 166, 35, lu_px(10.5f, s));
-		}
-
-		/* Right-aligned 9x2 swatch grid for Armor colors */
-		{
-			float sy = C.ar_col_btn[0].y + floorf(38.0f * s);
-			float sgap = floorf(6.0f * s);
-			float sw_cell = floorf((C.grid_w - sgap * 8.0f) / 9.0f);
-			float sh_cell = floorf(32.0f * s);
-			for (i = 0; i < FS_HALO_COLOR_COUNT; i++)
-			{
-				int col = i % 9, row = i / 9;
-				SDL_FRect sr = { C.grid_x + (float)col * (sw_cell + sgap), sy + (float)row * (sh_cell + sgap), sw_cell, sh_cell };
-				unsigned char cr, cg, cb;
-				int sel = (i == acol), hov = pt_in_rc(mx, my, &sr);
-				fs_cosmetics_color_rgb(i, &cr, &cg, &cb);
-				fs_art_draw_rounded_box(art, sr.x, sr.y, sr.w, sr.h, 5.0f, cr, cg, cb, 255);
-				fs_art_draw_rounded_outline(art, sr.x, sr.y, sr.w, sr.h, 5.0f,
-					sel ? 255 : (hov ? T->sec_r : T->border_r),
-					sel ? 255 : (hov ? T->sec_g : T->border_g),
-					sel ? 255 : (hov ? T->sec_b : T->border_b), sel ? 255 : 190);
-			}
-		}
-	}
 	else
 	{
+		static const char *const k_scat[7] = { "S1 PLATES", "S2 PLATES", "EMBLEMS", "VISORS", "ARMOR FX", "WPN SKINS", "ARMOR SKINS" };
 		static const char *const k_tfilt[6] = { "ALL", "T1:50", "T2:75", "T3:100", "T4:150", "T5:200" };
-		int ids[FS_MAX_PACK_NAMEPLATES], total, per_page = 10, pages, pg, cols = 2, rows = 5;
+		int scat = (ui->season_cat_tab >= 0 && ui->season_cat_tab < 7) ? ui->season_cat_tab : 0;
+		int ids[FS_MAX_PACK_NAMEPLATES], total = 0, per_page = 10, pages, pg, cols = 2, rows = 5;
 		float gap, cw, ch;
-		compute_np_grid(C.grid_x, C.grid_y, C.grid_w, C.grid_h, s, &cols, &rows, &per_page, &gap, &cw, &ch);
 
+		for (i = 0; i < 7; i++)
+		{
+			unsigned char r = (i == 0) ? 245 : (i >= 5 ? 244 : 52);
+			unsigned char g = (i == 0) ? 166 : (i >= 5 ? 114 : 211);
+			unsigned char b = (i == 0) ? 35  : (i >= 5 ? 182 : 153);
+			fs_art_pill_button(art, C.season_cat[i].x, C.season_cat[i].y, C.season_cat[i].w, C.season_cat[i].h,
+				k_scat[i], pt_in_rc(mx, my, &C.season_cat[i]), scat == i,
+				r, g, b, lu_px(9.0f, s));
+		}
 		for (i = 0; i < 6; i++)
 		{
 			fs_art_pill_button(art, C.tier_filt[i].x, C.tier_filt[i].y, C.tier_filt[i].w, C.tier_filt[i].h,
 				k_tfilt[i], pt_in_rc(mx, my, &C.tier_filt[i]), ui->season_tier_filter == i,
-				(i == 5) ? 56 : 245, (i == 5) ? 189 : 166, (i == 5) ? 248 : 35, lu_px(9.5f, s));
+				(i == 5) ? 56 : 245, (i == 5) ? 189 : 166, (i == 5) ? 248 : 35, lu_px(9.0f, s));
 		}
 
-		total = collect_season_ids(ui->season_tier_filter, ids);
+		if (scat == 2)
+		{
+			total = collect_s2_emblem_ids(ui->season_tier_filter, ids);
+			cols = 8; rows = 4; per_page = 32;
+			gap = floorf(7.0f * s);
+			cw = floorf((C.grid_w - gap * (float)(cols - 1)) / (float)cols);
+			ch = floorf((C.grid_h - gap * (float)(rows - 1)) / (float)rows);
+			snprintf(line, sizeof(line), "S2 EMBLEMS: %d / 32 UNLOCKED", live->seasons.unlocked_emblems_count);
+		}
+		else if (scat == 3)
+		{
+			total = collect_visor_ids(ui->season_tier_filter, ids);
+			cols = 4; rows = 4; per_page = 16;
+			gap = floorf(7.0f * s);
+			cw = floorf((C.grid_w - gap * (float)(cols - 1)) / (float)cols);
+			ch = floorf((C.grid_h - gap * (float)(rows - 1)) / (float)rows);
+			snprintf(line, sizeof(line), "VISORS: %d / 16 UNLOCKED", 4 + live->seasons.unlocked_visors_count);
+		}
+		else if (scat == 4)
+		{
+			total = collect_armor_fx_ids(ui->season_tier_filter, ids);
+			cols = 4; rows = 4; per_page = 16;
+			gap = floorf(7.0f * s);
+			cw = floorf((C.grid_w - gap * (float)(cols - 1)) / (float)cols);
+			ch = floorf((C.grid_h - gap * (float)(rows - 1)) / (float)rows);
+			snprintf(line, sizeof(line), "ARMOR FX: %d / 16 UNLOCKED", 4 + live->seasons.unlocked_fx_count);
+		}
+		else if (scat == 5)
+		{
+			total = collect_weapon_skin_ids(ui->season_tier_filter, ids);
+			cols = 4; rows = 4; per_page = 16;
+			gap = floorf(7.0f * s);
+			cw = floorf((C.grid_w - gap * (float)(cols - 1)) / (float)cols);
+			ch = floorf((C.grid_h - gap * (float)(rows - 1)) / (float)rows);
+			snprintf(line, sizeof(line), "S3 WEAPON SKINS: %d / 16 UNLOCKED", 4 + live->seasons.unlocked_wskin_count);
+		}
+		else if (scat == 6)
+		{
+			total = collect_armor_skin_ids(ui->season_tier_filter, ids);
+			cols = 4; rows = 4; per_page = 16;
+			gap = floorf(7.0f * s);
+			cw = floorf((C.grid_w - gap * (float)(cols - 1)) / (float)cols);
+			ch = floorf((C.grid_h - gap * (float)(rows - 1)) / (float)rows);
+			snprintf(line, sizeof(line), "S3 ARMOR SKINS: %d / 16 UNLOCKED", 4 + live->seasons.unlocked_askin_count);
+		}
+		else
+		{
+			int snum = (scat == 1) ? 2 : 1;
+			const struct fs_cosmetic_pack *pk = fs_cosmetics_pack_get(snum - 1);
+			total = collect_season_ids(snum, ui->season_tier_filter, ids);
+			compute_np_grid(C.grid_x, C.grid_y, C.grid_w, C.grid_h, s, &cols, &rows, &per_page, &gap, &cw, &ch);
+			snprintf(line, sizeof(line), "SEASON %d: %d / %d UNLOCKED", snum,
+				count_pack_owned(live, pk), pk ? pk->item_count : (snum == 2 ? 24 : 57));
+		}
+		fs_art_draw_text_right(art, FS_FONT_BOLD, line, C.grid_x + C.grid_w, C.season_cat[5].y + 5.0f * s,
+			lu_px(9.5f, s), 56, 189, 248, 255, 240.0f * s);
+
 		pages = (total > 0) ? ((total + per_page - 1) / per_page) : 1;
 		pg = ui->season_page;
 		if (pg >= pages) pg = pages - 1;
@@ -1498,36 +1945,151 @@ static void render_customize_tab(
 			int col = i % cols, row = i / cols;
 			float gx = C.grid_x + (float)col * (cw + gap);
 			float gy = C.grid_y + (float)row * (ch + gap);
-			int np_id, eq, prev, unl, hov;
-			float bh;
-			const struct fs_pack_nameplate *pinfo;
-			char badge[24];
 			if (idx >= total) break;
-			np_id = ids[idx];
-			eq = (np_id == c->nameplate);
-			prev = (np_id == ui->np_preview_id);
-			unl = fs_faberlive_np_is_unlocked(live, np_id);
-			pinfo = fs_cosmetics_find_pack_np(np_id);
-			hov = pt_in(mx, my, gx, gy, cw, ch);
 
-			fs_art_draw_glass_panel(art, gx, gy, cw, ch, 7.0f * s,
-				(eq || prev) ? T->surf_r : T->chrome_r, (eq || prev) ? T->surf_g : T->chrome_g, (eq || prev) ? T->surf_b : T->chrome_b, 232,
-				eq ? 245 : (prev ? 56 : (hov ? T->pri_r : T->border_r)),
-				eq ? 166 : (prev ? 189 : (hov ? T->pri_g : T->border_g)),
-				eq ? 35 : (prev ? 248 : (hov ? T->pri_b : T->border_b)),
-				(eq || prev) ? 255 : 175, eq || prev);
+			if (scat == 2)
 			{
+				int fg_id = ids[idx];
+				int eq = (fg_id == c->fg);
+				int prev = (fg_id == ui->fg_preview_id);
+				int unl = fs_faberlive_emblem_fg_is_unlocked(live, fg_id);
+				int hov = pt_in(mx, my, gx, gy, cw, ch);
+				float isz = floorf((cw < ch - 18.0f * s ? cw : ch - 18.0f * s) - 8.0f * s);
+				char badge[16];
+				if (isz > 52.0f * s) isz = 52.0f * s;
+				fs_art_draw_glass_panel(art, gx, gy, cw, ch, 8.0f * s,
+					(eq || prev) ? T->surf_r : T->chrome_r, (eq || prev) ? T->surf_g : T->chrome_g, (eq || prev) ? T->surf_b : T->chrome_b, 232,
+					eq ? 245 : (prev ? 56 : (hov ? T->pri_r : T->border_r)),
+					eq ? 166 : (prev ? 189 : (hov ? T->pri_g : T->border_g)),
+					eq ? 35 : (prev ? 248 : (hov ? T->pri_b : T->border_b)),
+					(eq || prev) ? 255 : 175, eq || prev);
+				if (cos_ctx)
+				{
+					fs_cosmetics_draw_emblem(cos_ctx, fg_id, c->bg, c->secondary_layer,
+						c->primary_color, c->secondary_color, c->background_color,
+						gx + (cw - isz) * 0.5f, gy + 4.0f * s, isz, unl ? 255 : 160);
+				}
+				if (eq) snprintf(badge, sizeof(badge), "EQ");
+				else if (unl) snprintf(badge, sizeof(badge), "OWN");
+				else snprintf(badge, sizeof(badge), "%d cR", fs_cosmetics_s2_emblem_cost(fg_id));
+				fs_art_draw_text_right(art, FS_FONT_BOLD, badge, gx + cw - 4.0f * s, gy + 3.0f * s,
+					lu_px(8.0f, s), eq ? 245 : (unl ? 52 : 56), eq ? 166 : (unl ? 211 : 189), eq ? 35 : (unl ? 153 : 248), 255, 36.0f * s);
+				fs_art_draw_text(art, FS_FONT_REGULAR, fs_cosmetics_fg_name(fg_id),
+					gx + 4.0f * s, gy + ch - floorf(16.0f * s), lu_px(9.5f, s),
+					eq ? 245 : (unl ? T->txt_r : T->mut_r), eq ? 166 : (unl ? T->txt_g : T->mut_g), eq ? 35 : (unl ? T->txt_b : T->mut_b), 255, cw - 8.0f * s);
+			}
+			else if (scat == 3)
+			{
+				int vid = ids[idx];
+				const struct fs_visor_style_desc *vs = fs_cosmetics_visor_get(vid);
+				int eq = (vid == c->visor_style);
+				int prev = (vid == ui->visor_preview_id);
+				int unl = fs_faberlive_visor_is_unlocked(live, vid);
+				int hov = pt_in(mx, my, gx, gy, cw, ch);
+				float sw_h = floorf(ch * 0.44f);
+				char badge[24];
+				fs_art_draw_glass_panel(art, gx, gy, cw, ch, 8.0f * s,
+					(eq || prev) ? T->surf_r : T->chrome_r, (eq || prev) ? T->surf_g : T->chrome_g, (eq || prev) ? T->surf_b : T->chrome_b, 232,
+					eq ? 245 : (prev ? 56 : (hov ? vs->hi_r : T->border_r)),
+					eq ? 166 : (prev ? 189 : (hov ? vs->hi_g : T->border_g)),
+					eq ? 35 : (prev ? 248 : (hov ? vs->hi_b : T->border_b)),
+					(eq || prev) ? 255 : 175, eq || prev);
+				draw_visor_swatch(art, gx + 6.0f * s, gy + 6.0f * s, cw - 12.0f * s, sw_h, vs, unl ? 255 : 155);
+				if (eq) snprintf(badge, sizeof(badge), "EQUIPPED");
+				else if (vs->tier == 0) snprintf(badge, sizeof(badge), "STARTER");
+				else if (unl) snprintf(badge, sizeof(badge), "OWNED");
+				else snprintf(badge, sizeof(badge), "T%d  |  %d cR", vs->tier, vs->cost_cr);
+				fs_art_draw_text(art, FS_FONT_BOLD, vs->name,
+					gx + 6.0f * s, gy + sw_h + floorf(10.0f * s), lu_px(10.0f, s),
+					eq ? 245 : (unl ? T->txt_r : T->mut_r), eq ? 166 : (unl ? T->txt_g : T->mut_g), eq ? 35 : (unl ? T->txt_b : T->mut_b), 255, cw - 12.0f * s);
+				fs_art_draw_text(art, FS_FONT_BOLD, badge,
+					gx + 6.0f * s, gy + sw_h + floorf(26.0f * s), lu_px(9.0f, s),
+					eq ? 245 : (unl ? 52 : 56), eq ? 166 : (unl ? 211 : 189), eq ? 35 : (unl ? 153 : 248), 255, cw - 12.0f * s);
+			}
+			else if (scat == 4)
+			{
+				int fid = ids[idx];
+				const struct fs_armor_fx_desc *fx = fs_cosmetics_armor_fx_get(fid);
+				int eq = (fid == c->armor_fx);
+				int prev = (fid == ui->fx_preview_id);
+				int unl = fs_faberlive_armor_fx_is_unlocked(live, fid);
+				int hov = pt_in(mx, my, gx, gy, cw, ch);
+				float sw_h = floorf(ch * 0.44f);
+				char badge[24];
+				fs_art_draw_glass_panel(art, gx, gy, cw, ch, 8.0f * s,
+					(eq || prev) ? T->surf_r : T->chrome_r, (eq || prev) ? T->surf_g : T->chrome_g, (eq || prev) ? T->surf_b : T->chrome_b, 232,
+					eq ? 245 : (prev ? 56 : (hov ? fx->hi_r : T->border_r)),
+					eq ? 166 : (prev ? 189 : (hov ? fx->hi_g : T->border_g)),
+					eq ? 35 : (prev ? 248 : (hov ? fx->hi_b : T->border_b)),
+					(eq || prev) ? 255 : 175, eq || prev);
+				draw_armor_fx_swatch(art, gx + 6.0f * s, gy + 6.0f * s, cw - 12.0f * s, sw_h, fx, unl ? 255 : 155);
+				if (eq) snprintf(badge, sizeof(badge), "EQUIPPED");
+				else if (fx->tier == 0) snprintf(badge, sizeof(badge), "STARTER");
+				else if (unl) snprintf(badge, sizeof(badge), "OWNED");
+				else snprintf(badge, sizeof(badge), "T%d  |  %d cR", fx->tier, fx->cost_cr);
+				fs_art_draw_text(art, FS_FONT_BOLD, fx->name,
+					gx + 6.0f * s, gy + sw_h + floorf(10.0f * s), lu_px(10.0f, s),
+					eq ? 245 : (unl ? T->txt_r : T->mut_r), eq ? 166 : (unl ? T->txt_g : T->mut_g), eq ? 35 : (unl ? T->txt_b : T->mut_b), 255, cw - 12.0f * s);
+				fs_art_draw_text(art, FS_FONT_BOLD, badge,
+					gx + 6.0f * s, gy + sw_h + floorf(26.0f * s), lu_px(9.0f, s),
+					eq ? 245 : (unl ? 52 : 56), eq ? 166 : (unl ? 211 : 189), eq ? 35 : (unl ? 153 : 248), 255, cw - 12.0f * s);
+			}
+			else if (scat == 5 || scat == 6)
+			{
+				int sid = ids[idx];
+				const struct fs_skin_desc *sk = (scat == 5)
+					? fs_cosmetics_weapon_skin_get(sid)
+					: fs_cosmetics_armor_skin_get(sid);
+				int eq = (scat == 5) ? (sid == c->weapon_skin) : (sid == c->armor_skin);
+				int prev = (scat == 5) ? (sid == ui->wskin_preview_id) : (sid == ui->askin_preview_id);
+				int unl = (scat == 5)
+					? fs_faberlive_weapon_skin_is_unlocked(live, sid)
+					: fs_faberlive_armor_skin_is_unlocked(live, sid);
+				int hov = pt_in(mx, my, gx, gy, cw, ch);
+				float sw_h = floorf(ch * 0.44f);
+				char badge[24];
+				fs_art_draw_glass_panel(art, gx, gy, cw, ch, 8.0f * s,
+					(eq || prev) ? T->surf_r : T->chrome_r, (eq || prev) ? T->surf_g : T->chrome_g, (eq || prev) ? T->surf_b : T->chrome_b, 232,
+					eq ? 245 : (prev ? 56 : (hov ? sk->hi_r : T->border_r)),
+					eq ? 166 : (prev ? 189 : (hov ? sk->hi_g : T->border_g)),
+					eq ? 35 : (prev ? 248 : (hov ? sk->hi_b : T->border_b)),
+					(eq || prev) ? 255 : 175, eq || prev);
+				draw_skin_swatch(art, gx + 6.0f * s, gy + 6.0f * s, cw - 12.0f * s, sw_h, sk, unl ? 255 : 155);
+				if (eq) snprintf(badge, sizeof(badge), "EQUIPPED");
+				else if (sk->tier == 0) snprintf(badge, sizeof(badge), "STARTER");
+				else if (unl) snprintf(badge, sizeof(badge), "OWNED");
+				else snprintf(badge, sizeof(badge), "T%d  |  %d cR", sk->tier, sk->cost_cr);
+				fs_art_draw_text(art, FS_FONT_BOLD, sk->name,
+					gx + 6.0f * s, gy + sw_h + floorf(10.0f * s), lu_px(10.0f, s),
+					eq ? 245 : (unl ? T->txt_r : T->mut_r), eq ? 166 : (unl ? T->txt_g : T->mut_g), eq ? 35 : (unl ? T->txt_b : T->mut_b), 255, cw - 12.0f * s);
+				fs_art_draw_text(art, FS_FONT_BOLD, badge,
+					gx + 6.0f * s, gy + sw_h + floorf(26.0f * s), lu_px(9.0f, s),
+					eq ? 245 : (unl ? 52 : 56), eq ? 166 : (unl ? 211 : 189), eq ? 35 : (unl ? 153 : 248), 255, cw - 12.0f * s);
+			}
+			else
+			{
+				int np_id = ids[idx];
+				int eq = (np_id == c->nameplate);
+				int prev = (np_id == ui->np_preview_id);
+				int unl = fs_faberlive_np_is_unlocked(live, np_id);
+				const struct fs_pack_nameplate *pinfo = fs_cosmetics_find_pack_np(np_id);
+				int hov = pt_in(mx, my, gx, gy, cw, ch);
 				float strip_h = ch - floorf(8.0f * s);
 				float strip_w = floorf(strip_h * 5.2f);
 				float info_x, info_w;
+				char badge[24];
+				fs_art_draw_glass_panel(art, gx, gy, cw, ch, 7.0f * s,
+					(eq || prev) ? T->surf_r : T->chrome_r, (eq || prev) ? T->surf_g : T->chrome_g, (eq || prev) ? T->surf_b : T->chrome_b, 232,
+					eq ? 245 : (prev ? 56 : (hov ? T->pri_r : T->border_r)),
+					eq ? 166 : (prev ? 189 : (hov ? T->pri_g : T->border_g)),
+					eq ? 35 : (prev ? 248 : (hov ? T->pri_b : T->border_b)),
+					(eq || prev) ? 255 : 175, eq || prev);
 				if (strip_w > cw - floorf(104.0f * s)) strip_w = cw - floorf(104.0f * s);
 				if (cos_ctx)
 					fs_cosmetics_draw_nameplate(cos_ctx, np_id, gx + 4.0f * s, gy + 4.0f * s, strip_w, strip_h, unl ? 255 : 170);
-
 				if (eq) snprintf(badge, sizeof(badge), "EQUIPPED");
 				else if (unl) snprintf(badge, sizeof(badge), "OWNED");
 				else snprintf(badge, sizeof(badge), "%d cR", pinfo ? pinfo->cost_cr : 50);
-
 				info_x = gx + strip_w + floorf(8.0f * s);
 				info_w = (gx + cw - floorf(6.0f * s)) - info_x;
 				fs_art_draw_text(art, FS_FONT_BOLD, fs_cosmetics_nameplate_name(np_id),
@@ -1539,7 +2101,6 @@ static void render_customize_tab(
 					eq ? 245 : (unl ? 52 : 56), eq ? 166 : (unl ? 211 : 189), eq ? 35 : (unl ? 153 : 248),
 					255, info_w);
 			}
-			(void)bh;
 		}
 	}
 }
@@ -2089,7 +2650,7 @@ void fs_live_ui_render(
 
 			snprintf(cr_lbl, sizeof(cr_lbl), "%d cR", live->seasons.credits_balance);
 			fs_art_pill_button(art, L.btn_cr.x, L.btn_cr.y, L.btn_cr.w, L.btn_cr.h, cr_lbl,
-				pt_in_rc(mx, my, &L.btn_cr), (ui->active_tab == FS_LIVE_TAB_CUSTOMIZE && ui->custom_subtab == 3),
+				pt_in_rc(mx, my, &L.btn_cr), (ui->active_tab == FS_LIVE_TAB_CUSTOMIZE && ui->custom_subtab == 2),
 				245, 166, 35, lu_px(10.5f, L.s));
 			fs_art_pill_button(art, L.btn_sync.x, L.btn_sync.y, L.btn_sync.w, L.btn_sync.h, "SYNC",
 				pt_in_rc(mx, my, &L.btn_sync), 0, act->r, act->g, act->b, lu_px(10.5f, L.s));
@@ -2199,7 +2760,7 @@ int fs_live_ui_handle_click(
 		if (pt_in_rc(mx, my, &L.btn_cr))
 		{
 			ui->active_tab = FS_LIVE_TAB_CUSTOMIZE;
-			ui->custom_subtab = 3;
+			ui->custom_subtab = 2;
 			fs_faberlive_seasons_sync_async(live);
 			return FS_LIVE_ACT_NONE;
 		}
@@ -2417,59 +2978,102 @@ int fs_live_ui_handle_click(
 		struct custom_boxes C;
 		struct fs_faberce_cosmetics *c = &live->cosmetics;
 		float s = L.s;
-		compute_custom_boxes(&L, &C, ui->custom_subtab);
+		int subtab = (ui->custom_subtab >= 0 && ui->custom_subtab < 3) ? ui->custom_subtab : 0;
+		ui->custom_subtab = subtab;
+		compute_custom_boxes(&L, &C, subtab);
 
-		for (i = 0; i < 4; i++)
+		for (i = 0; i < 3; i++)
 		{
 			if (pt_in_rc(mx, my, &C.subtab[i]))
 			{
 				ui->custom_subtab = i;
 				ui->editing_clan = 0;
-				if (i == 3) fs_faberlive_seasons_sync_async(live);
+				ui->np_preview_id = -1;
+				ui->fg_preview_id = -1;
+				ui->visor_preview_id = -1;
+				ui->fx_preview_id = -1;
+				if (i == 2) fs_faberlive_seasons_sync_async(live);
 				return FS_LIVE_ACT_NONE;
 			}
 		}
 		if (pt_in_rc(mx, my, &C.btn_save))
 		{
 			fs_faberlive_cosmetics_save(live);
-			if (out_toast) snprintf(out_toast, toast_sz, "Saved Emblem, Nameplate & Armor to FaberCE and synced Live.");
+			if (out_toast) snprintf(out_toast, toast_sz, "Saved Emblem, Nameplate, Visor & Clan Tag and synced Live.");
 			return FS_LIVE_ACT_TOAST;
 		}
 
-		if (ui->custom_subtab == 0)
+		if (subtab == 0)
 		{
 			int ids[FS_EMBLEM_FG_COUNT], total, per_page = 32, pages, pg, cols = 8, rows = 4;
+			int disp_fg = (ui->fg_preview_id >= 0) ? ui->fg_preview_id : c->fg;
+			int disp_fg_locked = !fs_faberlive_emblem_fg_is_unlocked(live, disp_fg);
 			float gap = floorf(7.0f * s);
 			float cw = floorf((C.grid_w - gap * (float)(cols - 1)) / (float)cols);
 			float ch = floorf((C.grid_h - gap * (float)(rows - 1)) / (float)rows);
 
-			for (i = 0; i < 3; i++)
+			if (disp_fg_locked)
 			{
-				if (pt_in_rc(mx, my, &C.em_slot_btn[i])) { ui->emblem_color_slot = i; return FS_LIVE_ACT_NONE; }
-			}
-			for (i = 0; i < FS_HALO_COLOR_COUNT; i++)
-			{
-				if (pt_in_rc(mx, my, &C.swatch[i]))
+				if (pt_in_rc(mx, my, &C.btn_unlock))
 				{
-					if (ui->emblem_color_slot == 0) c->primary_color = i;
-					else if (ui->emblem_color_slot == 1) c->secondary_color = i;
-					else c->background_color = i;
-					c->dirty_local = 1;
-					fs_faberlive_cosmetics_save(live);
+					fs_faberlive_season_unlock_item_async(live, 1, disp_fg);
+					if (out_toast) snprintf(out_toast, toast_sz, "Unlocking %s...", fs_cosmetics_fg_name(disp_fg));
+					return FS_LIVE_ACT_TOAST;
+				}
+				if (pt_in_rc(mx, my, &C.btn_back_eq))
+				{
+					ui->fg_preview_id = -1;
 					return FS_LIVE_ACT_NONE;
 				}
 			}
-			if (pt_in_rc(mx, my, &C.bg_prev)) { c->bg = (c->bg + FS_EMBLEM_BG_COUNT - 1) % FS_EMBLEM_BG_COUNT; c->dirty_local = 1; fs_faberlive_cosmetics_save(live); return FS_LIVE_ACT_NONE; }
-			if (pt_in_rc(mx, my, &C.bg_next)) { c->bg = (c->bg + 1) % FS_EMBLEM_BG_COUNT; c->dirty_local = 1; fs_faberlive_cosmetics_save(live); return FS_LIVE_ACT_NONE; }
+			else
+			{
+				for (i = 0; i < 3; i++)
+				{
+					if (pt_in_rc(mx, my, &C.em_slot_btn[i])) { ui->emblem_color_slot = i; return FS_LIVE_ACT_NONE; }
+				}
+				for (i = 0; i < FS_HALO_COLOR_COUNT; i++)
+				{
+					if (pt_in_rc(mx, my, &C.swatch[i]))
+					{
+						if (ui->emblem_color_slot == 0) c->primary_color = i;
+						else if (ui->emblem_color_slot == 1) c->secondary_color = i;
+						else c->background_color = i;
+						c->dirty_local = 1;
+						fs_faberlive_cosmetics_save(live);
+						return FS_LIVE_ACT_NONE;
+					}
+				}
+			}
+			if (pt_in_rc(mx, my, &C.bg_prev))
+			{
+				int step, cand = c->bg;
+				for (step = 1; step <= FS_EMBLEM_BG_COUNT; step++)
+				{
+					int nxt = (c->bg + FS_EMBLEM_BG_COUNT - step) % FS_EMBLEM_BG_COUNT;
+					if (fs_faberlive_emblem_bg_unlocked(live, nxt, NULL, 0)) { cand = nxt; break; }
+				}
+				c->bg = cand; c->dirty_local = 1; fs_faberlive_cosmetics_save(live); return FS_LIVE_ACT_NONE;
+			}
+			if (pt_in_rc(mx, my, &C.bg_next))
+			{
+				int step, cand = c->bg;
+				for (step = 1; step <= FS_EMBLEM_BG_COUNT; step++)
+				{
+					int nxt = (c->bg + step) % FS_EMBLEM_BG_COUNT;
+					if (fs_faberlive_emblem_bg_unlocked(live, nxt, NULL, 0)) { cand = nxt; break; }
+				}
+				c->bg = cand; c->dirty_local = 1; fs_faberlive_cosmetics_save(live); return FS_LIVE_ACT_NONE;
+			}
 			if (pt_in_rc(mx, my, &C.sec_tog)) { c->secondary_layer = !c->secondary_layer; c->dirty_local = 1; fs_faberlive_cosmetics_save(live); return FS_LIVE_ACT_NONE; }
 
 			total = collect_emblem_ids(ui->emblem_filter, ids);
-			pages = (total + per_page - 1) / per_page;
+			pages = (total > 0) ? ((total + per_page - 1) / per_page) : 1;
 			pg = ui->emblem_page;
 			if (pg >= pages) pg = pages - 1;
 			if (pg < 0) pg = 0;
 
-			for (i = 0; i < 3; i++)
+			for (i = 0; i < 4; i++)
 			{
 				if (pt_in_rc(mx, my, &C.filt[i])) { ui->emblem_filter = i; ui->emblem_page = 0; return FS_LIVE_ACT_NONE; }
 			}
@@ -2485,14 +3089,23 @@ int fs_live_ui_handle_click(
 				if (idx >= total) break;
 				if (pt_in(mx, my, gx, gy, cw, ch))
 				{
-					c->fg = ids[idx];
-					c->dirty_local = 1;
-					fs_faberlive_cosmetics_save(live);
+					int picked = ids[idx];
+					if (fs_faberlive_emblem_fg_is_unlocked(live, picked))
+					{
+						c->fg = picked;
+						ui->fg_preview_id = -1;
+						c->dirty_local = 1;
+						fs_faberlive_cosmetics_save(live);
+					}
+					else
+					{
+						ui->fg_preview_id = picked;
+					}
 					return FS_LIVE_ACT_NONE;
 				}
 			}
 		}
-		else if (ui->custom_subtab == 1)
+		else if (subtab == 1)
 		{
 			int pk_cnt = fs_cosmetics_pack_count();
 			int tab_cnt = 1 + (pk_cnt > 3 ? 3 : pk_cnt);
@@ -2500,12 +3113,22 @@ int fs_live_ui_handle_click(
 			int ids[FS_MAX_PACK_NAMEPLATES], total, per_page = 10, pages, pg, cols = 2, rows = 5;
 			float gap, cw, ch;
 			int disp_np = (ui->np_preview_id >= 0) ? ui->np_preview_id : c->nameplate;
-			int disp_locked = (disp_np >= FS_NAMEPLATE_STOCK_COUNT && !fs_faberlive_np_is_unlocked(live, disp_np));
+			const struct fs_pack_nameplate *disp_pack = fs_cosmetics_find_pack_np(disp_np);
+			int disp_locked = !fs_faberlive_np_is_unlocked(live, disp_np);
 			compute_np_grid(C.grid_x, C.grid_y, C.grid_w, C.grid_h, s, &cols, &rows, &per_page, &gap, &cw, &ch);
+
+			if (!disp_locked && pt_in_rc(mx, my, &C.clan_in))
+			{
+				ui->editing_clan = 1;
+				snprintf(ui->clan_input, sizeof(ui->clan_input), "%s", c->clan_tag);
+				ui->clan_cursor = (int)strlen(ui->clan_input);
+				return FS_LIVE_ACT_NONE;
+			}
+			ui->editing_clan = 0;
 
 			if (disp_locked)
 			{
-				if (pt_in_rc(mx, my, &C.btn_unlock))
+				if (disp_pack && pt_in_rc(mx, my, &C.btn_unlock))
 				{
 					fs_faberlive_season_unlock_async(live, disp_np);
 					if (out_toast) snprintf(out_toast, toast_sz, "Unlocking %s...", fs_cosmetics_nameplate_name(disp_np));
@@ -2568,78 +3191,55 @@ int fs_live_ui_handle_click(
 				}
 			}
 		}
-		else if (ui->custom_subtab == 2)
-		{
-			int slot_n = (c->armor_species == 1) ? 4 : 8;
-			int max_p = (c->armor_species == 1) ? 2 : 4;
-			if (pt_in_rc(mx, my, &C.sp_spartan)) { fs_cosmetics_apply_spartan_preset(c, c->spartan_preset); c->dirty_local = 1; fs_faberlive_cosmetics_save(live); return FS_LIVE_ACT_NONE; }
-			if (pt_in_rc(mx, my, &C.sp_elite))   { fs_cosmetics_apply_elite_preset(c, c->elite_preset); c->dirty_local = 1; fs_faberlive_cosmetics_save(live); return FS_LIVE_ACT_NONE; }
-			if (pt_in_rc(mx, my, &C.preset_prev))
-			{
-				if (c->armor_species == 1) fs_cosmetics_apply_elite_preset(c, (c->elite_preset + 4) % 5);
-				else fs_cosmetics_apply_spartan_preset(c, (c->spartan_preset + 4) % 5);
-				c->dirty_local = 1;
-				fs_faberlive_cosmetics_save(live);
-				return FS_LIVE_ACT_NONE;
-			}
-			if (pt_in_rc(mx, my, &C.preset_next))
-			{
-				if (c->armor_species == 1) fs_cosmetics_apply_elite_preset(c, (c->elite_preset + 1) % 5);
-				else fs_cosmetics_apply_spartan_preset(c, (c->spartan_preset + 1) % 5);
-				c->dirty_local = 1;
-				fs_faberlive_cosmetics_save(live);
-				return FS_LIVE_ACT_NONE;
-			}
-			if (pt_in_rc(mx, my, &C.clan_in))
-			{
-				ui->editing_clan = 1;
-				snprintf(ui->clan_input, sizeof(ui->clan_input), "%s", c->clan_tag);
-				ui->clan_cursor = (int)strlen(ui->clan_input);
-				return FS_LIVE_ACT_NONE;
-			}
-			ui->editing_clan = 0;
-
-			for (i = 0; i < slot_n; i++)
-			{
-				if (pt_in_rc(mx, my, &C.ar_slots[i]))
-				{
-					c->armor_regions[i] = (c->armor_regions[i] + 1) % max_p;
-					c->dirty_local = 1;
-					fs_faberlive_cosmetics_save(live);
-					return FS_LIVE_ACT_NONE;
-				}
-			}
-			for (i = 0; i < 3; i++)
-			{
-				if (pt_in_rc(mx, my, &C.ar_col_btn[i])) { ui->armor_color_slot = i; return FS_LIVE_ACT_NONE; }
-			}
-			{
-				float sy = C.ar_col_btn[0].y + floorf(38.0f * s);
-				float sgap = floorf(6.0f * s);
-				float sw_cell = floorf((C.grid_w - sgap * 8.0f) / 9.0f);
-				float sh_cell = floorf(32.0f * s);
-				for (i = 0; i < FS_HALO_COLOR_COUNT; i++)
-				{
-					int col = i % 9, row = i / 9;
-					if (pt_in(mx, my, C.grid_x + (float)col * (sw_cell + sgap), sy + (float)row * (sh_cell + sgap), sw_cell, sh_cell))
-					{
-						if (ui->armor_color_slot == 0) c->armor_primary = i;
-						else if (ui->armor_color_slot == 1) c->armor_secondary = i;
-						else c->armor_visor = i;
-						c->dirty_local = 1;
-						fs_faberlive_cosmetics_save(live);
-						return FS_LIVE_ACT_NONE;
-					}
-				}
-			}
-		}
 		else
 		{
-			int ids[FS_MAX_PACK_NAMEPLATES], total, per_page = 10, pages, pg, cols = 2, rows = 5;
+			int scat = (ui->season_cat_tab >= 0 && ui->season_cat_tab < 7) ? ui->season_cat_tab : 0;
+			int ids[FS_MAX_PACK_NAMEPLATES], total = 0, per_page = 10, pages, pg, cols = 2, rows = 5;
 			float gap, cw, ch;
 			int disp_np = (ui->np_preview_id >= 0) ? ui->np_preview_id : c->nameplate;
-			int disp_locked = (disp_np >= FS_NAMEPLATE_STOCK_COUNT && !fs_faberlive_np_is_unlocked(live, disp_np));
-			compute_np_grid(C.grid_x, C.grid_y, C.grid_w, C.grid_h, s, &cols, &rows, &per_page, &gap, &cw, &ch);
+			int disp_fg = (ui->fg_preview_id >= 0) ? ui->fg_preview_id : c->fg;
+			int disp_vs = (ui->visor_preview_id >= 0) ? ui->visor_preview_id : c->visor_style;
+			int disp_fx = (ui->fx_preview_id >= 0) ? ui->fx_preview_id : c->armor_fx;
+			int disp_ws = (ui->wskin_preview_id >= 0) ? ui->wskin_preview_id : c->weapon_skin;
+			int disp_as = (ui->askin_preview_id >= 0) ? ui->askin_preview_id : c->armor_skin;
+			const struct fs_pack_nameplate *disp_pack = fs_cosmetics_find_pack_np(disp_np);
+			const struct fs_visor_style_desc *disp_visor = fs_cosmetics_visor_get(disp_vs);
+			const struct fs_armor_fx_desc *disp_armor_fx = fs_cosmetics_armor_fx_get(disp_fx);
+			const struct fs_skin_desc *disp_wskin = fs_cosmetics_weapon_skin_get(disp_ws);
+			const struct fs_skin_desc *disp_askin = fs_cosmetics_armor_skin_get(disp_as);
+			int disp_locked = !fs_faberlive_np_is_unlocked(live, disp_np);
+			int disp_fg_locked = !fs_faberlive_emblem_fg_is_unlocked(live, disp_fg);
+			int disp_vs_locked = !fs_faberlive_visor_is_unlocked(live, disp_vs);
+			int disp_fx_locked = !fs_faberlive_armor_fx_is_unlocked(live, disp_fx);
+			int disp_ws_locked = !fs_faberlive_weapon_skin_is_unlocked(live, disp_ws);
+			int disp_as_locked = !fs_faberlive_armor_skin_is_unlocked(live, disp_as);
+			int sel_kind = -1, sel_id = -1;
+			const char *sel_name = NULL;
+
+			if (scat < 2 && disp_locked && disp_pack)
+			{
+				sel_kind = 0; sel_id = disp_np; sel_name = fs_cosmetics_nameplate_name(disp_np);
+			}
+			else if (scat == 2 && disp_fg_locked)
+			{
+				sel_kind = 1; sel_id = disp_fg; sel_name = fs_cosmetics_fg_name(disp_fg);
+			}
+			else if (scat == 3 && disp_vs_locked && disp_visor)
+			{
+				sel_kind = 2; sel_id = disp_vs; sel_name = disp_visor->name;
+			}
+			else if (scat == 4 && disp_fx_locked && disp_armor_fx)
+			{
+				sel_kind = 3; sel_id = disp_fx; sel_name = disp_armor_fx->name;
+			}
+			else if (scat == 5 && disp_ws_locked && disp_wskin)
+			{
+				sel_kind = 4; sel_id = disp_ws; sel_name = disp_wskin->name;
+			}
+			else if (scat == 6 && disp_as_locked && disp_askin)
+			{
+				sel_kind = 5; sel_id = disp_as; sel_name = disp_askin->name;
+			}
 
 			if (pt_in_rc(mx, my, &C.btn_season_sync))
 			{
@@ -2647,19 +3247,95 @@ int fs_live_ui_handle_click(
 				if (out_toast) snprintf(out_toast, toast_sz, "Syncing Seasons wallet & unlocks...");
 				return FS_LIVE_ACT_TOAST;
 			}
-			if (disp_locked && pt_in(mx, my, L.cx + floorf(12.0f * s), C.np_disp_tog.y, C.left_w - floorf(24.0f * s), floorf(30.0f * s)))
+			if (sel_kind >= 0)
 			{
-				fs_faberlive_season_unlock_async(live, disp_np);
-				if (out_toast) snprintf(out_toast, toast_sz, "Unlocking %s...", fs_cosmetics_nameplate_name(disp_np));
-				return FS_LIVE_ACT_TOAST;
+				float px = L.cx + floorf(12.0f * s), pw = C.left_w - floorf(24.0f * s);
+				float back_w = floorf(64.0f * s);
+				float unl_w = pw - back_w - floorf(6.0f * s);
+				if (pt_in(mx, my, px, C.np_disp_tog.y, unl_w, floorf(28.0f * s)))
+				{
+					fs_faberlive_season_unlock_item_async(live, sel_kind, sel_id);
+					if (out_toast) snprintf(out_toast, toast_sz, "Unlocking %s...", sel_name ? sel_name : "item");
+					return FS_LIVE_ACT_TOAST;
+				}
+				if (pt_in(mx, my, px + unl_w + floorf(6.0f * s), C.np_disp_tog.y, back_w, floorf(28.0f * s)))
+				{
+					ui->np_preview_id = -1;
+					ui->fg_preview_id = -1;
+					ui->visor_preview_id = -1;
+					ui->fx_preview_id = -1;
+					ui->wskin_preview_id = -1;
+					ui->askin_preview_id = -1;
+					return FS_LIVE_ACT_NONE;
+				}
 			}
 
+			for (i = 0; i < 7; i++)
+			{
+				if (pt_in_rc(mx, my, &C.season_cat[i]))
+				{
+					ui->season_cat_tab = i;
+					ui->season_page = 0;
+					ui->np_preview_id = -1;
+					ui->fg_preview_id = -1;
+					ui->visor_preview_id = -1;
+					ui->fx_preview_id = -1;
+					ui->wskin_preview_id = -1;
+					ui->askin_preview_id = -1;
+					return FS_LIVE_ACT_NONE;
+				}
+			}
 			for (i = 0; i < 6; i++)
 			{
 				if (pt_in_rc(mx, my, &C.tier_filt[i])) { ui->season_tier_filter = i; ui->season_page = 0; return FS_LIVE_ACT_NONE; }
 			}
 
-			total = collect_season_ids(ui->season_tier_filter, ids);
+			if (scat == 2)
+			{
+				total = collect_s2_emblem_ids(ui->season_tier_filter, ids);
+				cols = 8; rows = 4; per_page = 32;
+				gap = floorf(7.0f * s);
+				cw = floorf((C.grid_w - gap * (float)(cols - 1)) / (float)cols);
+				ch = floorf((C.grid_h - gap * (float)(rows - 1)) / (float)rows);
+			}
+			else if (scat == 3)
+			{
+				total = collect_visor_ids(ui->season_tier_filter, ids);
+				cols = 4; rows = 4; per_page = 16;
+				gap = floorf(7.0f * s);
+				cw = floorf((C.grid_w - gap * (float)(cols - 1)) / (float)cols);
+				ch = floorf((C.grid_h - gap * (float)(rows - 1)) / (float)rows);
+			}
+			else if (scat == 4)
+			{
+				total = collect_armor_fx_ids(ui->season_tier_filter, ids);
+				cols = 4; rows = 4; per_page = 16;
+				gap = floorf(7.0f * s);
+				cw = floorf((C.grid_w - gap * (float)(cols - 1)) / (float)cols);
+				ch = floorf((C.grid_h - gap * (float)(rows - 1)) / (float)rows);
+			}
+			else if (scat == 5)
+			{
+				total = collect_weapon_skin_ids(ui->season_tier_filter, ids);
+				cols = 4; rows = 4; per_page = 16;
+				gap = floorf(7.0f * s);
+				cw = floorf((C.grid_w - gap * (float)(cols - 1)) / (float)cols);
+				ch = floorf((C.grid_h - gap * (float)(rows - 1)) / (float)rows);
+			}
+			else if (scat == 6)
+			{
+				total = collect_armor_skin_ids(ui->season_tier_filter, ids);
+				cols = 4; rows = 4; per_page = 16;
+				gap = floorf(7.0f * s);
+				cw = floorf((C.grid_w - gap * (float)(cols - 1)) / (float)cols);
+				ch = floorf((C.grid_h - gap * (float)(rows - 1)) / (float)rows);
+			}
+			else
+			{
+				total = collect_season_ids((scat == 1) ? 2 : 1, ui->season_tier_filter, ids);
+				compute_np_grid(C.grid_x, C.grid_y, C.grid_w, C.grid_h, s, &cols, &rows, &per_page, &gap, &cw, &ch);
+			}
+
 			pages = (total > 0) ? ((total + per_page - 1) / per_page) : 1;
 			pg = ui->season_page;
 			if (pg >= pages) pg = pages - 1;
@@ -2678,16 +3354,115 @@ int fs_live_ui_handle_click(
 				if (pt_in(mx, my, gx, gy, cw, ch))
 				{
 					int picked = ids[idx];
-					if (fs_faberlive_np_is_unlocked(live, picked))
+					if (scat == 2)
 					{
-						c->nameplate = picked;
-						ui->np_preview_id = -1;
-						c->dirty_local = 1;
-						fs_faberlive_cosmetics_save(live);
+						if (fs_faberlive_emblem_fg_is_unlocked(live, picked))
+						{
+							c->fg = picked;
+							ui->fg_preview_id = -1;
+							c->dirty_local = 1;
+							fs_faberlive_cosmetics_save(live);
+						}
+						else
+						{
+							ui->fg_preview_id = picked;
+							ui->np_preview_id = -1;
+							ui->visor_preview_id = -1;
+							ui->fx_preview_id = -1;
+						}
+					}
+					else if (scat == 3)
+					{
+						if (fs_faberlive_visor_is_unlocked(live, picked))
+						{
+							c->visor_style = picked;
+							ui->visor_preview_id = -1;
+							c->dirty_local = 1;
+							fs_faberlive_cosmetics_save(live);
+						}
+						else
+						{
+							ui->visor_preview_id = picked;
+							ui->np_preview_id = -1;
+							ui->fg_preview_id = -1;
+							ui->fx_preview_id = -1;
+						}
+					}
+					else if (scat == 4)
+					{
+						if (fs_faberlive_armor_fx_is_unlocked(live, picked))
+						{
+							c->armor_fx = picked;
+							ui->fx_preview_id = -1;
+							c->dirty_local = 1;
+							fs_faberlive_cosmetics_save(live);
+						}
+						else
+						{
+							ui->fx_preview_id = picked;
+							ui->np_preview_id = -1;
+							ui->fg_preview_id = -1;
+							ui->visor_preview_id = -1;
+							ui->wskin_preview_id = -1;
+							ui->askin_preview_id = -1;
+						}
+					}
+					else if (scat == 5)
+					{
+						if (fs_faberlive_weapon_skin_is_unlocked(live, picked))
+						{
+							c->weapon_skin = picked;
+							ui->wskin_preview_id = -1;
+							c->dirty_local = 1;
+							fs_faberlive_cosmetics_save(live);
+						}
+						else
+						{
+							ui->wskin_preview_id = picked;
+							ui->np_preview_id = -1;
+							ui->fg_preview_id = -1;
+							ui->visor_preview_id = -1;
+							ui->fx_preview_id = -1;
+							ui->askin_preview_id = -1;
+						}
+					}
+					else if (scat == 6)
+					{
+						if (fs_faberlive_armor_skin_is_unlocked(live, picked))
+						{
+							c->armor_skin = picked;
+							ui->askin_preview_id = -1;
+							c->dirty_local = 1;
+							fs_faberlive_cosmetics_save(live);
+						}
+						else
+						{
+							ui->askin_preview_id = picked;
+							ui->np_preview_id = -1;
+							ui->fg_preview_id = -1;
+							ui->visor_preview_id = -1;
+							ui->fx_preview_id = -1;
+							ui->wskin_preview_id = -1;
+						}
 					}
 					else
 					{
-						ui->np_preview_id = picked;
+						if (fs_faberlive_np_is_unlocked(live, picked))
+						{
+							c->nameplate = picked;
+							ui->np_preview_id = -1;
+							c->dirty_local = 1;
+							fs_faberlive_cosmetics_save(live);
+						}
+						else
+						{
+							ui->np_preview_id = picked;
+							ui->fg_preview_id = -1;
+							ui->visor_preview_id = -1;
+							ui->fx_preview_id = -1;
+							ui->wskin_preview_id = -1;
+							ui->askin_preview_id = -1;
+						}
 					}
 					return FS_LIVE_ACT_NONE;
 				}
@@ -3022,7 +3797,7 @@ void fs_live_ui_handle_wheel(struct fs_live_ui_state *ui, struct fs_pack_worksho
 		{
 			ui->emblem_page += d;
 			if (ui->emblem_page < 0) ui->emblem_page = 0;
-			if (ui->emblem_page > 5) ui->emblem_page = 5;
+			if (ui->emblem_page > 6) ui->emblem_page = 6;
 		}
 		else if (ui->custom_subtab == 1)
 		{
@@ -3030,7 +3805,7 @@ void fs_live_ui_handle_wheel(struct fs_live_ui_state *ui, struct fs_pack_worksho
 			if (ui->np_page < 0) ui->np_page = 0;
 			if (ui->np_page > 16) ui->np_page = 16;
 		}
-		else if (ui->custom_subtab == 3)
+		else if (ui->custom_subtab == 2)
 		{
 			ui->season_page += d;
 			if (ui->season_page < 0) ui->season_page = 0;

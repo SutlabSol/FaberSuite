@@ -9,7 +9,7 @@
 
 #include "../faberlite_sdk/faber_lite_loader.h"
 
-#define FL_VERSION_STR "4.0.0"
+#define FL_VERSION_STR "4.4.0"
 #define FL_HOST_W      L"halostats.cc"
 #define FL_HOST_A      "halostats.cc"
 
@@ -29,10 +29,14 @@ struct fl_state
 	char user_id[32];
 	char username[40];
 	char profile_name[40];
+	char primary_device_id[24];
 	char gamertag[40];
 	char active_code[12];
 
 	int signed_in;
+	int has_cosmetics;
+	ULONGLONG cosmetics_mtime;
+	DWORD last_cloud_cosmetics_ms;
 	int fg;
 	int bg;
 	int secondary_layer;
@@ -42,6 +46,17 @@ struct fl_state
 	int nameplate;
 	int country_idx;
 	char clan_tag[8];
+	char armor_line[128];
+	int visor_style;
+	int armor_fx;
+	int weapon_skin;
+	int armor_skin;
+	int visor_enabled;
+	int armor_fx_enabled;
+	int weapon_skins_enabled;
+	int armor_skins_enabled;
+	int np_display;
+	int np_corner;
 
 	int manifest_checked;
 	CRITICAL_SECTION lock;

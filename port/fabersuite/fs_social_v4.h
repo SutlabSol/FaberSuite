@@ -15,7 +15,7 @@ extern "C" {
 #define FS_MAX_LOBBIES 32
 #define FS_MAX_LFG 16
 #define FS_MAX_PARTY 8
-#define FS_MAX_CHALLENGES 4
+#define FS_MAX_CHALLENGES 8
 
 struct fs_lobby_entry
 {
@@ -64,6 +64,7 @@ struct fs_challenge_entry
 	int target;
 	int reward_cr;
 	int claimed;
+	int is_seasonal;
 };
 
 enum fs_v4_action_kind
@@ -76,7 +77,8 @@ enum fs_v4_action_kind
 	FS_V4_ACT_OPEN_FILESHARE = 5,
 	FS_V4_ACT_PLAY_FEATURED_PACK = 6,
 	FS_V4_ACT_LAUNCH_FIRETEAM = 7,
-	FS_V4_ACT_TOAST = 8
+	FS_V4_ACT_TOAST = 8,
+	FS_V4_ACT_OPEN_SEASONS = 9
 };
 
 struct fs_v4_action
@@ -111,6 +113,7 @@ struct fs_social_v4_state
 
 	int challenge_count;
 	struct fs_challenge_entry challenges[FS_MAX_CHALLENGES];
+	int chal_filter_mode; /* 0=Weekly, 1=S2/S3 Seasonal */
 
 	char event_title[64];
 	char event_desc[140];

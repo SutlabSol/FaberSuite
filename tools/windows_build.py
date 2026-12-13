@@ -931,6 +931,14 @@ def stage_suite_fonts_and_faberce(root: Path = Path(".")) -> None:
         src_atlas = root / "web/faberlive" / atlas_name
         if src_atlas.is_file():
             shutil.copy2(src_atlas, hub_cos / atlas_name)
+    packs_src = root / "Faber_data" / "cosmetics" / "packs"
+    if packs_src.is_dir():
+        for pack_dir in sorted(packs_src.iterdir()):
+            manifest_src = pack_dir / "manifest.txt"
+            if pack_dir.is_dir() and manifest_src.is_file():
+                pack_dst = hub_cos / "packs" / pack_dir.name
+                pack_dst.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(manifest_src, pack_dst / "manifest.txt")
 
     # Ensure FaberCore runtime folder also has fonts
     core_fonts = build / "Suite" / "FaberCore" / "Faber_data" / "fonts"

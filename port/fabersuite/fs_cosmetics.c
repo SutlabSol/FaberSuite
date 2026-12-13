@@ -1,5 +1,6 @@
 #include "fs_cosmetics.h"
 #include "fs_art.h"
+#include "fs_version.h"
 #include "zlib.h"
 
 #include <stdio.h>
@@ -48,27 +49,38 @@ static const char *const k_color_names[FS_HALO_COLOR_COUNT] = {
 };
 
 static const char *const k_fg_names[FS_EMBLEM_FG_COUNT] = {
-	"Seventh Column", "Marathon", "Gas Mask", "Bullseye", "Surge", "Da Bomb", "Frown", "Phoenix",
-	"Starburst", "Sergeant", "Smiley", "Buzzsaw", "Asterisk", "Honeycomb", "Tri-Junction", "Demon Mask",
-	"Vortex", "Double Chevron", "Number 0", "Number 1", "Number 2", "Number 3", "Number 4", "Number 5",
-	"Number 6", "Number 7", "Number 8", "Number 9", "Capsule", "Inverted Triad", "Club", "Diamond",
-	"Crescent", "Rebreather", "Pinwheel", "Hawk Swords", "Heart", "Kiss", "Mark of Shame", "Spade",
-	"Target Ring", "Trident", "Anvil", "Plasma Grenade", "Lightning", "V-Wings", "Military Star",
-	"Recruit", "Tomcat", "Triad", "Bear Claw", "Wasp", "Campfire", "Active Rooster", "Cup of Death",
-	"Bulltrue", "Leo", "Drone", "Atomic", "Grunt", "Dog Tags", "Yin Yang", "No Camping",
-	"Radioactive", "Crosshairs", "Anchor", "Runes", "Cone'd", "Flaming Ninja", "Stuck", "Halt",
-	"Black Widow", "Flaming Horns", "Wolf", "Valkyrie", "Spartan Helmet", "Pirate", "Snake", "Headshot",
-	"Skull King", "Spartan Swords", "Horse", "Crossed Swords", "Helmet", "Jolly Roger", "Spartan League", "Rank Up",
-	"Wetworks", "Stealth", "Arrow on Target", "Killer Bee", "Operator", "Winged", "Anchored", "Hog Tire",
-	"Pioneer", "Arrowhead", "Compass", "Missile", "Pathfinder", "Lens", "Grid", "Recon Bot",
-	"Engineer", "Screw", "Wrench", "Network", "Rogue", "Muzzled", "Patch", "Avian",
-	"Tracker", "Planetary", "The Trail", "Celestial", "Stalker", "Foxed", "Evil Stare", "The Eye",
-	"Mastery", "Projectile", "Energy", "Hardlight", "Splatter", "Covenant", "Promethean", "Vehicular",
-	"117", "Ordnance", "The Slayer", "Kingslayer", "Flag", "Extracted", "The Hill", "Baller",
-	"Infected", "Dominated", "On Your Shield", "Raider", "Raider Distort", "Wiseguy", "1K Club", "LASO",
-	"Overachiever", "ONI", "Guilty", "Flying Colors", "Corbulo", "Prime", "Unicorn", "Falcon",
-	"Bonebreaker", "Assassin", "Bulletproof", "Spartan", "Mjolnir", "Shark", "Manta Ray", "Hyena",
-	"Panther", "Eagle", "Rhino", "Tyrannosaur", "Viper"
+	"Wolf", "Falcon", "Anvil", "Orbital Compass", "Crossed Sabers", "Sentinel Eye",
+	"Crown", "Nova Star", "Dragon", "Lion", "Owl", "Shark",
+	"Scorpion", "Lightning", "Anchor", "Rocket", "Shield Crest", "Atomic",
+	"Cyber Skull", "Ace of Spades", "Prism Diamond", "Trident", "Winged Blade", "Hex Star",
+	"Wolf (Ring)", "Falcon (Ring)", "Anvil (Ring)", "Orbital Compass (Ring)", "Crossed Sabers (Ring)", "Sentinel Eye (Ring)",
+	"Crown (Ring)", "Nova Star (Ring)", "Dragon (Ring)", "Lion (Ring)", "Owl (Ring)", "Shark (Ring)",
+	"Scorpion (Ring)", "Lightning (Ring)", "Anchor (Ring)", "Rocket (Ring)", "Shield Crest (Ring)", "Atomic (Ring)",
+	"Cyber Skull (Ring)", "Ace of Spades (Ring)", "Prism Diamond (Ring)", "Trident (Ring)", "Winged Blade (Ring)", "Hex Star (Ring)",
+	"Wolf (Hex)", "Falcon (Hex)", "Anvil (Hex)", "Orbital Compass (Hex)", "Crossed Sabers (Hex)", "Sentinel Eye (Hex)",
+	"Crown (Hex)", "Nova Star (Hex)", "Dragon (Hex)", "Lion (Hex)", "Owl (Hex)", "Shark (Hex)",
+	"Scorpion (Hex)", "Lightning (Hex)", "Anchor (Hex)", "Rocket (Hex)", "Shield Crest (Hex)", "Atomic (Hex)",
+	"Cyber Skull (Hex)", "Ace of Spades (Hex)", "Prism Diamond (Hex)", "Trident (Hex)", "Winged Blade (Hex)", "Hex Star (Hex)",
+	"Wolf (Octa)", "Falcon (Octa)", "Anvil (Octa)", "Orbital Compass (Octa)", "Crossed Sabers (Octa)", "Sentinel Eye (Octa)",
+	"Crown (Octa)", "Nova Star (Octa)", "Dragon (Octa)", "Lion (Octa)", "Owl (Octa)", "Shark (Octa)",
+	"Scorpion (Octa)", "Lightning (Octa)", "Anchor (Octa)", "Rocket (Octa)", "Shield Crest (Octa)", "Atomic (Octa)",
+	"Cyber Skull (Octa)", "Ace of Spades (Octa)", "Prism Diamond (Octa)", "Trident (Octa)", "Winged Blade (Octa)", "Hex Star (Octa)",
+	"Wolf (Arc)", "Falcon (Arc)", "Anvil (Arc)", "Orbital Compass (Arc)", "Crossed Sabers (Arc)", "Sentinel Eye (Arc)",
+	"Crown (Arc)", "Nova Star (Arc)", "Dragon (Arc)", "Lion (Arc)", "Owl (Arc)", "Shark (Arc)",
+	"Scorpion (Arc)", "Lightning (Arc)", "Anchor (Arc)", "Rocket (Arc)", "Shield Crest (Arc)", "Atomic (Arc)",
+	"Cyber Skull (Arc)", "Ace of Spades (Arc)", "Prism Diamond (Arc)", "Trident (Arc)", "Winged Blade (Arc)", "Hex Star (Arc)",
+	"Wolf (Wings)", "Falcon (Wings)", "Anvil (Wings)", "Orbital Compass (Wings)", "Crossed Sabers (Wings)", "Sentinel Eye (Wings)",
+	"Crown (Wings)", "Nova Star (Wings)", "Dragon (Wings)", "Lion (Wings)", "Owl (Wings)", "Shark (Wings)",
+	"Scorpion (Wings)", "Lightning (Wings)", "Anchor (Wings)", "Rocket (Wings)", "Shield Crest (Wings)", "Atomic (Wings)",
+	"Cyber Skull (Wings)", "Ace of Spades (Wings)", "Prism Diamond (Wings)", "Trident (Wings)", "Winged Blade (Wings)", "Hex Star (Wings)",
+	"Wolf (Crest)", "Falcon (Crest)", "Anvil (Crest)", "Orbital Compass (Crest)", "Crossed Sabers (Crest)", "Sentinel Eye (Crest)",
+	"Crown (Crest)", "Nova Star (Crest)", "Dragon (Crest)", "Lion (Crest)", "Owl (Crest)", "Shark (Crest)",
+	"Scorpion (Crest)", "Lightning (Crest)", "Anchor (Crest)", "Rocket (Crest)", "Shield Crest (Crest)", "Atomic (Crest)",
+	"Cyber Skull (Crest)", "Ace of Spades (Crest)",
+	"Spartan Visor", "Energy Blade", "Orbital Ring", "Drop Pod", "Warthog Wheel", "Plasma Core", "Biohazard", "Radiation",
+	"Crosshairs", "Flaming Skull", "Valkyrie Helm", "Twin Axes", "Phoenix Rising", "Cobra Strike", "Bear Claw", "Hornet",
+	"Spartan Spear", "Killstreak Star", "Flag Runner", "Crown Skull", "Forerunner Glyph", "Sentinel Beam", "Flood Spore", "Aegis Gate",
+	"Slipspace Portal", "Supernova", "Tactical Compass", "Winged Chevron", "Iron Fist", "Manta", "Juggernaut", "Reclaimer Crest"
 };
 
 static const char *const k_bg_names[FS_EMBLEM_BG_COUNT] = {
@@ -253,22 +265,25 @@ static void scan_packs_in_dir(const char *packs_dir)
 
 int fs_cosmetics_scan_packs(const char *suite_root)
 {
-	char dirs[4][600];
+	char dirs[6][600];
 	int i;
 	reset_pack_registry();
 	if (suite_root && suite_root[0])
 	{
-		snprintf(dirs[0], sizeof(dirs[0]), "%s\\Suite\\FaberCE\\Faber_data\\cosmetics\\packs", suite_root);
-		snprintf(dirs[1], sizeof(dirs[1]), "%s\\Faber_data\\cosmetics\\packs", suite_root);
+		snprintf(dirs[0], sizeof(dirs[0]), "%s\\Suite\\HubAssets\\cosmetics\\packs", suite_root);
+		snprintf(dirs[1], sizeof(dirs[1]), "%s\\Suite\\FaberCE\\Faber_data\\cosmetics\\packs", suite_root);
+		snprintf(dirs[2], sizeof(dirs[2]), "%s\\Faber_data\\cosmetics\\packs", suite_root);
 	}
 	else
 	{
-		snprintf(dirs[0], sizeof(dirs[0]), "Suite\\FaberCE\\Faber_data\\cosmetics\\packs");
-		snprintf(dirs[1], sizeof(dirs[1]), "Faber_data\\cosmetics\\packs");
+		dirs[0][0] = '\0';
+		dirs[1][0] = '\0';
+		dirs[2][0] = '\0';
 	}
-	snprintf(dirs[2], sizeof(dirs[2]), "Suite\\FaberCE\\Faber_data\\cosmetics\\packs");
-	snprintf(dirs[3], sizeof(dirs[3]), "Faber_data\\cosmetics\\packs");
-	for (i = 0; i < 4; i++) scan_packs_in_dir(dirs[i]);
+	snprintf(dirs[3], sizeof(dirs[3]), "Suite\\HubAssets\\cosmetics\\packs");
+	snprintf(dirs[4], sizeof(dirs[4]), "Suite\\FaberCE\\Faber_data\\cosmetics\\packs");
+	snprintf(dirs[5], sizeof(dirs[5]), "Faber_data\\cosmetics\\packs");
+	for (i = 0; i < 6; i++) scan_packs_in_dir(dirs[i]);
 	return s_pack_np_count;
 }
 
@@ -514,6 +529,55 @@ void fs_cosmetics_set_api_url(struct fs_cosmetics_ctx *ctx, const char *api_base
 #endif
 }
 
+static void fs_cosmetics_purge_stale_cache(void)
+{
+	char cache_dir[600], ver_path[620], cur_ver[32] = "";
+	FILE *fp;
+	if (!fs_cosmetics_resolve_cache_dir(cache_dir, sizeof(cache_dir)))
+		return;
+	snprintf(ver_path, sizeof(ver_path), "%s\\cache_version.txt", cache_dir);
+	fp = fopen(ver_path, "r");
+	if (fp)
+	{
+		if (fgets(cur_ver, sizeof(cur_ver), fp))
+		{
+			size_t ln = strlen(cur_ver);
+			while (ln > 0 && (cur_ver[ln - 1] == '\r' || cur_ver[ln - 1] == '\n'))
+				cur_ver[--ln] = '\0';
+		}
+		fclose(fp);
+	}
+	if (strcmp(cur_ver, FABERONLINE_VERSION_STRING) == 0)
+		return;
+#ifdef _WIN32
+	{
+		char pat[620], delp[640];
+		WIN32_FIND_DATAA fd;
+		HANDLE hf;
+		snprintf(pat, sizeof(pat), "%s\\*.png", cache_dir);
+		hf = FindFirstFileA(pat, &fd);
+		if (hf != INVALID_HANDLE_VALUE)
+		{
+			do
+			{
+				if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+				{
+					snprintf(delp, sizeof(delp), "%s\\%s", cache_dir, fd.cFileName);
+					DeleteFileA(delp);
+				}
+			} while (FindNextFileA(hf, &fd));
+			FindClose(hf);
+		}
+	}
+#endif
+	fp = fopen(ver_path, "w");
+	if (fp)
+	{
+		fprintf(fp, "%s\n", FABERONLINE_VERSION_STRING);
+		fclose(fp);
+	}
+}
+
 int fs_cosmetics_init(struct fs_cosmetics_ctx *ctx, SDL_Renderer *renderer, const char *suite_root)
 {
 	if (!ctx || !renderer) return 0;
@@ -521,6 +585,7 @@ int fs_cosmetics_init(struct fs_cosmetics_ctx *ctx, SDL_Renderer *renderer, cons
 	ctx->renderer = renderer;
 	snprintf(ctx->suite_root, sizeof(ctx->suite_root), "%s", suite_root ? suite_root : ".");
 	snprintf(ctx->api_base_url, sizeof(ctx->api_base_url), "https://halostats.cc");
+	fs_cosmetics_purge_stale_cache();
 	fs_cosmetics_scan_packs(ctx->suite_root);
 	ctx->fg_atlas = load_cosmetic_rgba(ctx->suite_root, "emblems_fg_atlas.png", &ctx->fg_w, &ctx->fg_h);
 	ctx->bg_atlas = load_cosmetic_rgba(ctx->suite_root, "emblems_bg_atlas.png", &ctx->bg_w, &ctx->bg_h);
@@ -893,41 +958,7 @@ static SDL_Texture *build_nameplate_texture(struct fs_cosmetics_ctx *ctx, int np
 	SDL_Texture *tex = NULL;
 	if (out_is_synthetic) *out_is_synthetic = 0;
 
-	if (np_id >= FS_NAMEPLATE_STOCK_COUNT)
-	{
-		const struct fs_pack_nameplate *pn = fs_cosmetics_find_pack_np(np_id);
-		if (pn && pn->file_path[0])
-		{
-			snprintf(paths[npaths++], sizeof(paths[0]), "%s", pn->file_path);
-		}
-		snprintf(paths[npaths++], sizeof(paths[0]), "%s\\Suite\\FaberCE\\Faber_data\\cosmetics\\packs\\s1_ce_archives\\np_%d.fnp", ctx->suite_root, np_id);
-		snprintf(paths[npaths++], sizeof(paths[0]), "Faber_data\\cosmetics\\packs\\s1_ce_archives\\np_%d.fnp", np_id);
-	}
-	else
-	{
-		snprintf(paths[npaths++], sizeof(paths[0]), "%s\\Suite\\FaberCE\\Faber_data\\cosmetics\\nameplates\\np_%02d.fnp", ctx->suite_root, np_id);
-		snprintf(paths[npaths++], sizeof(paths[0]), "%s\\Faber_data\\cosmetics\\nameplates\\np_%02d.fnp", ctx->suite_root, np_id);
-		snprintf(paths[npaths++], sizeof(paths[0]), "Suite\\FaberCE\\Faber_data\\cosmetics\\nameplates\\np_%02d.fnp", np_id);
-		snprintf(paths[npaths++], sizeof(paths[0]), "Faber_data\\cosmetics\\nameplates\\np_%02d.fnp", np_id);
-	}
-
-	for (i = 0; i < npaths; i++)
-	{
-		if (try_load_fnp(paths[i], &rgba, &w, &h))
-		{
-			tex = SDL_CreateTexture(ctx->renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, w, h);
-			if (tex)
-			{
-				SDL_UpdateTexture(tex, NULL, rgba, w * 4);
-				SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
-				SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
-			}
-			free(rgba);
-			if (tex) return tex;
-		}
-	}
-
-	/* Check per-user on-demand cosmetics cache first, then staged/web PNG fallbacks */
+	/* Check per-user on-demand cosmetics cache and local web PNGs first so updated art always renders */
 	{
 		char cache_dir[600];
 		int pn = 0;
@@ -959,6 +990,40 @@ static SDL_Texture *build_nameplate_texture(struct fs_cosmetics_ctx *ctx, int np
 			}
 			free(rgba);
 			rgba = NULL;
+		}
+	}
+
+	if (np_id >= FS_NAMEPLATE_STOCK_COUNT)
+	{
+		const struct fs_pack_nameplate *pn = fs_cosmetics_find_pack_np(np_id);
+		if (pn && pn->file_path[0])
+		{
+			snprintf(paths[npaths++], sizeof(paths[0]), "%s", pn->file_path);
+		}
+		snprintf(paths[npaths++], sizeof(paths[0]), "%s\\Suite\\FaberCE\\Faber_data\\cosmetics\\packs\\s1_ce_archives\\np_%d.fnp", ctx->suite_root, np_id);
+		snprintf(paths[npaths++], sizeof(paths[0]), "Faber_data\\cosmetics\\packs\\s1_ce_archives\\np_%d.fnp", np_id);
+	}
+	else
+	{
+		snprintf(paths[npaths++], sizeof(paths[0]), "%s\\Suite\\FaberCE\\Faber_data\\cosmetics\\nameplates\\np_%02d.fnp", ctx->suite_root, np_id);
+		snprintf(paths[npaths++], sizeof(paths[0]), "%s\\Faber_data\\cosmetics\\nameplates\\np_%02d.fnp", ctx->suite_root, np_id);
+		snprintf(paths[npaths++], sizeof(paths[0]), "Suite\\FaberCE\\Faber_data\\cosmetics\\nameplates\\np_%02d.fnp", np_id);
+		snprintf(paths[npaths++], sizeof(paths[0]), "Faber_data\\cosmetics\\nameplates\\np_%02d.fnp", np_id);
+	}
+
+	for (i = 0; i < npaths; i++)
+	{
+		if (try_load_fnp(paths[i], &rgba, &w, &h))
+		{
+			tex = SDL_CreateTexture(ctx->renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, w, h);
+			if (tex)
+			{
+				SDL_UpdateTexture(tex, NULL, rgba, w * 4);
+				SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+				SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
+			}
+			free(rgba);
+			if (tex) return tex;
 		}
 	}
 
@@ -1098,4 +1163,119 @@ void fs_cosmetics_apply_elite_preset(struct fs_faberce_cosmetics *c, int preset)
 	case 4: c->armor_primary = 9; c->armor_secondary = 11; c->armor_visor = 5; break;
 	default: for (i = 0; i < 4; i++) c->armor_regions[i] = 0; c->armor_primary = 10; c->armor_secondary = 9; c->armor_visor = 9; break;
 	}
+}
+
+static const struct fs_visor_style_desc k_visor_styles[FS_VISOR_STYLE_COUNT] = {
+	{  0, "Standard Gold",        250, 204,  21, 133,  77,  14,  5, 0,   0 },
+	{  1, "UNSC Chrome",          226, 232, 240,  71,  85, 105,  0, 0,   0 },
+	{  2, "Field Olive",          132, 169, 108,  54,  77,  41, 13, 0,   0 },
+	{  3, "Cobalt MK-V",           59, 130, 246,  30,  58, 138, 10, 0,   0 },
+	{  4, "Midnight Obsidian",     71,  85, 105,   9,  13,  22,  1, 1,  50 },
+	{  5, "Crimson Stalker",      239,  68,  68, 127,  29,  29,  2, 1,  50 },
+	{  6, "Emerald Cartographer",  34, 197,  94,  20,  83,  45,  6, 2,  75 },
+	{  7, "Slipspace Cyan",        34, 211, 238,  14, 116, 144,  9, 2,  75 },
+	{  8, "Covenant Violet",      168,  85, 247,  76,  29, 149,  8, 2,  75 },
+	{  9, "Blood Gulch Copper",   251, 146,  60, 124,  45,  18, 14, 3, 100 },
+	{ 10, "Arctic Platinum",      248, 250, 252, 100, 116, 139,  0, 3, 100 },
+	{ 11, "Flood Necrotic",       163, 230,  53,  54,  83,  20, 13, 3, 100 },
+	{ 12, "Cortana Hologram",      96, 165, 250,  29,  78, 216,  3, 4, 150 },
+	{ 13, "Solar Flare",          253, 224,  71, 234,  88,  12,  5, 4, 150 },
+	{ 14, "Forerunner Hardlight", 103, 232, 249,  99, 102, 241,  9, 5, 200 },
+	{ 15, "Mythic Prism",         244, 114, 182,  56, 189, 248,  7, 5, 200 }
+};
+
+const struct fs_visor_style_desc *fs_cosmetics_visor_get(int visor_id)
+{
+	return &k_visor_styles[clamp_c(visor_id, 0, FS_VISOR_STYLE_COUNT - 1)];
+}
+
+static const struct fs_armor_fx_desc k_armor_fx[FS_ARMOR_FX_COUNT] = {
+	{  0, "None (Standard)",     "none",  FS_FX_NONE,      100, 116, 139,  30,  41,  59, 0,   0, "Clean stock MJOLNIR with no particle emitter" },
+	{  1, "Shield Shimmer",      "spine", FS_FX_AURA,       56, 189, 248,   3, 105, 161, 0,   0, "Subtle CE energy-shield hex ripple" },
+	{  2, "Cryo Mist",           "head",  FS_FX_MIST,      186, 230, 253,   2, 132, 199, 0,   0, "Pillar of Autumn cryo-bay frost wisps" },
+	{  3, "Overcharge Sparks",   "spine", FS_FX_SPARKS,    250, 204,  21, 180,  83,   9, 0,   0, "Occasional amber fusion-pack sparks" },
+	{  4, "Covenant Plasma",     "head",  FS_FX_FLAME,     168,  85, 247,  76,  29, 149, 1,  50, "Swirling violet plasma exhaust" },
+	{  5, "Sentinel Pulse",      "spine", FS_FX_RING,       34, 197,  94,  20,  83,  45, 1,  50, "Pulsing emerald Forerunner scan rings" },
+	{  6, "Canyon Embers",       "spine", FS_FX_SPARKS,    251, 146,  60, 154,  52,  18, 2,  75, "Rising Blood Gulch cinder sparks" },
+	{  7, "Sidewinder Flurry",   "aura",  FS_FX_MIST,      224, 242, 254,  14, 165, 233, 2,  75, "Swirling arctic ice crystals" },
+	{  8, "Flood Pestilence",    "spine", FS_FX_SPORE,     163, 230,  53,  54,  83,  20, 2,  75, "Drifting necrotic Flood spore cloud" },
+	{  9, "Grunt Birthday",      "head",  FS_FX_CONFETTI,  244, 114, 182, 253, 224,  71, 3, 100, "Festive multicolor confetti & stars" },
+	{ 10, "Solar Flame",         "head",  FS_FX_FLAME,     251, 146,  60, 220,  38,  38, 3, 100, "Classic roaring amber-crimson helmet flames" },
+	{ 11, "Cartographer Halo",   "head",  FS_FX_RING,      103, 232, 249,  37,  99, 235, 3, 100, "Orbiting cyan holographic Installation 04 ring" },
+	{ 12, "Slipspace Lightning", "spine", FS_FX_LIGHTNING,  56, 189, 248,  99, 102, 241, 4, 150, "Crackling electric-blue slipspace arcs" },
+	{ 13, "Blue Flame",          "head",  FS_FX_FLAME,      96, 165, 250,  29,  78, 216, 4, 150, "Iconic incandescent blue helmet flames" },
+	{ 14, "Hardlight Crown",     "head",  FS_FX_RING,      103, 232, 249, 129, 140, 248, 5, 200, "Floating Forerunner hardlight glyph halo" },
+	{ 15, "Mythic Supernova",    "aura",  FS_FX_LIGHTNING, 244, 114, 182,  56, 189, 248, 5, 200, "Prismatic plasma arcs + radiant orbital motes" }
+};
+
+const struct fs_armor_fx_desc *fs_cosmetics_armor_fx_get(int fx_id)
+{
+	return &k_armor_fx[clamp_c(fx_id, 0, FS_ARMOR_FX_COUNT - 1)];
+}
+
+static const struct fs_skin_desc k_weapon_skins[FS_WEAPON_SKIN_COUNT] = {
+	{  0, "Standard Issue",       FS_SKIN_PAT_STOCK,   148, 163, 184,  51,  65,  85, 203, 213, 225, 0,   0, "Factory UNSC & Covenant armory finish" },
+	{  1, "UNSC Field Olive",     FS_SKIN_PAT_MATTE,   132, 169, 108,  54,  77,  41, 163, 190, 140, 0,   0, "Matte tactical olive drab field coat" },
+	{  2, "Canyon Desert Tan",    FS_SKIN_PAT_CAMO,    214, 180, 124, 120,  88,  48, 238, 214, 168, 0,   0, "Arid Blood Gulch sand-camo wrap" },
+	{  3, "ODST Matte Carbon",    FS_SKIN_PAT_MATTE,   100, 116, 139,  15,  23,  42, 148, 163, 184, 0,   0, "Low-glare orbital drop trooper slate" },
+	{  4, "Pillar Alloy",         FS_SKIN_PAT_ALLOY,   203, 213, 225,  71,  85, 105, 248, 250, 252, 1,  50, "Brushed Autumn titanium alloy plating" },
+	{  5, "Gulch Rust",           FS_SKIN_PAT_CAMO,    234,  88,  12, 124,  45,  18, 251, 146,  60, 1,  50, "Weathered red-clay outpost patina" },
+	{  6, "AOTCR Snow Tiger",     FS_SKIN_PAT_STRIPE,  226, 232, 240,  56, 189, 248, 240, 249, 255, 2,  75, "Ice-canyon winter stripe camouflage" },
+	{  7, "Truth & Recon Purple", FS_SKIN_PAT_ALLOY,   168,  85, 247,  59,   7, 100, 216, 180, 254, 2,  75, "Iridescent Covenant cruiser nanolaminate" },
+	{  8, "Cartographer Azure",   FS_SKIN_PAT_CIRCUIT,  56, 189, 248,  12,  74, 110, 125, 211, 252, 2,  75, "Silent Cartographer coastal glyph etch" },
+	{  9, "Flood Corruption",     FS_SKIN_PAT_HAZARD,  163, 230,  53,  54,  83,  20, 190, 242, 100, 3, 100, "Bioluminescent parasite warning pattern" },
+	{ 10, "Maw Reactor Hazard",   FS_SKIN_PAT_HAZARD,  239,  68,  68, 127,  29,  29, 250, 204,  21, 3, 100, "High-temp fusion reactor hazard striping" },
+	{ 11, "Sangheili Gold",       FS_SKIN_PAT_ALLOY,   250, 204,  21, 133,  77,  14, 254, 240, 138, 3, 100, "Ceremonial Zealot gilded specular alloy" },
+	{ 12, "Sentinel Forge",       FS_SKIN_PAT_CIRCUIT, 245, 158,  11,  69,  26,   3, 103, 232, 249, 4, 150, "343 Foundry bronze with cyan trace lines" },
+	{ 13, "Spec-Ops Obsidian",    FS_SKIN_PAT_MATTE,    99, 102, 241,  17,  24,  39, 165, 180, 252, 4, 150, "Deep-indigo stealth Spec-Ops composite" },
+	{ 14, "Hardlight Circuit",    FS_SKIN_PAT_CIRCUIT, 103, 232, 249,  49,  46, 129, 224, 242, 254, 5, 200, "Pulse-etched Forerunner hardlight matrix" },
+	{ 15, "Mythic Reclaimer",     FS_SKIN_PAT_MYTHIC,  244, 114, 182,  14, 116, 144, 253, 224,  71, 5, 200, "Prismatic chromatic-shift Reclaimer coat" }
+};
+
+static const struct fs_skin_desc k_armor_skins[FS_ARMOR_SKIN_COUNT] = {
+	{  0, "Standard MJOLNIR",     FS_SKIN_PAT_STOCK,   148, 163, 184,  51,  65,  85, 203, 213, 225, 0,   0, "Unmodified MJOLNIR Mk.V / Sangheili plate" },
+	{  1, "Mk.V Olive Coating",   FS_SKIN_PAT_MATTE,   101, 138,  76,  38,  56,  28, 163, 190, 140, 0,   0, "Standard Reach-issued olive battleplate" },
+	{  2, "Sidewinder Arctic",    FS_SKIN_PAT_CAMO,    226, 232, 240, 100, 116, 139, 255, 255, 255, 0,   0, "Sub-zero glacial recon armor coating" },
+	{  3, "UNSC Naval Cobalt",    FS_SKIN_PAT_ALLOY,    59, 130, 246,  30,  58, 138, 147, 197, 253, 0,   0, "Fleet security brushed cobalt finish" },
+	{  4, "Pillar Titanium",      FS_SKIN_PAT_ALLOY,   203, 213, 225,  51,  65,  85, 248, 250, 252, 1,  50, "Polished titanium-A ceremonial plating" },
+	{  5, "Blood Gulch Ochre",    FS_SKIN_PAT_CAMO,    217, 119,   6, 120,  53,  15, 253, 186, 116, 1,  50, "Sun-baked sandstone tactical coating" },
+	{  6, "AOTCR Snow Tiger",     FS_SKIN_PAT_STRIPE,  186, 230, 253,  30,  64, 175, 240, 249, 255, 2,  75, "Glacial tiger-stripe assault armor coat" },
+	{  7, "Truth & Recon Alloy",  FS_SKIN_PAT_ALLOY,   168,  85, 247,  76,  29, 149, 233, 213, 255, 2,  75, "Captured Covenant violet nanolaminate" },
+	{  8, "343 Swamp Recon",      FS_SKIN_PAT_CAMO,     34, 197,  94,  20,  83,  45, 134, 239, 172, 2,  75, "Wetland containment emerald-drab wrap" },
+	{  9, "Flood Corruption",     FS_SKIN_PAT_HAZARD,  163, 230,  53,  63,  98,  18, 217, 249, 157, 3, 100, "Quarantine-breach necrotic hazard finish" },
+	{ 10, "Crimson Valkyrie",     FS_SKIN_PAT_STRIPE,  239,  68,  68, 127,  29,  29, 252, 165, 165, 3, 100, "Crimson shock-trooper stripe livery" },
+	{ 11, "Helljumper Stealth",   FS_SKIN_PAT_MATTE,    71,  85, 105,   9,  13,  22, 148, 163, 184, 3, 100, "Radar-absorbent matte obsidian stealth" },
+	{ 12, "Sentinel Gilded",      FS_SKIN_PAT_ALLOY,   250, 204,  21, 113,  63,  18, 254, 249, 195, 4, 150, "Installation monitor gold-anodized plate" },
+	{ 13, "Rampant Hologram",     FS_SKIN_PAT_CIRCUIT,  96, 165, 250,  30,  58, 138, 191, 219, 254, 4, 150, "Shimmering AI-matrix cobalt weave" },
+	{ 14, "Hardlight Circuit",    FS_SKIN_PAT_CIRCUIT, 103, 232, 249,  49,  46, 129, 224, 242, 254, 5, 200, "Luminous Forerunner foundry circuit coat" },
+	{ 15, "Mythic Ascendant",     FS_SKIN_PAT_MYTHIC,  244, 114, 182,  56, 189, 248, 253, 224,  71, 5, 200, "Prismatic Reclaimer iridescent overdrive" }
+};
+
+const struct fs_skin_desc *fs_cosmetics_weapon_skin_get(int skin_id)
+{
+	return &k_weapon_skins[clamp_c(skin_id, 0, FS_WEAPON_SKIN_COUNT - 1)];
+}
+
+const struct fs_skin_desc *fs_cosmetics_armor_skin_get(int skin_id)
+{
+	return &k_armor_skins[clamp_c(skin_id, 0, FS_ARMOR_SKIN_COUNT - 1)];
+}
+
+int fs_cosmetics_s2_emblem_tier(int fg)
+{
+	int rel;
+	if (fg < FS_EMBLEM_STOCK_COUNT || fg >= FS_EMBLEM_FG_COUNT) return 0;
+	rel = fg - FS_EMBLEM_STOCK_COUNT;
+	if (rel < 8) return 1;
+	if (rel < 16) return 2;
+	if (rel < 24) return 3;
+	if (rel < 28) return 4;
+	return 5;
+}
+
+int fs_cosmetics_s2_emblem_cost(int fg)
+{
+	static const int k_tier_cost[6] = { 0, 50, 75, 100, 150, 200 };
+	int tier = fs_cosmetics_s2_emblem_tier(fg);
+	return k_tier_cost[clamp_c(tier, 0, 5)];
 }

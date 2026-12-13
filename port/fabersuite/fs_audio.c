@@ -110,8 +110,8 @@ void fs_audio_apply_config(struct fs_audio_ctx *audio, int enabled, int muted, i
 
 void fs_audio_play(struct fs_audio_ctx *audio, int sfx_id)
 {
-	float scaled[FS_AUDIO_RATE / 2];
-	int n, i;
+	float chunk[1024];
+	int n, off, i;
 	float g;
 	const struct fs_sfx_clip *cl;
 	if (!audio || !audio->initialized || !audio->stream) return;
@@ -129,10 +129,14 @@ void fs_audio_play(struct fs_audio_ctx *audio, int sfx_id)
 	cl = &audio->clips[sfx_id];
 	if (!cl->samples || cl->frame_count <= 0) return;
 	n = cl->frame_count;
-	if (n > (int)(sizeof(scaled) / sizeof(scaled[0])))
-		n = (int)(sizeof(scaled) / sizeof(scaled[0]));
 	g = audio->volume;
-	for (i = 0; i < n; i++)
-		scaled[i] = cl->samples[i] * g;
-	SDL_PutAudioStreamData((SDL_AudioStream *)audio->stream, scaled, n * (int)sizeof(float));
+	for (off = 0; off < n; off += (int)(sizeof(chunk) / sizeof(chunk[0])))
+	{
+		int cnt = n - off;
+		if (cnt > (int)(sizeof(chunk) / sizeof(chunk[0])))
+			cnt = (int)(sizeof(chunk) / sizeof(chunk[0]));
+		for (i = 0; i < cnt; i++)
+			chunk[i] = cl->samples[off + i] * g;
+		SDL_PutAudioStreamData((SDL_AudioStream *)audio->stream, chunk, cnt * (int)sizeof(float));
+	}
 }

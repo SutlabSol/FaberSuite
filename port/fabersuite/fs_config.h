@@ -36,6 +36,10 @@ struct fs_config
 	int discord_rpc;          /* default 1 */
 	int fireteam_rail_open;   /* default 1 */
 	int first_run_done;       /* default 0 */
+	int show_custom_visors;   /* default 1 */
+	int show_armor_fx;        /* default 1 */
+	int show_weapon_skins;    /* default 1 */
+	int show_armor_skins;     /* default 1 */
 	char maps_dir[512];
 	char shared_forge_dir[512];
 	char api_base_url[256];

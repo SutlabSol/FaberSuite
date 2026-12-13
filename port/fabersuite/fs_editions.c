@@ -1142,6 +1142,10 @@ static int session_spawn_edition(
 			/* Corner nameplate now lives in FaberOnline Hub and [Alt+F1] Overlay; in-game renders in scoreboards. */
 			SetEnvironmentVariableA("HALO_NAMEPLATE_ENABLED", "false");
 			SetEnvironmentVariableA("HALO_NAMEPLATE_CORNER", NULL);
+			SetEnvironmentVariableA("HALO_COSMETICS_VISORS", (cfg && !cfg->show_custom_visors) ? "0" : "1");
+			SetEnvironmentVariableA("HALO_COSMETICS_ARMOR_FX", (cfg && !cfg->show_armor_fx) ? "0" : "1");
+			SetEnvironmentVariableA("HALO_COSMETICS_WSKINS", (cfg && !cfg->show_weapon_skins) ? "0" : "1");
+			SetEnvironmentVariableA("HALO_COSMETICS_ASKINS", (cfg && !cfg->show_armor_skins) ? "0" : "1");
 		}
 		else
 		{
@@ -1149,6 +1153,10 @@ static int session_spawn_edition(
 			SetEnvironmentVariableA("HALO_FABER_COSMETICS_DIR", NULL);
 			SetEnvironmentVariableA("HALO_NAMEPLATE_ENABLED", NULL);
 			SetEnvironmentVariableA("HALO_NAMEPLATE_CORNER", NULL);
+			SetEnvironmentVariableA("HALO_COSMETICS_VISORS", NULL);
+			SetEnvironmentVariableA("HALO_COSMETICS_ARMOR_FX", NULL);
+			SetEnvironmentVariableA("HALO_COSMETICS_WSKINS", NULL);
+			SetEnvironmentVariableA("HALO_COSMETICS_ASKINS", NULL);
 		}
 	}
 	if (ed_idx == FS_ED_XBOX) SetEnvironmentVariableA("HALO_SUITE_MODE", "xbox");
@@ -1192,6 +1200,8 @@ static void clear_halo_env_vars(void)
 		"HALO_SPV3_PATH", "HALO_OPENFORGE_STUDIO", "HALO_FORGE_MENU",
 		"HALO_FABER_COSMETICS_FILE", "HALO_FABER_COSMETICS_DIR",
 		"HALO_NAMEPLATE_ENABLED", "HALO_NAMEPLATE_CORNER", "HALO_SUITE_MODE",
+		"HALO_COSMETICS_VISORS", "HALO_COSMETICS_ARMOR_FX",
+		"HALO_COSMETICS_WSKINS", "HALO_COSMETICS_ASKINS",
 		"HALO_UPDATE_AUTO", "HALO_DISABLE_SELF_UPDATE",
 		"HALO_JOIN_ADDR", "HALO_JOIN_INVITE"
 	};

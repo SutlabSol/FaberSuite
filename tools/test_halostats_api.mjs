@@ -13,10 +13,16 @@ const WEB_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.rep
 const secUrl = pathToFileURL(path.join(WEB_ROOT, "functions/_lib/security.js")).href;
 const statsUrl = pathToFileURL(path.join(WEB_ROOT, "functions/api/stats.js")).href;
 const socialUrl = pathToFileURL(path.join(WEB_ROOT, "functions/api/social.js")).href;
+const seasonsUrl = pathToFileURL(path.join(WEB_ROOT, "functions/api/seasons.js")).href;
+const challengesUrl = pathToFileURL(path.join(WEB_ROOT, "functions/api/challenges.js")).href;
+const catalogUrl = pathToFileURL(path.join(WEB_ROOT, "functions/_lib/seasons_catalog.js")).href;
 
 const security = await import(secUrl);
 const statsApi = await import(statsUrl);
 const socialApi = await import(socialUrl);
+const seasonsApi = await import(seasonsUrl);
+const challengesApi = await import(challengesUrl);
+const seasonsCatalog = await import(catalogUrl);
 
 // Minimal in-memory D1 mock supporting spartan_profiles, user_accounts, user_linked_devices,
 // player_signing_keys, match_attestations, social_presence, social_friends, social_messages, social_invites.
@@ -31,7 +37,12 @@ function createMockD1() {
     social_presence: new Map(),
     social_friends: new Map(),
     social_messages: [],
-    social_invites: []
+    social_invites: [],
+    user_wallets: new Map(),
+    credit_ledger: new Map(),
+    user_unlocks: [],
+    challenge_claims: [],
+    game_profiles: []
   };
 
   function makeStmt(sql, bound = []) {
@@ -216,9 +227,11 @@ function createMockD1() {
           players_max: bound[7],
           country_idx: bound[8],
           clan_tag: bound[9],
-          emblem_json: bound[10],
-          armor_json: bound[11],
-          last_seen_ts: bound[12]
+          active_game: bound[10],
+          game_detail: bound[11],
+          emblem_json: bound[12],
+          armor_json: bound[13],
+          last_seen_ts: bound[14]
         });
         return { success: true };
       }
@@ -231,14 +244,15 @@ function createMockD1() {
         tables.social_messages.push({
           id: tables.social_messages.length + 1,
           channel: bound[0],
-          sender_id: bound[1],
-          sender_name: bound[2],
-          target_id: bound[3],
-          country_idx: bound[4],
-          clan_tag: bound[5],
-          body: bound[6],
-          join_code: bound[7],
-          ts: bound[8]
+          room: bound[1],
+          sender_id: bound[2],
+          sender_name: bound[3],
+          target_id: bound[4],
+          country_idx: bound[5],
+          clan_tag: bound[6],
+          body: bound[7],
+          join_code: bound[8],
+          ts: bound[9]
         });
         return { success: true };
       }
@@ -286,6 +300,120 @@ function createMockD1() {
       if (s.startsWith("UPDATE social_invites SET acked = 1")) {
         const iv = tables.social_invites.find((x) => x.id === bound[0] && x.to_id === bound[1]);
         if (iv) iv.acked = 1;
+        return { success: true };
+      }
+      if (s.startsWith("INSERT OR IGNORE INTO user_wallets")) {
+        if (!tables.user_wallets.has(bound[0])) {
+          tables.user_wallets.set(bound[0], {
+            owner_id: bound[0],
+            credits_balance: 0,
+            lifetime_earned: 0,
+            lifetime_spent: 0,
+            chal_paid: 0,
+            rank_paid: 0,
+            gs_steps_paid: 0,
+            matches_paid: 0,
+            daily_match_day: 0,
+            daily_match_count: 0
+          });
+        }
+        return { success: true };
+      }
+      if (s.startsWith("INSERT OR IGNORE INTO credit_ledger")) {
+        if (tables.credit_ledger.has(bound[0])) {
+          return { success: true, meta: { changes: 0 } };
+        }
+        tables.credit_ledger.set(bound[0], {
+          grant_key: bound[0],
+          owner_id: bound[1],
+          delta_cr: bound[2],
+          reason: bound[3],
+          created_at: bound[4]
+        });
+        return { success: true, meta: { changes: 1 } };
+      }
+      if (s.includes("UPDATE user_wallets SET credits_balance = credits_balance + ?1")) {
+        const w = tables.user_wallets.get(bound[1]);
+        if (w) {
+          w.credits_balance += Number(bound[0]);
+          w.lifetime_earned += Number(bound[0]);
+        }
+        return { success: true };
+      }
+      if (s.includes("UPDATE user_wallets SET credits_balance = credits_balance - ?1")) {
+        const w = tables.user_wallets.get(bound[1]);
+        const cost = Number(bound[0]);
+        if (w && w.credits_balance >= cost) {
+          w.credits_balance -= cost;
+          w.lifetime_spent += cost;
+          return { success: true, meta: { changes: 1 } };
+        }
+        return { success: true, meta: { changes: 0 } };
+      }
+      if (s.includes("UPDATE user_wallets SET credits_balance = MAX(0, credits_balance + ?1)")) {
+        const w = tables.user_wallets.get(bound[2]);
+        if (w) {
+          w.credits_balance = Math.max(0, w.credits_balance + Number(bound[0]));
+          w.lifetime_spent += Number(bound[1]);
+        }
+        return { success: true };
+      }
+      if (s.includes("UPDATE user_wallets SET chal_paid = ?1")) {
+        const w = tables.user_wallets.get(bound[6]);
+        if (w) {
+          w.chal_paid = Number(bound[0]);
+          w.rank_paid = Number(bound[1]);
+          w.gs_steps_paid = Number(bound[2]);
+          w.matches_paid = Number(bound[3]);
+          w.daily_match_day = Number(bound[4]);
+          w.daily_match_count = Number(bound[5]);
+        }
+        return { success: true };
+      }
+      if (s.startsWith("INSERT OR IGNORE INTO user_unlocks")) {
+        const exists = tables.user_unlocks.some((u) => u.owner_id === bound[0] && u.item_id === bound[1]);
+        if (!exists) {
+          tables.user_unlocks.push({
+            owner_id: bound[0],
+            item_id: bound[1],
+            season_num: Number(bound[2]),
+            cost_paid: Number(bound[3]),
+            unlocked_at: Number(bound[4])
+          });
+        }
+        return { success: true };
+      }
+      if (s.startsWith("INSERT INTO challenge_claims")) {
+        const exists = tables.challenge_claims.some((c) => c.owner_id === bound[0] && c.challenge_key === bound[1]);
+        if (!exists) {
+          tables.challenge_claims.push({
+            owner_id: bound[0],
+            challenge_key: bound[1],
+            reward_cr: Number(bound[2]),
+            claimed_at: Number(bound[3])
+          });
+        }
+        return { success: true };
+      }
+      if (s.startsWith("INSERT INTO user_wallets (owner_id, credits_balance, lifetime_earned, lifetime_spent)")) {
+        const w = tables.user_wallets.get(bound[0]);
+        if (w) {
+          w.credits_balance += Number(bound[1]);
+          w.lifetime_earned += Number(bound[1]);
+        } else {
+          tables.user_wallets.set(bound[0], {
+            owner_id: bound[0],
+            credits_balance: Number(bound[1]),
+            lifetime_earned: Number(bound[1]),
+            lifetime_spent: 0,
+            chal_paid: 0,
+            rank_paid: 0,
+            gs_steps_paid: 0,
+            matches_paid: 0,
+            daily_match_day: "",
+            daily_match_count: 0
+          });
+        }
         return { success: true };
       }
       return { success: true };
@@ -372,6 +500,21 @@ function createMockD1() {
         }
         return null;
       }
+      if (s.includes("SELECT user_id FROM user_linked_devices WHERE device_id = ?1")) {
+        return tables.user_linked_devices.get(String(bound[0]).toUpperCase()) || null;
+      }
+      if (s.includes("FROM user_wallets WHERE owner_id = ?1")) {
+        return tables.user_wallets.get(bound[0]) || null;
+      }
+      if (s.includes("FROM user_unlocks WHERE owner_id = ?1 AND item_id = ?2")) {
+        return tables.user_unlocks.find((u) => u.owner_id === bound[0] && u.item_id === bound[1]) || null;
+      }
+      if (s.includes("FROM credit_ledger WHERE grant_key = ?1")) {
+        return tables.credit_ledger.get(bound[0]) || null;
+      }
+      if (s.includes("SELECT payload_json FROM spartan_profiles WHERE player_id = ?1")) {
+        return tables.spartan_profiles.get(String(bound[0]).toUpperCase()) || null;
+      }
       return null;
     }
 
@@ -426,13 +569,15 @@ function createMockD1() {
       if (s.includes("FROM social_messages")) {
         const pid = bound.length >= 3 ? bound[2] : "";
         const clan = bound.length >= 4 ? String(bound[3] || "").toUpperCase() : "";
+        const reqRoom = bound.length >= 5 ? String(bound[4] || "all") : (bound.length === 2 ? String(bound[1] || "all") : "all");
         const since = bound[0] || 0;
         const matched = tables.social_messages.filter((m) =>
           m.id > since && (
             m.channel === 0 ||
             (pid && m.channel === 2 && (m.sender_id === pid || m.target_id === pid)) ||
             (clan && m.channel === 3 && String(m.clan_tag || "").toUpperCase() === clan) ||
-            (pid && m.channel === 4)
+            (pid && m.channel === 4) ||
+            (m.channel === 5 && (reqRoom === "all" || String(m.room || "global") === reqRoom))
           )
         );
         return { results: [...matched].reverse().slice(0, 96) };
@@ -440,6 +585,36 @@ function createMockD1() {
       if (s.includes("FROM social_invites")) {
         return {
           results: tables.social_invites.filter((iv) => iv.to_id === bound[0] && iv.acked === 0)
+        };
+      }
+      if (s.includes("SELECT device_id FROM user_linked_devices WHERE user_id = ?1")) {
+        return {
+          results: Array.from(tables.user_linked_devices.values())
+            .filter((d) => d.user_id === bound[0])
+            .map((d) => ({ device_id: d.device_id }))
+        };
+      }
+      if (s.includes("FROM game_profiles WHERE player_id = ?1")) {
+        return {
+          results: tables.game_profiles.filter((g) => g.player_id === bound[0])
+        };
+      }
+      if (s.includes("FROM user_unlocks WHERE owner_id = ?1")) {
+        return {
+          results: tables.user_unlocks.filter((u) => u.owner_id === bound[0])
+        };
+      }
+      if (s.includes("FROM credit_ledger WHERE owner_id = ?1")) {
+        return {
+          results: Array.from(tables.credit_ledger.values())
+            .filter((r) => r.owner_id === bound[0])
+            .sort((a, b) => b.created_at - a.created_at)
+            .slice(0, 20)
+        };
+      }
+      if (s.includes("FROM challenge_claims WHERE owner_id = ?1")) {
+        return {
+          results: tables.challenge_claims.filter((c) => c.owner_id === bound[0])
         };
       }
       return { results: [] };
@@ -1165,4 +1340,219 @@ const env = { DB };
   assert.equal(jStats.presence[pOf].status, "offline");
 }
 
-console.log("ALL HALOSTATS-WEB v2.22.0 SECURITY, ED25519, PRIVACY, SOCIAL, ONLINE BOARD & PRESENCE TESTS PASSED!");
+// 11. Milestone 1 & 2B: Season 2 catalog (Plates/Emblems/Visors/Armor FX), compact GET, multi-kind cR unlocks
+{
+  const pSeas = "S2SEASN01", kSeas = "k_s2_seas";
+  const seedReq = await makeSignedRequest("/api/stats", {
+    device_id: pSeas,
+    gamertag: "ReclaimerTwo",
+    career_xp: 25000,
+    challenges: { total_completed: 5, daily: [], weekly: [] }
+  }, pSeas, kSeas);
+  const seedRes = await statsApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/stats", { method: "POST", headers: seedReq.headers, body: seedReq.rawBody }),
+    env
+  });
+  assert.equal(seedRes.status, 200);
+
+  const getFull = await seasonsApi.onRequestGet({
+    request: new Request(`https://halostats.cc/api/seasons?player_id=${pSeas}`),
+    env
+  });
+  assert.equal(getFull.status, 200);
+  const fullJson = await getFull.json();
+  assert.equal(fullJson.seasons.length, 3);
+  assert.equal(fullJson.catalog.length, 161);
+  assert.equal(fullJson.visor_styles.length, 16);
+  assert.equal(seasonsCatalog.VISOR_STYLES.length, 16);
+  assert.equal(fullJson.armor_effects.length, 16);
+  assert.equal(seasonsCatalog.ARMOR_EFFECTS.length, 16);
+  assert.equal(fullJson.weapon_skins.length, 16);
+  assert.equal(seasonsCatalog.WEAPON_SKINS.length, 16);
+  assert.equal(fullJson.armor_skins.length, 16);
+  assert.equal(seasonsCatalog.ARMOR_SKINS.length, 16);
+  assert.equal(fullJson.wallet.credits_balance, 350); // 100 starter + 5 * 50 challenges
+
+  const getCompact = await seasonsApi.onRequestGet({
+    request: new Request(`https://halostats.cc/api/seasons?player_id=${pSeas}&compact=1`),
+    env
+  });
+  const cmpJson = await getCompact.json();
+  assert.equal(cmpJson.catalog.length, 0);
+  assert.equal(cmpJson.wallet.credits_balance, 350);
+
+  // Unlock Season 2 nameplate (np_id 158, 50 cR)
+  const reqNp = await makeSignedRequest("/api/seasons", { action: "unlock", player_id: pSeas, np_id: 158 }, pSeas, kSeas);
+  const resNp = await seasonsApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/seasons", { method: "POST", headers: reqNp.headers, body: reqNp.rawBody }),
+    env
+  });
+  assert.equal(resNp.status, 200);
+  const jNp = await resNp.json();
+  assert.equal(jNp.wallet.credits_balance, 300);
+  assert.equal(jNp.unlocked_np_ids.includes(158), true);
+
+  // Idempotent re-unlock must NOT double-charge
+  const reqNpDup = await makeSignedRequest("/api/seasons", { action: "unlock", player_id: pSeas, np_id: 158 }, pSeas, kSeas);
+  const resNpDup = await seasonsApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/seasons", { method: "POST", headers: reqNpDup.headers, body: reqNpDup.rawBody }),
+    env
+  });
+  assert.equal((await resNpDup.json()).wallet.credits_balance, 300);
+
+  // Unlock Season 2 emblem (emblem_id 164, 50 cR)
+  const reqEm = await makeSignedRequest("/api/seasons", { action: "unlock", player_id: pSeas, emblem_id: 164 }, pSeas, kSeas);
+  const resEm = await seasonsApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/seasons", { method: "POST", headers: reqEm.headers, body: reqEm.rawBody }),
+    env
+  });
+  assert.equal(resEm.status, 200);
+  const jEm = await resEm.json();
+  assert.equal(jEm.wallet.credits_balance, 250);
+  assert.equal(jEm.unlocked_emblem_ids.includes(164), true);
+
+  // Unlock Season 2 visor (visor_id 7, 75 cR)
+  const reqVs = await makeSignedRequest("/api/seasons", { action: "unlock", player_id: pSeas, visor_id: 7 }, pSeas, kSeas);
+  const resVs = await seasonsApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/seasons", { method: "POST", headers: reqVs.headers, body: reqVs.rawBody }),
+    env
+  });
+  assert.equal(resVs.status, 200);
+  const jVs = await resVs.json();
+  assert.equal(jVs.wallet.credits_balance, 175);
+  assert.equal(jVs.unlocked_visor_ids.includes(7), true);
+
+  // Unlock Season 2 Mythic Armor FX (fx_id 13, Blue Flame, 150 cR)
+  const reqFx = await makeSignedRequest("/api/seasons", { action: "unlock", player_id: pSeas, fx_id: 13 }, pSeas, kSeas);
+  const resFx = await seasonsApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/seasons", { method: "POST", headers: reqFx.headers, body: reqFx.rawBody }),
+    env
+  });
+  assert.equal(resFx.status, 200);
+  const jFx = await resFx.json();
+  assert.equal(jFx.wallet.credits_balance, 25);
+  assert.equal(jFx.unlocked_fx_ids.includes(13), true);
+
+  // Insufficient cR must reject with 400 (25 cR left vs 200 cR Mythic item np_id 180)
+  const reqPoor = await makeSignedRequest("/api/seasons", { action: "unlock", player_id: pSeas, np_id: 180 }, pSeas, kSeas);
+  const resPoor = await seasonsApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/seasons", { method: "POST", headers: reqPoor.headers, body: reqPoor.rawBody }),
+    env
+  });
+  assert.equal(resPoor.status, 400);
+  const poorJson = await resPoor.json();
+  assert.equal(String(poorJson.error || "").includes("Insufficient credits"), true);
+}
+
+// 12. Milestone 1, 2B & 3: Season 2 emblem (fg=195), custom visor_style (14), armor_fx (13), weapon_skin (14), armor_skin (15)
+{
+  const pVis = "S2VISR003", kVis = "k_s2_vis";
+  const reqHb = await makeSignedRequest("/api/social", {
+    action: "heartbeat",
+    player_id: pVis,
+    gamertag: "VisorTest117",
+    emblem: { fg: 195, bg: 12, toggle: 1, c1: 9, c2: 0, c3: 1, nameplate: 180 },
+    armor_loadout: { species: 0, elite_preset: 0, spartan_preset: 2, primary_color: 6, secondary_color: 5, visor_color: 9, visor_style: 14, armor_fx: 13, weapon_skin: 14, armor_skin: 15, regions: [0,1,2,3,0,1,2,3] }
+  }, pVis, kVis);
+  const resHb = await socialApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/social", { method: "POST", headers: reqHb.headers, body: reqHb.rawBody }),
+    env
+  });
+  assert.equal(resHb.status, 200);
+
+  const profRes = await socialApi.onRequestGet({
+    request: new Request(`https://halostats.cc/api/social?action=profile&target_id=${pVis}`),
+    env
+  });
+  const profJson = await profRes.json();
+  assert.equal(profJson.profile.emblem.fg, 195);
+  assert.equal(profJson.profile.emblem.nameplate, 180);
+  assert.equal(profJson.profile.armor_loadout.visor_style, 14);
+  assert.equal(profJson.profile.armor_loadout.armor_fx, 13);
+  assert.equal(profJson.profile.armor_loadout.weapon_skin, 14);
+  assert.equal(profJson.profile.armor_loadout.armor_skin, 15);
+}
+
+// 13. Milestone 3: Season 3 weapon/armor skins unlocks & Season 2/3 Challenges in /api/challenges
+{
+  const pS3 = "S3FNDRY01", kS3 = "k_s3_foundry";
+  const seedS3 = await makeSignedRequest("/api/stats", {
+    device_id: pS3,
+    gamertag: "FoundrySpartan",
+    career_xp: 25000,
+    career: {
+      total_matches: 12,
+      total_kills: 300,
+      total_headshots: 25
+    },
+    challenges: { total_completed: 2, daily: [], weekly: [] }
+  }, pS3, kS3);
+  const seedRes = await statsApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/stats", { method: "POST", headers: seedS3.headers, body: seedS3.rawBody }),
+    env
+  });
+  assert.equal(seedRes.status, 200);
+
+  // Sync wallet (100 starter + 2*50 challenges + 12*15 matches = 380 cR)
+  const g0 = await seasonsApi.onRequestGet({
+    request: new Request(`https://halostats.cc/api/seasons?player_id=${pS3}&compact=1`),
+    env
+  });
+  assert.equal((await g0.json()).wallet.credits_balance, 380);
+
+  // Unlock Season 3 Weapon Skin (wskin_id 4, Pillar Alloy, 50 cR) & Armor Skin (askin_id 8, 343 Swamp Recon, 75 cR)
+  const reqWs = await makeSignedRequest("/api/seasons", { action: "unlock", player_id: pS3, wskin_id: 4 }, pS3, kS3);
+  const resWs = await seasonsApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/seasons", { method: "POST", headers: reqWs.headers, body: reqWs.rawBody }),
+    env
+  });
+  assert.equal(resWs.status, 200);
+  const jWs = await resWs.json();
+  assert.equal(jWs.wallet.credits_balance, 330);
+  assert.equal(jWs.unlocked_wskin_ids.includes(4), true);
+
+  const reqAs = await makeSignedRequest("/api/seasons", { action: "unlock", player_id: pS3, askin_id: 8 }, pS3, kS3);
+  const resAs = await seasonsApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/seasons", { method: "POST", headers: reqAs.headers, body: reqAs.rawBody }),
+    env
+  });
+  assert.equal(resAs.status, 200);
+  const jAs = await resAs.json();
+  assert.equal(jAs.wallet.credits_balance, 255);
+  assert.equal(jAs.unlocked_askin_ids.includes(8), true);
+
+  // Challenges endpoint returns 6 challenges (3 weekly + 3 S2/S3 seasonal challenges)
+  const chGet = await challengesApi.onRequestGet({
+    request: new Request(`https://halostats.cc/api/challenges?player_id=${pS3}`),
+    env
+  });
+  assert.equal(chGet.status, 200);
+  const chJson = await chGet.json();
+  assert.equal(chJson.challenges.length, 6);
+  const s3Ch = chJson.challenges.find((c) => c.id === "s3_foundry_arsenal");
+  assert.ok(s3Ch);
+  assert.equal(s3Ch.group, "season");
+  assert.equal(s3Ch.current, 250);
+  assert.equal(s3Ch.target, 250);
+  assert.equal(s3Ch.reward_cr, 500);
+  assert.equal(s3Ch.claimed, 0);
+
+  // Claim Season 3 challenge (+500 cR) & verify idempotency
+  const chClaimReq = await makeSignedRequest("/api/challenges", { action: "claim", player_id: pS3, challenge_id: "s3_foundry_arsenal" }, pS3, kS3);
+  const chClaimRes = await challengesApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/challenges", { method: "POST", headers: chClaimReq.headers, body: chClaimReq.rawBody }),
+    env
+  });
+  assert.equal(chClaimRes.status, 200);
+  const chClaimJson = await chClaimRes.json();
+  assert.equal(chClaimJson.reward_cr, 500);
+  assert.equal(chClaimJson.challenges.find((c) => c.id === "s3_foundry_arsenal").claimed, 1);
+
+  const gAfterClaim = await seasonsApi.onRequestGet({
+    request: new Request(`https://halostats.cc/api/seasons?player_id=${pS3}&compact=1`),
+    env
+  });
+  assert.equal((await gAfterClaim.json()).wallet.credits_balance, 755);
+}
+
+console.log("ALL HALOSTATS-WEB v4.4.0 SECURITY, ED25519, PRIVACY, SOCIAL, SEASONS, VISOR, FX & SKINS TESTS PASSED!");

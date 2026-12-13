@@ -1,0 +1,28 @@
+PACK_ID:s2_reclaimer
+PACK_NAME:S2: Reclaimer
+SEASON:2
+SEASON_TITLE:Season 2: Installation 04 Reclaimer
+ITEM:157|s2_autumn_orbit|Autumn Orbit|Battlefronts|1|50|np_157.png
+ITEM:158|s2_blood_gulch|Blood Gulch Canyon|Battlefronts|1|50|np_158.png
+ITEM:159|s2_sidewinder|Sidewinder Glacier|Battlefronts|1|50|np_159.png
+ITEM:160|s2_cartographer|Silent Cartographer|Battlefronts|1|50|np_160.png
+ITEM:161|s2_truth_rec|Truth & Reconciliation|Battlefronts|2|75|np_161.png
+ITEM:162|s2_two_betrayals|Two Betrayals Snowfall|Battlefronts|2|75|np_162.png
+ITEM:163|s2_chill_out|Chill Out Reactor|Battlefronts|2|75|np_163.png
+ITEM:164|s2_hang_em_high|Hang 'Em High Catwalks|Battlefronts|2|75|np_164.png
+ITEM:165|s2_pillar_crew|UNSC Pillar Crew|Factions|2|75|np_165.png
+ITEM:166|s2_odst_drop|ODST Helljumpers|Factions|2|75|np_166.png
+ITEM:167|s2_mjolnir_mk5|MJOLNIR Mk.V Foundry|Factions|3|100|np_167.png
+ITEM:168|s2_sangheili_zealot|Sangheili Zealot|Factions|3|100|np_168.png
+ITEM:169|s2_specops_stealth|Spec-Ops Stealth|Factions|3|100|np_169.png
+ITEM:170|s2_mgalekgolo|Mgalekgolo Bond|Factions|3|100|np_170.png
+ITEM:171|s2_quarantine|Quarantine Zone|Factions|3|100|np_171.png
+ITEM:172|s2_sentinels|Forerunner Sentinels|Factions|3|100|np_172.png
+ITEM:173|s2_slipspace|Slipspace Transit|Mythic|4|150|np_173.png
+ITEM:174|s2_control_room|Control Room Spire|Mythic|4|150|np_174.png
+ITEM:175|s2_maw_run|Maw Reactor Run|Mythic|4|150|np_175.png
+ITEM:176|s2_library_vault|Library Index Vault|Mythic|4|150|np_176.png
+ITEM:177|s2_laso_veteran|LASO Veteran|Mythic|5|200|np_177.png
+ITEM:178|s2_killtacular|Killtacular Surge|Mythic|5|200|np_178.png
+ITEM:179|s2_cartographer_pr|Cartographer Prime|Mythic|5|200|np_179.png
+ITEM:180|s2_reclaimer_asc|Reclaimer Ascendant|Mythic|5|200|np_180.png

@@ -8,13 +8,80 @@
 extern "C" {
 #endif
 
-#define FS_EMBLEM_FG_COUNT 164
+#define FS_EMBLEM_STOCK_COUNT 164
+#define FS_EMBLEM_FG_COUNT 196
 #define FS_EMBLEM_BG_COUNT 16
+#define FS_VISOR_STYLE_COUNT 16
+#define FS_ARMOR_FX_COUNT 16
+#define FS_WEAPON_SKIN_COUNT 16
+#define FS_ARMOR_SKIN_COUNT 16
 #define FS_HALO_COLOR_COUNT 18
+
+enum fs_skin_pattern
+{
+	FS_SKIN_PAT_STOCK = 0,
+	FS_SKIN_PAT_MATTE = 1,
+	FS_SKIN_PAT_CAMO = 2,
+	FS_SKIN_PAT_ALLOY = 3,
+	FS_SKIN_PAT_STRIPE = 4,
+	FS_SKIN_PAT_HAZARD = 5,
+	FS_SKIN_PAT_CIRCUIT = 6,
+	FS_SKIN_PAT_MYTHIC = 7
+};
+
+struct fs_skin_desc
+{
+	int id;
+	const char *name;
+	int pattern;
+	unsigned char hi_r, hi_g, hi_b;
+	unsigned char lo_r, lo_g, lo_b;
+	unsigned char spec_r, spec_g, spec_b;
+	int tier;
+	int cost_cr;
+	const char *desc;
+};
+
+enum fs_armor_fx_style
+{
+	FS_FX_NONE = 0,
+	FS_FX_AURA = 1,
+	FS_FX_MIST = 2,
+	FS_FX_SPARKS = 3,
+	FS_FX_FLAME = 4,
+	FS_FX_RING = 5,
+	FS_FX_SPORE = 6,
+	FS_FX_CONFETTI = 7,
+	FS_FX_LIGHTNING = 8
+};
 #define FS_NAMEPLATE_STOCK_COUNT 84
 #define FS_NAMEPLATE_COUNT 84
 #define FS_NAMEPLATE_MAX_ID 511
 #define FS_COUNTRY_COUNT 24
+
+struct fs_visor_style_desc
+{
+	int id;
+	const char *name;
+	unsigned char hi_r, hi_g, hi_b;
+	unsigned char lo_r, lo_g, lo_b;
+	int stock_fallback;
+	int tier;
+	int cost_cr;
+};
+
+struct fs_armor_fx_desc
+{
+	int id;
+	const char *name;
+	const char *anchor;
+	int style;
+	unsigned char hi_r, hi_g, hi_b;
+	unsigned char lo_r, lo_g, lo_b;
+	int tier;
+	int cost_cr;
+	const char *desc;
+};
 
 #define FS_MAX_COSMETIC_PACKS 16
 #define FS_MAX_PACK_NAMEPLATES 512
@@ -124,6 +191,12 @@ const char *fs_cosmetics_corner_name(int corner_idx);
 const char *fs_cosmetics_spartan_preset_name(int preset_idx);
 const char *fs_cosmetics_elite_preset_name(int preset_idx);
 const char *fs_cosmetics_armor_slot_name(int species, int slot_idx);
+const struct fs_visor_style_desc *fs_cosmetics_visor_get(int visor_id);
+const struct fs_armor_fx_desc *fs_cosmetics_armor_fx_get(int fx_id);
+const struct fs_skin_desc *fs_cosmetics_weapon_skin_get(int skin_id);
+const struct fs_skin_desc *fs_cosmetics_armor_skin_get(int skin_id);
+int fs_cosmetics_s2_emblem_tier(int fg);
+int fs_cosmetics_s2_emblem_cost(int fg);
 void fs_cosmetics_apply_spartan_preset(struct fs_faberce_cosmetics *c, int preset);
 void fs_cosmetics_apply_elite_preset(struct fs_faberce_cosmetics *c, int preset);
 

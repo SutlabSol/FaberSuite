@@ -489,6 +489,18 @@ static void overlay_exit_to_hub(struct fs_app *app, int exited_ok, const char *e
 
 	fs_faberlive_set_presence(&app->live, "faberonline", "In FaberOnline Hub", 0);
 	fs_discord_set_activity(&app->discord, "In FaberOnline Hub", "Browsing Lobbies & Workshop", 1, 16);
+	{
+		struct fs_faberce_cosmetics reloaded;
+		if (fs_faberlive_cosmetics_load(app->suite_root, &reloaded))
+		{
+			if (app->live.worker_lock) EnterCriticalSection((CRITICAL_SECTION *)app->live.worker_lock);
+			app->live.cosmetics = reloaded;
+			app->live.cosmetics.has_file = 1;
+			if (app->live.worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)app->live.worker_lock);
+			InterlockedExchange(&app->live.req_heartbeat, 1);
+			if (app->live.worker_event) SetEvent((HANDLE)app->live.worker_event);
+		}
+	}
 	if (exited_ok && sync_scope >= 0 && has_bridge && app->live.account_signed_in)
 	{
 		fs_faberlive_cloud_push_scope_async(&app->live, sync_scope);
@@ -735,6 +747,7 @@ static void v4_join_lobby_entry(struct fs_app *app, const struct fs_lobby_entry 
 
 	if (queued_missing > 0)
 	{
+		app->social_v4.pending_launch_ready = 0;
 		snprintf(app->social_v4.pending_join_slug, sizeof(app->social_v4.pending_join_slug), "%s", lb->edition);
 		snprintf(app->social_v4.pending_join_token, sizeof(app->social_v4.pending_join_token), "%s", lb->connect_token);
 		app->active_drawer = 1;
@@ -753,8 +766,24 @@ static void handle_v4_action(struct fs_app *app, const struct fs_v4_action *act)
 		switch_hub_panel(app, act->int_arg);
 	else if (act->kind == FS_V4_ACT_PLAY_EDITION)
 		launch_edition_by_id(app, act->int_arg);
-	else if (act->kind == FS_V4_ACT_JOIN_LOBBY && act->int_arg >= 0 && act->int_arg < app->social_v4.lobby_count)
-		v4_join_lobby_entry(app, &app->social_v4.lobbies[act->int_arg]);
+	else if (act->kind == FS_V4_ACT_JOIN_LOBBY && act->int_arg >= 0)
+	{
+		struct fs_lobby_entry lb_copy;
+		int valid = 0;
+#ifdef _WIN32
+		if (app->social_v4.lock) EnterCriticalSection((CRITICAL_SECTION *)app->social_v4.lock);
+#endif
+		if (act->int_arg < app->social_v4.lobby_count)
+		{
+			lb_copy = app->social_v4.lobbies[act->int_arg];
+			valid = 1;
+		}
+#ifdef _WIN32
+		if (app->social_v4.lock) LeaveCriticalSection((CRITICAL_SECTION *)app->social_v4.lock);
+#endif
+		if (valid)
+			v4_join_lobby_entry(app, &lb_copy);
+	}
 	else if (act->kind == FS_V4_ACT_HOST_LOBBY)
 	{
 		int ed_idx = fs_editions_find_by_slug(act->slug);
@@ -772,6 +801,15 @@ static void handle_v4_action(struct fs_app *app, const struct fs_v4_action *act)
 		if (ed_idx < 0) ed_idx = FS_ED_FABERCE;
 		fs_audio_play(&app->audio, FS_SFX_INVITE);
 		launch_edition_by_id(app, ed_idx);
+	}
+	else if (act->kind == FS_V4_ACT_OPEN_SEASONS)
+	{
+		switch_hub_panel(app, FS_PANEL_SPARTAN);
+		app->live_ui.active_tab = FS_LIVE_TAB_CUSTOMIZE;
+		app->live_ui.custom_subtab = 2;
+		app->live_ui.season_cat_tab = 5;
+		app->live_ui.season_page = 0;
+		fs_audio_play(&app->audio, FS_SFX_BLADE);
 	}
 	else if (act->kind == FS_V4_ACT_TOAST && act->str_arg[0])
 		show_toast(app, act->str_arg);
@@ -870,7 +908,7 @@ static const struct fs_hub_panel_desc k_hub_panels[FS_HUB_PANEL_COUNT] = {
 	{ "02", "PLAY",      "PLY", "Installed Halo Editions & Custom Shortcuts",      56, 189, 248 },
 	{ "03", "LOBBIES",   "LBY", "Custom Games Browser, LFG & Global Comms",        52, 211, 153 },
 	{ "04", "WORKSHOP",  "WRK", "SharedForge .ofpack Kits & F10 File Share",       79, 209, 197 },
-	{ "05", "SPARTAN",   "SPT", "Dossier, Armor, Nameplates, Friends & Stats",    245, 184,  61 }
+	{ "05", "SPARTAN",   "SPT", "Dossier, Emblems, Nameplates, Friends & Stats",  245, 184,  61 }
 };
 
 static void compute_chrome_metrics_ex(const struct fs_app *app, float w, float h, int hub_panel, struct fs_chrome_metrics *M)
@@ -1463,11 +1501,16 @@ static void render_drawers_and_onboarding(struct fs_app *app, const struct fs_ch
 		else
 		{
 			float py = dy + 52.0f * s;
+			float py2 = py + 34.0f * s;
 			float pw = floorf((dw - 44.0f * s) / 4.0f);
-			char sfx_lbl[32], mot_lbl[32], rpc_lbl[32];
+			char sfx_lbl[32], mot_lbl[32], rpc_lbl[32], vis_lbl[32], fx_lbl[32], ws_lbl[32], as_lbl[32];
 			snprintf(sfx_lbl, sizeof(sfx_lbl), "UI AUDIO: %s", (!app->cfg.ui_sound_enabled || app->cfg.ui_sound_muted) ? "OFF" : "ON");
 			snprintf(mot_lbl, sizeof(mot_lbl), "MOTION: %s", app->cfg.smooth_motion ? "SMOOTH" : "INSTANT");
 			snprintf(rpc_lbl, sizeof(rpc_lbl), "DISCORD: %s", app->cfg.discord_rpc ? "ON" : "OFF");
+			snprintf(vis_lbl, sizeof(vis_lbl), "VISORS: %s", app->cfg.show_custom_visors ? "ON" : "OFF");
+			snprintf(fx_lbl, sizeof(fx_lbl), "ARMOR FX: %s", app->cfg.show_armor_fx ? "ON" : "OFF");
+			snprintf(ws_lbl, sizeof(ws_lbl), "WPN SKINS: %s", app->cfg.show_weapon_skins ? "ON" : "OFF");
+			snprintf(as_lbl, sizeof(as_lbl), "ARMOR SKINS: %s", app->cfg.show_armor_skins ? "ON" : "OFF");
 
 			fs_art_pill_button(&app->art, dx + 12.0f * s, py, pw, 28.0f * s, sfx_lbl,
 				pt_in(app->mx, app->my, dx + 12.0f * s, py, pw, 28.0f * s),
@@ -1482,8 +1525,21 @@ static void render_drawers_and_onboarding(struct fs_app *app, const struct fs_ch
 				pt_in(app->mx, app->my, dx + 12.0f * s + 3.0f * (pw + 6.0f * s), py, pw, 28.0f * s),
 				0, 245, 166, 35, sc_px(10.0f, s));
 
+			fs_art_pill_button(&app->art, dx + 12.0f * s, py2, pw, 26.0f * s, vis_lbl,
+				pt_in(app->mx, app->my, dx + 12.0f * s, py2, pw, 26.0f * s),
+				app->cfg.show_custom_visors, 56, 189, 248, sc_px(9.5f, s));
+			fs_art_pill_button(&app->art, dx + 12.0f * s + (pw + 6.0f * s), py2, pw, 26.0f * s, fx_lbl,
+				pt_in(app->mx, app->my, dx + 12.0f * s + (pw + 6.0f * s), py2, pw, 26.0f * s),
+				app->cfg.show_armor_fx, 52, 211, 153, sc_px(9.5f, s));
+			fs_art_pill_button(&app->art, dx + 12.0f * s + 2.0f * (pw + 6.0f * s), py2, pw, 26.0f * s, ws_lbl,
+				pt_in(app->mx, app->my, dx + 12.0f * s + 2.0f * (pw + 6.0f * s), py2, pw, 26.0f * s),
+				app->cfg.show_weapon_skins, 244, 114, 182, sc_px(9.5f, s));
+			fs_art_pill_button(&app->art, dx + 12.0f * s + 3.0f * (pw + 6.0f * s), py2, pw, 26.0f * s, as_lbl,
+				pt_in(app->mx, app->my, dx + 12.0f * s + 3.0f * (pw + 6.0f * s), py2, pw, 26.0f * s),
+				app->cfg.show_armor_skins, 245, 166, 35, sc_px(9.5f, s));
+
 			fs_setup_render(&app->art, &app->setup,
-				dx + 10.0f * s, py + 36.0f * s, dw - 20.0f * s, dh - (py + 36.0f * s - dy) - 8.0f * s,
+				dx + 10.0f * s, py2 + 34.0f * s, dw - 20.0f * s, dh - (py2 + 34.0f * s - dy) - 8.0f * s,
 				app->mx, app->my, app->suite_root, &app->cfg, app->rt);
 		}
 	}
@@ -2430,7 +2486,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 		}
 		else if (act == FS_ONB_ACT_FINISH)
 		{
-			if (app->onboarding.gamertag_draft[0])
+			if (app->onboarding.gamertag_draft[0] && strcmp(app->onboarding.gamertag_draft, app->live.gamertag) != 0)
 			{
 				snprintf(app->live.gamertag, sizeof(app->live.gamertag), "%s", app->onboarding.gamertag_draft);
 				fs_faberlive_set_gamertag(&app->live, app->onboarding.gamertag_draft);
@@ -2572,6 +2628,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 		else
 		{
 			float py = dy + 52.0f * s;
+			float py2 = py + 34.0f * s;
 			float pw = floorf((dw - 44.0f * s) / 4.0f);
 			int res;
 			if (pt_in(mx, my, dx + dw - 216.0f * s, dy + 11.0f * s, 94.0f * s, 26.0f * s))
@@ -2613,8 +2670,48 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 				fs_audio_play(&app->audio, FS_SFX_BLADE);
 				return;
 			}
+			if (pt_in(mx, my, dx + 12.0f * s, py2, pw, 26.0f * s))
+			{
+				app->cfg.show_custom_visors ^= 1;
+				app->live.cosmetics.visor_enabled = app->cfg.show_custom_visors;
+				fs_config_save(&app->cfg, app->toml_path);
+				fs_faberlive_cosmetics_save(&app->live);
+				fs_audio_play(&app->audio, FS_SFX_CLICK);
+				show_toast(app, app->cfg.show_custom_visors ? "Custom Visor styles enabled." : "Custom Visor styles hidden.");
+				return;
+			}
+			if (pt_in(mx, my, dx + 12.0f * s + (pw + 6.0f * s), py2, pw, 26.0f * s))
+			{
+				app->cfg.show_armor_fx ^= 1;
+				app->live.cosmetics.armor_fx_enabled = app->cfg.show_armor_fx;
+				fs_config_save(&app->cfg, app->toml_path);
+				fs_faberlive_cosmetics_save(&app->live);
+				fs_audio_play(&app->audio, FS_SFX_CLICK);
+				show_toast(app, app->cfg.show_armor_fx ? "Mythic Armor Effects enabled." : "Mythic Armor Effects hidden.");
+				return;
+			}
+			if (pt_in(mx, my, dx + 12.0f * s + 2.0f * (pw + 6.0f * s), py2, pw, 26.0f * s))
+			{
+				app->cfg.show_weapon_skins ^= 1;
+				app->live.cosmetics.weapon_skins_enabled = app->cfg.show_weapon_skins;
+				fs_config_save(&app->cfg, app->toml_path);
+				fs_faberlive_cosmetics_save(&app->live);
+				fs_audio_play(&app->audio, FS_SFX_CLICK);
+				show_toast(app, app->cfg.show_weapon_skins ? "Weapon Skins enabled." : "Weapon Skins hidden.");
+				return;
+			}
+			if (pt_in(mx, my, dx + 12.0f * s + 3.0f * (pw + 6.0f * s), py2, pw, 26.0f * s))
+			{
+				app->cfg.show_armor_skins ^= 1;
+				app->live.cosmetics.armor_skins_enabled = app->cfg.show_armor_skins;
+				fs_config_save(&app->cfg, app->toml_path);
+				fs_faberlive_cosmetics_save(&app->live);
+				fs_audio_play(&app->audio, FS_SFX_CLICK);
+				show_toast(app, app->cfg.show_armor_skins ? "Armor Skins enabled." : "Armor Skins hidden.");
+				return;
+			}
 			res = fs_setup_handle_click(&app->setup, mx, my,
-				dx + 10.0f * s, py + 36.0f * s, dw - 20.0f * s, dh - (py + 36.0f * s - dy) - 8.0f * s,
+				dx + 10.0f * s, py2 + 34.0f * s, dw - 20.0f * s, dh - (py2 + 34.0f * s - dy) - 8.0f * s,
 				app->suite_root, app->toml_path, &app->cfg, app->rt);
 			if (res == 2)
 			{
@@ -2662,6 +2759,8 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 		if (app->social_v4.rail_chat_focused) SDL_StartTextInput(app->window);
 		return;
 	}
+
+	app->social_v4.rail_chat_focused = 0;
 
 	/* Switch 5 Hub Panel Spines */
 	for (i = 0; i < FS_HUB_PANEL_COUNT; i++)
@@ -3056,6 +3155,7 @@ int main(int argc, char **argv)
 	const char *cli_ov_theme = NULL;
 	const char *cli_select_slug = NULL;
 	int cli_panel = 0, cli_show_all = 0, cli_open_social = 0, cli_live_tab = 0, cli_live_subtab = 0, cli_np_pack = -1, cli_np_page = -1;
+	int cli_em_filter = -1, cli_season_cat = -1, cli_chal_filter = -1;
 	int cli_workshop_subtab = 0, cli_drawer = 0, cli_onboarding = 0, cli_no_fireteam = 0;
 	int init_w = 1280, init_h = 720;
 	int i, running = 1;
@@ -3118,6 +3218,18 @@ int main(int argc, char **argv)
 		else if (strcmp(argv[i], "--np-page") == 0 && i + 1 < argc)
 		{
 			cli_np_page = atoi(argv[++i]);
+		}
+		else if (strcmp(argv[i], "--emblem-filter") == 0 && i + 1 < argc)
+		{
+			cli_em_filter = atoi(argv[++i]);
+		}
+		else if (strcmp(argv[i], "--season-cat") == 0 && i + 1 < argc)
+		{
+			cli_season_cat = atoi(argv[++i]);
+		}
+		else if (strcmp(argv[i], "--chal-filter") == 0 && i + 1 < argc)
+		{
+			cli_chal_filter = atoi(argv[++i]);
 		}
 		else if (strcmp(argv[i], "--select-slug") == 0 && i + 1 < argc)
 		{
@@ -3240,12 +3352,16 @@ int main(int argc, char **argv)
 		app->hub_panel = FS_PANEL_SPARTAN;
 		if (cli_live_tab >= 0 && cli_live_tab < FS_LIVE_TAB_COUNT)
 			app->live_ui.active_tab = cli_live_tab;
-		if (cli_live_subtab >= 0 && cli_live_subtab < 4)
+		if (cli_live_subtab >= 0 && cli_live_subtab < 3)
 			app->live_ui.custom_subtab = cli_live_subtab;
 		if (cli_np_pack >= 0)
 			app->live_ui.np_pack_tab = cli_np_pack;
 		if (cli_np_page >= 0)
 			app->live_ui.np_page = cli_np_page;
+		if (cli_em_filter >= 0 && cli_em_filter < 4)
+			app->live_ui.emblem_filter = cli_em_filter;
+		if (cli_season_cat >= 0 && cli_season_cat < 7)
+			app->live_ui.season_cat_tab = cli_season_cat;
 	}
 	if (cli_show_all)
 	{
@@ -3315,6 +3431,10 @@ int main(int argc, char **argv)
 	if (!dump_path)
 	{
 		fs_faberlive_init(&app->live, app->suite_root, app->cfg.api_base_url);
+		app->live.cosmetics.visor_enabled = app->cfg.show_custom_visors;
+		app->live.cosmetics.armor_fx_enabled = app->cfg.show_armor_fx;
+		app->live.cosmetics.weapon_skins_enabled = app->cfg.show_weapon_skins;
+		app->live.cosmetics.armor_skins_enabled = app->cfg.show_armor_skins;
 		fs_downloads_check_installed_async(&app->downloads, app->rt, (_stricmp(app->cfg.mantlecs_channel, "beta") == 0));
 		fs_onboarding_init(&app->onboarding, app->live.gamertag);
 		if (fs_onboarding_should_auto_open(&app->cfg, app->rt))
@@ -3341,6 +3461,8 @@ int main(int argc, char **argv)
 		fs_onboarding_init(&app->onboarding, app->live.gamertag);
 		if (cli_onboarding) app->onboarding.open = 1;
 	}
+	if (cli_chal_filter >= 0 && cli_chal_filter <= 1)
+		app->social_v4.chal_filter_mode = cli_chal_filter;
 	if (preview_overlay_slug && preview_overlay_slug[0])
 	{
 		int ped = fs_editions_find_by_slug(preview_overlay_slug);
@@ -3468,12 +3590,12 @@ int main(int argc, char **argv)
 					fs_onboarding_handle_text(&app->onboarding, ev.text.text);
 				else if (app->cg_modal_open)
 					cg_handle_text_input(app, ev.text.text);
+				else if (!app->overlay_mode && (app->social_v4.chat_focused || app->social_v4.rail_chat_focused || app->social_v4.lfg_modal_open || app->social_v4.host_modal_open))
+					fs_social_v4_handle_text_input(&app->social_v4, ev.text.text);
 				else if (app->overlay_mode || app->hub_panel == FS_PANEL_SPARTAN)
 					fs_live_ui_handle_text_input(&app->live_ui, &app->packs, ev.text.text);
 				else if (app->hub_panel == FS_PANEL_WORKSHOP && app->workshop_subtab == 0)
 					fs_pack_workshop_handle_text(&app->packs, ev.text.text);
-				else if (app->social_v4.chat_focused || app->social_v4.rail_chat_focused || app->social_v4.lfg_modal_open || app->social_v4.host_modal_open)
-					fs_social_v4_handle_text_input(&app->social_v4, ev.text.text);
 			}
 			else if (ev.type == SDL_EVENT_KEY_DOWN)
 			{
@@ -3642,6 +3764,8 @@ int main(int argc, char **argv)
 			{
 				if (job_toast[0]) show_toast(app, job_toast);
 			}
+			fs_fileshare_tick(&app->fileshare, job_toast, sizeof(job_toast));
+			if (job_toast[0]) show_toast(app, job_toast);
 			fs_downloads_active_summary(&app->downloads, app->rt, dl_bar_txt, sizeof(dl_bar_txt), &dl_badge);
 			if (app->social_v4.pending_join_slug[0] && !app->social_v4.pending_launch_ready && dl_badge == 0)
 			{
@@ -3650,22 +3774,37 @@ int main(int argc, char **argv)
 				snprintf(join_tok, sizeof(join_tok), "%s", app->social_v4.pending_join_token);
 				app->social_v4.pending_join_slug[0] = '\0';
 				app->social_v4.pending_join_token[0] = '\0';
-				app->social_v4.pending_launch_ready = 1;
+				app->social_v4.pending_launch_ready = 0;
 				if (ed_i >= 0)
 				{
 					fs_audio_play(&app->audio, FS_SFX_LAUNCH);
 					launch_edition_by_id_with_join(app, ed_i, join_tok);
 				}
 			}
-			if (app->social_v4.party_launch_nonce > 0 &&
-				app->social_v4.party_launch_nonce != app->social_v4.last_seen_launch_nonce)
 			{
-				int ped_i = fs_editions_find_by_slug(app->social_v4.party_target_edition);
-				app->social_v4.last_seen_launch_nonce = app->social_v4.party_launch_nonce;
-				if (ped_i >= 0 && !app->overlay_mode)
+				int launch_nonce = 0;
+				char ped_slug[24] = "", pjoin_tok[240] = "";
+#ifdef _WIN32
+				if (app->social_v4.lock) EnterCriticalSection((CRITICAL_SECTION *)app->social_v4.lock);
+#endif
+				launch_nonce = app->social_v4.party_launch_nonce;
+				if (launch_nonce > 0 && launch_nonce != app->social_v4.last_seen_launch_nonce)
 				{
-					fs_audio_play(&app->audio, FS_SFX_LAUNCH);
-					launch_edition_by_id_with_join(app, ped_i, app->social_v4.party_join_token);
+					snprintf(ped_slug, sizeof(ped_slug), "%s", app->social_v4.party_target_edition);
+					snprintf(pjoin_tok, sizeof(pjoin_tok), "%s", app->social_v4.party_join_token);
+				}
+#ifdef _WIN32
+				if (app->social_v4.lock) LeaveCriticalSection((CRITICAL_SECTION *)app->social_v4.lock);
+#endif
+				if (launch_nonce > 0 && launch_nonce != app->social_v4.last_seen_launch_nonce)
+				{
+					int ped_i = fs_editions_find_by_slug(ped_slug);
+					app->social_v4.last_seen_launch_nonce = launch_nonce;
+					if (ped_i >= 0 && !app->overlay_mode && !app->session.active)
+					{
+						fs_audio_play(&app->audio, FS_SFX_LAUNCH);
+						launch_edition_by_id_with_join(app, ped_i, pjoin_tok);
+					}
 				}
 			}
 		}

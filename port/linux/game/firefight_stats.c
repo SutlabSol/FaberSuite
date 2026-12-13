@@ -2309,6 +2309,14 @@ static unsigned long s_cosmetics_mtime_nsec = 0;
 static unsigned long s_cosmetics_size = 0;
 static unsigned long s_cosmetics_last_poll_ms = 0;
 static boolean s_cosmetics_stat_valid = FALSE;
+static short s_cos_visor_style = 0;
+static short s_cos_armor_fx = 0;
+static short s_cos_weapon_skin = 0;
+static short s_cos_armor_skin = 0;
+static boolean s_cos_visor_enabled = TRUE;
+static boolean s_cos_armor_fx_enabled = TRUE;
+static boolean s_cos_wskin_enabled = TRUE;
+static boolean s_cos_askin_enabled = TRUE;
 
 static void record_cosmetics_file_stamp(char const *cpath)
 {
@@ -2364,6 +2372,14 @@ static boolean sync_suite_cosmetics_file(void)
 			(int)lo.region_perms[4], (int)lo.region_perms[5],
 			(int)lo.region_perms[6], (int)lo.region_perms[7]);
 		fprintf(fp, "COUNTRY:%d\n", (int)PIN(g_country_code_idx, 0, FIREFIGHT_NAMEPLATE_FLAG_COUNT - 1));
+		fprintf(fp, "VISOR_STYLE:%d\n", (int)PIN(s_cos_visor_style, 0, 15));
+		fprintf(fp, "FX_ID:%d\n", (int)PIN(s_cos_armor_fx, 0, 15));
+		fprintf(fp, "WSKIN_ID:%d\n", (int)PIN(s_cos_weapon_skin, 0, 15));
+		fprintf(fp, "ASKIN_ID:%d\n", (int)PIN(s_cos_armor_skin, 0, 15));
+		fprintf(fp, "VISOR_ENABLED:%d\n", s_cos_visor_enabled ? 1 : 0);
+		fprintf(fp, "FX_ENABLED:%d\n", s_cos_armor_fx_enabled ? 1 : 0);
+		fprintf(fp, "WSKIN_ENABLED:%d\n", s_cos_wskin_enabled ? 1 : 0);
+		fprintf(fp, "ASKIN_ENABLED:%d\n", s_cos_askin_enabled ? 1 : 0);
 		fprintf(fp, "CLAN:%s\n", g_clan_tag);
 		{
 			char const *corner_str = config_string("display.nameplate_corner");
@@ -2410,6 +2426,46 @@ static boolean sync_suite_cosmetics_file(void)
 			if (sscanf(cline + 8, "%d", &ci) == 1)
 				g_country_code_idx = (short)PIN(ci, 0, FIREFIGHT_NAMEPLATE_FLAG_COUNT - 1);
 		}
+		else if (strncmp(cline, "VISOR_STYLE:", 12) == 0)
+		{
+			int vs = 0;
+			if (sscanf(cline + 12, "%d", &vs) == 1)
+				s_cos_visor_style = (short)PIN(vs, 0, 15);
+		}
+		else if (strncmp(cline, "FX_ID:", 6) == 0)
+		{
+			int fx = 0;
+			if (sscanf(cline + 6, "%d", &fx) == 1)
+				s_cos_armor_fx = (short)PIN(fx, 0, 15);
+		}
+		else if (strncmp(cline, "VISOR_ENABLED:", 14) == 0)
+		{
+			s_cos_visor_enabled = atoi(cline + 14) ? TRUE : FALSE;
+		}
+		else if (strncmp(cline, "FX_ENABLED:", 11) == 0)
+		{
+			s_cos_armor_fx_enabled = atoi(cline + 11) ? TRUE : FALSE;
+		}
+		else if (strncmp(cline, "WSKIN_ID:", 9) == 0)
+		{
+			int ws = 0;
+			if (sscanf(cline + 9, "%d", &ws) == 1)
+				s_cos_weapon_skin = (short)PIN(ws, 0, 15);
+		}
+		else if (strncmp(cline, "ASKIN_ID:", 9) == 0)
+		{
+			int as = 0;
+			if (sscanf(cline + 9, "%d", &as) == 1)
+				s_cos_armor_skin = (short)PIN(as, 0, 15);
+		}
+		else if (strncmp(cline, "WSKIN_ENABLED:", 14) == 0)
+		{
+			s_cos_wskin_enabled = atoi(cline + 14) ? TRUE : FALSE;
+		}
+		else if (strncmp(cline, "ASKIN_ENABLED:", 14) == 0)
+		{
+			s_cos_askin_enabled = atoi(cline + 14) ? TRUE : FALSE;
+		}
 		else if (strncmp(cline, "CLAN:", 5) == 0)
 		{
 			char const *raw_tag = cline + 5;
@@ -2441,6 +2497,50 @@ static boolean sync_suite_cosmetics_file(void)
 	fclose(fp);
 	record_cosmetics_file_stamp(cpath);
 	return TRUE;
+}
+
+short firefight_stats_get_visor_style(void)
+{
+	maybe_reload_suite_cosmetics_live(NONE);
+	return (short)PIN(s_cos_visor_style, 0, 15);
+}
+
+short firefight_stats_get_armor_fx(void)
+{
+	maybe_reload_suite_cosmetics_live(NONE);
+	return (short)PIN(s_cos_armor_fx, 0, 15);
+}
+
+boolean firefight_stats_visors_enabled(void)
+{
+	return config_boolean("display.custom_visors") && s_cos_visor_enabled;
+}
+
+boolean firefight_stats_armor_fx_enabled(void)
+{
+	return config_boolean("display.armor_effects") && s_cos_armor_fx_enabled;
+}
+
+short firefight_stats_get_weapon_skin(void)
+{
+	maybe_reload_suite_cosmetics_live(NONE);
+	return (short)PIN(s_cos_weapon_skin, 0, 15);
+}
+
+short firefight_stats_get_armor_skin(void)
+{
+	maybe_reload_suite_cosmetics_live(NONE);
+	return (short)PIN(s_cos_armor_skin, 0, 15);
+}
+
+boolean firefight_stats_weapon_skins_enabled(void)
+{
+	return config_boolean("display.weapon_skins") && s_cos_wskin_enabled;
+}
+
+boolean firefight_stats_armor_skins_enabled(void)
+{
+	return config_boolean("display.armor_skins") && s_cos_askin_enabled;
 }
 
 static void maybe_reload_suite_cosmetics_live(long profile_index)

@@ -128,6 +128,7 @@ symbols in this file:
 #include "units/units.h"
 #include "view_fov.h" /* port: port/linux/game/view_fov.c */
 #include "viewmodel_shield.h" /* port: port/linux/game/viewmodel_shield.c */
+#include "halo_firefight.h" /* port: port/linux/include/halo_firefight.h */
 
 /* ---------- constants */
 
@@ -580,6 +581,7 @@ void first_person_weapon_draw(
 						/* port: only the posed hands receive the shield modifier (viewmodel_shield.c). */
 						viewmodel_shield_apply(render.local_player_index, unit_index,
 							first_person_interface->hands.index, model_node_matrices, unit_functions, &model_effect);
+						firefight_cosmetics_set_fp_hands_draw(TRUE); /* port: flag FP hands vs weapon for skin shader */
 						render_model(
 							first_person_interface->hands.index,
 							0.0f,
@@ -594,6 +596,7 @@ void first_person_weapon_draw(
 							first_person_weapon->weapon_index,
 							0,
 							FLAG(_render_model_first_person_bit));
+						firefight_cosmetics_set_fp_hands_draw(FALSE); /* port: end FP hands draw */
 					}
 				}
 			}

@@ -266,12 +266,227 @@ static void fl_load_or_derive_identity(void)
 	}
 }
 
+static int fl_pin_int(int v, int lo, int hi)
+{
+	if (v < lo) return lo;
+	if (v > hi) return hi;
+	return v;
+}
+
+static void fl_set_cosmetics_defaults(void)
+{
+	g_fl.fg = 0;
+	g_fl.bg = 1;
+	g_fl.secondary_layer = 1;
+	g_fl.primary_color = 11;
+	g_fl.secondary_color = 0;
+	g_fl.background_color = 3;
+	g_fl.nameplate = 0;
+	g_fl.country_idx = 0;
+	g_fl.clan_tag[0] = '\0';
+	snprintf(g_fl.armor_line, sizeof(g_fl.armor_line), "0:0:0:11:0:4:0:0:0:0:0:0:0:0");
+	g_fl.visor_style = 0;
+	g_fl.armor_fx = 0;
+	g_fl.weapon_skin = 0;
+	g_fl.armor_skin = 0;
+	g_fl.visor_enabled = 1;
+	g_fl.armor_fx_enabled = 1;
+	g_fl.weapon_skins_enabled = 1;
+	g_fl.armor_skins_enabled = 1;
+	g_fl.np_display = 1;
+	g_fl.np_corner = 0;
+}
+
+static void fl_save_cosmetics_local_cache(void)
+{
+	char path[MAX_PATH], tmp[MAX_PATH];
+	FILE *fp;
+	if (!g_fl.user_root[0]) return;
+	snprintf(path, sizeof(path), "%s\\cosmetics.txt", g_fl.user_root);
+	snprintf(tmp, sizeof(tmp), "%s\\cosmetics.txt.tmp", g_fl.user_root);
+	fp = fopen(tmp, "wb");
+	if (!fp) return;
+	fprintf(fp, "EMBLEM:%d:%d:%d:%d:%d:%d:%d\n",
+		fl_pin_int(g_fl.fg, 0, 195), fl_pin_int(g_fl.bg, 0, 15), g_fl.secondary_layer ? 1 : 0,
+		fl_pin_int(g_fl.primary_color, 0, 17), fl_pin_int(g_fl.secondary_color, 0, 17),
+		fl_pin_int(g_fl.background_color, 0, 17), fl_pin_int(g_fl.nameplate, 0, 511));
+	fprintf(fp, "ARMOR:%s\n", g_fl.armor_line[0] ? g_fl.armor_line : "0:0:0:11:0:4:0:0:0:0:0:0:0:0");
+	fprintf(fp, "VISOR_STYLE:%d\n", fl_pin_int(g_fl.visor_style, 0, 15));
+	fprintf(fp, "FX_ID:%d\n", fl_pin_int(g_fl.armor_fx, 0, 15));
+	fprintf(fp, "WSKIN_ID:%d\n", fl_pin_int(g_fl.weapon_skin, 0, 15));
+	fprintf(fp, "ASKIN_ID:%d\n", fl_pin_int(g_fl.armor_skin, 0, 15));
+	fprintf(fp, "VISOR_ENABLED:%d\n", g_fl.visor_enabled ? 1 : 0);
+	fprintf(fp, "FX_ENABLED:%d\n", g_fl.armor_fx_enabled ? 1 : 0);
+	fprintf(fp, "WSKIN_ENABLED:%d\n", g_fl.weapon_skins_enabled ? 1 : 0);
+	fprintf(fp, "ASKIN_ENABLED:%d\n", g_fl.armor_skins_enabled ? 1 : 0);
+	fprintf(fp, "COUNTRY:%d\n", fl_pin_int(g_fl.country_idx, 0, 23));
+	fprintf(fp, "CLAN:%s\n", g_fl.clan_tag);
+	fprintf(fp, "NAMEPLATE_DISPLAY:%d\n", g_fl.np_display ? 1 : 0);
+	fprintf(fp, "NAMEPLATE_CORNER:%d\n", fl_pin_int(g_fl.np_corner, 0, 3));
+	fflush(fp);
+	fclose(fp);
+	MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING);
+}
+
+static int fl_load_cosmetics_local(int *out_changed)
+{
+	const char *env_cos = getenv("HALO_FABER_COSMETICS_FILE");
+	char shared_path[MAX_PATH];
+	const char *use_path = NULL;
+	WIN32_FILE_ATTRIBUTE_DATA fa;
+	ULONGLONG mtime = 0;
+	FILE *fp;
+	char line[256];
+	int prev_fg, prev_bg, prev_sec, prev_c1, prev_c2, prev_c3, prev_np, prev_ctry, prev_vs, prev_fx, prev_ve, prev_fxe;
+	int prev_ws, prev_as, prev_wse, prev_ase;
+	char prev_clan[8];
+
+	if (out_changed) *out_changed = 0;
+	if (!g_fl.user_root[0]) return 0;
+
+	if (env_cos && env_cos[0] && GetFileAttributesExA(env_cos, GetFileExInfoStandard, &fa))
+		use_path = env_cos;
+	else
+	{
+		snprintf(shared_path, sizeof(shared_path), "%s\\cosmetics.txt", g_fl.user_root);
+		if (GetFileAttributesExA(shared_path, GetFileExInfoStandard, &fa))
+			use_path = shared_path;
+	}
+	if (!use_path) return 0;
+
+	mtime = ((ULONGLONG)fa.ftLastWriteTime.dwHighDateTime << 32) | (ULONGLONG)fa.ftLastWriteTime.dwLowDateTime;
+	if (g_fl.has_cosmetics && mtime == g_fl.cosmetics_mtime)
+		return 1;
+
+	fp = fopen(use_path, "r");
+	if (!fp) return 0;
+
+	prev_fg = g_fl.fg;
+	prev_bg = g_fl.bg;
+	prev_sec = g_fl.secondary_layer;
+	prev_c1 = g_fl.primary_color;
+	prev_c2 = g_fl.secondary_color;
+	prev_c3 = g_fl.background_color;
+	prev_np = g_fl.nameplate;
+	prev_ctry = g_fl.country_idx;
+	prev_vs = g_fl.visor_style;
+	prev_fx = g_fl.armor_fx;
+	prev_ws = g_fl.weapon_skin;
+	prev_as = g_fl.armor_skin;
+	prev_ve = g_fl.visor_enabled;
+	prev_fxe = g_fl.armor_fx_enabled;
+	prev_wse = g_fl.weapon_skins_enabled;
+	prev_ase = g_fl.armor_skins_enabled;
+	snprintf(prev_clan, sizeof(prev_clan), "%s", g_fl.clan_tag);
+
+	while (fgets(line, sizeof(line), fp))
+	{
+		size_t ln = strlen(line);
+		while (ln > 0 && (line[ln - 1] == '\r' || line[ln - 1] == '\n')) line[--ln] = '\0';
+		if (strncmp(line, "EMBLEM:", 7) == 0)
+		{
+			int fg = 0, bg = 1, sec = 1, c1 = 11, c2 = 0, c3 = 3, np = 0;
+			if (sscanf(line + 7, "%d:%d:%d:%d:%d:%d:%d", &fg, &bg, &sec, &c1, &c2, &c3, &np) >= 6)
+			{
+				g_fl.fg = fl_pin_int(fg, 0, 195);
+				g_fl.bg = fl_pin_int(bg, 0, 15);
+				g_fl.secondary_layer = sec ? 1 : 0;
+				g_fl.primary_color = fl_pin_int(c1, 0, 17);
+				g_fl.secondary_color = fl_pin_int(c2, 0, 17);
+				g_fl.background_color = fl_pin_int(c3, 0, 17);
+				g_fl.nameplate = fl_pin_int(np, 0, 511);
+			}
+		}
+		else if (strncmp(line, "ARMOR:", 6) == 0 && line[6])
+		{
+			snprintf(g_fl.armor_line, sizeof(g_fl.armor_line), "%s", line + 6);
+		}
+		else if (strncmp(line, "VISOR_STYLE:", 12) == 0)
+		{
+			int vs = 0;
+			if (sscanf(line + 12, "%d", &vs) == 1)
+				g_fl.visor_style = fl_pin_int(vs, 0, 15);
+		}
+		else if (strncmp(line, "FX_ID:", 6) == 0)
+		{
+			int fx = 0;
+			if (sscanf(line + 6, "%d", &fx) == 1)
+				g_fl.armor_fx = fl_pin_int(fx, 0, 15);
+		}
+		else if (strncmp(line, "VISOR_ENABLED:", 14) == 0)
+		{
+			g_fl.visor_enabled = atoi(line + 14) ? 1 : 0;
+		}
+		else if (strncmp(line, "FX_ENABLED:", 11) == 0)
+		{
+			g_fl.armor_fx_enabled = atoi(line + 11) ? 1 : 0;
+		}
+		else if (strncmp(line, "WSKIN_ID:", 9) == 0)
+		{
+			int ws = 0;
+			if (sscanf(line + 9, "%d", &ws) == 1)
+				g_fl.weapon_skin = fl_pin_int(ws, 0, 15);
+		}
+		else if (strncmp(line, "ASKIN_ID:", 9) == 0)
+		{
+			int as = 0;
+			if (sscanf(line + 9, "%d", &as) == 1)
+				g_fl.armor_skin = fl_pin_int(as, 0, 15);
+		}
+		else if (strncmp(line, "WSKIN_ENABLED:", 14) == 0)
+		{
+			g_fl.weapon_skins_enabled = atoi(line + 14) ? 1 : 0;
+		}
+		else if (strncmp(line, "ASKIN_ENABLED:", 14) == 0)
+		{
+			g_fl.armor_skins_enabled = atoi(line + 14) ? 1 : 0;
+		}
+		else if (strncmp(line, "COUNTRY:", 8) == 0)
+		{
+			int ci = 0;
+			if (sscanf(line + 8, "%d", &ci) == 1) g_fl.country_idx = fl_pin_int(ci, 0, 23);
+		}
+		else if (strncmp(line, "CLAN:", 5) == 0)
+		{
+			snprintf(g_fl.clan_tag, sizeof(g_fl.clan_tag), "%s", line + 5);
+		}
+		else if (strncmp(line, "NAMEPLATE_DISPLAY:", 18) == 0)
+		{
+			g_fl.np_display = atoi(line + 18) ? 1 : 0;
+		}
+		else if (strncmp(line, "NAMEPLATE_CORNER:", 17) == 0)
+		{
+			g_fl.np_corner = fl_pin_int(atoi(line + 17), 0, 3);
+		}
+	}
+	fclose(fp);
+
+	g_fl.has_cosmetics = 1;
+	g_fl.cosmetics_mtime = mtime;
+	if (out_changed)
+	{
+		if (prev_fg != g_fl.fg || prev_bg != g_fl.bg || prev_sec != g_fl.secondary_layer ||
+			prev_c1 != g_fl.primary_color || prev_c2 != g_fl.secondary_color ||
+			prev_c3 != g_fl.background_color || prev_np != g_fl.nameplate ||
+			prev_ctry != g_fl.country_idx || prev_vs != g_fl.visor_style ||
+			prev_fx != g_fl.armor_fx || prev_ws != g_fl.weapon_skin || prev_as != g_fl.armor_skin ||
+			prev_ve != g_fl.visor_enabled || prev_fxe != g_fl.armor_fx_enabled ||
+			prev_wse != g_fl.weapon_skins_enabled || prev_ase != g_fl.armor_skins_enabled ||
+			strcmp(prev_clan, g_fl.clan_tag) != 0)
+		{
+			*out_changed = 1;
+		}
+	}
+	return 1;
+}
+
 static void fl_load_session(void)
 {
 	char path[MAX_PATH], line[256];
 	FILE *fp;
 	g_fl.signed_in = 0;
 	g_fl.session_token[0] = '\0';
+	g_fl.primary_device_id[0] = '\0';
 	snprintf(path, sizeof(path), "%s\\account_session.txt", g_fl.user_root);
 	fp = fopen(path, "r");
 	if (!fp) return;
@@ -283,6 +498,7 @@ static void fl_load_session(void)
 		else if (strncmp(line, "user_id=", 8) == 0) snprintf(g_fl.user_id, sizeof(g_fl.user_id), "%s", line + 8);
 		else if (strncmp(line, "username=", 9) == 0) snprintf(g_fl.username, sizeof(g_fl.username), "%s", line + 9);
 		else if (strncmp(line, "profile_name=", 13) == 0) snprintf(g_fl.profile_name, sizeof(g_fl.profile_name), "%s", line + 13);
+		else if (strncmp(line, "primary_device_id=", 18) == 0) snprintf(g_fl.primary_device_id, sizeof(g_fl.primary_device_id), "%s", line + 18);
 	}
 	fclose(fp);
 	if (g_fl.session_token[0])
@@ -561,6 +777,156 @@ int fl_core_save_session(const char *token, const char *user_id, const char *use
 	return 1;
 }
 
+static void fl_sync_cosmetics_from_cloud(void)
+{
+	char target[24], path[160], emb_buf[512], ctag[16] = "";
+	char *resp;
+	const char *emb_start, *emb_end, *ar_start, *ar_end;
+	int fg = 0, bg = 1, tog = 1, c1 = 11, c2 = 0, c3 = 3, np = 0, ctry = 0;
+	int ar_sp = 0, ar_ep = 0, ar_spp = 0, ar_p = 11, ar_s = 0, ar_v = 4, ar_vs = 0, ar_fx = 0, ar_ws = 0, ar_as = 0;
+	int ar_reg[8] = { 0 };
+	int got_emblem = 0, got_armor = 0, changed = 0;
+
+	if (!g_fl.initialized || !g_fl.signed_in) return;
+	EnterCriticalSection(&g_fl.lock);
+	if (g_fl.has_cosmetics)
+	{
+		LeaveCriticalSection(&g_fl.lock);
+		return;
+	}
+	{
+		DWORD now = GetTickCount();
+		if (g_fl.last_cloud_cosmetics_ms != 0 && (now - g_fl.last_cloud_cosmetics_ms) < 30000UL)
+		{
+			LeaveCriticalSection(&g_fl.lock);
+			return;
+		}
+		g_fl.last_cloud_cosmetics_ms = now;
+		snprintf(target, sizeof(target), "%s",
+			g_fl.primary_device_id[0] ? g_fl.primary_device_id : g_fl.player_id);
+	}
+	LeaveCriticalSection(&g_fl.lock);
+	if (!target[0]) return;
+
+	resp = (char *)calloc(1, 32768);
+	if (!resp) return;
+	snprintf(path, sizeof(path), "/api/social?action=profile&target_id=%s", target);
+	if (fl_core_http_req("GET", path, "", NULL, resp, 32768) && strstr(resp, "\"ok\":true"))
+	{
+		emb_start = strstr(resp, "\"emblem\"");
+		if (emb_start)
+		{
+			emb_start = strchr(emb_start, '{');
+			emb_end = emb_start ? strchr(emb_start, '}') : NULL;
+			if (emb_start && emb_end && emb_end > emb_start)
+			{
+				size_t ln = (size_t)(emb_end - emb_start + 1);
+				if (ln >= sizeof(emb_buf)) ln = sizeof(emb_buf) - 1;
+				memcpy(emb_buf, emb_start, ln);
+				emb_buf[ln] = '\0';
+				if (fl_core_extract_json_int(emb_buf, "fg", &fg)) got_emblem = 1;
+				fl_core_extract_json_int(emb_buf, "bg", &bg);
+				fl_core_extract_json_int(emb_buf, "toggle", &tog);
+				fl_core_extract_json_int(emb_buf, "c1", &c1);
+				fl_core_extract_json_int(emb_buf, "c2", &c2);
+				fl_core_extract_json_int(emb_buf, "c3", &c3);
+				fl_core_extract_json_int(emb_buf, "nameplate", &np);
+			}
+		}
+		fl_core_extract_json_int(resp, "country_idx", &ctry);
+		fl_core_extract_json_str(resp, "clan_tag", ctag, sizeof(ctag));
+		ar_start = strstr(resp, "\"armor_loadout\"");
+		if (ar_start)
+		{
+			ar_start = strchr(ar_start, '{');
+			ar_end = ar_start ? strchr(ar_start, '}') : NULL;
+			if (ar_start && ar_end && ar_end > ar_start)
+			{
+				char ar_buf[512];
+				const char *reg_p;
+				size_t aln = (size_t)(ar_end - ar_start + 1);
+				if (aln >= sizeof(ar_buf)) aln = sizeof(ar_buf) - 1;
+				memcpy(ar_buf, ar_start, aln);
+				ar_buf[aln] = '\0';
+				if (fl_core_extract_json_int(ar_buf, "species", &ar_sp)) got_armor = 1;
+				fl_core_extract_json_int(ar_buf, "elite_preset", &ar_ep);
+				fl_core_extract_json_int(ar_buf, "spartan_preset", &ar_spp);
+				fl_core_extract_json_int(ar_buf, "primary_color", &ar_p);
+				fl_core_extract_json_int(ar_buf, "secondary_color", &ar_s);
+				fl_core_extract_json_int(ar_buf, "visor_color", &ar_v);
+				fl_core_extract_json_int(ar_buf, "visor_style", &ar_vs);
+				fl_core_extract_json_int(ar_buf, "armor_fx", &ar_fx);
+				fl_core_extract_json_int(ar_buf, "weapon_skin", &ar_ws);
+				fl_core_extract_json_int(ar_buf, "armor_skin", &ar_as);
+				reg_p = strstr(ar_buf, "\"regions\"");
+				if (reg_p) reg_p = strchr(reg_p, '[');
+				if (reg_p)
+				{
+					int r[8] = { 0 };
+					if (sscanf(reg_p, "[%d,%d,%d,%d,%d,%d,%d,%d]",
+						&r[0], &r[1], &r[2], &r[3], &r[4], &r[5], &r[6], &r[7]) >= 4)
+					{
+						int k;
+						for (k = 0; k < 8; k++) ar_reg[k] = fl_pin_int(r[k], 0, 15);
+					}
+				}
+			}
+		}
+
+		if (got_emblem)
+		{
+			EnterCriticalSection(&g_fl.lock);
+			if (!g_fl.has_cosmetics)
+			{
+				g_fl.fg = fl_pin_int(fg, 0, 195);
+				g_fl.bg = fl_pin_int(bg, 0, 15);
+				g_fl.secondary_layer = tog ? 1 : 0;
+				g_fl.primary_color = fl_pin_int(c1, 0, 17);
+				g_fl.secondary_color = fl_pin_int(c2, 0, 17);
+				g_fl.background_color = fl_pin_int(c3, 0, 17);
+				g_fl.nameplate = fl_pin_int(np, 0, 511);
+				g_fl.country_idx = fl_pin_int(ctry, 0, 23);
+				snprintf(g_fl.clan_tag, sizeof(g_fl.clan_tag), "%s", ctag);
+				if (got_armor)
+				{
+					snprintf(g_fl.armor_line, sizeof(g_fl.armor_line),
+						"%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d",
+						fl_pin_int(ar_sp, 0, 1), fl_pin_int(ar_ep, 0, 4), fl_pin_int(ar_spp, 0, 4),
+						fl_pin_int(ar_p, 0, 17), fl_pin_int(ar_s, 0, 17), fl_pin_int(ar_v, 0, 17),
+						ar_reg[0], ar_reg[1], ar_reg[2], ar_reg[3],
+						ar_reg[4], ar_reg[5], ar_reg[6], ar_reg[7]);
+					g_fl.visor_style = fl_pin_int(ar_vs, 0, 15);
+					g_fl.armor_fx = fl_pin_int(ar_fx, 0, 15);
+					g_fl.weapon_skin = fl_pin_int(ar_ws, 0, 15);
+					g_fl.armor_skin = fl_pin_int(ar_as, 0, 15);
+				}
+				g_fl.has_cosmetics = 1;
+				fl_save_cosmetics_local_cache();
+				changed = 1;
+			}
+			LeaveCriticalSection(&g_fl.lock);
+		}
+	}
+	free(resp);
+	if (changed && g_fl.cb.on_cosmetics_updated)
+		g_fl.cb.on_cosmetics_updated();
+}
+
+static DWORD WINAPI fl_cloud_cosmetics_thread(LPVOID param)
+{
+	(void)param;
+	fl_sync_cosmetics_from_cloud();
+	return 0;
+}
+
+static void fl_spawn_cloud_cosmetics_sync(void)
+{
+	HANDLE ht;
+	if (!g_fl.signed_in || g_fl.has_cosmetics) return;
+	ht = CreateThread(NULL, 0, fl_cloud_cosmetics_thread, NULL, 0, NULL);
+	if (ht) CloseHandle(ht);
+}
+
 void fl_core_sign_out(void)
 {
 	char path[MAX_PATH];
@@ -605,9 +971,12 @@ static int fl_parse_auth_response(const char *resp, char *out_msg, size_t cap, i
 		fl_core_extract_json_str(resp, "user_id", uid, sizeof(uid));
 		fl_core_extract_json_str(resp, "username", uname, sizeof(uname));
 		fl_core_extract_json_str(resp, "profile_name", pname, sizeof(pname));
+		fl_core_extract_json_str(resp, "device_id", g_fl.primary_device_id, sizeof(g_fl.primary_device_id));
 		fl_core_save_session(tok, uid, uname, pname[0] ? pname : uname);
 		if (try_link)
 			fl_try_link_this_pc(tok);
+		if (!g_fl.has_cosmetics)
+			fl_spawn_cloud_cosmetics_sync();
 		ok = 1;
 		if (out_msg && cap > 0)
 			snprintf(out_msg, cap, "Signed in as %s.", pname[0] ? pname : (uname[0] ? uname : "Spartan"));
@@ -946,10 +1315,14 @@ static int fl_impl_init(const struct fl_host_callbacks *cb, const char *game_id,
 	snprintf(g_fl.gamertag, sizeof(g_fl.gamertag), "Spartan");
 	fl_ensure_dirs();
 	fl_purge_stale_cosmetics_cache();
+	fl_set_cosmetics_defaults();
 	fl_load_or_derive_identity();
 	fl_load_session();
+	fl_load_cosmetics_local(NULL);
 	g_fl.initialized = 1;
 	LeaveCriticalSection(&g_fl.lock);
+	if (g_fl.signed_in && !g_fl.has_cosmetics)
+		fl_spawn_cloud_cosmetics_sync();
 	fl_overlay_init();
 	return 1;
 }
@@ -984,11 +1357,13 @@ static int fl_impl_open_auth(int mode)
 
 static int fl_impl_get_profile(struct fl_profile_view *out)
 {
+	int cos_changed = 0;
 	if (!out) return 0;
 	memset(out, 0, sizeof(*out));
 	if (!g_fl.initialized) return 0;
 	EnterCriticalSection(&g_fl.lock);
 	fl_load_session();
+	fl_load_cosmetics_local(&cos_changed);
 	out->signed_in = g_fl.signed_in;
 	out->offline = g_fl.signed_in ? 0 : 1;
 	snprintf(out->player_id, sizeof(out->player_id), "%s", g_fl.player_id);
@@ -1005,6 +1380,8 @@ static int fl_impl_get_profile(struct fl_profile_view *out)
 	out->country_idx = g_fl.country_idx;
 	snprintf(out->clan_tag, sizeof(out->clan_tag), "%s", g_fl.clan_tag);
 	LeaveCriticalSection(&g_fl.lock);
+	if (cos_changed && g_fl.cb.on_cosmetics_updated)
+		g_fl.cb.on_cosmetics_updated();
 	return 1;
 }
 
@@ -1104,4 +1481,76 @@ __declspec(dllexport) const struct fl_api_v1 * __cdecl faber_lite_query_api(unsi
 	if (abi_version != FABER_LITE_ABI_VERSION)
 		return NULL;
 	return &k_api_v1;
+}
+
+__declspec(dllexport) int __cdecl faber_lite_get_extra_cosmetic(const char *key, char *out_val, size_t cap)
+{
+	static const int k_vs_fallback[16] = { 5, 0, 13, 10, 1, 2, 6, 9, 8, 14, 0, 13, 3, 5, 9, 7 };
+	int vs = 0, fx = 0, ws = 0, as = 0, ve = 1, fxe = 1, wse = 1, ase = 1;
+	int ok = 0;
+	if (out_val && cap > 0) out_val[0] = '\0';
+	if (!key || !key[0] || !out_val || cap == 0) return 0;
+	if (!g_fl.initialized) return 0;
+	EnterCriticalSection(&g_fl.lock);
+	fl_load_cosmetics_local(NULL);
+	vs = fl_pin_int(g_fl.visor_style, 0, 15);
+	fx = fl_pin_int(g_fl.armor_fx, 0, 15);
+	ws = fl_pin_int(g_fl.weapon_skin, 0, 15);
+	as = fl_pin_int(g_fl.armor_skin, 0, 15);
+	ve = g_fl.visor_enabled ? 1 : 0;
+	fxe = g_fl.armor_fx_enabled ? 1 : 0;
+	wse = g_fl.weapon_skins_enabled ? 1 : 0;
+	ase = g_fl.armor_skins_enabled ? 1 : 0;
+	if (strcmp(key, "visor_style") == 0)
+	{
+		snprintf(out_val, cap, "%d", vs);
+		ok = 1;
+	}
+	else if (strcmp(key, "visor_fallback") == 0)
+	{
+		snprintf(out_val, cap, "%d", k_vs_fallback[vs]);
+		ok = 1;
+	}
+	else if (strcmp(key, "armor_fx") == 0)
+	{
+		snprintf(out_val, cap, "%d", fx);
+		ok = 1;
+	}
+	else if (strcmp(key, "weapon_skin") == 0)
+	{
+		snprintf(out_val, cap, "%d", ws);
+		ok = 1;
+	}
+	else if (strcmp(key, "armor_skin") == 0)
+	{
+		snprintf(out_val, cap, "%d", as);
+		ok = 1;
+	}
+	else if (strcmp(key, "visor_enabled") == 0)
+	{
+		snprintf(out_val, cap, "%d", ve);
+		ok = 1;
+	}
+	else if (strcmp(key, "armor_fx_enabled") == 0)
+	{
+		snprintf(out_val, cap, "%d", fxe);
+		ok = 1;
+	}
+	else if (strcmp(key, "weapon_skins_enabled") == 0)
+	{
+		snprintf(out_val, cap, "%d", wse);
+		ok = 1;
+	}
+	else if (strcmp(key, "armor_skins_enabled") == 0)
+	{
+		snprintf(out_val, cap, "%d", ase);
+		ok = 1;
+	}
+	else if (strcmp(key, "cosmetics_version") == 0)
+	{
+		snprintf(out_val, cap, "%s", FL_VERSION_STR);
+		ok = 1;
+	}
+	LeaveCriticalSection(&g_fl.lock);
+	return ok;
 }
