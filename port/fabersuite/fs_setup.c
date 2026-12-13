@@ -1,6 +1,7 @@
 #include "fs_setup.h"
 #include "fs_importers.h"
 #include "fs_updater.h"
+#include "shared_forge_packs.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -586,6 +587,55 @@ int fs_setup_start_import_job(
 #endif
 }
 
+int fs_setup_activate_health_card(
+	struct fs_setup_state *st,
+	int card_idx,
+	int secondary_btn,
+	const char *suite_root,
+	const char *toml_path,
+	struct fs_config *cfg,
+	struct fs_edition_runtime rt[FS_EDITION_COUNT])
+{
+	(void)toml_path;
+	if (!st || !cfg) return 0;
+	switch (card_idx)
+	{
+	case 0:
+		fs_setup_start_import_job(st, secondary_btn ? FS_JOB_XBOX_ISO : FS_JOB_XBOX_FOLDER, suite_root, cfg);
+		return 1;
+	case 1:
+		fs_setup_refresh_counts(st, suite_root, cfg);
+		fs_editions_refresh_status(suite_root, cfg, rt);
+		snprintf(st->status_msg, sizeof(st->status_msg), "Refreshed all Halo edition executables & data readiness.");
+		st->status_ok = 1;
+		return 1;
+	case 2:
+		shared_forge_packs_scan(1);
+		snprintf(st->status_msg, sizeof(st->status_msg), "Rescanned SharedForge packs: %d .ofpack kits found.", shared_forge_packs_count());
+		st->status_ok = 1;
+		return 1;
+	case 3:
+#ifdef _WIN32
+		{
+			char themes_dir[600];
+			snprintf(themes_dir, sizeof(themes_dir), "%s\\Suite\\OverlayThemes", suite_root);
+			CreateDirectoryA(themes_dir, NULL);
+			ShellExecuteA(NULL, "open", themes_dir, NULL, NULL, SW_SHOWNORMAL);
+		}
+#endif
+		snprintf(st->status_msg, sizeof(st->status_msg), "Opened Suite\\OverlayThemes\\ folder.");
+		st->status_ok = 1;
+		return 1;
+	case 4:
+		fs_setup_start_import_job(st, secondary_btn ? FS_JOB_STUBBS_ISO : FS_JOB_SPV3, suite_root, cfg);
+		return 1;
+	case 5:
+		return 2; /* Open + ADD CUSTOM .EXE modal */
+	default:
+		return 0;
+	}
+}
+
 int fs_setup_handle_click(
 	struct fs_setup_state *st,
 	float mx, float my,
@@ -608,6 +658,48 @@ int fs_setup_handle_click(
 		if (pt_in(mx, my, cbx, cby, cbw, cbh))
 			fs_setup_cancel_job(st);
 		return 1;
+	}
+
+	/* View Mode Switcher (6-Card Health Diagnostics vs Advanced Importers) */
+	{
+		float mw = 172.0f * L.s;
+		float mxx = x + w - L.pad - 116.0f * L.s - 8.0f * L.s - mw;
+		if (pt_in(mx, my, mxx, y + 13.0f * L.s, mw, 28.0f * L.s))
+		{
+			st->view_mode ^= 1;
+			return 1;
+		}
+	}
+
+	if (st->view_mode == 0)
+	{
+		float gy = L.theme_y + 4.0f * L.s;
+		float gh = h - (gy - y) - 44.0f * L.s;
+		float gap = 10.0f * L.s;
+		float cw = (L.inner_w - gap * 2.0f) / 3.0f;
+		float ch = (gh - gap) * 0.5f;
+		for (i = 0; i < 6; i++)
+		{
+			int col = i % 3, row = i / 3;
+			float cx = L.left_x + (float)col * (cw + gap);
+			float cy = gy + (float)row * (ch + gap);
+			float bw_half = (cw - 28.0f * L.s) * 0.5f;
+			float by = cy + ch - 36.0f * L.s;
+			if (pt_in(mx, my, cx, cy, cw, ch))
+				st->health_focus = i;
+			if (i == 0 || i == 4)
+			{
+				if (pt_in(mx, my, cx + 10.0f * L.s, by, bw_half, 27.0f * L.s))
+					return fs_setup_activate_health_card(st, i, 0, suite_root, toml_path, cfg, rt);
+				if (pt_in(mx, my, cx + 18.0f * L.s + bw_half, by, bw_half, 27.0f * L.s))
+					return fs_setup_activate_health_card(st, i, 1, suite_root, toml_path, cfg, rt);
+			}
+			else if (pt_in(mx, my, cx + 10.0f * L.s, by, cw - 20.0f * L.s, 27.0f * L.s))
+			{
+				return fs_setup_activate_health_card(st, i, 0, suite_root, toml_path, cfg, rt);
+			}
+		}
+		return 0;
 	}
 
 	/* Overlay Themes Strip (Strict Overlay-Only Themes) */
@@ -810,10 +902,152 @@ void fs_setup_render(
 	/* Glass Modal frame */
 	fs_art_draw_glass_panel(art, x, y, w, h, 14.0f * L.s, T->chrome_r, T->chrome_g, T->chrome_b, 246, T->pri_r, T->pri_g, T->pri_b, 200, 1);
 	fs_art_draw_ce_brackets(art, x + 6.0f * L.s, y + 6.0f * L.s, w - 12.0f * L.s, h - 12.0f * L.s, 18.0f * L.s, 2.0f * L.s, T->sec_r, T->sec_g, T->sec_b, 180);
-	fs_art_draw_text(art, FS_FONT_HALO, "SYSTEM, MAPS & VISIBILITY",
-		x + L.pad, y + 12.0f * L.s, su_px(22.0f, L.s), T->pri_r, T->pri_g, T->pri_b, 255, w - 200.0f * L.s);
+	fs_art_draw_text(art, FS_FONT_HALO, st->view_mode == 0 ? "SYSTEM HEALTH DIAGNOSTICS" : "SYSTEM, MAPS & VISIBILITY",
+		x + L.pad, y + 12.0f * L.s, su_px(21.0f, L.s), T->pri_r, T->pri_g, T->pri_b, 255, w - 380.0f * L.s);
+	{
+		float mw = 172.0f * L.s;
+		float mxx = x + w - L.pad - 116.0f * L.s - 8.0f * L.s - mw;
+		fs_art_pill_button(art, mxx, y + 13.0f * L.s, mw, 28.0f * L.s,
+			st->view_mode == 0 ? "ADVANCED IMPORTERS ->" : "<- HEALTH DASHBOARD",
+			pt_in(mx, my, mxx, y + 13.0f * L.s, mw, 28.0f * L.s), st->view_mode == 1, 79, 209, 197, su_px(10.0f, L.s));
+	}
 	fs_art_pill_button(art, x + w - L.pad - 116.0f * L.s, y + 13.0f * L.s, 116.0f * L.s, 28.0f * L.s, "CLOSE [ESC]",
 		pt_in(mx, my, x + w - L.pad - 116.0f * L.s, y + 13.0f * L.s, 116.0f * L.s, 28.0f * L.s), 0, T->pri_r, T->pri_g, T->pri_b, su_px(11.0f, L.s));
+
+	if (st->view_mode == 0 && !fs_setup_is_busy(st) && !st->preview_progress)
+	{
+		float gy = L.theme_y + 4.0f * L.s;
+		float gh = h - (gy - y) - 44.0f * L.s;
+		float gap = 10.0f * L.s;
+		float cw = (L.inner_w - gap * 2.0f) / 3.0f;
+		float ch = (gh - gap) * 0.5f;
+		int tot_maps = st->xbox_maps_count + st->custom_maps_count + st->mcc_maps_count;
+		int ready_eds = 0, pack_cnt = 0, pack_act = 0;
+		for (i = 0; i < FS_EDITION_COUNT; i++)
+		{
+			if (rt && rt[i].exe_present && rt[i].data_ready)
+				ready_eds++;
+		}
+		shared_forge_packs_scan(0);
+		pack_cnt = shared_forge_packs_count();
+		for (i = 0; i < pack_cnt; i++)
+		{
+			const struct shared_forge_pack_info *pk = shared_forge_packs_get(i);
+			if (pk && pk->active) pack_act++;
+		}
+
+		for (i = 0; i < 6; i++)
+		{
+			int col = i % 3, row = i / 3;
+			float cx = L.left_x + (float)col * (cw + gap);
+			float cy = gy + (float)row * (ch + gap);
+			float bw_half = (cw - 28.0f * L.s) * 0.5f;
+			float by = cy + ch - 36.0f * L.s;
+			int foc = (st->health_focus == i);
+			int hov = pt_in(mx, my, cx, cy, cw, ch);
+			int health = 1; /* 1=ok (green), 0=warn (amber), -1=missing (red) */
+			const char *title = "";
+			const char *stat = "";
+			char l1[96] = "", l2[96] = "";
+			unsigned char hr, hg, hb;
+
+			if (i == 0)
+			{
+				title = "HALO MAPS";
+				health = tot_maps > 0 ? 1 : -1;
+				stat = tot_maps > 0 ? "HEALTHY" : "NEEDS MAPS";
+				snprintf(l1, sizeof(l1), "%d maps (%d base | %d custom | %d MCC)", tot_maps, st->xbox_maps_count, st->custom_maps_count, st->mcc_maps_count);
+				snprintf(l2, sizeof(l2), "Shared GAME MAPS\\ across editions.");
+			}
+			else if (i == 1)
+			{
+				title = "EDITION BINARIES";
+				health = ready_eds >= 2 ? 1 : (ready_eds == 1 ? 0 : -1);
+				stat = ready_eds >= 2 ? "READY" : (ready_eds == 1 ? "PARTIAL" : "NONE READY");
+				snprintf(l1, sizeof(l1), "%d / %d Halo engines ready", ready_eds, FS_EDITION_COUNT - 1);
+				snprintf(l2, sizeof(l2), "Includes FaberCE, OpenForge, SPV3, Stubbs.");
+			}
+			else if (i == 2)
+			{
+				title = "SHAREDFORGE PACKS";
+				health = pack_cnt > 0 ? 1 : 0;
+				stat = pack_cnt > 0 ? (pack_act > 0 ? "MODS ACTIVE" : "STANDBY") : "VANILLA";
+				snprintf(l1, sizeof(l1), "%d .ofpack installed (%d active)", pack_cnt, pack_act);
+				snprintf(l2, sizeof(l2), "Switch saved presets in 02 PLAY.");
+			}
+			else if (i == 3)
+			{
+				title = "OVERLAY THEMES";
+				health = 1;
+				stat = "ACTIVE";
+				snprintf(l1, sizeof(l1), "Active: %s", (cfg && cfg->overlay_theme[0]) ? cfg->overlay_theme : "Halo_CE_Classic");
+				snprintf(l2, sizeof(l2), "Customize live in 04 WORKSHOP -> Studio.");
+			}
+			else if (i == 4)
+			{
+				int sp_tot = st->spv3_maps_count + st->stubbs_maps_count;
+				title = "SPV3 & STUBBS";
+				health = (st->spv3_maps_count > 0 && st->stubbs_maps_count > 0) ? 1 : (sp_tot > 0 ? 0 : 0);
+				stat = sp_tot > 0 ? "DETECTED" : "OPTIONAL";
+				snprintf(l1, sizeof(l1), "SPV3 maps: %d  |  Stubbs maps: %d", st->spv3_maps_count, st->stubbs_maps_count);
+				snprintf(l2, sizeof(l2), "Import .zip or disc .iso archives.");
+			}
+			else
+			{
+				title = "TOOLS & SHORTCUTS";
+				health = (rt && rt[FS_ED_MANTLECS].installed) ? 1 : 0;
+				stat = (rt && rt[FS_ED_MANTLECS].installed) ? "MANTLE READY" : "ADD SHORTCUT";
+				snprintf(l1, sizeof(l1), "MantleCS: %s", (rt && rt[FS_ED_MANTLECS].installed) ? "Installed" : "Available in Play");
+				snprintf(l2, sizeof(l2), "Pin external .exes for [Alt+F1] overlay.");
+			}
+
+			hr = (health > 0) ? 52 : (health == 0 ? 245 : 239);
+			hg = (health > 0) ? 211 : (health == 0 ? 184 : 68);
+			hb = (health > 0) ? 153 : (health == 0 ? 61 : 68);
+
+			fs_art_draw_glass_panel(art, cx, cy, cw, ch, 10.0f * L.s,
+				T->panel_r, T->panel_g, T->panel_b, 236,
+				foc ? 245 : (hov ? hr : T->border_r), foc ? 184 : (hov ? hg : T->border_g), foc ? 61 : (hov ? hb : T->border_b),
+				foc ? 255 : (hov ? 235 : 175), foc);
+			if (foc)
+				fs_art_draw_ce_brackets(art, cx + 4.0f * L.s, cy + 4.0f * L.s, cw - 8.0f * L.s, ch - 8.0f * L.s, 14.0f * L.s, 2.0f * L.s, 245, 184, 61, 235);
+
+			fs_art_draw_rounded_box(art, cx + 12.0f * L.s, cy + 14.0f * L.s, 10.0f * L.s, 10.0f * L.s, 5.0f * L.s, hr, hg, hb, 255);
+			fs_art_draw_text(art, FS_FONT_BOLD, title, cx + 28.0f * L.s, cy + 11.0f * L.s, su_px(12.5f, L.s), T->txt_r, T->txt_g, T->txt_b, 255, cw - 122.0f * L.s);
+			fs_art_draw_pill(art, cx + cw - 98.0f * L.s, cy + 10.0f * L.s, 86.0f * L.s, 20.0f * L.s, stat,
+				T->chrome_r, T->chrome_g, T->chrome_b, 230, hr, hg, hb, 200, hr, hg, hb, 1, su_px(8.5f, L.s));
+
+			fs_art_draw_text(art, FS_FONT_BOLD, l1, cx + 12.0f * L.s, cy + 44.0f * L.s, su_px(11.0f, L.s), T->sec_r, T->sec_g, T->sec_b, 255, cw - 24.0f * L.s);
+			fs_art_draw_text(art, FS_FONT_REGULAR, l2, cx + 12.0f * L.s, cy + 64.0f * L.s, su_px(10.0f, L.s), T->mut_r, T->mut_g, T->mut_b, 240, cw - 24.0f * L.s);
+
+			if (i == 0)
+			{
+				fs_art_button(art, cx + 10.0f * L.s, by, bw_half, 27.0f * L.s, "IMPORT MAPS", pt_in(mx, my, cx + 10.0f * L.s, by, bw_half, 27.0f * L.s), 0, T->pri_r, T->pri_g, T->pri_b, su_px(9.5f, L.s));
+				fs_art_button(art, cx + 18.0f * L.s + bw_half, by, bw_half, 27.0f * L.s, "XBOX .ISO", pt_in(mx, my, cx + 18.0f * L.s + bw_half, by, bw_half, 27.0f * L.s), 0, 34, 197, 94, su_px(9.5f, L.s));
+			}
+			else if (i == 1)
+				fs_art_button(art, cx + 10.0f * L.s, by, cw - 20.0f * L.s, 27.0f * L.s, "REFRESH BINARIES", pt_in(mx, my, cx + 10.0f * L.s, by, cw - 20.0f * L.s, 27.0f * L.s), 0, T->pri_r, T->pri_g, T->pri_b, su_px(10.0f, L.s));
+			else if (i == 2)
+				fs_art_button(art, cx + 10.0f * L.s, by, cw - 20.0f * L.s, 27.0f * L.s, "RESCAN .OFPACKS", pt_in(mx, my, cx + 10.0f * L.s, by, cw - 20.0f * L.s, 27.0f * L.s), 0, 79, 209, 197, su_px(10.0f, L.s));
+			else if (i == 3)
+				fs_art_button(art, cx + 10.0f * L.s, by, cw - 20.0f * L.s, 27.0f * L.s, "OPEN THEMES FOLDER", pt_in(mx, my, cx + 10.0f * L.s, by, cw - 20.0f * L.s, 27.0f * L.s), 0, T->sec_r, T->sec_g, T->sec_b, su_px(10.0f, L.s));
+			else if (i == 4)
+			{
+				fs_art_button(art, cx + 10.0f * L.s, by, bw_half, 27.0f * L.s, "SPV3 .ZIP", pt_in(mx, my, cx + 10.0f * L.s, by, bw_half, 27.0f * L.s), 0, 167, 139, 250, su_px(9.5f, L.s));
+				fs_art_button(art, cx + 18.0f * L.s + bw_half, by, bw_half, 27.0f * L.s, "STUBBS .ISO", pt_in(mx, my, cx + 18.0f * L.s + bw_half, by, bw_half, 27.0f * L.s), 0, 245, 166, 35, su_px(9.5f, L.s));
+			}
+			else
+				fs_art_button(art, cx + 10.0f * L.s, by, cw - 20.0f * L.s, 27.0f * L.s, "+ ADD CUSTOM .EXE", pt_in(mx, my, cx + 10.0f * L.s, by, cw - 20.0f * L.s, 27.0f * L.s), 0, 245, 166, 35, su_px(10.0f, L.s));
+		}
+
+		fs_art_draw_glass_panel(art, L.left_x, y + h - 38.0f * L.s, L.inner_w, 28.0f * L.s, 8.0f * L.s,
+			T->panel_r, T->panel_g, T->panel_b, 240,
+			st->status_ok ? 52 : T->sec_r, st->status_ok ? 211 : T->sec_g, st->status_ok ? 153 : T->sec_b, 185, 0);
+		fs_art_draw_text(art, FS_FONT_REGULAR,
+			st->status_msg[0] ? st->status_msg : "Select a Health card or switch to ADVANCED IMPORTERS for visibility & external clients.",
+			L.left_x + 12.0f * L.s, y + h - 31.0f * L.s, su_px(11.5f, L.s), T->txt_r, T->txt_g, T->txt_b, 255, L.inner_w - 24.0f * L.s);
+		return;
+	}
 
 	/* Overlay Themes Info Bar (Strict [Alt+F1] Overlay Only) */
 	{

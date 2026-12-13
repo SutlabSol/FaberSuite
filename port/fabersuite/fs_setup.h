@@ -56,6 +56,8 @@ struct fs_setup_state
 	char job_result_msg[256];
 
 	int preview_progress;
+	int view_mode;    /* 0=HEALTH DIAGNOSTICS, 1=ADVANCED IMPORTERS */
+	int health_focus; /* 0..5 focused card for gamepad/keyboard UX */
 };
 
 void fs_setup_init(struct fs_setup_state *st);
@@ -102,6 +104,15 @@ int fs_setup_handle_click(
 	struct fs_setup_state *st,
 	float mx, float my,
 	float x, float y, float w, float h,
+	const char *suite_root,
+	const char *toml_path,
+	struct fs_config *cfg,
+	struct fs_edition_runtime rt[FS_EDITION_COUNT]);
+
+int fs_setup_activate_health_card(
+	struct fs_setup_state *st,
+	int card_idx,
+	int secondary_btn,
 	const char *suite_root,
 	const char *toml_path,
 	struct fs_config *cfg,
