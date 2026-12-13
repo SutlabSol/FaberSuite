@@ -123,6 +123,20 @@ struct fs_social_v4_state
 	char event_desc[140];
 	int event_active;
 
+	struct fs_match_recap
+	{
+		int valid;
+		int dismissed;
+		int edition_idx;
+		char edition_title[48];
+		char map_name[48];
+		int duration_min;
+		int xp_delta;
+		int cr_delta;
+		int matches_delta;
+		int medals_delta;
+	} recap;
+
 	char chat_draft[160];
 	int chat_focused;
 	char lfg_draft[110];

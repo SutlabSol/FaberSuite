@@ -1318,7 +1318,7 @@ static void clear_halo_env_vars(void)
 		"HALO_COSMETICS_VISORS", "HALO_COSMETICS_ARMOR_FX",
 		"HALO_COSMETICS_WSKINS", "HALO_COSMETICS_ASKINS",
 		"HALO_UPDATE_AUTO", "HALO_DISABLE_SELF_UPDATE",
-		"HALO_JOIN_ADDR", "HALO_JOIN_INVITE"
+		"HALO_JOIN_ADDR", "HALO_JOIN_INVITE", "HALO_MAP_LAUNCH"
 	};
 	int i;
 	for (i = 0; i < (int)(sizeof(k_vars) / sizeof(k_vars[0])); i++)
@@ -1504,6 +1504,27 @@ int fs_session_start_with_join(
 	remove(sess->handoff_path);
 	SetEnvironmentVariableA("HALO_JOIN_ADDR", (join_addr && join_addr[0]) ? join_addr : NULL);
 	SetEnvironmentVariableA("HALO_JOIN_INVITE", (join_invite && join_invite[0]) ? join_invite : NULL);
+	{
+		const char *mp = args_opt ? strstr(args_opt, "+map ") : NULL;
+		if (mp)
+		{
+			char map_val[96];
+			size_t mi = 0;
+			mp += 5;
+			while (*mp == ' ') mp++;
+			while (mp[mi] && mp[mi] != ' ' && mp[mi] != '\t' && mi + 1 < sizeof(map_val))
+			{
+				map_val[mi] = mp[mi];
+				mi++;
+			}
+			map_val[mi] = '\0';
+			SetEnvironmentVariableA("HALO_MAP_LAUNCH", map_val[0] ? map_val : NULL);
+		}
+		else
+		{
+			SetEnvironmentVariableA("HALO_MAP_LAUNCH", NULL);
+		}
+	}
 	return session_spawn_edition(sess, edition_idx, (args_opt && args_opt[0]) ? args_opt : "", suite_root, cfg, err_buf, err_sz);
 #else
 	(void)sess; (void)edition_idx; (void)args_opt; (void)join_addr; (void)join_invite; (void)suite_root; (void)cfg; (void)overlay_host_pid;

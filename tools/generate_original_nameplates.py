@@ -451,10 +451,6 @@ def _tint_and_vignette(im: Image.Image, border_hex: str, hue_shift: float = 0.0,
     return out
 
 
-def _all_weapon_renders_present() -> bool:
-    return all((WEAPON_RENDER_DIR / spec[0]).is_file() for spec in WEAPON_RENDER_SPECS)
-
-
 def _hex_rgb(hex_str: str) -> tuple[int, int, int]:
     return int(hex_str[1:3], 16), int(hex_str[3:5], 16), int(hex_str[5:7], 16)
 
@@ -465,58 +461,9 @@ def _place_weapon_render(render_im: Image.Image, max_w: int, max_h: int, y_offse
     nw = max(1, round(im.width * scale))
     nh = max(1, round(im.height * scale))
     scaled = im.resize((nw, nh), Image.Resampling.LANCZOS)
-    r_ch, g_ch, b_ch, a_ch = scaled.split()
-    rgb_sharp = Image.merge("RGB", (r_ch, g_ch, b_ch)).filter(
-        ImageFilter.UnsharpMask(radius=0.8, percent=95, threshold=2)
-    )
-    r2, g2, b2 = rgb_sharp.split()
-    scaled = Image.merge("RGBA", (r2, g2, b2, a_ch))
     px = max(170, min(488 - nw, 330 - nw // 2))
     py = max(10, min(118 - nh, 64 + y_offset - nh // 2))
     return scaled, px, py
-
-
-def _grade_weapon_for_tier(im_rgba: Image.Image, pal: dict[str, str]) -> Image.Image:
-    arr = np.asarray(im_rgba, dtype=np.float32)
-    rgb = arr[..., :3] / 255.0
-    alpha = arr[..., 3]
-
-    cmax = np.max(rgb, axis=2)
-    cmin = np.min(rgb, axis=2)
-    sat = np.where(cmax > 1e-4, (cmax - cmin) / np.maximum(cmax, 1e-4), 0.0)
-    lum = 0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2]
-
-    emissive = np.clip((sat - 0.34) / 0.25, 0.0, 1.0) * np.clip((cmax - 0.32) / 0.25, 0.0, 1.0)
-
-    # Smooth S-curve + slight highlight lift for crisp metallic specular separation
-    lum_s = lum * lum * (3.0 - 2.0 * lum)
-    lum_c = np.clip(0.55 * lum + 0.45 * lum_s + 0.03, 0.0, 1.0)
-
-    stops_x = np.array([0.0, 0.34, 0.68, 1.0], dtype=np.float32)
-    stops_rgb = np.array(
-        [
-            _hex_rgb(pal["dark_lo"]),
-            _hex_rgb(pal["alloy_lo"]),
-            _hex_rgb(pal["alloy_mid"]),
-            _hex_rgb(pal["alloy_hi"]),
-        ],
-        dtype=np.float32,
-    ) / 255.0
-
-    ramp_rgb = np.empty_like(rgb)
-    flat_lum = lum_c.ravel()
-    for c in range(3):
-        ramp_rgb[..., c] = np.interp(flat_lum, stops_x, stops_rgb[:, c]).reshape(lum_c.shape)
-
-    chassis_rgb = 0.76 * ramp_rgb + 0.24 * rgb
-    emissive_rgb = np.clip(rgb * 1.12, 0.0, 1.0)
-    em_w = emissive[..., None]
-    out_rgb = chassis_rgb * (1.0 - em_w) + emissive_rgb * em_w
-
-    out = np.empty_like(arr, dtype=np.uint8)
-    out[..., :3] = np.clip(out_rgb * 255.0, 0.0, 255.0).astype(np.uint8)
-    out[..., 3] = np.clip(alpha, 0.0, 255.0).astype(np.uint8)
-    return Image.fromarray(out, "RGBA")
 
 
 def _build_armory_backdrop(pal: dict[str, str], t_idx: int) -> Image.Image:
@@ -548,7 +495,6 @@ def _build_armory_backdrop(pal: dict[str, str], t_idx: int) -> Image.Image:
     ar, ag, ab = int(acc[0]), int(acc[1]), int(acc[2])
     hr, hg, hb = int(ahi[0]), int(ahi[1]), int(ahi[2])
 
-    # Hex tile 48x40 in 2x space -> 24x20
     hex_col = (ar, ag, ab, 36)
     for hy in range(-40, h * 2 + 40, 40):
         for hx in range(-48, w * 2 + 48, 48):
@@ -567,12 +513,10 @@ def _build_armory_backdrop(pal: dict[str, str], t_idx: int) -> Image.Image:
             x0 = (376 + k * 18) * 2
             od.line([(x0, h * 2), (x0 + 120, 0)], fill=(hr, hg, hb, 42), width=3)
 
-    # Vertical technical divider at x=162 and dashed centerline at y=64
     od.line([(162 * 2, 0), (162 * 2, h * 2)], fill=(ar, ag, ab, 64), width=2)
     for dx in range(0, w * 2, 20):
         od.line([(dx, 64 * 2), (dx + 12, 64 * 2)], fill=(ar, ag, ab, 44), width=2)
 
-    # Faint corner tactical reticle ticks in the right armory bay
     tick_col = (ar, ag, ab, 72)
     od.line([(174 * 2, 12 * 2), (186 * 2, 12 * 2)], fill=tick_col, width=2)
     od.line([(174 * 2, 12 * 2), (174 * 2, 22 * 2)], fill=tick_col, width=2)
@@ -583,8 +527,11 @@ def _build_armory_backdrop(pal: dict[str, str], t_idx: int) -> Image.Image:
     return Image.alpha_composite(bg_im, ov_sm)
 
 
-def _render_weapon_plate_from_render(
-    render_im: Image.Image,
+HUD_FILL_COLORS = ["#d98a3c", "#c8d6e8", "#eab308", "#38bdf8"]
+
+
+def _render_weapon_hud_plate(
+    sprite_im: Image.Image,
     w_code: str,
     pal: dict[str, str],
     t_idx: int,
@@ -594,34 +541,53 @@ def _render_weapon_plate_from_render(
 ) -> Image.Image:
     w, h = 512, 128
     canvas = _build_armory_backdrop(pal, t_idx)
-    scaled, px, py = _place_weapon_render(render_im, max_w, max_h, y_offset)
-    graded = _grade_weapon_for_tier(scaled, pal)
+    scaled, px, py = _place_weapon_render(sprite_im, max_w, max_h, y_offset)
 
-    # Full-canvas weapon alpha for rim glow + drop shadow
-    alpha_full = Image.new("L", (w, h), 0)
-    alpha_full.paste(graded.getchannel("A"), (px, py))
+    arr = np.asarray(scaled, dtype=np.float32) / 255.0
+    lum_fg = np.max(arr[..., :3], axis=2)
+    intens = np.clip(lum_fg * arr[..., 3], 0.0, 1.0)
 
-    # 1. Soft tier-accent rim backlight behind weapon
-    ar, ag, ab = _hex_rgb(pal["accent"])
-    rim_alpha = alpha_full.filter(ImageFilter.GaussianBlur(radius=7)).point(lambda v: int(v * 0.34))
-    rim_layer = Image.new("RGBA", (w, h), (ar, ag, ab, 0))
-    rim_layer.putalpha(rim_alpha)
-    canvas = Image.alpha_composite(canvas, rim_layer)
+    # Separate translucent holographic fill from bright schematic contour/linework
+    cov = np.clip((intens - 0.08) / 0.14, 0.0, 1.0)
+    line_w = np.clip((intens - 0.54) / 0.22, 0.0, 1.0)
+    fill_w = cov * (1.0 - line_w)
 
-    # 2. Crisp dark drop shadow
-    shad_mask = Image.new("L", (w, h), 0)
-    shad_mask.paste(graded.getchannel("A"), (px + 3, py + 4))
-    shad_mask = shad_mask.filter(ImageFilter.GaussianBlur(radius=3.5)).point(lambda v: int(v * 0.72))
-    shad_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    shad_layer.putalpha(shad_mask)
-    canvas = Image.alpha_composite(canvas, shad_layer)
+    ys_local = np.arange(scaled.height, dtype=np.float32)[:, None]
+    scan = np.where((ys_local % 3) == 0, 0.91, 1.0)
 
-    # 3. Graded 3D weapon render
-    weapon_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    weapon_layer.paste(graded, (px, py), graded)
-    canvas = Image.alpha_composite(canvas, weapon_layer)
+    fill_rgb = np.array(_hex_rgb(HUD_FILL_COLORS[t_idx]), dtype=np.float32) / 255.0
+    rim_rgb = np.array(_hex_rgb(pal["rim"]), dtype=np.float32) / 255.0
+    hi_rgb = np.array(_hex_rgb(pal["alloy_hi"]), dtype=np.float32) / 255.0
+    acc_r, acc_g, acc_b = _hex_rgb(pal["accent"])
 
-    # 4. Smooth dark left legibility scrim (x=0..162) for emblem & gamertag overlays
+    fill_a = fill_w * 0.55 * scan
+    line_a = line_w * (0.95 + 0.05 * line_w)
+    tot_a = np.clip(fill_a + line_a, 0.0, 1.0)
+
+    line_col = rim_rgb[None, None, :] * (1.0 - line_w[..., None] * 0.65) + hi_rgb[None, None, :] * (line_w[..., None] * 0.65)
+    premul_rgb = fill_rgb[None, None, :] * fill_a[..., None] + line_col * line_a[..., None]
+    hud_rgb = np.where(tot_a[..., None] > 1e-4, premul_rgb / np.maximum(tot_a[..., None], 1e-4), 0.0)
+
+    hud_rgba = np.empty((scaled.height, scaled.width, 4), dtype=np.uint8)
+    hud_rgba[..., :3] = np.clip(hud_rgb * 255.0, 0.0, 255.0).astype(np.uint8)
+    hud_rgba[..., 3] = np.clip(tot_a * 255.0, 0.0, 255.0).astype(np.uint8)
+    hud_im = Image.fromarray(hud_rgba, "RGBA")
+
+    # Tight crisp phosphor glow behind schematic contour lines
+    outline_full = Image.new("L", (w, h), 0)
+    outline_u8 = Image.fromarray(np.clip(line_w * 255.0, 0.0, 255.0).astype(np.uint8), "L")
+    outline_full.paste(outline_u8, (px, py))
+    glow_alpha = outline_full.filter(ImageFilter.GaussianBlur(radius=4.5)).point(lambda v: int(v * 0.44))
+    glow_layer = Image.new("RGBA", (w, h), (acc_r, acc_g, acc_b, 0))
+    glow_layer.putalpha(glow_alpha)
+    canvas = Image.alpha_composite(canvas, glow_layer)
+
+    # Composite holographic HUD pickup sprite
+    sprite_layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    sprite_layer.paste(hud_im, (px, py), hud_im)
+    canvas = Image.alpha_composite(canvas, sprite_layer)
+
+    # Smooth dark left legibility scrim (x=0..162) for emblem & gamertag overlays
     scrim = np.zeros((h, w, 4), dtype=np.uint8)
     xs_scrim = np.arange(162, dtype=np.float32)
     scrim_a = np.clip((1.0 - xs_scrim / 162.0) ** 1.35 * 195.0, 0.0, 255.0).astype(np.uint8)
@@ -631,43 +597,51 @@ def _render_weapon_plate_from_render(
     scrim[:, :162, 3] = scrim_a[None, :]
     canvas = Image.alpha_composite(canvas, Image.fromarray(scrim, "RGBA"))
 
-    # 5. Top-right tier pips, bottom-right weapon designation, and crisp 2px border
+    # Top-right tier pips, bottom-right weapon designation, and crisp 2px border
     chrome = Image.new("RGBA", (w * 2, h * 2), (0, 0, 0, 0))
     cd = ImageDraw.Draw(chrome)
     for p in range(t_idx + 1):
         ox = (434 + p * 15) * 2
         cd.polygon(
             [(ox, 26), (ox + 20, 26), (ox + 12, 44), (ox - 8, 44)],
-            fill=(ar, ag, ab, 245),
+            fill=(acc_r, acc_g, acc_b, 245),
         )
     try:
         font = ImageFont.truetype(r"C:\Windows\Fonts\segoeuib.ttf", 22)
     except Exception:
         font = ImageFont.load_default()
-    cd.text((496 * 2, 117 * 2), w_code, fill=(ar, ag, ab, 200), font=font, anchor="rs")
-    cd.rectangle([1, 1, w * 2 - 2, h * 2 - 2], outline=(ar, ag, ab, 224), width=4)
+    cd.text((496 * 2, 117 * 2), w_code, fill=(acc_r, acc_g, acc_b, 200), font=font, anchor="rs")
+    cd.rectangle([1, 1, w * 2 - 2, h * 2 - 2], outline=(acc_r, acc_g, acc_b, 224), width=4)
     canvas = Image.alpha_composite(canvas, chrome.resize((w, h), Image.Resampling.LANCZOS))
     return canvas
 
 
 def render_weapon_mastery_plates(out_dir: Path) -> list[Image.Image]:
-    """Render 40 armory mastery plates (np_16..np_55) from clean-room 3D weapon renders (with SVG fallback)."""
-    if _all_weapon_renders_present():
-        plates: list[Image.Image] = []
-        idx = 0
-        for fname, w_code, max_w, max_h, y_off in WEAPON_RENDER_SPECS:
-            with Image.open(WEAPON_RENDER_DIR / fname) as raw_im:
-                render_im = raw_im.convert("RGBA")
-                for t_idx, pal in enumerate(WEAPON_TIERS):
-                    im = _render_weapon_plate_from_render(render_im, w_code, pal, t_idx, max_w, max_h, y_off)
-                    im.save(out_dir / f"np_{16 + idx:02d}.png", optimize=True)
-                    plates.append(im)
-                    idx += 1
-        return plates
+    """Render HUD pickup-sprite armory mastery plates for supplied weapons; keep unsupplied plates untouched if present."""
+    plates: list[Image.Image] = []
+    svg_queue: list[tuple[int, int, str]] = []
+    svg_strs: list[str] = []
 
-    svgs = []
-    for w_idx in range(10):
-        detail_svg, _, w_code = _build_halo_ce_weapon_svg(w_idx)
+    for w_idx, (fname, w_code, max_w, max_h, y_off) in enumerate(WEAPON_RENDER_SPECS):
+        sprite_path = WEAPON_RENDER_DIR / fname
+        if sprite_path.is_file():
+            with Image.open(sprite_path) as raw_im:
+                sprite_im = raw_im.convert("RGBA")
+                for t_idx, pal in enumerate(WEAPON_TIERS):
+                    im = _render_weapon_hud_plate(sprite_im, w_code, pal, t_idx, max_w, max_h, y_off)
+                    im.save(out_dir / f"np_{16 + w_idx * 4 + t_idx:02d}.png", optimize=True)
+                    plates.append(im)
+            continue
+
+        # Leave unsupplied weapon plates untouched when already present on disk
+        existing = [out_dir / f"np_{16 + w_idx * 4 + t_idx:02d}.png" for t_idx in range(4)]
+        if all(p.is_file() for p in existing):
+            for p in existing:
+                with Image.open(p) as ex_im:
+                    plates.append(ex_im.convert("RGBA"))
+            continue
+
+        detail_svg, _, svg_code = _build_halo_ce_weapon_svg(w_idx)
         for t_idx, pal in enumerate(WEAPON_TIERS):
             accent = pal["accent"]
             pips = "".join(
@@ -708,11 +682,18 @@ def render_weapon_mastery_plates(out_dir: Path) -> list[Image.Image]:
                 f'<line x1="0" y1="64" x2="512" y2="64" stroke="{accent}" stroke-width="0.8" stroke-dasharray="6 4" opacity="0.18"/>'
                 f'<g transform="translate(158, 9) scale(1.03)" filter="url(#drop)">{detail_svg}</g>'
                 f'{pips}'
-                f'<text x="496" y="116" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-weight="700" font-size="10" letter-spacing="1.5" fill="{accent}" opacity="0.72">{w_code}</text>'
+                f'<text x="496" y="116" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-weight="700" font-size="10" letter-spacing="1.5" fill="{accent}" opacity="0.72">{svg_code}</text>'
                 f'<rect x="1" y="1" width="510" height="126" fill="none" stroke="{accent}" stroke-width="2" opacity="0.88"/>'
                 f'</svg>'
             )
-            svgs.append(svg)
+            svg_queue.append((len(plates), 16 + w_idx * 4 + t_idx, fname))
+            plates.append(Image.new("RGBA", (512, 128)))
+            svg_strs.append(svg)
+
+    if not svg_strs:
+        return plates
+
+    svgs = svg_strs
 
     received: dict = {}
 
@@ -767,11 +748,10 @@ function loadImg(u){{return new Promise((res,rej)=>{{const i=new Image();i.onloa
     srv.shutdown()
     srv.server_close()
 
-    plates: list[Image.Image] = []
-    for idx, b64 in enumerate(received["data"]["out"]):
+    for (slot_idx, np_id, _), b64 in zip(svg_queue, received["data"]["out"]):
         im = Image.frombytes("RGBA", (512, 128), base64.b64decode(b64))
-        im.save(out_dir / f"np_{16 + idx:02d}.png", optimize=True)
-        plates.append(im)
+        im.save(out_dir / f"np_{np_id:02d}.png", optimize=True)
+        plates[slot_idx] = im
     return plates
 
 
@@ -784,11 +764,13 @@ def to_rgb565_blob(im: Image.Image) -> tuple[bytes, int]:
 
 
 def render_weapon_mask_blobs() -> list[tuple[bytes, int]]:
-    """Render 10 weapon silhouette [glow_u8, core_u8] masks (512x128x2) from 3D weapon renders (with SVG fallback)."""
-    if _all_weapon_renders_present():
-        blobs: list[tuple[bytes, int]] = []
-        for fname, _, max_w, max_h, y_off in WEAPON_RENDER_SPECS:
-            with Image.open(WEAPON_RENDER_DIR / fname) as raw_im:
+    """Render 10 weapon silhouette [glow_u8, core_u8] masks (512x128x2) per-weapon from HUD sprites with SVG fallback."""
+    blobs: list[tuple[bytes, int] | None] = [None] * 10
+    svg_indices: list[int] = []
+    for w_idx, (fname, _, max_w, max_h, y_off) in enumerate(WEAPON_RENDER_SPECS):
+        sprite_path = WEAPON_RENDER_DIR / fname
+        if sprite_path.is_file():
+            with Image.open(sprite_path) as raw_im:
                 scaled, px, py = _place_weapon_render(raw_im.convert("RGBA"), max_w, max_h, y_off)
             core_alpha = Image.new("L", (512, 128), 0)
             core_alpha.paste(scaled.getchannel("A"), (px, py))
@@ -799,13 +781,17 @@ def render_weapon_mask_blobs() -> list[tuple[bytes, int]]:
             packed[..., 0] = g_arr
             packed[..., 1] = c_arr
             raw = packed.tobytes()
-            blobs.append((zlib.compress(raw, 9), len(raw)))
-        return blobs
+            blobs[w_idx] = (zlib.compress(raw, 9), len(raw))
+        else:
+            svg_indices.append(w_idx)
+
+    if not svg_indices:
+        return [b for b in blobs if b is not None]
 
     svgs = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 128" width="512" height="128">'
         f'<g transform="translate(158, 9) scale(1.03)" fill="#FFFFFF">{_build_halo_ce_weapon_svg(w_idx)[1]}</g></svg>'
-        for w_idx in range(10)
+        for w_idx in svg_indices
     ]
     received: dict = {}
 
@@ -860,8 +846,7 @@ function loadImg(u){{return new Promise((res,rej)=>{{const i=new Image();i.onloa
     srv.shutdown()
     srv.server_close()
 
-    blobs: list[tuple[bytes, int]] = []
-    for b64 in received["data"]["out"]:
+    for w_idx, b64 in zip(svg_indices, received["data"]["out"]):
         im = Image.frombytes("RGBA", (512, 128), base64.b64decode(b64))
         core_alpha = im.getchannel("A")
         glow_alpha = core_alpha.filter(ImageFilter.GaussianBlur(radius=6))
@@ -871,8 +856,8 @@ function loadImg(u){{return new Promise((res,rej)=>{{const i=new Image();i.onloa
         packed[..., 0] = g_arr
         packed[..., 1] = c_arr
         raw = packed.tobytes()
-        blobs.append((zlib.compress(raw, 9), len(raw)))
-    return blobs
+        blobs[w_idx] = (zlib.compress(raw, 9), len(raw))
+    return [b for b in blobs if b is not None]
 
 
 def load_emblem_blobs_from_atlases(web_dir: Path) -> tuple[list[tuple[bytes, int]], list[tuple[bytes, int] | None]]:

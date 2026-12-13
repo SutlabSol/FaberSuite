@@ -1,5 +1,5 @@
 /**
- * Cloudflare Pages Function — /api/lite-manifest (FaberOnline v4.8.0)
+ * Cloudflare Pages Function — /api/lite-manifest (FaberOnline v4.9.0)
  * Publishes FaberOnline.exe Hub self-update metadata, FaberOnlineLite.dll runtime
  * version & SHA-256 digests, on-demand cosmetic asset URLs, and official SPV3.3 link.
  */
@@ -19,12 +19,12 @@ const STABLE_MANIFEST = {
 
 const TESTING_MANIFEST = {
   channel: "testing",
-  hub_version: "4.8.0",
-  hub_release_tag: "v4.8.0-testing",
-  hub_zip_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v4.8.0-testing/FaberOnline-windows-release.zip",
+  hub_version: "4.9.0",
+  hub_release_tag: "v4.9.0-testing",
+  hub_zip_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v4.9.0-testing/FaberOnline-windows-release.zip",
   hub_zip_sha256: "fea84712dbb085a6325033143ad6696cccb51b697cf64b5b2dae24e25bec5c24",
-  lite_dll_version: "4.8.0",
-  lite_dll_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v4.8.0-testing/FaberOnlineLite.dll",
+  lite_dll_version: "4.9.0",
+  lite_dll_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v4.9.0-testing/FaberOnlineLite.dll",
   lite_dll_sha256: "2e1000e4eef202c61d3b94737f7f1332836c8659a72d7a3023a9addc6878ead4"
 };
 
@@ -54,7 +54,7 @@ export async function onRequestGet(context) {
     lite_dll_version: active.lite_dll_version,
     lite_dll_url: active.lite_dll_url,
     lite_dll_sha256: active.lite_dll_sha256,
-    cosmetics_version: "4.8.0",
+    cosmetics_version: "4.9.0",
     emblems_fg_url: "https://halostats.cc/emblems_fg_atlas.png",
     emblems_bg_url: "https://halostats.cc/emblems_bg_atlas.png",
     nameplate_url_template: "https://halostats.cc/nameplates/np_{id}.png",

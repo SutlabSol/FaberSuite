@@ -24,6 +24,7 @@
 #include "fs_onboarding.h"
 #include "fs_loadouts.h"
 #include "fs_palette.h"
+#include "fs_map_vault.h"
 #include "shared_forge_packs.h"
 
 #include <SDL3/SDL.h>
@@ -275,12 +276,20 @@ struct fs_app
 	struct fs_onboarding_state onboarding;
 	struct fs_loadout_mgr loadouts;
 	struct fs_palette_state palette;
+	struct fs_map_vault_state map_vault;
 	int active_drawer;     /* 0=none, 1=downloads, 2=settings */
 	int workshop_subtab;   /* 0=asset packs, 1=file share, 2=overlay themes */
 	int play_subtab;       /* 0=overview, 1=map vault, 2=mod loadouts */
 	int no_fireteam_flag;
 	int dump_headless;
 	int preview_palette;
+	int preview_invite;
+	int pre_session_xp;
+	int pre_session_cr;
+	int pre_session_matches;
+	int pre_session_medals;
+	unsigned long pre_session_start_ms;
+	char last_launched_map[64];
 	unsigned long blade_anim_ms;
 	unsigned long drawer_anim_ms;
 	unsigned long rail_anim_ms;
@@ -562,6 +571,8 @@ static void overlay_hide(struct fs_app *app)
 #endif
 }
 
+static unsigned long fs_now_ms(void);
+
 static void overlay_exit_to_hub(struct fs_app *app, int exited_ok, const char *err)
 {
 	int ended_ed = app->overlay_ed_idx;
@@ -609,6 +620,36 @@ static void overlay_exit_to_hub(struct fs_app *app, int exited_ok, const char *e
 	{
 		fs_faberlive_cloud_push_scope_async(&app->live, sync_scope);
 		fs_faberlive_cloud_push_scope_async(&app->live, FS_CLOUD_SCOPE_SUITE);
+	}
+	{
+		unsigned long elapsed_ms = (app->pre_session_start_ms > 0) ? (fs_now_ms() - app->pre_session_start_ms) : 0UL;
+		int dxp = app->live.stats.career_xp - app->pre_session_xp;
+		int dcr = app->live.seasons.credits_balance - app->pre_session_cr;
+		int dmat = app->live.stats.total_matches - app->pre_session_matches;
+		int dmed = app->live.stats.total_medals - app->pre_session_medals;
+		if (dxp < 0) dxp = 0;
+		if (dcr < 0) dcr = 0;
+		if (dmat < 0) dmat = 0;
+		if (dmed < 0) dmed = 0;
+		if (ended_ed >= 0 && !was_custom && (elapsed_ms >= 10000UL || dxp > 0 || dcr > 0 || dmat > 0 || dmed > 0))
+		{
+			int dmin = (int)(elapsed_ms / 60000UL);
+			if (dmin < 1) dmin = 1;
+			app->social_v4.recap.valid = 1;
+			app->social_v4.recap.dismissed = 0;
+			app->social_v4.recap.edition_idx = ended_ed;
+			snprintf(app->social_v4.recap.edition_title, sizeof(app->social_v4.recap.edition_title), "%s", ed ? ed->title : "Halo CE");
+			snprintf(app->social_v4.recap.map_name, sizeof(app->social_v4.recap.map_name), "%s",
+				app->last_launched_map[0] ? app->last_launched_map : "Session Complete");
+			app->social_v4.recap.duration_min = dmin;
+			app->social_v4.recap.xp_delta = dxp;
+			app->social_v4.recap.cr_delta = dcr;
+			app->social_v4.recap.matches_delta = dmat;
+			app->social_v4.recap.medals_delta = dmed;
+		}
+		app->pre_session_start_ms = 0;
+		app->last_launched_map[0] = '\0';
+		fs_faberlive_poll_async(&app->live);
 	}
 	fs_editions_refresh_status(app->suite_root, &app->cfg, app->rt);
 	fs_setup_refresh_counts(&app->setup, app->suite_root, &app->cfg);
@@ -706,7 +747,7 @@ static void update_hub_animations(struct fs_app *app)
 	}
 }
 
-static void launch_edition_by_id_with_join(struct fs_app *app, int ed_idx, const char *join_token)
+static void launch_edition_full(struct fs_app *app, int ed_idx, const char *args_opt, const char *join_token)
 {
 	const struct fs_edition_desc *ed = fs_editions_get(ed_idx);
 	char err[256] = "";
@@ -770,6 +811,7 @@ static void launch_edition_by_id_with_join(struct fs_app *app, int ed_idx, const
 #endif
 	{
 		const char *j_addr = NULL, *j_inv = NULL;
+		const char *mp = args_opt ? strstr(args_opt, "+map ") : NULL;
 		if (join_token && join_token[0])
 		{
 			if (strchr(join_token, ':') || strchr(join_token, '.'))
@@ -777,8 +819,28 @@ static void launch_edition_by_id_with_join(struct fs_app *app, int ed_idx, const
 			else
 				j_inv = join_token;
 		}
-		if (!fs_session_start_with_join(&app->session, ed_idx, "", j_addr, j_inv, app->suite_root, &app->cfg, host_pid, err, sizeof(err)))
+		app->pre_session_xp = app->live.stats.career_xp;
+		app->pre_session_cr = app->live.seasons.credits_balance;
+		app->pre_session_matches = app->live.stats.total_matches;
+		app->pre_session_medals = app->live.stats.total_medals;
+		app->pre_session_start_ms = fs_now_ms();
+		app->last_launched_map[0] = '\0';
+		if (mp)
 		{
+			size_t mi = 0;
+			mp += 5;
+			while (*mp == ' ') mp++;
+			while (mp[mi] && mp[mi] != ' ' && mp[mi] != '\t' && mi + 1 < sizeof(app->last_launched_map))
+			{
+				app->last_launched_map[mi] = mp[mi];
+				mi++;
+			}
+			app->last_launched_map[mi] = '\0';
+		}
+		if (!fs_session_start_with_join(&app->session, ed_idx, args_opt, j_addr, j_inv, app->suite_root, &app->cfg, host_pid, err, sizeof(err)))
+		{
+			app->pre_session_start_ms = 0;
+			app->last_launched_map[0] = '\0';
 			fs_faberlive_set_presence(&app->live, "faberonline", "In FaberOnline Hub", 0);
 			fs_discord_set_activity(&app->discord, "In FaberOnline Hub", "Browsing Lobbies & Workshop", 1, 16);
 			if (err[0]) show_toast(app, err);
@@ -805,9 +867,36 @@ static void launch_edition_by_id_with_join(struct fs_app *app, int ed_idx, const
 	SDL_HideWindow(app->window);
 }
 
+static void launch_edition_by_id_with_join(struct fs_app *app, int ed_idx, const char *join_token)
+{
+	launch_edition_full(app, ed_idx, "", join_token);
+}
+
 static void launch_edition_by_id(struct fs_app *app, int ed_idx)
 {
-	launch_edition_by_id_with_join(app, ed_idx, NULL);
+	launch_edition_full(app, ed_idx, "", NULL);
+}
+
+static int first_active_invite(const struct fs_app *app, struct fs_invite_entry *out_inv)
+{
+	int found = 0, i;
+	if (!app || !out_inv) return 0;
+#ifdef _WIN32
+	if (app->live.worker_lock) EnterCriticalSection((CRITICAL_SECTION *)app->live.worker_lock);
+#endif
+	for (i = 0; i < app->live.invite_count; i++)
+	{
+		if (!app->live.invites[i].dismissed && app->live.invites[i].from_name[0])
+		{
+			*out_inv = app->live.invites[i];
+			found = 1;
+			break;
+		}
+	}
+#ifdef _WIN32
+	if (app->live.worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)app->live.worker_lock);
+#endif
+	return found;
 }
 
 static int v4_pack_is_installed_and_enabled(const char *pack_id, int *out_auto_enabled)
@@ -1473,6 +1562,54 @@ static void draw_wireframe_top_btn(
 		255, rc->w - 10.0f * s);
 }
 
+static int resolve_map_launch_edition(const struct fs_app *app)
+{
+	struct fs_play_row rows[FS_EDITION_COUNT + 64 + 4];
+	int tot = build_play_rows(app, rows, (int)(sizeof(rows) / sizeof(rows[0])));
+	static const int k_pref[4] = { FS_ED_FABERCE, FS_ED_OPENFORGE, FS_ED_OPENCE, FS_ED_XBOX };
+	int i;
+	if (app->selected_list_idx >= 0 && app->selected_list_idx < tot && rows[app->selected_list_idx].kind == 0)
+	{
+		int ed_idx = rows[app->selected_list_idx].idx;
+		if (ed_idx != FS_ED_MANTLECS && app->rt[ed_idx].exe_present && app->rt[ed_idx].data_ready)
+			return ed_idx;
+	}
+	for (i = 0; i < 4; i++)
+	{
+		int ed_idx = k_pref[i];
+		if (app->rt[ed_idx].exe_present && app->rt[ed_idx].data_ready)
+			return ed_idx;
+	}
+	return FS_ED_FABERCE;
+}
+
+static void launch_map_in_edition(struct fs_app *app, const char *map_name, int open_forge)
+{
+	char args[128];
+	int ed_idx;
+	if (!map_name || !map_name[0]) return;
+	if (open_forge)
+	{
+		if (app->rt[FS_ED_OPENFORGE].exe_present && app->rt[FS_ED_OPENFORGE].data_ready)
+		{
+			ed_idx = FS_ED_OPENFORGE;
+			snprintf(args, sizeof(args), "+map %s", map_name);
+		}
+		else
+		{
+			ed_idx = FS_ED_FABERCE;
+			snprintf(args, sizeof(args), "--forge-menu +map %s", map_name);
+		}
+	}
+	else
+	{
+		ed_idx = resolve_map_launch_edition(app);
+		snprintf(args, sizeof(args), "+map %s", map_name);
+	}
+	fs_audio_play(&app->audio, FS_SFX_LAUNCH);
+	launch_edition_full(app, ed_idx, args, NULL);
+}
+
 static void execute_palette_item(struct fs_app *app, const struct fs_palette_item *it)
 {
 	char toast_msg[192] = "";
@@ -1506,6 +1643,11 @@ static void execute_palette_item(struct fs_app *app, const struct fs_palette_ite
 		{
 			show_toast(app, "Selected edition in PLAY.");
 		}
+	}
+	else if (it->kind == FS_PAL_MAP)
+	{
+		if (it->idx >= 0 && it->idx < app->map_vault.count)
+			launch_map_in_edition(app, app->map_vault.items[it->idx].scenario_name, 0);
 	}
 	else if (it->kind == FS_PAL_LOADOUT)
 	{
@@ -1690,12 +1832,7 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 	}
 	if (app->play_subtab == 1)
 	{
-		fs_art_draw_ce_panel(&app->art, det_x, stage_y, det_w, stage_h, 12.0f * s, 236, 1, 1);
-		fs_art_draw_ce_brackets(&app->art, det_x + 8.0f * s, stage_y + 8.0f * s, det_w - 16.0f * s, stage_h - 16.0f * s, 16.0f * s, 2.0f * s, T->pri_r, T->pri_g, T->pri_b, 160);
-		fs_art_draw_text(&app->art, FS_FONT_HALO, "GAME MAPS VAULT",
-			det_x + 24.0f * s, stage_y + 24.0f * s, sc_px(22.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, det_w - 48.0f * s);
-		fs_art_draw_text(&app->art, FS_FONT_REGULAR, "Browse Multiplayer, Campaign, and Custom Edition .map files with 1-click Launch and Open in Forge.",
-			det_x + 24.0f * s, stage_y + 56.0f * s, sc_px(12.5f, s), T->mut_r, T->mut_g, T->mut_b, 255, det_w - 48.0f * s);
+		fs_map_vault_render(&app->art, &app->map_vault, det_x, stage_y, det_w, stage_h, app->mx, app->my);
 		return;
 	}
 
@@ -1738,10 +1875,13 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 		fs_art_draw_pill(&app->art, hero_rc.x + hero_rc.w - 142.0f * s, hero_rc.y + 14.0f * s, 126.0f * s, 22.0f * s, edition_mode_badge(ed_idx),
 			T->chrome_r, T->chrome_g, T->chrome_b, 228, ar, ag, ab, 195, T->sec_r, T->sec_g, T->sec_b, 1, sc_px(9.5f, s));
 
+		int has_qmaps = (ed_idx != FS_ED_MANTLECS && app->map_vault.count > 0) ? 1 : 0;
+		float title_base_y = has_qmaps ? (bar_y - 34.0f * s) : bar_y;
+
 		fs_art_draw_text(&app->art, FS_FONT_HALO, ed->title,
-			det_x + 20.0f * s, bar_y - 86.0f * s, sc_px(28.0f, s), 255, 255, 255, 255, det_w - 40.0f * s);
+			det_x + 20.0f * s, title_base_y - 86.0f * s, sc_px(28.0f, s), 255, 255, 255, 255, det_w - 40.0f * s);
 		fs_art_draw_text(&app->art, FS_FONT_REGULAR, ed->subtitle,
-			det_x + 20.0f * s, bar_y - 50.0f * s, sc_px(13.0f, s), T->txt_r, T->txt_g, T->txt_b, 240, det_w - 40.0f * s);
+			det_x + 20.0f * s, title_base_y - 50.0f * s, sc_px(13.0f, s), T->txt_r, T->txt_g, T->txt_b, 240, det_w - 40.0f * s);
 		snprintf(meta, sizeof(meta), "Version: %s   |   %s",
 			r->installed_version[0] ? r->installed_version : FABERSUITE_VERSION_STRING,
 			(ed_idx == FS_ED_MANTLECS) ? "Portable .exe Tool (Zero Stat Scoring)"
@@ -1749,7 +1889,28 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 				: (ed->bridge_mode == FS_BRIDGE_EXCLUSIVE ? (ed_idx == FS_ED_XBOX ? "Exclusive Engine (Display Presence)" : "FaberOnline Exclusive Engine")
 				: "External Client (Zero Stat Scoring)")));
 		fs_art_draw_text(&app->art, FS_FONT_REGULAR, meta,
-			det_x + 20.0f * s, bar_y - 26.0f * s, sc_px(11.5f, s), T->sec_r, T->sec_g, T->sec_b, 255, det_w - 40.0f * s);
+			det_x + 20.0f * s, title_base_y - 26.0f * s, sc_px(11.5f, s), T->sec_r, T->sec_g, T->sec_b, 255, det_w - 40.0f * s);
+
+		if (has_qmaps)
+		{
+			float qy = bar_y - 34.0f * s;
+			int qmax = app->map_vault.count;
+			int q;
+			if (qmax > 3) qmax = 3;
+			fs_art_draw_text(&app->art, FS_FONT_BOLD, "MAPS:",
+				det_x + 20.0f * s, qy + 7.0f * s, sc_px(10.5f, s), T->mut_r, T->mut_g, T->mut_b, 255, 64.0f * s);
+			for (q = 0; q < qmax; q++)
+			{
+				float qx = det_x + 92.0f * s + (float)q * floorf(118.0f * s);
+				fs_art_pill_button(&app->art, qx, qy, floorf(112.0f * s), 26.0f * s, app->map_vault.items[q].scenario_name,
+					pt_in(app->mx, app->my, qx, qy, floorf(112.0f * s), 26.0f * s), 0, 56, 189, 248, sc_px(9.5f, s));
+			}
+			{
+				float mvx = det_x + 92.0f * s + (float)qmax * floorf(118.0f * s);
+				fs_art_pill_button(&app->art, mvx, qy, floorf(98.0f * s), 26.0f * s, "VAULT...",
+					pt_in(app->mx, app->my, mvx, qy, floorf(98.0f * s), 26.0f * s), 0, T->sec_r, T->sec_g, T->sec_b, sc_px(9.5f, s));
+			}
+		}
 
 		if (ed_idx == FS_ED_MANTLECS)
 		{
@@ -2526,6 +2687,36 @@ static void render_frame(struct fs_app *app)
 	if (app->palette.open)
 		fs_palette_render(&app->art, &app->palette, w, h, M.s, app->mx, app->my);
 
+	/* Floating Live Incoming Invite Toast */
+	{
+		struct fs_invite_entry inv;
+		if (!app->palette.open && first_active_invite(app, &inv))
+		{
+			float inv_w = floorf(344.0f * M.s);
+			float inv_h = floorf(88.0f * M.s);
+			float ix = w - inv_w - (M.fireteam_rail.w > 0.0f ? (M.fireteam_rail.w + 24.0f * M.s) : 16.0f * M.s);
+			float iy = h - M.bot_h - inv_h - 12.0f * M.s;
+			char sub[96];
+			fs_art_draw_glass_panel(&app->art, ix, iy, inv_w, inv_h, 11.0f * M.s,
+				T->chrome_r, T->chrome_g, T->chrome_b, 248, 56, 189, 248, 235, 1);
+			fs_art_draw_ce_brackets(&app->art, ix + 5.0f * M.s, iy + 5.0f * M.s, inv_w - 10.0f * M.s, inv_h - 10.0f * M.s,
+				12.0f * M.s, 1.5f * M.s, 245, 184, 61, 210);
+			fs_art_draw_text(&app->art, FS_FONT_BOLD, "INCOMING FIRETEAM INVITE",
+				ix + 14.0f * M.s, iy + 8.0f * M.s, sc_px(10.0f, M.s), 245, 184, 61, 255, inv_w - 28.0f * M.s);
+			snprintf(sub, sizeof(sub), "%s  ->  %s (%s)", inv.from_name,
+				inv.map_mode[0] ? inv.map_mode : "Multiplayer Lobby",
+				inv.game_id[0] ? inv.game_id : "faberce");
+			fs_art_draw_text(&app->art, FS_FONT_BOLD, sub,
+				ix + 14.0f * M.s, iy + 26.0f * M.s, sc_px(11.5f, M.s), T->txt_r, T->txt_g, T->txt_b, 255, inv_w - 28.0f * M.s);
+			fs_art_button(&app->art, ix + 14.0f * M.s, iy + inv_h - 34.0f * M.s, 148.0f * M.s, 26.0f * M.s, "ACCEPT & JOIN",
+				pt_in(app->mx, app->my, ix + 14.0f * M.s, iy + inv_h - 34.0f * M.s, 148.0f * M.s, 26.0f * M.s),
+				1, 34, 197, 94, sc_px(9.8f, M.s));
+			fs_art_pill_button(&app->art, ix + 170.0f * M.s, iy + inv_h - 34.0f * M.s, 108.0f * M.s, 26.0f * M.s, "DECLINE",
+				pt_in(app->mx, app->my, ix + 170.0f * M.s, iy + inv_h - 34.0f * M.s, 108.0f * M.s, 26.0f * M.s),
+				0, 239, 68, 68, sc_px(9.8f, M.s));
+		}
+	}
+
 	/* Halo CE Bottom Tactical Strip (Clean Status, No Raw C:\ Path Clutter) */
 	{
 		char dl_bar_txt[96] = "";
@@ -3033,10 +3224,60 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 	{
 		if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
 		fs_palette_open(&app->palette);
-		fs_palette_rebuild(&app->palette, app->rt, &app->social_v4, &app->loadouts, &app->live, NULL);
+		fs_palette_rebuild(&app->palette, app->rt, &app->social_v4, &app->loadouts, &app->live, &app->map_vault);
 		SDL_StartTextInput(app->window);
 		fs_audio_play(&app->audio, FS_SFX_CLICK);
 		return;
+	}
+	{
+		struct fs_invite_entry inv;
+		if (first_active_invite(app, &inv))
+		{
+			float inv_w = floorf(344.0f * M.s);
+			float inv_h = floorf(88.0f * M.s);
+			float ix = w - inv_w - (M.fireteam_rail.w > 0.0f ? (M.fireteam_rail.w + 24.0f * M.s) : 16.0f * M.s);
+			float iy = h - M.bot_h - inv_h - 12.0f * M.s;
+			if (pt_in(mx, my, ix + 14.0f * M.s, iy + inv_h - 34.0f * M.s, 148.0f * M.s, 26.0f * M.s))
+			{
+				int ed_i, k;
+#ifdef _WIN32
+				if (app->live.worker_lock) EnterCriticalSection((CRITICAL_SECTION *)app->live.worker_lock);
+#endif
+				for (k = 0; k < app->live.invite_count; k++)
+				{
+					if (app->live.invites[k].id == inv.id)
+						app->live.invites[k].dismissed = 1;
+				}
+#ifdef _WIN32
+				if (app->live.worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)app->live.worker_lock);
+#endif
+				fs_faberlive_ack_invite_async(&app->live, inv.id);
+				ed_i = fs_editions_find_by_slug(inv.game_id[0] ? inv.game_id : "faberce");
+				if (ed_i < 0) ed_i = FS_ED_FABERCE;
+				fs_audio_play(&app->audio, FS_SFX_INVITE);
+				launch_edition_by_id_with_join(app, ed_i, inv.join_address);
+				return;
+			}
+			if (pt_in(mx, my, ix + 170.0f * M.s, iy + inv_h - 34.0f * M.s, 108.0f * M.s, 26.0f * M.s))
+			{
+				int k;
+#ifdef _WIN32
+				if (app->live.worker_lock) EnterCriticalSection((CRITICAL_SECTION *)app->live.worker_lock);
+#endif
+				for (k = 0; k < app->live.invite_count; k++)
+				{
+					if (app->live.invites[k].id == inv.id)
+						app->live.invites[k].dismissed = 1;
+				}
+#ifdef _WIN32
+				if (app->live.worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)app->live.worker_lock);
+#endif
+				fs_faberlive_ack_invite_async(&app->live, inv.id);
+				fs_audio_play(&app->audio, FS_SFX_CLICK);
+				show_toast(app, "Dismissed invite.");
+				return;
+			}
+		}
 	}
 	if (pt_in(mx, my, M.id_card.x, M.id_card.y, M.id_card.w, M.id_card.h))
 	{
@@ -3397,7 +3638,25 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 			return;
 		}
 		if (app->play_subtab == 1)
+		{
+			char mname[64] = "", toast_msg[192] = "";
+			int act = fs_map_vault_handle_click(&app->map_vault, mx, my, det_x, stage_y, det_w, stage_h,
+				mname, sizeof(mname), toast_msg, sizeof(toast_msg));
+			if (act == FS_MV_ACT_LAUNCH_MAP && mname[0])
+				launch_map_in_edition(app, mname, 0);
+			else if (act == FS_MV_ACT_OPEN_FORGE && mname[0])
+				launch_map_in_edition(app, mname, 1);
+			else if (act == FS_MV_ACT_TOAST && toast_msg[0])
+			{
+				fs_audio_play(&app->audio, FS_SFX_CLICK);
+				show_toast(app, toast_msg);
+			}
+			else
+			{
+				fs_audio_play(&app->audio, FS_SFX_CLICK);
+			}
 			return;
+		}
 
 		if (app->selected_list_idx >= 0 && app->selected_list_idx < tot && rows[app->selected_list_idx].kind == 0)
 		{
@@ -3470,9 +3729,33 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 			{
 				int max_chips = (int)((det_w - 208.0f * s) / floorf(120.0f * s));
 				int show_cnt = app->loadouts.count;
+				int has_qmaps = (app->map_vault.count > 0) ? 1 : 0;
 				if (max_chips < 1) max_chips = 1;
 				if (show_cnt > max_chips) show_cnt = max_chips;
 				if (show_cnt > 4) show_cnt = 4;
+
+				if (has_qmaps)
+				{
+					float qy = bar_y - 34.0f * s;
+					int qmax = app->map_vault.count;
+					int q;
+					if (qmax > 3) qmax = 3;
+					for (q = 0; q < qmax; q++)
+					{
+						float qx = det_x + 92.0f * s + (float)q * floorf(118.0f * s);
+						if (pt_in(mx, my, qx, qy, floorf(112.0f * s), 26.0f * s))
+						{
+							launch_map_in_edition(app, app->map_vault.items[q].scenario_name, 0);
+							return;
+						}
+					}
+					if (pt_in(mx, my, det_x + 92.0f * s + (float)qmax * floorf(118.0f * s), qy, floorf(98.0f * s), 26.0f * s))
+					{
+						app->play_subtab = 1;
+						fs_audio_play(&app->audio, FS_SFX_BLADE);
+						return;
+					}
+				}
 
 				for (i = 0; i < show_cnt; i++)
 				{
@@ -3807,7 +4090,7 @@ int main(int argc, char **argv)
 	const char *cli_select_slug = NULL;
 	int cli_panel = 0, cli_show_all = 0, cli_open_social = 0, cli_live_tab = 0, cli_live_subtab = 0, cli_np_pack = -1, cli_np_page = -1;
 	int cli_em_filter = -1, cli_season_cat = -1, cli_chal_filter = -1;
-	int cli_workshop_subtab = 0, cli_play_subtab = 0, cli_drawer = 0, cli_onboarding = 0, cli_no_fireteam = 0, cli_post_update = 0, cli_preview_palette = 0;
+	int cli_workshop_subtab = 0, cli_play_subtab = 0, cli_drawer = 0, cli_onboarding = 0, cli_no_fireteam = 0, cli_post_update = 0, cli_preview_palette = 0, cli_preview_invite = 0;
 	int init_w = 1280, init_h = 720;
 	int i, running = 1;
 	SDL_Event ev;
@@ -3870,6 +4153,23 @@ int main(int argc, char **argv)
 			else
 				printf("THEME_EXPORT_ERR: %s\n", eerr);
 			return ok ? 0 : 1;
+		}
+		else if (strcmp(argv[i], "--test-map-vault") == 0 && i + 1 < argc)
+		{
+			struct fs_map_vault_state *mv = (struct fs_map_vault_state *)calloc(1, sizeof(*mv));
+			const char *mdir = argv[++i];
+			int mi;
+			if (!mv) return 1;
+			fs_map_vault_init(mv, ".");
+			fs_map_vault_scan_dir(mv, mdir, "test_maps");
+			printf("MAP_VAULT_OK %d\n", mv->count);
+			for (mi = 0; mi < mv->count; mi++)
+			{
+				printf("%s|%s|%u|%d\n", mv->items[mi].file_name, mv->items[mi].scenario_name,
+					mv->items[mi].version, mv->items[mi].scenario_type);
+			}
+			free(mv);
+			return 0;
 		}
 	}
 
@@ -3942,6 +4242,7 @@ int main(int argc, char **argv)
 			if (cli_play_subtab > 2) cli_play_subtab = 2;
 		}
 		else if (strcmp(argv[i], "--preview-palette") == 0) cli_preview_palette = 1;
+		else if (strcmp(argv[i], "--preview-invite") == 0) cli_preview_invite = 1;
 		else if (strcmp(argv[i], "--preview-drawer") == 0 && i + 1 < argc)
 		{
 			const char *dn = argv[++i];
@@ -3980,6 +4281,7 @@ int main(int argc, char **argv)
 		app->workshop_subtab = cli_workshop_subtab;
 		app->play_subtab = cli_play_subtab;
 		app->preview_palette = cli_preview_palette;
+		app->preview_invite = cli_preview_invite;
 		app->active_drawer = cli_drawer;
 		app->no_fireteam_flag = cli_no_fireteam;
 		app->dump_headless = dump_path ? 1 : 0;
@@ -4119,6 +4421,10 @@ int main(int argc, char **argv)
 	fs_discord_init(&app->discord, dump_path ? 0 : app->cfg.discord_rpc);
 	fs_social_v4_init(&app->social_v4, app->cfg.api_base_url, dump_path ? 1 : 0);
 	fs_loadouts_init(&app->loadouts, app->suite_root);
+	fs_map_vault_init(&app->map_vault, app->suite_root);
+	fs_map_vault_scan(&app->map_vault, app->suite_root, &app->cfg);
+	if (dump_path && app->map_vault.count == 0)
+		fs_map_vault_seed_preview(&app->map_vault);
 	rebuild_visible_list(app);
 	if (cli_select_slug && cli_select_slug[0])
 	{
@@ -4181,10 +4487,21 @@ int main(int argc, char **argv)
 	}
 	if (cli_chal_filter >= 0 && cli_chal_filter <= 1)
 		app->social_v4.chal_filter_mode = cli_chal_filter;
+	if (app->preview_invite)
+	{
+		app->live.invite_count = 1;
+		app->live.invites[0].id = 9001L;
+		snprintf(app->live.invites[0].from_id, sizeof(app->live.invites[0].from_id), "CHIEF117");
+		snprintf(app->live.invites[0].from_name, sizeof(app->live.invites[0].from_name), "MasterChief117");
+		snprintf(app->live.invites[0].game_id, sizeof(app->live.invites[0].game_id), "faberce");
+		snprintf(app->live.invites[0].map_mode, sizeof(app->live.invites[0].map_mode), "Blood Gulch - CTF (8/16)");
+		snprintf(app->live.invites[0].join_address, sizeof(app->live.invites[0].join_address), "127.0.0.1:2302");
+		app->live.invites[0].dismissed = 0;
+	}
 	if (app->preview_palette)
 	{
 		fs_palette_open(&app->palette);
-		fs_palette_rebuild(&app->palette, app->rt, &app->social_v4, &app->loadouts, &app->live, NULL);
+		fs_palette_rebuild(&app->palette, app->rt, &app->social_v4, &app->loadouts, &app->live, &app->map_vault);
 	}
 	if (preview_overlay_slug && preview_overlay_slug[0])
 	{
@@ -4317,7 +4634,7 @@ int main(int argc, char **argv)
 				if (app->palette.open)
 				{
 					fs_palette_handle_text(&app->palette, ev.text.text);
-					fs_palette_rebuild(&app->palette, app->rt, &app->social_v4, &app->loadouts, &app->live, NULL);
+					fs_palette_rebuild(&app->palette, app->rt, &app->social_v4, &app->loadouts, &app->live, &app->map_vault);
 				}
 				else if (app->onboarding.open)
 					fs_onboarding_handle_text(&app->onboarding, ev.text.text);
@@ -4357,7 +4674,7 @@ int main(int argc, char **argv)
 					{
 						if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
 						fs_palette_open(&app->palette);
-						fs_palette_rebuild(&app->palette, app->rt, &app->social_v4, &app->loadouts, &app->live, NULL);
+						fs_palette_rebuild(&app->palette, app->rt, &app->social_v4, &app->loadouts, &app->live, &app->map_vault);
 						SDL_StartTextInput(app->window);
 					}
 				}
@@ -4437,7 +4754,7 @@ int main(int argc, char **argv)
 					if (app->palette.open)
 					{
 						fs_palette_handle_backspace(&app->palette);
-						fs_palette_rebuild(&app->palette, app->rt, &app->social_v4, &app->loadouts, &app->live, NULL);
+						fs_palette_rebuild(&app->palette, app->rt, &app->social_v4, &app->loadouts, &app->live, &app->map_vault);
 					}
 					else if (onb_txt) fs_onboarding_handle_backspace(&app->onboarding);
 					else if (v4_txt) fs_social_v4_handle_backspace(&app->social_v4);

@@ -12,6 +12,7 @@ extern "C" {
 #define FS_MAX_FRIENDS 32
 #define FS_MAX_REQUESTS 16
 #define FS_MAX_CHAT_MSGS 64
+#define FS_MAX_INVITES 8
 
 enum fs_presence_mode
 {
@@ -123,6 +124,17 @@ struct fs_chat_entry
 	long ts;
 };
 
+struct fs_invite_entry
+{
+	long id;
+	char from_id[32];
+	char from_name[48];
+	char game_id[24];
+	char map_mode[64];
+	char join_address[128];
+	int dismissed;
+};
+
 struct fs_seasons_state
 {
 	int loaded;
@@ -172,6 +184,8 @@ struct fs_faberlive_state
 	struct fs_friend_entry online_players[FS_MAX_FRIENDS];
 	int message_count;
 	struct fs_chat_entry messages[FS_MAX_CHAT_MSGS];
+	int invite_count;
+	struct fs_invite_entry invites[FS_MAX_INVITES];
 	long last_msg_id;
 	char status_banner[160];
 	struct fs_profile_stats stats;
@@ -228,6 +242,8 @@ struct fs_faberlive_state
 	volatile long req_cloud_sync;
 	volatile long req_cloud_push_mask;
 	volatile long req_profile_rename;
+	volatile long req_invite_ack;
+	long pending_ack_invite_id;
 	int pending_unlock_np_id;
 	int pending_unlock_kind; /* 0=nameplate, 1=emblem, 2=visor, 3=armor_fx, 4=weapon_skin, 5=armor_skin */
 	char pending_rename_tag[40];
@@ -302,6 +318,7 @@ void fs_faberlive_set_presence(
 	int is_external);
 
 void fs_faberlive_poll_async(struct fs_faberlive_state *st);
+void fs_faberlive_ack_invite_async(struct fs_faberlive_state *st, long invite_id);
 void fs_faberlive_refresh_stats_async(struct fs_faberlive_state *st);
 void fs_faberlive_send_chat(struct fs_faberlive_state *st, int room_idx, const char *text);
 void fs_faberlive_set_gamertag(struct fs_faberlive_state *st, const char *gamertag);

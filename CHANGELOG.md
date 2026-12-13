@@ -1,5 +1,10 @@
 # Changelog
 
+## [4.9.0] - FaberOnline v4.9.0
+- **Visual `GAME MAPS` Vault & `.map` Header Scanner (`fs_map_vault.{h,c}` + `02 PLAY -> MAP VAULT`):** Added a bounds-checked Halo `.map` cache header parser supporting Retail PC, Custom Edition, Xbox, Demo, and MCC caches while skipping resource maps (`ui.map`, `bitmaps.map`, `sounds.map`, `loc.map`), with `Suite/map_favorites.txt` pinning, category filters (`ALL`, `MULTIPLAYER`, `CAMPAIGN`, `CUSTOM ED`, `FAVORITES`), paginated 3×2 grid cards, `LAUNCH` / `FORGE` actions, quick-launch map chips on `02 PLAY -> OVERVIEW`, `+map <name>` `HALO_MAP_LAUNCH` forwarding, and live `[Ctrl+K]` Command Palette `.map` search results.
+- **Post-Match Carnage Recap (`01 COMMUNITY` + `fs_social_v4.{h,c}`):** Records pre/post-session XP, cR credits, matches, medals, duration, edition, and map on session exit and presents a dismissible **LAST SESSION CARNAGE RECAP** card with a 1-click **PLAY AGAIN** button.
+- **Live Incoming Invite Toasts (`fs_faberlive.{h,c}` + `fs_main.c`):** Parses live `invites` from `/api/social?action=poll`, renders floating bottom-right Halo invite toast notifications with **ACCEPT & JOIN** / **DECLINE** buttons, and acknowledges responses asynchronously via `/api/social` `invite_ack`.
+
 ## [4.8.0] - FaberOnline v4.8.0
 - **Halo CE Tactical Glass Overhaul & Collapsible Fireteam Dock (`02 PLAY` + Right Edge):** Collapsed the right Fireteam panel by default (`fireteam_rail_open = 0`) into a `48px` vertical avatar strip (`fs_social_v4_render_fireteam_dock`) that expands cleanly to `234px`, added wireframe outline top-bar utility controls (`[Ctrl+K] SEARCH...`, `DL`, `AUDIO`, `SETTINGS`, `FIRETEAM`), and redesigned `02 PLAY` with a compact edition rail, sub-navigation pills (`OVERVIEW`, `MAP VAULT`, `MOD LOADOUTS`), full-bleed hero artwork, inline Mod Loadout selector bar, and emerald `PLAY` action.
 - **Mod Loadout Profiles (`fs_loadouts.{h,c}` + `Suite/mod_loadouts.toml`):** Added 1-click saved `.ofpack` preset switching (*Vanilla Stock*, *All Local Packs*, plus custom snapshotted profiles) with `+ SNAPSHOT CURRENT` and delete controls inside `02 PLAY -> MOD LOADOUTS`.

@@ -30,7 +30,7 @@
     {
       "path_glob": "tools/assets/weapon_renders/*.png",
       "provenance": "original_generated",
-      "description": "10 clean-room PBR hard-surface 3D studio renders of Halo CE-inspired weapons (orthographic side profile, alpha-matted)"
+      "description": "7 clean-room 2D holographic HUD pickup-prompt schematic sprites for supplied Halo CE weapons (transparent RGBA)"
     },
     {
       "path_glob": "web/faberlive/nameplates/np_*.png",

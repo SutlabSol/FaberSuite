@@ -1634,6 +1634,8 @@ static void apply_poll_json(struct fs_faberlive_state *st, const char *json)
 	int tmp_fr_n = 0, tmp_on_n = 0, tmp_rq_n = 0;
 	struct fs_chat_entry tmp_msg[FS_MAX_CHAT_MSGS];
 	int tmp_msg_n = 0;
+	struct fs_invite_entry tmp_inv[FS_MAX_INVITES];
+	int tmp_inv_n = 0, has_inv_field = 0;
 
 	if (!json || !json[0]) return;
 	toks = (jsmntok_t *)calloc(2048, sizeof(jsmntok_t));
@@ -1686,6 +1688,33 @@ static void apply_poll_json(struct fs_faberlive_state *st, const char *json)
 				}
 			}
 		}
+		else if (jsmn_eq(json, &toks[i], "invites") && toks[val].type == JSMN_ARRAY)
+		{
+			int cur = val + 1, k;
+			has_inv_field = 1;
+			for (k = 0; k < toks[val].size; k++)
+			{
+				int obj_i = cur;
+				cur = jsmn_skip(toks, obj_i);
+				if (toks[obj_i].type == JSMN_OBJECT && tmp_inv_n < FS_MAX_INVITES)
+				{
+					struct fs_invite_entry *iv = &tmp_inv[tmp_inv_n++];
+					int f = obj_i + 1, fp;
+					memset(iv, 0, sizeof(*iv));
+					for (fp = 0; fp < toks[obj_i].size; fp++)
+					{
+						int v = f + 1;
+						if (jsmn_eq(json, &toks[f], "id")) iv->id = jsmn_tolong(json, &toks[v]);
+						else if (jsmn_eq(json, &toks[f], "from_id")) jsmn_copy_str(json, &toks[v], iv->from_id, sizeof(iv->from_id));
+						else if (jsmn_eq(json, &toks[f], "from_name")) jsmn_copy_str(json, &toks[v], iv->from_name, sizeof(iv->from_name));
+						else if (jsmn_eq(json, &toks[f], "game_id")) jsmn_copy_str(json, &toks[v], iv->game_id, sizeof(iv->game_id));
+						else if (jsmn_eq(json, &toks[f], "map_mode")) jsmn_copy_str(json, &toks[v], iv->map_mode, sizeof(iv->map_mode));
+						else if (jsmn_eq(json, &toks[f], "join_address")) jsmn_copy_str(json, &toks[v], iv->join_address, sizeof(iv->join_address));
+						f = jsmn_skip(toks, v);
+					}
+				}
+			}
+		}
 		i = jsmn_skip(toks, val);
 	}
 
@@ -1707,6 +1736,23 @@ static void apply_poll_json(struct fs_faberlive_state *st, const char *json)
 			if (tmp_msg[m].id > st->last_msg_id)
 				st->last_msg_id = tmp_msg[m].id;
 		}
+	}
+	if (has_inv_field)
+	{
+		int ni, oi;
+		for (ni = 0; ni < tmp_inv_n; ni++)
+		{
+			for (oi = 0; oi < st->invite_count; oi++)
+			{
+				if (st->invites[oi].id == tmp_inv[ni].id && st->invites[oi].dismissed)
+				{
+					tmp_inv[ni].dismissed = 1;
+					break;
+				}
+			}
+		}
+		st->invite_count = tmp_inv_n;
+		memcpy(st->invites, tmp_inv, sizeof(tmp_inv));
 	}
 	st->chat_dirty = 1;
 	snprintf(st->status_banner, sizeof(st->status_banner), "FaberLive connected (%d online)", online_cnt);
@@ -3409,6 +3455,27 @@ static DWORD WINAPI worker_proc(LPVOID param)
 				apply_poll_json(st, resp);
 		}
 
+		if (InterlockedExchange(&st->req_invite_ack, 0))
+		{
+			long inv_id = 0;
+			char pid[24], body[192], hdrs[1024];
+			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			inv_id = st->pending_ack_invite_id;
+			st->pending_ack_invite_id = 0;
+			snprintf(pid, sizeof(pid), "%s", fs_faberlive_active_profile_id(st));
+			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			if (inv_id > 0)
+			{
+				snprintf(body, sizeof(body),
+					"{\"action\":\"invite_ack\",\"player_id\":\"%s\",\"invite_id\":%ld}",
+					pid, inv_id);
+				EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+				build_social_auth_headers(st, body, hdrs, sizeof(hdrs));
+				LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+				faberlive_http_request(st->api_base_url, "POST", "/api/social", hdrs, body, resp, resp ? 4096 : 0);
+			}
+		}
+
 		if (InterlockedExchange(&st->req_profile_stats, 0))
 		{
 			char q[256], pid[24], hdrs[256];
@@ -3776,6 +3843,18 @@ void fs_faberlive_poll_async(struct fs_faberlive_state *st)
 	if (!st) return;
 #ifdef _WIN32
 	InterlockedExchange(&st->req_poll, 1);
+	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
+#endif
+}
+
+void fs_faberlive_ack_invite_async(struct fs_faberlive_state *st, long invite_id)
+{
+	if (!st || invite_id <= 0) return;
+#ifdef _WIN32
+	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	st->pending_ack_invite_id = invite_id;
+	if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	InterlockedExchange(&st->req_invite_ack, 1);
 	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
 #endif
 }

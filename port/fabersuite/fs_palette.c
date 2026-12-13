@@ -1,4 +1,5 @@
 #include "fs_palette.h"
+#include "fs_map_vault.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -84,7 +85,6 @@ void fs_palette_rebuild(
 	const struct fs_map_vault_state *vault_opt)
 {
 	int i;
-	(void)vault_opt;
 	if (!pal) return;
 	pal->count = 0;
 
@@ -97,6 +97,23 @@ void fs_palette_rebuild(
 		if (!ed) continue;
 		snprintf(title, sizeof(title), "Launch %s  (%s)", ed->title, ed->subtitle);
 		pal_add_item(pal, FS_PAL_EDITION, i, "GAME", title, ready ? "ENTER TO BOOT" : "SETUP", 52, 211, 153);
+	}
+
+	/* 1b. Game Maps from Vault */
+	if (vault_opt && vault_opt->count > 0)
+	{
+		int added_maps = 0;
+		for (i = 0; i < vault_opt->count && added_maps < 16; i++)
+		{
+			const struct fs_map_entry *me = &vault_opt->items[i];
+			char title[128];
+			int prev_n = pal->count;
+			snprintf(title, sizeof(title), "Play Map: %s  (%s | %s)",
+				me->scenario_name, me->scenario_type == 0 ? "Campaign" : "Multiplayer", me->folder_tag);
+			pal_add_item(pal, FS_PAL_MAP, i, "MAP", title,
+				me->is_custom_edition ? "CE .MAP" : "LAUNCH MAP", 56, 189, 248);
+			if (pal->count > prev_n) added_maps++;
+		}
 	}
 
 	/* 2. Live Lobbies */

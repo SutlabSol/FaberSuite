@@ -954,6 +954,17 @@ void fs_social_v4_seed_preview(struct fs_social_v4_state *v4)
 	snprintf(v4->party_members[2].player_id, 24, "P3");
 	snprintf(v4->party_members[2].gamertag, 40, "NobleSix");
 	v4->party_members[2].nameplate = 9; v4->party_members[2].emblem_fg = 22; v4->party_members[2].ready = 0;
+
+	v4->recap.valid = 1;
+	v4->recap.dismissed = 0;
+	v4->recap.edition_idx = FS_ED_FABERCE;
+	snprintf(v4->recap.edition_title, sizeof(v4->recap.edition_title), "FABERCE");
+	snprintf(v4->recap.map_name, sizeof(v4->recap.map_name), "Blood Gulch");
+	v4->recap.duration_min = 14;
+	v4->recap.xp_delta = 1450;
+	v4->recap.cr_delta = 325;
+	v4->recap.matches_delta = 2;
+	v4->recap.medals_delta = 18;
 #ifdef _WIN32
 	if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
 #endif
@@ -1234,28 +1245,74 @@ void fs_social_v4_render_community(
 		}
 	}
 
-	/* 5. Bottom-Right Top: Featured .ofpack */
-	fs_art_draw_glass_panel(art, rx, bot_y, rw, feat_h, 10.0f * sc,
-		T->panel_r, T->panel_g, T->panel_b, 234, 79, 209, 197, 185, 0);
-	fs_art_draw_text(art, FS_FONT_BOLD, "FEATURED WORKSHOP .OFPACK",
-		rx + 12.0f * sc, bot_y + 10.0f * sc, v4_px(11.5f, sc), 79, 209, 197, 255, rw - 24.0f * sc);
-	if (packs && packs->catalog_count > 0)
+	/* 5. Bottom-Right Top: Last Session Carnage Recap OR Featured .ofpack */
+	if (v4->recap.valid && !v4->recap.dismissed)
 	{
-		const struct fs_remote_pack_entry *pe = &packs->catalog[0];
-		fs_art_draw_text(art, FS_FONT_HALO, pe->title, rx + 12.0f * sc, bot_y + 34.0f * sc, v4_px(15.0f, sc), T->txt_r, T->txt_g, T->txt_b, 255, rw - 24.0f * sc);
-		snprintf(line, sizeof(line), "by %s  |  v%s  |  %d tags", pe->author_name, pe->version, pe->tag_count);
-		fs_art_draw_text(art, FS_FONT_REGULAR, line, rx + 12.0f * sc, bot_y + 60.0f * sc, v4_px(10.5f, sc), T->sec_r, T->sec_g, T->sec_b, 255, rw - 24.0f * sc);
-		fs_art_draw_text(art, FS_FONT_REGULAR, pe->description[0] ? pe->description : "SharedForge asset pack compatible with FaberCE & OpenForge.",
-			rx + 12.0f * sc, bot_y + 80.0f * sc, v4_px(10.0f, sc), T->mut_r, T->mut_g, T->mut_b, 255, rw - 24.0f * sc);
+		float stat_w = floorf((rw - 36.0f * sc) / 4.0f);
+		float stat_y = bot_y + 56.0f * sc;
+		float stat_h = feat_h - 102.0f * sc;
+		const char *k_slbl[4] = { "XP GAINED", "cR EARNED", "MATCHES", "MEDALS" };
+		int k_sval[4];
+		unsigned char k_sr[4] = { 74, 245, 56, 79 };
+		unsigned char k_sg[4] = { 192, 184, 189, 209 };
+		unsigned char k_sb[4] = { 255, 61, 248, 197 };
+		if (stat_h < 34.0f * sc) stat_h = 34.0f * sc;
+		k_sval[0] = v4->recap.xp_delta;
+		k_sval[1] = v4->recap.cr_delta;
+		k_sval[2] = v4->recap.matches_delta;
+		k_sval[3] = v4->recap.medals_delta;
+
+		fs_art_draw_glass_panel(art, rx, bot_y, rw, feat_h, 10.0f * sc,
+			T->panel_r, T->panel_g, T->panel_b, 240, 245, 184, 61, 205, 1);
+		fs_art_draw_visor_bar(art, rx + 10.0f * sc, bot_y + 4.0f * sc, rw - 20.0f * sc, 2.0f * sc, 245, 184, 61, 220);
+		fs_art_draw_text(art, FS_FONT_BOLD, "LAST SESSION CARNAGE RECAP",
+			rx + 12.0f * sc, bot_y + 10.0f * sc, v4_px(11.0f, sc), 245, 184, 61, 255, rw - 92.0f * sc);
+		fs_art_pill_button(art, rx + rw - 80.0f * sc, bot_y + 7.0f * sc, 68.0f * sc, 21.0f * sc, "DISMISS",
+			v4_pt_in(mx, my, rx + rw - 80.0f * sc, bot_y + 7.0f * sc, 68.0f * sc, 21.0f * sc), 0, T->border_r, T->border_g, T->border_b, v4_px(8.5f, sc));
+		snprintf(line, sizeof(line), "%s  |  %s  |  %d min",
+			v4->recap.edition_title[0] ? v4->recap.edition_title : "Halo CE",
+			v4->recap.map_name[0] ? v4->recap.map_name : "Session Complete",
+			v4->recap.duration_min > 0 ? v4->recap.duration_min : 1);
+		fs_art_draw_text(art, FS_FONT_REGULAR, line,
+			rx + 12.0f * sc, bot_y + 31.0f * sc, v4_px(10.5f, sc), T->txt_r, T->txt_g, T->txt_b, 245, rw - 24.0f * sc);
+
+		for (i = 0; i < 4; i++)
+		{
+			float sx = rx + 12.0f * sc + (float)i * (stat_w + 4.0f * sc);
+			char vb[24];
+			fs_art_draw_rounded_box(art, sx, stat_y, stat_w, stat_h, 6.0f * sc, T->chrome_r, T->chrome_g, T->chrome_b, 225);
+			fs_art_draw_rounded_outline(art, sx, stat_y, stat_w, stat_h, 6.0f * sc, k_sr[i], k_sg[i], k_sb[i], 145);
+			snprintf(vb, sizeof(vb), "+%d", k_sval[i]);
+			fs_art_draw_text(art, FS_FONT_BOLD, vb, sx + 6.0f * sc, stat_y + 5.0f * sc, v4_px(12.5f, sc), k_sr[i], k_sg[i], k_sb[i], 255, stat_w - 12.0f * sc);
+			fs_art_draw_text(art, FS_FONT_REGULAR, k_slbl[i], sx + 6.0f * sc, stat_y + stat_h - 14.0f * sc, v4_px(7.8f, sc), T->mut_r, T->mut_g, T->mut_b, 255, stat_w - 10.0f * sc);
+		}
+		fs_art_button(art, rx + 12.0f * sc, bot_y + feat_h - 36.0f * sc, rw - 24.0f * sc, 27.0f * sc, "PLAY AGAIN",
+			v4_pt_in(mx, my, rx + 12.0f * sc, bot_y + feat_h - 36.0f * sc, rw - 24.0f * sc, 27.0f * sc), 1, 34, 197, 94, v4_px(10.5f, sc));
 	}
 	else
 	{
-		fs_art_draw_text(art, FS_FONT_HALO, "HALO CE HD WEAPONS PACK", rx + 12.0f * sc, bot_y + 34.0f * sc, v4_px(14.0f, sc), T->txt_r, T->txt_g, T->txt_b, 255, rw - 24.0f * sc);
-		fs_art_draw_text(art, FS_FONT_REGULAR, "Browse & subscribe to SharedForge .ofpack asset kits up to 2 GB.",
-			rx + 12.0f * sc, bot_y + 60.0f * sc, v4_px(10.5f, sc), T->mut_r, T->mut_g, T->mut_b, 255, rw - 24.0f * sc);
+		fs_art_draw_glass_panel(art, rx, bot_y, rw, feat_h, 10.0f * sc,
+			T->panel_r, T->panel_g, T->panel_b, 234, 79, 209, 197, 185, 0);
+		fs_art_draw_text(art, FS_FONT_BOLD, "FEATURED WORKSHOP .OFPACK",
+			rx + 12.0f * sc, bot_y + 10.0f * sc, v4_px(11.5f, sc), 79, 209, 197, 255, rw - 24.0f * sc);
+		if (packs && packs->catalog_count > 0)
+		{
+			const struct fs_remote_pack_entry *pe = &packs->catalog[0];
+			fs_art_draw_text(art, FS_FONT_HALO, pe->title, rx + 12.0f * sc, bot_y + 34.0f * sc, v4_px(15.0f, sc), T->txt_r, T->txt_g, T->txt_b, 255, rw - 24.0f * sc);
+			snprintf(line, sizeof(line), "by %s  |  v%s  |  %d tags", pe->author_name, pe->version, pe->tag_count);
+			fs_art_draw_text(art, FS_FONT_REGULAR, line, rx + 12.0f * sc, bot_y + 60.0f * sc, v4_px(10.5f, sc), T->sec_r, T->sec_g, T->sec_b, 255, rw - 24.0f * sc);
+			fs_art_draw_text(art, FS_FONT_REGULAR, pe->description[0] ? pe->description : "SharedForge asset pack compatible with FaberCE & OpenForge.",
+				rx + 12.0f * sc, bot_y + 80.0f * sc, v4_px(10.0f, sc), T->mut_r, T->mut_g, T->mut_b, 255, rw - 24.0f * sc);
+		}
+		else
+		{
+			fs_art_draw_text(art, FS_FONT_HALO, "HALO CE HD WEAPONS PACK", rx + 12.0f * sc, bot_y + 34.0f * sc, v4_px(14.0f, sc), T->txt_r, T->txt_g, T->txt_b, 255, rw - 24.0f * sc);
+			fs_art_draw_text(art, FS_FONT_REGULAR, "Browse & subscribe to SharedForge .ofpack asset kits up to 2 GB.",
+				rx + 12.0f * sc, bot_y + 60.0f * sc, v4_px(10.5f, sc), T->mut_r, T->mut_g, T->mut_b, 255, rw - 24.0f * sc);
+		}
+		fs_art_button(art, rx + 12.0f * sc, bot_y + feat_h - 38.0f * sc, rw - 24.0f * sc, 28.0f * sc, "OPEN WORKSHOP ->",
+			v4_pt_in(mx, my, rx + 12.0f * sc, bot_y + feat_h - 38.0f * sc, rw - 24.0f * sc, 28.0f * sc), 1, 79, 209, 197, v4_px(10.5f, sc));
 	}
-	fs_art_button(art, rx + 12.0f * sc, bot_y + feat_h - 38.0f * sc, rw - 24.0f * sc, 28.0f * sc, "OPEN WORKSHOP ->",
-		v4_pt_in(mx, my, rx + 12.0f * sc, bot_y + feat_h - 38.0f * sc, rw - 24.0f * sc, 28.0f * sc), 1, 79, 209, 197, v4_px(10.5f, sc));
 
 	/* 6. Bottom-Right Bottom: Recent F10 File Share Capture */
 	fs_art_draw_glass_panel(art, rx, f10_y, rw, f10_h, 10.0f * sc,
@@ -1421,7 +1478,21 @@ int fs_social_v4_click_community(
 			}
 		}
 	}
-	if (v4_pt_in(mx, my, rx + 12.0f * sc, bot_y + feat_h - 38.0f * sc, rw - 24.0f * sc, 28.0f * sc))
+	if (v4->recap.valid && !v4->recap.dismissed)
+	{
+		if (v4_pt_in(mx, my, rx + rw - 80.0f * sc, bot_y + 7.0f * sc, 68.0f * sc, 21.0f * sc))
+		{
+			v4->recap.dismissed = 1;
+			return 0;
+		}
+		if (v4_pt_in(mx, my, rx + 12.0f * sc, bot_y + feat_h - 36.0f * sc, rw - 24.0f * sc, 27.0f * sc))
+		{
+			out_act->kind = FS_V4_ACT_PLAY_EDITION;
+			out_act->int_arg = v4->recap.edition_idx;
+			return 1;
+		}
+	}
+	else if (v4_pt_in(mx, my, rx + 12.0f * sc, bot_y + feat_h - 38.0f * sc, rw - 24.0f * sc, 28.0f * sc))
 	{
 		out_act->kind = FS_V4_ACT_OPEN_BLADE;
 		out_act->int_arg = 3; /* 04 WORKSHOP */
