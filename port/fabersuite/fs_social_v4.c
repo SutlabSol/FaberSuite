@@ -2295,3 +2295,128 @@ int fs_social_v4_handle_return(struct fs_social_v4_state *v4, struct fs_faberliv
 	}
 	return 0;
 }
+
+void fs_social_v4_render_fireteam_dock(
+	struct fs_art_ctx *art,
+	struct fs_cosmetics_ctx *cos_ctx,
+	struct fs_social_v4_state *v4,
+	const struct fs_faberlive_state *live,
+	float x, float y, float w, float h,
+	float mx, float my)
+{
+	const struct fs_theme_palette *T = fs_art_get_theme(art);
+	float sc = w / 48.0f;
+	int in_party, mem_cnt, i;
+	float av_sz, ax, plus_y;
+	char cnt_lbl[16];
+
+	if (!art || !v4) return;
+	if (sc < 0.78f) sc = 0.78f;
+	if (sc > 1.25f) sc = 1.25f;
+	av_sz = floorf(34.0f * sc);
+	ax = x + floorf((w - av_sz) * 0.5f);
+
+#ifdef _WIN32
+	if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
+#endif
+	in_party = (v4->party_id[0] != '\0');
+	mem_cnt = in_party ? v4->party_member_count : 1;
+
+	fs_art_draw_glass_panel(art, x, y, w, h, 11.0f * sc,
+		T->chrome_r, T->chrome_g, T->chrome_b, 238, 52, 211, 153, 180, 0);
+	snprintf(cnt_lbl, sizeof(cnt_lbl), "%d/8", mem_cnt);
+	fs_art_draw_pill(art, x + 6.0f * sc, y + 8.0f * sc, w - 12.0f * sc, 22.0f * sc, cnt_lbl,
+		10, 46, 34, 235, 52, 211, 153, 215, 52, 211, 153, 1, v4_px(9.5f, sc));
+
+	if (in_party)
+	{
+		for (i = 0; i < mem_cnt && i < 4; i++)
+		{
+			const struct fs_party_member *pm = &v4->party_members[i];
+			float ay = y + 38.0f * sc + (float)i * (av_sz + 8.0f * sc);
+			fs_art_draw_rounded_box(art, ax, ay, av_sz, av_sz, 7.0f * sc, T->surf_r, T->surf_g, T->surf_b, 235);
+			if (cos_ctx)
+			{
+				fs_cosmetics_draw_emblem(cos_ctx, pm->emblem_fg, pm->emblem_bg, 1, 7, 11, 0,
+					ax + 2.0f, ay + 2.0f, av_sz - 4.0f, 255);
+			}
+			fs_art_draw_rounded_outline(art, ax, ay, av_sz, av_sz, 7.0f * sc,
+				pm->ready ? 52 : 245, pm->ready ? 211 : 166, pm->ready ? 153 : 35, 235);
+		}
+		plus_y = y + 38.0f * sc + (float)(mem_cnt < 4 ? mem_cnt : 4) * (av_sz + 8.0f * sc) + 2.0f * sc;
+	}
+	else
+	{
+		float ay = y + 38.0f * sc;
+		fs_art_draw_rounded_box(art, ax, ay, av_sz, av_sz, 7.0f * sc, T->surf_r, T->surf_g, T->surf_b, 235);
+		if (cos_ctx && live)
+		{
+			fs_cosmetics_draw_emblem(cos_ctx, live->cosmetics.fg, live->cosmetics.bg,
+				live->cosmetics.secondary_layer, live->cosmetics.primary_color,
+				live->cosmetics.secondary_color, live->cosmetics.background_color,
+				ax + 2.0f, ay + 2.0f, av_sz - 4.0f, 255);
+		}
+		fs_art_draw_rounded_outline(art, ax, ay, av_sz, av_sz, 7.0f * sc, 52, 211, 153, 225);
+		plus_y = ay + av_sz + 10.0f * sc;
+	}
+#ifdef _WIN32
+	if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
+#endif
+
+	fs_art_pill_button(art, ax, plus_y, av_sz, av_sz, "+",
+		v4_pt_in(mx, my, ax, plus_y, av_sz, av_sz), 0, T->pri_r, T->pri_g, T->pri_b, v4_px(15.0f, sc));
+	fs_art_pill_button(art, ax, y + h - av_sz - 8.0f * sc, av_sz, av_sz, "<<",
+		v4_pt_in(mx, my, ax, y + h - av_sz - 8.0f * sc, av_sz, av_sz), 0, T->sec_r, T->sec_g, T->sec_b, v4_px(10.0f, sc));
+}
+
+int fs_social_v4_click_fireteam_dock(
+	struct fs_social_v4_state *v4,
+	struct fs_faberlive_state *live,
+	float mx, float my,
+	float x, float y, float w, float h,
+	struct fs_v4_action *out_act)
+{
+	float sc = w / 48.0f;
+	int in_party, mem_cnt;
+	float av_sz, ax, plus_y;
+	(void)live;
+
+	if (!v4 || !out_act) return 0;
+	memset(out_act, 0, sizeof(*out_act));
+	if (sc < 0.78f) sc = 0.78f;
+	if (sc > 1.25f) sc = 1.25f;
+	av_sz = floorf(34.0f * sc);
+	ax = x + floorf((w - av_sz) * 0.5f);
+
+#ifdef _WIN32
+	if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
+#endif
+	in_party = (v4->party_id[0] != '\0');
+	mem_cnt = in_party ? v4->party_member_count : 1;
+#ifdef _WIN32
+	if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
+#endif
+	plus_y = y + 38.0f * sc + (float)(in_party ? (mem_cnt < 4 ? mem_cnt : 4) : 1) * (av_sz + 8.0f * sc) + 2.0f * sc;
+
+	if (!in_party && v4_pt_in(mx, my, ax, plus_y, av_sz, av_sz))
+	{
+#ifdef _WIN32
+		if (!v4->preview_mode)
+		{
+			if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
+			snprintf(v4->post_p1, sizeof(v4->post_p1), "faberce");
+			if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
+			InterlockedExchange(&v4->req_post_kind, 3);
+			if (v4->ev) SetEvent((HANDLE)v4->ev);
+		}
+#endif
+		out_act->kind = FS_V4_ACT_TOGGLE_FIRETEAM;
+		return 1;
+	}
+	if (v4_pt_in(mx, my, x, y, w, h))
+	{
+		out_act->kind = FS_V4_ACT_TOGGLE_FIRETEAM;
+		return 1;
+	}
+	return 0;
+}

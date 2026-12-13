@@ -28,6 +28,11 @@
       "description": "42 geometric skill rank badges + 330 tour shields (128x128)"
     },
     {
+      "path_glob": "tools/assets/weapon_renders/*.png",
+      "provenance": "original_generated",
+      "description": "10 clean-room PBR hard-surface 3D studio renders of Halo CE-inspired weapons (orthographic side profile, alpha-matted)"
+    },
+    {
       "path_glob": "web/faberlive/nameplates/np_*.png",
       "provenance": "original_generated + open_flags",
       "generator": "tools/generate_original_nameplates.py",

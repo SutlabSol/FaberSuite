@@ -34,7 +34,7 @@ void fs_config_set_defaults(struct fs_config *cfg)
 	cfg->ui_sound_volume = 65;
 	cfg->smooth_motion = 1;
 	cfg->discord_rpc = 1;
-	cfg->fireteam_rail_open = 1;
+	cfg->fireteam_rail_open = 0;
 	cfg->first_run_done = 0;
 	cfg->show_custom_visors = 1;
 	cfg->show_armor_fx = 1;
