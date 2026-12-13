@@ -866,6 +866,21 @@ void fs_downloads_active_summary(
 	}
 }
 
+int fs_downloads_has_pending_work(const struct fs_downloads_state *dl)
+{
+	int pending = 0;
+	if (!dl)
+		return 0;
+#ifdef _WIN32
+	if (dl->lock) EnterCriticalSection((CRITICAL_SECTION *)dl->lock);
+	pending = (dl->active || dl->queue_count > 0) ? 1 : 0;
+	if (dl->lock) LeaveCriticalSection((CRITICAL_SECTION *)dl->lock);
+#else
+	pending = (dl->active || dl->queue_count > 0) ? 1 : 0;
+#endif
+	return pending;
+}
+
 void fs_downloads_render(
 	struct fs_art_ctx *art,
 	struct fs_downloads_state *dl,

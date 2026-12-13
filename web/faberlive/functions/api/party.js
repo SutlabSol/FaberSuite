@@ -29,6 +29,7 @@ async function ensurePartyTables(db) {
          leader_player_id TEXT NOT NULL,
          target_edition TEXT DEFAULT 'faberce',
          launch_nonce INTEGER DEFAULT 0,
+         launch_ts INTEGER DEFAULT 0,
          join_token TEXT DEFAULT '',
          required_packs_json TEXT DEFAULT '[]',
          updated_at INTEGER NOT NULL
@@ -51,6 +52,9 @@ async function ensurePartyTables(db) {
   try {
     await db.prepare("ALTER TABLE fireteam_parties ADD COLUMN required_packs_json TEXT DEFAULT '[]'").run();
   } catch (_) {}
+  try {
+    await db.prepare("ALTER TABLE fireteam_parties ADD COLUMN launch_ts INTEGER DEFAULT 0").run();
+  } catch (_) {}
 }
 
 async function fetchPartyForPlayer(db, playerId) {
@@ -70,7 +74,7 @@ async function fetchPartyForPlayer(db, playerId) {
     .first();
   if (!mRow || !mRow.party_id) return null;
   const party = await db
-    .prepare("SELECT party_id, leader_player_id, target_edition, launch_nonce, join_token, required_packs_json, updated_at FROM fireteam_parties WHERE party_id = ?1")
+    .prepare("SELECT party_id, leader_player_id, target_edition, launch_nonce, launch_ts, join_token, required_packs_json, updated_at FROM fireteam_parties WHERE party_id = ?1")
     .bind(mRow.party_id)
     .first();
   if (!party) return null;
@@ -90,6 +94,7 @@ async function fetchPartyForPlayer(db, playerId) {
     leader_player_id: party.leader_player_id,
     target_edition: party.target_edition || "faberce",
     launch_nonce: Number(party.launch_nonce || 0),
+    launch_ts: Number(party.launch_ts || 0),
     join_token: party.join_token || "",
     required_packs: Array.isArray(reqPacks) ? reqPacks : [],
     updated_at: Number(party.updated_at || nowSec()),
@@ -156,8 +161,8 @@ export async function onRequestPost(context) {
       if (db) {
         await db.batch([
           db.prepare(
-            `INSERT INTO fireteam_parties (party_id, leader_player_id, target_edition, launch_nonce, join_token, required_packs_json, updated_at)
-             VALUES (?1, ?2, ?3, 0, '', '[]', ?4)`
+            `INSERT INTO fireteam_parties (party_id, leader_player_id, target_edition, launch_nonce, launch_ts, join_token, required_packs_json, updated_at)
+             VALUES (?1, ?2, ?3, 0, 0, '', '[]', ?4)`
           ).bind(partyId, pid, ed, now),
           db.prepare(
             `INSERT INTO fireteam_members (party_id, player_id, gamertag, nameplate, emblem_fg, emblem_bg, ready, updated_at)
@@ -170,7 +175,7 @@ export async function onRequestPost(context) {
       } else {
         MEM_PARTIES.set(partyId, {
           party_id: partyId, leader_player_id: pid, target_edition: ed,
-          launch_nonce: 0, join_token: "", required_packs: [], updated_at: now,
+          launch_nonce: 0, launch_ts: 0, join_token: "", required_packs: [], updated_at: now,
           members: [{ player_id: pid, gamertag, nameplate: np, emblem_fg: fg, emblem_bg: bg, ready: 1 }]
         });
         MEM_MEMBER_TO_PARTY.set(pid, partyId);
@@ -299,11 +304,12 @@ export async function onRequestPost(context) {
       const nextNonce = Number(p.launch_nonce || 0) + 1;
       if (db) {
         await db.prepare(
-          "UPDATE fireteam_parties SET target_edition = ?1, launch_nonce = ?2, join_token = ?3, required_packs_json = ?4, updated_at = ?5 WHERE party_id = ?6"
-        ).bind(ed, nextNonce, token, JSON.stringify(reqPacks), now, p.party_id).run();
+          "UPDATE fireteam_parties SET target_edition = ?1, launch_nonce = ?2, launch_ts = ?3, join_token = ?4, required_packs_json = ?5, updated_at = ?6 WHERE party_id = ?7"
+        ).bind(ed, nextNonce, now, token, JSON.stringify(reqPacks), now, p.party_id).run();
       } else {
         p.target_edition = ed;
         p.launch_nonce = nextNonce;
+        p.launch_ts = now;
         p.join_token = token;
         p.required_packs = reqPacks;
         p.updated_at = now;

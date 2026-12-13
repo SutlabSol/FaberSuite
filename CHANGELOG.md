@@ -1,5 +1,9 @@
 # Changelog
 
+## [4.7.1] - FaberOnline v4.7.1
+- **Modded Lobby Auto-Join & Per-Lobby Pack UX (`03 LOBBIES`):** Resolved the downloads badge deadlock so modded auto-join launches cleanly once active `.ofpack` transfers finish (`fs_downloads_has_pending_work`), deferred catalog resolution until `/api/packs` loads, re-verified every required `.ofpack` before launching, and added live `INSTALLED` / `AUTO-SYNC` / `UNLISTED` badges plus a `SYNCING MODS (X/Y) — [CANCEL AUTO-JOIN]` banner.
+- **Hub Update Pill & Local Overlay Theme Packaging:** Added the clickable top-bar `HUB UPD vX.Y.Z` notification pill when a newer `FaberOnline.exe` release is staged/ready, implemented pure C89 PKZIP `.zip` packaging (`fs_overlay_theme_export_zip` + `PACKAGE ACTIVE .ZIP` in `04 WORKSHOP -> SUBMIT THEME` + `--test-theme-export`), added Fireteam `launch_ts` in `/api/party`, added live 4-color mini-overlay previews in `halostats.cc`, and added Suite 18 (`/api/lobbies`) API coverage.
+
 ## [4.7.0] - FaberOnline v4.7.0
 - **Community Overlay Themes Workshop (`04 WORKSHOP -> OVERLAY THEMES (.ZIP)` + `halostats.cc/api/themes`):** Added a moderated community Overlay Theme browser, 1-click SHA-256 verified `.zip` installer (enforcing a strict 15 MB cap, zip-slip protection, required `theme.toml`, and `.toml/.png/.ttf/.otf/.txt/.md` extension allowlist), local `.zip` hasher & submission form, and admin `pending -> approved` moderation queue on `halostats.cc`.
 - **Fireteam Management & Co-Launch Mod Sync (`/api/party` + `FIRETEAM` Rail):** Added Fireteam edition switching (`set_edition`), member kicking (`kick`), promotion (`promote`), periodic heartbeats, party-wide `required_packs` `.ofpack` auto-sync on leader launch, clipboard Fireteam code copy, and automatic leader succession when leaving a party.

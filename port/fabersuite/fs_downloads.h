@@ -147,6 +147,7 @@ void fs_downloads_active_summary(
 	char *out_buf,
 	size_t cap,
 	int *out_badge_count);
+int fs_downloads_has_pending_work(const struct fs_downloads_state *dl);
 
 void fs_downloads_render(
 	struct fs_art_ctx *art,

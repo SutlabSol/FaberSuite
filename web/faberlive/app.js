@@ -500,7 +500,7 @@ const MCC_NAMEPLATE_THEMES = [
   { name: "[ANIM] Inheritor", bg: "linear-gradient(90deg, rgba(16,38,68,0.95), rgba(52,18,62,0.95))", border: "#88ecff" }
 ];
 
-const COSMETICS_CACHE_VER = "4.7.0";
+const COSMETICS_CACHE_VER = "4.7.1";
 
 const EMBLEM_BASE_24 = [
   "Wolf", "Falcon", "Anvil", "Orbital Compass", "Crossed Sabers", "Sentinel Eye",
@@ -3225,9 +3225,24 @@ function renderThemesView() {
     grid.innerHTML = themes.length
       ? themes.map((t) => {
           const isInst = instSet.has(t.theme_id);
+          const pri = escapeHtml(t.primary_color || "#5EC8FA");
+          const acc = escapeHtml(t.accent_color || "#F5A623");
           return `
             <div class="sub-card ${isInst ? "emerald-border" : ""}" style="display:flex;flex-direction:column;gap:8px;">
-              <div style="height:6px;border-radius:4px;background:linear-gradient(90deg,${escapeHtml(t.primary_color || "#5EC8FA")},${escapeHtml(t.accent_color || "#F5A623")});"></div>
+              <div class="theme-mini-preview" style="border:1px solid ${pri}55;background:#0a1524;border-radius:8px;padding:7px 9px;display:flex;flex-direction:column;gap:5px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid ${pri}44;padding-bottom:4px;">
+                  <span style="display:inline-flex;align-items:center;gap:5px;font-family:var(--font-mono);font-size:0.62rem;color:${pri};font-weight:700;">
+                    <span style="width:7px;height:7px;border-radius:50%;background:${pri};display:inline-block;"></span>OVERLAY PREVIEW
+                  </span>
+                  <span style="padding:1px 6px;border-radius:99px;background:${acc}28;border:1px solid ${acc}99;color:${acc};font-family:var(--font-mono);font-size:0.58rem;">[Alt+F1]</span>
+                </div>
+                <div style="display:flex;gap:5px;">
+                  <span style="flex:1;height:10px;border-radius:4px;background:${pri}cc;"></span>
+                  <span style="flex:1;height:10px;border-radius:4px;background:${acc}cc;"></span>
+                  <span style="flex:1;height:10px;border-radius:4px;background:#1e3550;"></span>
+                  <span style="flex:1;height:10px;border-radius:4px;background:#0f2035;border:1px solid ${pri}44;"></span>
+                </div>
+              </div>
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
                 <span style="font-family:var(--font-display);font-weight:700;font-size:1.05rem;color:#fff;">${escapeHtml(t.title)}</span>
                 <span class="nav-badge">ZIP</span>

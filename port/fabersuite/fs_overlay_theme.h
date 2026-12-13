@@ -3,6 +3,8 @@
 
 #include "fs_art.h"
 #include <SDL3/SDL.h>
+#include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -156,6 +158,16 @@ void fs_overlay_theme_draw_9slice(
 	unsigned char fb_bg_r, unsigned char fb_bg_g, unsigned char fb_bg_b, unsigned char fb_bg_a,
 	unsigned char fb_br_r, unsigned char fb_br_g, unsigned char fb_br_b, unsigned char fb_br_a,
 	int glow);
+
+/* Packages a local Overlay Theme folder into a stored .zip archive (<= 15 MB) and returns SHA-256 & byte size. */
+int fs_overlay_theme_export_zip(
+	const char *theme_dir,
+	const char *out_zip_path,
+	char *out_sha256,
+	size_t sha_cap,
+	uint64_t *out_size_bytes,
+	char *out_err,
+	size_t err_cap);
 
 #ifdef __cplusplus
 }

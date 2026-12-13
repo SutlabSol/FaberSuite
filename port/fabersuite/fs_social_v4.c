@@ -1446,10 +1446,68 @@ static int v4_lobby_matches_filter(const struct fs_lobby_entry *lb, int filt)
 	return _stricmp(lb->edition, k_lobby_slugs[filt]) == 0;
 }
 
+static int v4_pack_is_present_local(const char *pack_id)
+{
+	int cnt, i;
+	if (!pack_id || !pack_id[0]) return 1;
+	cnt = shared_forge_packs_count();
+	for (i = 0; i < cnt; i++)
+	{
+		const struct shared_forge_pack_info *pi = shared_forge_packs_get(i);
+		if (pi && pi->active && _stricmp(pi->id, pack_id) == 0)
+			return 1;
+	}
+	return 0;
+}
+
+static void v4_classify_lobby_packs(
+	const struct fs_lobby_entry *lb,
+	const struct fs_pack_workshop_state *packs,
+	int *out_have,
+	int *out_cat,
+	int *out_unlisted)
+{
+	int have = 0, cat = 0, unl = 0, k, c;
+	if (!lb)
+	{
+		if (out_have) *out_have = 0;
+		if (out_cat) *out_cat = 0;
+		if (out_unlisted) *out_unlisted = 0;
+		return;
+	}
+	for (k = 0; k < lb->required_pack_count && k < 8; k++)
+	{
+		const char *req_id = lb->required_packs[k];
+		int in_cat = 0;
+		if (!req_id[0] || v4_pack_is_present_local(req_id))
+		{
+			have++;
+			continue;
+		}
+		if (packs)
+		{
+			for (c = 0; c < packs->catalog_count; c++)
+			{
+				if (_stricmp(packs->catalog[c].pack_id, req_id) == 0 && packs->catalog[c].download_url[0])
+				{
+					in_cat = 1;
+					break;
+				}
+			}
+		}
+		if (in_cat) cat++;
+		else unl++;
+	}
+	if (out_have) *out_have = have;
+	if (out_cat) *out_cat = cat;
+	if (out_unlisted) *out_unlisted = unl;
+}
+
 void fs_social_v4_render_lobbies(
 	struct fs_art_ctx *art,
 	struct fs_social_v4_state *v4,
 	const struct fs_faberlive_state *live,
+	const struct fs_pack_workshop_state *packs,
 	float x, float y, float w, float h,
 	float mx, float my)
 {
@@ -1460,12 +1518,17 @@ void fs_social_v4_render_lobbies(
 	float lw = floorf((w - gap) * 0.62f), rw = w - lw - gap, rx = x + lw + gap;
 	float list_y = y + top_h + gap, list_h = h - top_h - gap;
 	float lfg_h = floorf(list_h * 0.44f), chat_y = list_y + lfg_h + gap, chat_h = (y + h) - chat_y;
+	int has_sync_banner;
+	float banner_off;
 	int i, shown = 0;
 	char line[200];
 
 #ifdef _WIN32
 	if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
 #endif
+	has_sync_banner = (v4->pending_join_slug[0] != '\0' || v4->deferred_join_pending != 0);
+	banner_off = has_sync_banner ? floorf(38.0f * sc) : 0.0f;
+
 	/* Edition Filter Pills + HOST LOBBY */
 	for (i = 0; i < 5; i++)
 	{
@@ -1489,9 +1552,38 @@ void fs_social_v4_render_lobbies(
 	fs_art_draw_text(art, FS_FONT_BOLD, "ACTIVE CUSTOM GAMES  |  1-CLICK AUTO-MOD JOIN",
 		x + 12.0f * sc, list_y + 10.0f * sc, v4_px(11.5f, sc), T->pri_r, T->pri_g, T->pri_b, 255, lw - 24.0f * sc);
 
+	if (has_sync_banner)
+	{
+		float by = list_y + floorf(34.0f * sc);
+		char sync_txt[160];
+		if (v4->deferred_join_pending)
+		{
+			snprintf(sync_txt, sizeof(sync_txt), "SYNCING MODS — Syncing Workshop catalog...");
+		}
+		else
+		{
+			int have_now = 0, tot_req = v4->pending_join_pack_count > 0 ? v4->pending_join_pack_count : v4->pending_join_total;
+			int pk;
+			for (pk = 0; pk < v4->pending_join_pack_count && pk < 8; pk++)
+			{
+				if (v4_pack_is_present_local(v4->pending_join_packs[pk]))
+					have_now++;
+			}
+			snprintf(sync_txt, sizeof(sync_txt), "SYNCING MODS (%d/%d) — Waiting for verified .ofpack download...",
+				have_now, tot_req);
+		}
+		fs_art_draw_glass_panel(art, x + 12.0f * sc, by, lw - 24.0f * sc, 32.0f * sc, 7.0f * sc,
+			T->surf_r, T->surf_g, T->surf_b, 240, 56, 189, 248, 210, 0);
+		fs_art_draw_text(art, FS_FONT_BOLD, sync_txt,
+			x + 22.0f * sc, by + 8.0f * sc, v4_px(9.8f, sc), 56, 189, 248, 255, lw - 184.0f * sc);
+		fs_art_pill_button(art, x + lw - 150.0f * sc, by + 5.0f * sc, 138.0f * sc, 22.0f * sc, "CANCEL AUTO-JOIN",
+			v4_pt_in(mx, my, x + lw - 150.0f * sc, by + 5.0f * sc, 138.0f * sc, 22.0f * sc),
+			0, 239, 68, 68, v4_px(8.5f, sc));
+	}
+
 	if (v4->host_modal_open)
 	{
-		float hy = list_y + 38.0f * sc;
+		float hy = list_y + 38.0f * sc + banner_off;
 		float pw_b = floorf((lw - 56.0f * sc) / 4.0f);
 		fs_art_draw_rounded_box(art, x + 12.0f * sc, hy, lw - 24.0f * sc, 102.0f * sc, 8.0f * sc, T->surf_r, T->surf_g, T->surf_b, 244);
 		snprintf(line, sizeof(line), "%s  |  %s  |  %s (%s)  |  Packs: %s",
@@ -1513,9 +1605,9 @@ void fs_social_v4_render_lobbies(
 	}
 
 	{
-		float ry0 = list_y + (v4->host_modal_open ? 148.0f : 38.0f) * sc;
+		float ry0 = list_y + (v4->host_modal_open ? 148.0f : 38.0f) * sc + banner_off;
 		float rh = floorf(56.0f * sc), rgap = floorf(7.0f * sc);
-		int max_r = (int)((list_h - (v4->host_modal_open ? 156.0f : 46.0f) * sc) / (rh + rgap));
+		int max_r = (int)((list_h - (v4->host_modal_open ? 156.0f : 46.0f) * sc - banner_off) / (rh + rgap));
 		if (max_r < 0) max_r = 0;
 		for (i = 0; i < v4->lobby_count && shown < max_r; i++)
 		{
@@ -1526,15 +1618,28 @@ void fs_social_v4_render_lobbies(
 			shown++;
 			fs_art_draw_rounded_box(art, x + 10.0f * sc, ry, lw - 20.0f * sc, rh, 8.0f * sc, T->surf_r, T->surf_g, T->surf_b, 224);
 			snprintf(line, sizeof(line), "[%s] %s", v4_pretty_edition(lb->edition), lb->title);
-			fs_art_draw_text(art, FS_FONT_BOLD, line, x + 18.0f * sc, ry + 7.0f * sc, v4_px(12.0f, sc), T->txt_r, T->txt_g, T->txt_b, 255, lw - 196.0f * sc);
+			fs_art_draw_text(art, FS_FONT_BOLD, line, x + 18.0f * sc, ry + 7.0f * sc, v4_px(12.0f, sc), T->txt_r, T->txt_g, T->txt_b, 255, lw - 204.0f * sc);
 			snprintf(line, sizeof(line), "%s  |  %s  |  %d/%d Players  |  %s", lb->map_name, lb->gametype, lb->players, lb->max_players, lb->host_gamertag);
-			fs_art_draw_text(art, FS_FONT_REGULAR, line, x + 18.0f * sc, ry + 28.0f * sc, v4_px(10.0f, sc), T->mut_r, T->mut_g, T->mut_b, 255, lw - 196.0f * sc);
+			fs_art_draw_text(art, FS_FONT_REGULAR, line, x + 18.0f * sc, ry + 28.0f * sc, v4_px(10.0f, sc), T->mut_r, T->mut_g, T->mut_b, 255, lw - 204.0f * sc);
 			if (lb->required_pack_count > 0)
 			{
-				char mp_lbl[24];
-				snprintf(mp_lbl, sizeof(mp_lbl), "MODS (%d)", lb->required_pack_count);
-				fs_art_draw_pill(art, x + lw - 184.0f * sc, ry + 14.0f * sc, 78.0f * sc, 24.0f * sc, mp_lbl,
-					T->chrome_r, T->chrome_g, T->chrome_b, 230, 79, 209, 197, 210, 79, 209, 197, 1, v4_px(9.0f, sc));
+				int have_cnt = 0, cat_cnt = 0, unl_cnt = 0;
+				const char *st_lbl = "AUTO-SYNC";
+				unsigned char sr = 56, sg = 189, sb = 248;
+				v4_classify_lobby_packs(lb, packs, &have_cnt, &cat_cnt, &unl_cnt);
+				(void)cat_cnt;
+				if (have_cnt == lb->required_pack_count)
+				{
+					st_lbl = "INSTALLED";
+					sr = 52; sg = 211; sb = 153;
+				}
+				else if (unl_cnt > 0 && packs && packs->catalog_loaded)
+				{
+					st_lbl = "UNLISTED";
+					sr = 245; sg = 166; sb = 35;
+				}
+				fs_art_draw_pill(art, x + lw - 188.0f * sc, ry + 14.0f * sc, 82.0f * sc, 24.0f * sc, st_lbl,
+					T->chrome_r, T->chrome_g, T->chrome_b, 230, sr, sg, sb, 215, sr, sg, sb, 1, v4_px(8.8f, sc));
 			}
 			fs_art_button(art, x + lw - 98.0f * sc, ry + 12.0f * sc, 80.0f * sc, 28.0f * sc, "JOIN",
 				v4_pt_in(mx, my, x + lw - 98.0f * sc, ry + 12.0f * sc, 80.0f * sc, 28.0f * sc), 1, 34, 197, 94, v4_px(10.5f, sc));
@@ -1596,6 +1701,7 @@ void fs_social_v4_render_lobbies(
 int fs_social_v4_click_lobbies(
 	struct fs_social_v4_state *v4,
 	struct fs_faberlive_state *live,
+	const struct fs_pack_workshop_state *packs,
 	float mx, float my,
 	float x, float y, float w, float h,
 	struct fs_v4_action *out_act)
@@ -1606,10 +1712,32 @@ int fs_social_v4_click_lobbies(
 	float lw = floorf((w - gap) * 0.62f), rw = w - lw - gap, rx = x + lw + gap;
 	float list_y = y + top_h + gap, list_h = h - top_h - gap;
 	float lfg_h = floorf(list_h * 0.44f), chat_y = list_y + lfg_h + gap, chat_h = (y + h) - chat_y;
+	int has_sync_banner = 0;
+	float banner_off = 0.0f;
 	int i, shown = 0;
 
+	(void)packs;
 	if (!out_act) return 0;
 	memset(out_act, 0, sizeof(*out_act));
+
+#ifdef _WIN32
+	if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
+#endif
+	has_sync_banner = (v4->pending_join_slug[0] != '\0' || v4->deferred_join_pending != 0);
+#ifdef _WIN32
+	if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
+#endif
+	banner_off = has_sync_banner ? floorf(38.0f * sc) : 0.0f;
+
+	if (has_sync_banner)
+	{
+		float by = list_y + floorf(34.0f * sc);
+		if (v4_pt_in(mx, my, x + lw - 150.0f * sc, by + 5.0f * sc, 138.0f * sc, 22.0f * sc))
+		{
+			out_act->kind = FS_V4_ACT_CANCEL_AUTO_JOIN;
+			return 1;
+		}
+	}
 
 	for (i = 0; i < 5; i++)
 	{
@@ -1650,7 +1778,7 @@ int fs_social_v4_click_lobbies(
 	{
 		static const char *const k_host_maps[6] = { "Blood Gulch", "Hang Em High", "Sidewinder", "Battle Creek", "Chill Out", "Prisoner" };
 		static const char *const k_host_modes[5] = { "CTF", "Slayer", "King of the Hill", "Firefight", "Forge" };
-		float hy = list_y + 38.0f * sc;
+		float hy = list_y + 38.0f * sc + banner_off;
 		float pw_b = floorf((lw - 56.0f * sc) / 4.0f);
 		if (v4_pt_in(mx, my, x + 22.0f * sc, hy + 32.0f * sc, pw_b, 24.0f * sc))
 		{
@@ -1696,9 +1824,9 @@ int fs_social_v4_click_lobbies(
 	}
 
 	{
-		float ry0 = list_y + (v4->host_modal_open ? 148.0f : 38.0f) * sc;
+		float ry0 = list_y + (v4->host_modal_open ? 148.0f : 38.0f) * sc + banner_off;
 		float rh = floorf(56.0f * sc), rgap = floorf(7.0f * sc);
-		int max_r = (int)((list_h - (v4->host_modal_open ? 156.0f : 46.0f) * sc) / (rh + rgap));
+		int max_r = (int)((list_h - (v4->host_modal_open ? 156.0f : 46.0f) * sc - banner_off) / (rh + rgap));
 		int lcnt, match_idx = -1;
 		if (max_r < 0) max_r = 0;
 #ifdef _WIN32

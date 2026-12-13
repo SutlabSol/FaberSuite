@@ -844,6 +844,14 @@ static void v4_join_lobby_entry(struct fs_app *app, const struct fs_lobby_entry 
 			if (was_disabled) auto_enabled_any++;
 			continue;
 		}
+		if (!app->packs.catalog_loaded)
+		{
+			app->social_v4.deferred_join_lobby = *lb;
+			app->social_v4.deferred_join_pending = 1;
+			fs_pack_workshop_refresh_async(&app->packs, &app->live);
+			show_toast(app, "Syncing Workshop catalog to resolve required .ofpack mods...");
+			return;
+		}
 		for (c = 0; c < app->packs.catalog_count; c++)
 		{
 			if (_stricmp(app->packs.catalog[c].pack_id, req_id) == 0 && app->packs.catalog[c].download_url[0])
@@ -871,7 +879,13 @@ static void v4_join_lobby_entry(struct fs_app *app, const struct fs_lobby_entry 
 
 	if (queued_missing > 0)
 	{
+		app->downloads.last_pack_failed = 0;
 		app->social_v4.pending_launch_ready = 0;
+		app->social_v4.pending_join_pack_count = lb->required_pack_count;
+		if (app->social_v4.pending_join_pack_count > 8) app->social_v4.pending_join_pack_count = 8;
+		app->social_v4.pending_join_total = app->social_v4.pending_join_pack_count;
+		if (app->social_v4.pending_join_pack_count > 0)
+			memcpy(app->social_v4.pending_join_packs, lb->required_packs, sizeof(app->social_v4.pending_join_packs));
 		snprintf(app->social_v4.pending_join_slug, sizeof(app->social_v4.pending_join_slug), "%s", lb->edition);
 		snprintf(app->social_v4.pending_join_token, sizeof(app->social_v4.pending_join_token), "%s", lb->connect_token);
 		app->active_drawer = 1;
@@ -963,6 +977,16 @@ static void handle_v4_action(struct fs_app *app, const struct fs_v4_action *act)
 		app->live_ui.season_cat_tab = 5;
 		app->live_ui.season_page = 0;
 		fs_audio_play(&app->audio, FS_SFX_BLADE);
+	}
+	else if (act->kind == FS_V4_ACT_CANCEL_AUTO_JOIN)
+	{
+		app->social_v4.pending_join_slug[0] = '\0';
+		app->social_v4.pending_join_token[0] = '\0';
+		app->social_v4.pending_join_pack_count = 0;
+		app->social_v4.pending_join_total = 0;
+		app->social_v4.deferred_join_pending = 0;
+		app->social_v4.pending_launch_ready = 0;
+		show_toast(app, "Cancelled pending modded lobby auto-join.");
 	}
 	else if (act->kind == FS_V4_ACT_TOAST && act->str_arg[0])
 		show_toast(app, act->str_arg);
@@ -2114,6 +2138,15 @@ static void render_frame(struct fs_app *app)
 			54.0f * M.s, 11.0f * M.s, brand_px, T->txt_r, T->txt_g, T->txt_b, 255, brand_w + 16.0f * M.s);
 		fs_art_draw_pill(&app->art, ver_x, 14.0f * M.s, 64.0f * M.s, 20.0f * M.s, "v" FABERSUITE_VERSION_STRING,
 			T->panel_r, T->panel_g, T->panel_b, 235, T->pri_r, T->pri_g, T->pri_b, 220, T->sec_r, T->sec_g, T->sec_b, 1, sc_px(10.0f, M.s));
+		if (app->downloads.hub_update_available && app->downloads.hub_latest_ver[0])
+		{
+			char upd_pill[48];
+			float ux = ver_x + 70.0f * M.s;
+			snprintf(upd_pill, sizeof(upd_pill), "HUB UPD v%s", app->downloads.hub_latest_ver);
+			fs_art_pill_button(&app->art, ux, 14.0f * M.s, 118.0f * M.s, 20.0f * M.s, upd_pill,
+				pt_in(app->mx, app->my, ux, 14.0f * M.s, 118.0f * M.s, 20.0f * M.s),
+				1, 245, 166, 35, sc_px(9.2f, M.s));
+		}
 	}
 	fs_art_draw_text(&app->art, FS_FONT_REGULAR, "HALO CE SOCIAL PLATFORM  //  OVERLAY [Alt+F1]",
 		54.0f * M.s, 39.0f * M.s, sc_px(10.5f, M.s), T->mut_r, T->mut_g, T->mut_b, 255, M.id_card.x - 66.0f * M.s);
@@ -2212,7 +2245,7 @@ static void render_frame(struct fs_app *app)
 	}
 	else if (app->hub_panel == FS_PANEL_LOBBIES)
 	{
-		fs_social_v4_render_lobbies(&app->art, &app->social_v4, &app->live,
+		fs_social_v4_render_lobbies(&app->art, &app->social_v4, &app->live, &app->packs,
 			M.hub_content.x, M.hub_content.y, M.hub_content.w, M.hub_content.h, app->mx, app->my);
 	}
 	else if (app->hub_panel == FS_PANEL_WORKSHOP)
@@ -2761,6 +2794,18 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 	}
 
 	/* Top Bar Actions */
+	if (app->downloads.hub_update_available && app->downloads.hub_latest_ver[0])
+	{
+		float brand_w = (float)fs_art_measure_text(&app->art, FS_FONT_HALO, sc_px(21.0f, M.s), "FABERONLINE");
+		float ux = 54.0f * M.s + brand_w + 10.0f * M.s + 70.0f * M.s;
+		if (pt_in(mx, my, ux, 14.0f * M.s, 118.0f * M.s, 20.0f * M.s))
+		{
+			if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
+			app->screen = FS_SCREEN_MAIN;
+			toggle_drawer(app, 1);
+			return;
+		}
+	}
 	if (pt_in(mx, my, M.id_card.x, M.id_card.y, M.id_card.w, M.id_card.h))
 	{
 		if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
@@ -3230,7 +3275,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 	{
 		struct fs_v4_action act;
 		memset(&act, 0, sizeof(act));
-		if (fs_social_v4_click_lobbies(&app->social_v4, &app->live, mx, my,
+		if (fs_social_v4_click_lobbies(&app->social_v4, &app->live, &app->packs, mx, my,
 			M.hub_content.x, M.hub_content.y, M.hub_content.w, M.hub_content.h, &act))
 		{
 			fs_audio_play(&app->audio, FS_SFX_CLICK);
@@ -3518,6 +3563,19 @@ int main(int argc, char **argv)
 			printf("%s%s%s\n", ok ? "THEME_ZIP_OK" : "THEME_ZIP_REJECTED: ", ok ? "" : zerr, "");
 			return ok ? 0 : 1;
 		}
+		else if (strcmp(argv[i], "--test-theme-export") == 0 && i + 2 < argc)
+		{
+			const char *tdir = argv[++i];
+			const char *outz = argv[++i];
+			char sha[68] = "", eerr[192] = "";
+			uint64_t zsz = 0ULL;
+			int ok = fs_overlay_theme_export_zip(tdir, outz, sha, sizeof(sha), &zsz, eerr, sizeof(eerr));
+			if (ok)
+				printf("THEME_EXPORT_OK %llu %s\n", (unsigned long long)zsz, sha);
+			else
+				printf("THEME_EXPORT_ERR: %s\n", eerr);
+			return ok ? 0 : 1;
+		}
 	}
 
 	for (i = 1; i < argc; i++)
@@ -3776,6 +3834,7 @@ int main(int argc, char **argv)
 	if (!dump_path)
 	{
 		fs_faberlive_init(&app->live, app->suite_root, app->cfg.api_base_url);
+		fs_pack_workshop_refresh_async(&app->packs, &app->live);
 		app->live.cosmetics.visor_enabled = app->cfg.show_custom_visors;
 		app->live.cosmetics.armor_fx_enabled = app->cfg.show_armor_fx;
 		app->live.cosmetics.weapon_skins_enabled = app->cfg.show_weapon_skins;
@@ -4173,14 +4232,32 @@ int main(int argc, char **argv)
 			fs_fileshare_tick(&app->fileshare, job_toast, sizeof(job_toast));
 			if (job_toast[0]) show_toast(app, job_toast);
 			fs_downloads_active_summary(&app->downloads, app->rt, dl_bar_txt, sizeof(dl_bar_txt), &dl_badge);
-			if (app->social_v4.pending_join_slug[0] && !app->social_v4.pending_launch_ready && dl_badge == 0)
+			if (app->social_v4.deferred_join_pending && (app->packs.catalog_loaded || !app->packs.job_active))
 			{
-				if (app->downloads.last_pack_failed)
+				struct fs_lobby_entry def_lb = app->social_v4.deferred_join_lobby;
+				app->social_v4.deferred_join_pending = 0;
+				v4_join_lobby_entry(app, &def_lb);
+			}
+			if (app->social_v4.pending_join_slug[0] && !app->social_v4.pending_launch_ready && !fs_downloads_has_pending_work(&app->downloads))
+			{
+				int pk, all_present = 1;
+				shared_forge_packs_scan(1);
+				for (pk = 0; pk < app->social_v4.pending_join_pack_count && pk < 8; pk++)
+				{
+					if (!v4_pack_is_installed_and_enabled(app->social_v4.pending_join_packs[pk], NULL))
+					{
+						all_present = 0;
+						break;
+					}
+				}
+				if (app->downloads.last_pack_failed || !all_present)
 				{
 					app->downloads.last_pack_failed = 0;
 					app->social_v4.pending_join_slug[0] = '\0';
 					app->social_v4.pending_join_token[0] = '\0';
-					show_toast(app, "Auto-join cancelled: required .ofpack download/verification failed.");
+					app->social_v4.pending_join_pack_count = 0;
+					app->social_v4.pending_join_total = 0;
+					show_toast(app, "Auto-join cancelled: required .ofpack download was cancelled or failed verification.");
 				}
 				else
 				{
@@ -4189,6 +4266,8 @@ int main(int argc, char **argv)
 					snprintf(join_tok, sizeof(join_tok), "%s", app->social_v4.pending_join_token);
 					app->social_v4.pending_join_slug[0] = '\0';
 					app->social_v4.pending_join_token[0] = '\0';
+					app->social_v4.pending_join_pack_count = 0;
+					app->social_v4.pending_join_total = 0;
 					app->social_v4.pending_launch_ready = 0;
 					if (ed_i >= 0)
 					{

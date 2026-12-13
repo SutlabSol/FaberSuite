@@ -78,7 +78,8 @@ enum fs_v4_action_kind
 	FS_V4_ACT_PLAY_FEATURED_PACK = 6,
 	FS_V4_ACT_LAUNCH_FIRETEAM = 7,
 	FS_V4_ACT_TOAST = 8,
-	FS_V4_ACT_OPEN_SEASONS = 9
+	FS_V4_ACT_OPEN_SEASONS = 9,
+	FS_V4_ACT_CANCEL_AUTO_JOIN = 10
 };
 
 struct fs_v4_action
@@ -141,6 +142,11 @@ struct fs_social_v4_state
 
 	char pending_join_slug[32];
 	char pending_join_token[240];
+	char pending_join_packs[8][48];
+	int pending_join_pack_count;
+	int pending_join_total;
+	int deferred_join_pending;
+	struct fs_lobby_entry deferred_join_lobby;
 	int pending_launch_ready;
 
 	void *lock;
@@ -199,12 +205,14 @@ void fs_social_v4_render_lobbies(
 	struct fs_art_ctx *art,
 	struct fs_social_v4_state *v4,
 	const struct fs_faberlive_state *live,
+	const struct fs_pack_workshop_state *packs,
 	float x, float y, float w, float h,
 	float mx, float my);
 
 int fs_social_v4_click_lobbies(
 	struct fs_social_v4_state *v4,
 	struct fs_faberlive_state *live,
+	const struct fs_pack_workshop_state *packs,
 	float mx, float my,
 	float x, float y, float w, float h,
 	struct fs_v4_action *out_act);

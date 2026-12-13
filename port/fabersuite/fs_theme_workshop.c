@@ -340,6 +340,53 @@ static void tw_pick_local_zip(struct fs_theme_workshop_state *st)
 	snprintf(st->status_msg, sizeof(st->status_msg), "Hashed local .zip (%lld bytes, SHA-256 filled). Upload to GitHub Releases and paste link.", fsz);
 	st->status_ok = 1;
 }
+
+static void tw_package_active_theme_zip(struct fs_theme_workshop_state *st, const struct fs_overlay_theme_mgr *ov_themes)
+{
+	const struct fs_overlay_theme_entry *cur = fs_overlay_theme_active(ov_themes);
+	char themes_dir[600], out_zip[640], sha[68] = "", err[192] = "";
+	uint64_t zsz = 0ULL;
+	size_t i = 0;
+
+	if (!st || !cur || !cur->dir_path[0])
+	{
+		if (st)
+		{
+			snprintf(st->status_msg, sizeof(st->status_msg), "No active local overlay theme folder found to package.");
+			st->status_ok = 0;
+		}
+		return;
+	}
+
+	snprintf(themes_dir, sizeof(themes_dir), "%s\\Suite\\OverlayThemes", st->suite_root);
+	CreateDirectoryA(themes_dir, NULL);
+	snprintf(out_zip, sizeof(out_zip), "%s\\%s.zip", themes_dir, cur->folder[0] ? cur->folder : "custom_theme");
+
+	if (!fs_overlay_theme_export_zip(cur->dir_path, out_zip, sha, sizeof(sha), &zsz, err, sizeof(err)))
+	{
+		snprintf(st->status_msg, sizeof(st->status_msg), "%s", err[0] ? err : "Failed packaging active theme .zip.");
+		st->status_ok = 0;
+		return;
+	}
+
+	while (cur->folder[i] && i + 1 < 48)
+	{
+		char c = (char)tolower((unsigned char)cur->folder[i]);
+		st->sub_theme_id[i] = ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-') ? c : '_';
+		i++;
+	}
+	st->sub_theme_id[i] = '\0';
+	snprintf(st->sub_title, sizeof(st->sub_title), "%s", cur->name[0] ? cur->name : st->sub_theme_id);
+	snprintf(st->sub_version, sizeof(st->sub_version), "%s", cur->version[0] ? cur->version : "1.0.0");
+	snprintf(st->sub_sha256, sizeof(st->sub_sha256), "%s", sha);
+	snprintf(st->sub_size_str, sizeof(st->sub_size_str), "%llu", (unsigned long long)zsz);
+	if (cur->description[0])
+		snprintf(st->sub_desc, sizeof(st->sub_desc), "%s", cur->description);
+	snprintf(st->status_msg, sizeof(st->status_msg),
+		"Packaged %s.zip (%llu B, SHA-256 filled) - upload to GitHub Release & paste URL!",
+		cur->folder[0] ? cur->folder : "theme", (unsigned long long)zsz);
+	st->status_ok = 1;
+}
 #endif
 
 void fs_theme_workshop_init(struct fs_theme_workshop_state *st, const char *suite_root, const char *api_base, int preview_mode)
@@ -648,6 +695,8 @@ void fs_theme_workshop_render(
 		static const char *const k_lbls[7] = { "THEME ID:", "TITLE:", "VERSION:", "GITHUB .ZIP URL:", "SHA-256 HEX:", "SIZE (BYTES):", "DESCRIPTION:" };
 		const char *vals[7] = { st->sub_theme_id, st->sub_title, st->sub_version, st->sub_url, st->sub_sha256, st->sub_size_str, st->sub_desc };
 		float row_h = floorf(28.0f * sc), gap = floorf(6.0f * sc);
+		fs_art_pill_button(art, x + w - 360.0f * sc, y + 6.0f * sc, 174.0f * sc, tab_h, "PACKAGE ACTIVE .ZIP",
+			tw_pt_in(mx, my, x + w - 360.0f * sc, y + 6.0f * sc, 174.0f * sc, tab_h), 0, 56, 189, 248, tw_px(9.5f, sc));
 		fs_art_pill_button(art, x + w - 178.0f * sc, y + 6.0f * sc, 166.0f * sc, tab_h, "PICK LOCAL .ZIP",
 			tw_pt_in(mx, my, x + w - 178.0f * sc, y + 6.0f * sc, 166.0f * sc, tab_h), 0, 245, 166, 35, tw_px(10.0f, sc));
 		for (i = 0; i < 7; i++)
@@ -775,6 +824,11 @@ int fs_theme_workshop_handle_click(
 	{
 		float row_h = floorf(28.0f * sc), gap = floorf(6.0f * sc);
 #ifdef _WIN32
+		if (tw_pt_in(mx, my, x + w - 360.0f * sc, y + 6.0f * sc, 174.0f * sc, tab_h))
+		{
+			tw_package_active_theme_zip(st, ov_themes);
+			return FS_TW_ACT_NONE;
+		}
 		if (tw_pt_in(mx, my, x + w - 178.0f * sc, y + 6.0f * sc, 166.0f * sc, tab_h))
 		{
 			tw_pick_local_zip(st);

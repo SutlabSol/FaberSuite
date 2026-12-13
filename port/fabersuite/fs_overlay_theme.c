@@ -1,4 +1,5 @@
 #include "fs_overlay_theme.h"
+#include "fs_updater.h"
 #include "stb_truetype.h"
 #include "tomlc17.h"
 
@@ -575,4 +576,342 @@ void fs_overlay_theme_draw_9slice(
 	}
 	if (art)
 		fs_art_draw_glass_panel(art, x, y, w, h, fallback_rad, fb_bg_r, fb_bg_g, fb_bg_b, fb_bg_a, fb_br_r, fb_br_g, fb_br_b, fb_br_a, glow);
+}
+
+#define FS_MAX_THEME_EXPORT_BYTES (15ULL * 1024ULL * 1024ULL)
+#define FS_MAX_THEME_EXPORT_FILES 128
+
+struct fs_zip_exp_item
+{
+	char disk_path[600];
+	char arc_name[256];
+	uint32_t crc32;
+	uint32_t size;
+	uint32_t lfh_offset;
+};
+
+static uint32_t ov_crc32_bytes(const uint8_t *data, size_t len)
+{
+	uint32_t crc = 0xFFFFFFFFu;
+	size_t i;
+	int b;
+	for (i = 0; i < len; i++)
+	{
+		crc ^= (uint32_t)data[i];
+		for (b = 0; b < 8; b++)
+			crc = (crc & 1u) ? ((crc >> 1) ^ 0xEDB88320u) : (crc >> 1);
+	}
+	return crc ^ 0xFFFFFFFFu;
+}
+
+static void ov_w16(uint8_t *p, uint16_t v)
+{
+	p[0] = (uint8_t)(v & 0xFFu);
+	p[1] = (uint8_t)((v >> 8) & 0xFFu);
+}
+
+static void ov_w32(uint8_t *p, uint32_t v)
+{
+	p[0] = (uint8_t)(v & 0xFFu);
+	p[1] = (uint8_t)((v >> 8) & 0xFFu);
+	p[2] = (uint8_t)((v >> 16) & 0xFFu);
+	p[3] = (uint8_t)((v >> 24) & 0xFFu);
+}
+
+static int ov_ext_allowed(const char *name)
+{
+	static const char *const k_exts[] = { ".toml", ".png", ".ttf", ".otf", ".txt", ".md", NULL };
+	const char *dot = name ? strrchr(name, '.') : NULL;
+	int i;
+	if (!dot) return 0;
+	for (i = 0; k_exts[i]; i++)
+	{
+		if (_stricmp(dot, k_exts[i]) == 0)
+			return 1;
+	}
+	return 0;
+}
+
+static int ov_collect_theme_files(
+	const char *base_dir,
+	const char *rel_prefix,
+	int depth,
+	struct fs_zip_exp_item *items,
+	int *io_count,
+	uint64_t *io_total_bytes,
+	int *io_has_toml,
+	char *out_err,
+	size_t err_cap)
+{
+#ifdef _WIN32
+	char pat[640];
+	WIN32_FIND_DATAA fd;
+	HANDLE h;
+	if (depth > 3) return 1;
+	if (rel_prefix && rel_prefix[0])
+		snprintf(pat, sizeof(pat), "%s\\%s\\*", base_dir, rel_prefix);
+	else
+		snprintf(pat, sizeof(pat), "%s\\*", base_dir);
+	h = FindFirstFileA(pat, &fd);
+	if (h == INVALID_HANDLE_VALUE)
+		return 1;
+	do
+	{
+		char next_rel[256];
+		if (strcmp(fd.cFileName, ".") == 0 || strcmp(fd.cFileName, "..") == 0)
+			continue;
+		if (rel_prefix && rel_prefix[0])
+			snprintf(next_rel, sizeof(next_rel), "%s/%s", rel_prefix, fd.cFileName);
+		else
+			snprintf(next_rel, sizeof(next_rel), "%s", fd.cFileName);
+
+		if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+		{
+			char win_rel[256];
+			size_t k;
+			snprintf(win_rel, sizeof(win_rel), "%s", next_rel);
+			for (k = 0; win_rel[k]; k++)
+			{
+				if (win_rel[k] == '/') win_rel[k] = '\\';
+			}
+			if (!ov_collect_theme_files(base_dir, win_rel, depth + 1, items, io_count, io_total_bytes, io_has_toml, out_err, err_cap))
+			{
+				FindClose(h);
+				return 0;
+			}
+		}
+		else if (ov_ext_allowed(fd.cFileName))
+		{
+			uint64_t fsz = ((uint64_t)fd.nFileSizeHigh << 32) | (uint64_t)fd.nFileSizeLow;
+			struct fs_zip_exp_item *it;
+			size_t k;
+			if (*io_count >= FS_MAX_THEME_EXPORT_FILES)
+			{
+				if (out_err) snprintf(out_err, err_cap, "Too many files in theme directory (max %d)", FS_MAX_THEME_EXPORT_FILES);
+				FindClose(h);
+				return 0;
+			}
+			if (fsz > FS_MAX_THEME_EXPORT_BYTES || (*io_total_bytes + fsz) > FS_MAX_THEME_EXPORT_BYTES)
+			{
+				if (out_err) snprintf(out_err, err_cap, "Theme contents exceed 15 MB size limit");
+				FindClose(h);
+				return 0;
+			}
+			it = &items[*io_count];
+			memset(it, 0, sizeof(*it));
+			if (rel_prefix && rel_prefix[0])
+				snprintf(it->disk_path, sizeof(it->disk_path), "%s\\%s\\%s", base_dir, rel_prefix, fd.cFileName);
+			else
+				snprintf(it->disk_path, sizeof(it->disk_path), "%s\\%s", base_dir, fd.cFileName);
+			snprintf(it->arc_name, sizeof(it->arc_name), "%s", next_rel);
+			for (k = 0; it->arc_name[k]; k++)
+			{
+				if (it->arc_name[k] == '\\') it->arc_name[k] = '/';
+			}
+			it->size = (uint32_t)fsz;
+			*io_total_bytes += fsz;
+			if (_stricmp(it->arc_name, "theme.toml") == 0)
+				*io_has_toml = 1;
+			(*io_count)++;
+		}
+	} while (FindNextFileA(h, &fd));
+	FindClose(h);
+	return 1;
+#else
+	(void)base_dir; (void)rel_prefix; (void)depth; (void)items; (void)io_count;
+	(void)io_total_bytes; (void)io_has_toml;
+	if (out_err) snprintf(out_err, err_cap, "Theme export is supported on Windows");
+	return 0;
+#endif
+}
+
+int fs_overlay_theme_export_zip(
+	const char *theme_dir,
+	const char *out_zip_path,
+	char *out_sha256,
+	size_t sha_cap,
+	uint64_t *out_size_bytes,
+	char *out_err,
+	size_t err_cap)
+{
+	struct fs_zip_exp_item *items;
+	int count = 0, has_toml = 0, i;
+	uint64_t total_raw = 0ULL;
+	FILE *zf;
+	long cd_start_l, cd_end_l;
+	uint32_t cd_start, cd_size;
+	long zsz_l;
+	uint8_t eocd[22];
+
+	if (out_err && err_cap) out_err[0] = '\0';
+	if (out_sha256 && sha_cap) out_sha256[0] = '\0';
+	if (out_size_bytes) *out_size_bytes = 0ULL;
+
+	if (!theme_dir || !theme_dir[0] || !out_zip_path || !out_zip_path[0])
+	{
+		if (out_err) snprintf(out_err, err_cap, "Invalid theme directory or destination ZIP path");
+		return 0;
+	}
+
+	items = (struct fs_zip_exp_item *)calloc(FS_MAX_THEME_EXPORT_FILES, sizeof(*items));
+	if (!items)
+	{
+		if (out_err) snprintf(out_err, err_cap, "Out of memory");
+		return 0;
+	}
+
+	if (!ov_collect_theme_files(theme_dir, "", 0, items, &count, &total_raw, &has_toml, out_err, err_cap))
+	{
+		free(items);
+		return 0;
+	}
+	if (!has_toml || count == 0)
+	{
+		free(items);
+		if (out_err) snprintf(out_err, err_cap, "Theme directory must contain theme.toml");
+		return 0;
+	}
+
+	remove(out_zip_path);
+	zf = fopen(out_zip_path, "wb");
+	if (!zf)
+	{
+		free(items);
+		if (out_err) snprintf(out_err, err_cap, "Cannot create output ZIP file");
+		return 0;
+	}
+
+	for (i = 0; i < count; i++)
+	{
+		FILE *sf;
+		uint8_t *buf = NULL;
+		uint8_t lfh[30];
+		uint16_t nlen = (uint16_t)strlen(items[i].arc_name);
+		long off_l = ftell(zf);
+
+		items[i].lfh_offset = (off_l >= 0) ? (uint32_t)off_l : 0u;
+		if (items[i].size > 0u)
+		{
+			buf = (uint8_t *)malloc(items[i].size);
+			if (!buf)
+			{
+				fclose(zf);
+				remove(out_zip_path);
+				free(items);
+				if (out_err) snprintf(out_err, err_cap, "Out of memory reading theme file");
+				return 0;
+			}
+			sf = fopen(items[i].disk_path, "rb");
+			if (!sf || fread(buf, 1, items[i].size, sf) != items[i].size)
+			{
+				if (sf) fclose(sf);
+				free(buf);
+				fclose(zf);
+				remove(out_zip_path);
+				free(items);
+				if (out_err) snprintf(out_err, err_cap, "Failed reading theme file: %s", items[i].arc_name);
+				return 0;
+			}
+			fclose(sf);
+			items[i].crc32 = ov_crc32_bytes(buf, items[i].size);
+		}
+		else
+		{
+			items[i].crc32 = 0u;
+		}
+
+		memset(lfh, 0, sizeof(lfh));
+		ov_w32(lfh + 0, 0x04034B50u);
+		ov_w16(lfh + 4, 20u);
+		ov_w16(lfh + 6, 0u);
+		ov_w16(lfh + 8, 0u); /* stored */
+		ov_w16(lfh + 10, 0u);
+		ov_w16(lfh + 12, 0x5421u);
+		ov_w32(lfh + 14, items[i].crc32);
+		ov_w32(lfh + 18, items[i].size);
+		ov_w32(lfh + 22, items[i].size);
+		ov_w16(lfh + 26, nlen);
+		ov_w16(lfh + 28, 0u);
+
+		if (fwrite(lfh, 1, sizeof(lfh), zf) != sizeof(lfh) ||
+			fwrite(items[i].arc_name, 1, nlen, zf) != nlen ||
+			(items[i].size > 0u && fwrite(buf, 1, items[i].size, zf) != items[i].size))
+		{
+			free(buf);
+			fclose(zf);
+			remove(out_zip_path);
+			free(items);
+			if (out_err) snprintf(out_err, err_cap, "Disk write error packaging ZIP");
+			return 0;
+		}
+		free(buf);
+	}
+
+	cd_start_l = ftell(zf);
+	cd_start = (cd_start_l >= 0) ? (uint32_t)cd_start_l : 0u;
+	for (i = 0; i < count; i++)
+	{
+		uint8_t cdh[46];
+		uint16_t nlen = (uint16_t)strlen(items[i].arc_name);
+		memset(cdh, 0, sizeof(cdh));
+		ov_w32(cdh + 0, 0x02014B50u);
+		ov_w16(cdh + 4, 20u);
+		ov_w16(cdh + 6, 20u);
+		ov_w16(cdh + 8, 0u);
+		ov_w16(cdh + 10, 0u);
+		ov_w16(cdh + 12, 0u);
+		ov_w16(cdh + 14, 0x5421u);
+		ov_w32(cdh + 16, items[i].crc32);
+		ov_w32(cdh + 20, items[i].size);
+		ov_w32(cdh + 24, items[i].size);
+		ov_w16(cdh + 28, nlen);
+		ov_w16(cdh + 30, 0u);
+		ov_w16(cdh + 32, 0u);
+		ov_w16(cdh + 34, 0u);
+		ov_w16(cdh + 36, 0u);
+		ov_w32(cdh + 38, 0u);
+		ov_w32(cdh + 42, items[i].lfh_offset);
+
+		if (fwrite(cdh, 1, sizeof(cdh), zf) != sizeof(cdh) ||
+			fwrite(items[i].arc_name, 1, nlen, zf) != nlen)
+		{
+			fclose(zf);
+			remove(out_zip_path);
+			free(items);
+			if (out_err) snprintf(out_err, err_cap, "Disk write error finalizing central directory");
+			return 0;
+		}
+	}
+	cd_end_l = ftell(zf);
+	cd_size = (cd_end_l >= cd_start_l) ? (uint32_t)(cd_end_l - cd_start_l) : 0u;
+
+	memset(eocd, 0, sizeof(eocd));
+	ov_w32(eocd + 0, 0x06054B50u);
+	ov_w16(eocd + 4, 0u);
+	ov_w16(eocd + 6, 0u);
+	ov_w16(eocd + 8, (uint16_t)count);
+	ov_w16(eocd + 10, (uint16_t)count);
+	ov_w32(eocd + 12, cd_size);
+	ov_w32(eocd + 16, cd_start);
+	ov_w16(eocd + 20, 0u);
+	fwrite(eocd, 1, sizeof(eocd), zf);
+	fflush(zf);
+	fseek(zf, 0, SEEK_END);
+	zsz_l = ftell(zf);
+	fclose(zf);
+	free(items);
+
+	if (zsz_l <= 0 || (uint64_t)zsz_l > FS_MAX_THEME_EXPORT_BYTES)
+	{
+		remove(out_zip_path);
+		if (out_err) snprintf(out_err, err_cap, "Packaged ZIP exceeds strict 15 MB cap");
+		return 0;
+	}
+	if (out_size_bytes) *out_size_bytes = (uint64_t)zsz_l;
+	if (!fs_updater_verify_file_sha256(out_zip_path, NULL, out_sha256, sha_cap))
+	{
+		if (out_err) snprintf(out_err, err_cap, "Failed computing SHA-256 of exported ZIP");
+		return 0;
+	}
+	return 1;
 }

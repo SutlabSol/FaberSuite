@@ -19,6 +19,7 @@ const catalogUrl = pathToFileURL(path.join(WEB_ROOT, "functions/_lib/seasons_cat
 const manifestUrl = pathToFileURL(path.join(WEB_ROOT, "functions/api/lite-manifest.js")).href;
 const partyUrl = pathToFileURL(path.join(WEB_ROOT, "functions/api/party.js")).href;
 const themesUrl = pathToFileURL(path.join(WEB_ROOT, "functions/api/themes.js")).href;
+const lobbiesUrl = pathToFileURL(path.join(WEB_ROOT, "functions/api/lobbies.js")).href;
 
 const security = await import(secUrl);
 const statsApi = await import(statsUrl);
@@ -29,6 +30,7 @@ const seasonsCatalog = await import(catalogUrl);
 const manifestApi = await import(manifestUrl);
 const partyApi = await import(partyUrl);
 const themesApi = await import(themesUrl);
+const lobbiesApi = await import(lobbiesUrl);
 
 // Minimal in-memory D1 mock supporting spartan_profiles, user_accounts, user_linked_devices,
 // player_signing_keys, match_attestations, social_presence, social_friends, social_messages, social_invites.
@@ -1888,6 +1890,7 @@ console.log("16. Testing /api/party set_edition, required_packs launch, kick, pr
   });
   const lnJson = await lnRes.json();
   assert.equal(lnJson.party.launch_nonce, 1);
+  assert.ok(lnJson.party.launch_ts > 0);
   assert.deepEqual(lnJson.party.required_packs, ["pack_a", "pack_b"]);
 
   // Leader kicks pMem2, then leaves -> automatic succession promotes pMem1!
@@ -2017,4 +2020,104 @@ console.log("17. Testing /api/themes submission validation, 15MB cap & admin rev
   assert.equal(pubAfter.themes[0].install_count, 1);
 }
 
-console.log("ALL HALOSTATS-WEB v4.7.0 SECURITY, ED25519, PRIVACY, SOCIAL, SEASONS, LOCKER, PARTY & THEMES TESTS PASSED!");
+// --- SUITE 18: /api/lobbies Live Lobbies, Required Packs, Private Visibility & LFG Beacons ---
+console.log("18. Testing /api/lobbies host_heartbeat, edition filter, required_packs, private & lfg_post...");
+{
+  const memEnv = {};
+  const accRes = await statsApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/stats", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "register", username: "lobby_host_18", profile_name: "LobbyHost", password: "StrongPassword123!" })
+    }), env
+  });
+  const hostTok = (await accRes.json()).token;
+  assert.ok(hostTok);
+
+  const privRes = await statsApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/stats", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "register", username: "priv_host_18", profile_name: "PrivHost", password: "StrongPassword123!" })
+    }), env
+  });
+  const privTok = (await privRes.json()).token;
+  assert.ok(privTok);
+
+  // Public lobby with required_packs
+  const hbRes = await lobbiesApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/lobbies", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${hostTok}` },
+      body: JSON.stringify({
+        action: "host_heartbeat",
+        player_id: "HOST18A",
+        gamertag: "LobbyHost",
+        edition: "faberce",
+        title: "Forged Blood Gulch",
+        map_name: "Blood Gulch",
+        gametype: "CTF",
+        players: 4,
+        max_players: 16,
+        required_packs: ["reach_props"],
+        connect_token: "127.0.0.1:2302",
+        is_private: 0
+      })
+    }), env: memEnv
+  });
+  assert.equal(hbRes.status, 200);
+
+  // Private lobby must remain hidden from public GET /api/lobbies
+  const privHb = await lobbiesApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/lobbies", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${privTok}` },
+      body: JSON.stringify({
+        action: "host_heartbeat",
+        player_id: "PRIV18B",
+        gamertag: "PrivHost",
+        edition: "faberce",
+        title: "Secret Scrim",
+        is_private: 1
+      })
+    }), env: memEnv
+  });
+  assert.equal(privHb.status, 200);
+
+  const gFaber = await (await lobbiesApi.onRequestGet({
+    request: new Request("https://halostats.cc/api/lobbies?edition=faberce"), env: memEnv
+  })).json();
+  assert.equal(gFaber.lobbies.length, 1);
+  assert.equal(gFaber.lobbies[0].title, "Forged Blood Gulch");
+  assert.deepEqual(gFaber.lobbies[0].required_packs, ["reach_props"]);
+
+  const gSpv3 = await (await lobbiesApi.onRequestGet({
+    request: new Request("https://halostats.cc/api/lobbies?edition=spv3"), env: memEnv
+  })).json();
+  assert.equal(gSpv3.lobbies.length, 0);
+
+  // LFG Beacon
+  const lfgRes = await lobbiesApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/lobbies", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${hostTok}` },
+      body: JSON.stringify({ action: "lfg_post", player_id: "HOST18A", gamertag: "LobbyHost", edition: "faberce", message: "Need 3 for CTF", slots_needed: 3 })
+    }), env: memEnv
+  });
+  assert.equal(lfgRes.status, 200);
+  const gAfterLfg = await (await lobbiesApi.onRequestGet({
+    request: new Request("https://halostats.cc/api/lobbies"), env: memEnv
+  })).json();
+  assert.equal(gAfterLfg.lfg.length, 1);
+  assert.equal(gAfterLfg.lfg[0].message, "Need 3 for CTF");
+
+  // Close lobby removes it
+  const closeRes = await lobbiesApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/lobbies", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${hostTok}` },
+      body: JSON.stringify({ action: "host_close", player_id: "HOST18A" })
+    }), env: memEnv
+  });
+  assert.equal(closeRes.status, 200);
+  const gClosed = await (await lobbiesApi.onRequestGet({
+    request: new Request("https://halostats.cc/api/lobbies"), env: memEnv
+  })).json();
+  assert.equal(gClosed.lobbies.length, 0);
+}
+
+console.log("ALL HALOSTATS-WEB v4.7.1 SECURITY, ED25519, PRIVACY, SOCIAL, SEASONS, LOCKER, PARTY, THEMES & LOBBIES TESTS PASSED!");
