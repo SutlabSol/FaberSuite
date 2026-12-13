@@ -1,9 +1,9 @@
 #ifndef FS_VERSION_H
 #define FS_VERSION_H
 
-#define FABERONLINE_VERSION_STRING "4.6.0"
+#define FABERONLINE_VERSION_STRING "4.7.0"
 #define FABERONLINE_VERSION_MAJOR  4
-#define FABERONLINE_VERSION_MINOR  6
+#define FABERONLINE_VERSION_MINOR  7
 #define FABERONLINE_VERSION_PATCH  0
 
 /* Legacy macro aliases kept for gradual transition */

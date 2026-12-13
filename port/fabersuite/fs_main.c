@@ -13,6 +13,7 @@
 #include "fs_migrator.h"
 #include "fs_overlay_theme.h"
 #include "fs_pack_workshop.h"
+#include "fs_theme_workshop.h"
 #include "fs_downloads.h"
 #include "fs_setup.h"
 #include "fs_updater.h"
@@ -264,13 +265,14 @@ struct fs_app
 	struct fs_overlay_theme_mgr ov_themes;
 	struct fs_custom_games_mgr custom_games;
 	struct fs_pack_workshop_state packs;
+	struct fs_theme_workshop_state theme_ws;
 	struct fs_audio_ctx audio;
 	struct fs_discord_ctx discord;
 	struct fs_social_v4_state social_v4;
 	struct fs_fileshare_state fileshare;
 	struct fs_onboarding_state onboarding;
 	int active_drawer;     /* 0=none, 1=downloads, 2=settings */
-	int workshop_subtab;   /* 0=asset packs, 1=file share */
+	int workshop_subtab;   /* 0=asset packs, 1=file share, 2=overlay themes */
 	int no_fireteam_flag;
 	int dump_headless;
 	unsigned long blade_anim_ms;
@@ -648,6 +650,8 @@ static void switch_hub_panel(struct fs_app *app, int new_panel)
 	{
 		if (!app->packs.catalog_loaded)
 			fs_pack_workshop_refresh_async(&app->packs, &app->live);
+		if (!app->theme_ws.catalog_loaded)
+			fs_theme_workshop_refresh_async(&app->theme_ws, &app->live);
 		fs_fileshare_scan_local(&app->fileshare, &app->cfg);
 	}
 	else if (new_panel == FS_PANEL_COMMUNITY || new_panel == FS_PANEL_LOBBIES)
@@ -800,23 +804,31 @@ static void launch_edition_by_id(struct fs_app *app, int ed_idx)
 	launch_edition_by_id_with_join(app, ed_idx, NULL);
 }
 
-static int v4_pack_is_installed_and_enabled(const char *pack_id)
+static int v4_pack_is_installed_and_enabled(const char *pack_id, int *out_auto_enabled)
 {
 	int cnt = shared_forge_packs_count();
 	int i;
+	if (out_auto_enabled) *out_auto_enabled = 0;
 	if (!pack_id || !pack_id[0]) return 1;
 	for (i = 0; i < cnt; i++)
 	{
 		const struct shared_forge_pack_info *pi = shared_forge_packs_get(i);
-		if (pi && pi->active && pi->enabled && _stricmp(pi->id, pack_id) == 0)
+		if (pi && pi->active && _stricmp(pi->id, pack_id) == 0)
+		{
+			if (!pi->enabled)
+			{
+				shared_forge_packs_toggle_enabled(i);
+				if (out_auto_enabled) *out_auto_enabled = 1;
+			}
 			return 1;
+		}
 	}
 	return 0;
 }
 
 static void v4_join_lobby_entry(struct fs_app *app, const struct fs_lobby_entry *lb)
 {
-	int ed_idx, k, c, queued_missing = 0;
+	int ed_idx, k, c, queued_missing = 0, auto_enabled_any = 0;
 	if (!app || !lb) return;
 	ed_idx = fs_editions_find_by_slug(lb->edition);
 	if (ed_idx < 0) ed_idx = FS_ED_FABERCE;
@@ -825,21 +837,37 @@ static void v4_join_lobby_entry(struct fs_app *app, const struct fs_lobby_entry 
 	for (k = 0; k < lb->required_pack_count && k < 8; k++)
 	{
 		const char *req_id = lb->required_packs[k];
-		if (!req_id[0] || v4_pack_is_installed_and_enabled(req_id))
+		int was_disabled = 0;
+		int found_cat = 0;
+		if (!req_id[0] || v4_pack_is_installed_and_enabled(req_id, &was_disabled))
+		{
+			if (was_disabled) auto_enabled_any++;
 			continue;
+		}
 		for (c = 0; c < app->packs.catalog_count; c++)
 		{
 			if (_stricmp(app->packs.catalog[c].pack_id, req_id) == 0 && app->packs.catalog[c].download_url[0])
 			{
-				fs_downloads_queue_pack(&app->downloads,
+				fs_downloads_queue_pack_verified(&app->downloads,
 					app->packs.catalog[c].pack_id,
 					app->packs.catalog[c].title,
-					app->packs.catalog[c].download_url);
+					app->packs.catalog[c].download_url,
+					app->packs.catalog[c].sha256);
 				queued_missing++;
+				found_cat = 1;
 				break;
 			}
 		}
+		if (!found_cat)
+		{
+			char msg[160];
+			snprintf(msg, sizeof(msg), "Missing uncataloged pack: %s - ask host or install manually.", req_id);
+			show_toast(app, msg);
+			return;
+		}
 	}
+	if (auto_enabled_any > 0)
+		show_toast(app, "Auto-enabled required local SharedForge .ofpack mod(s).");
 
 	if (queued_missing > 0)
 	{
@@ -848,9 +876,38 @@ static void v4_join_lobby_entry(struct fs_app *app, const struct fs_lobby_entry 
 		snprintf(app->social_v4.pending_join_token, sizeof(app->social_v4.pending_join_token), "%s", lb->connect_token);
 		app->active_drawer = 1;
 		app->drawer_anim_ms = fs_now_ms();
-		show_toast(app, "Downloading required .ofpack mods before auto-joining lobby...");
+		show_toast(app, "Downloading & verifying required .ofpack mods before auto-joining...");
 		return;
 	}
+
+#ifdef _WIN32
+	/* If caller leads a Fireteam, broadcast required_packs & connect_token to squadmates */
+	if (app->social_v4.party_id[0] && !app->social_v4.preview_mode)
+	{
+		const char *apid = fs_faberlive_active_profile_id(&app->live);
+		const char *spid = (apid && apid[0]) ? apid : app->live.player_id;
+		int is_ldr = (!app->social_v4.party_leader_id[0] || strcmp(app->social_v4.party_leader_id, spid) == 0);
+		if (is_ldr)
+		{
+			char packs_csv[64] = "";
+			size_t off = 0;
+			int pi;
+			for (pi = 0; pi < lb->required_pack_count && pi < 8; pi++)
+			{
+				if (!lb->required_packs[pi][0]) continue;
+				if (off + strlen(lb->required_packs[pi]) + 2 < sizeof(packs_csv))
+					off += (size_t)snprintf(packs_csv + off, sizeof(packs_csv) - off, "%s%s", off > 0 ? "," : "", lb->required_packs[pi]);
+			}
+			if (app->social_v4.lock) EnterCriticalSection((CRITICAL_SECTION *)app->social_v4.lock);
+			snprintf(app->social_v4.post_p1, sizeof(app->social_v4.post_p1), "%s", lb->edition[0] ? lb->edition : "faberce");
+			snprintf(app->social_v4.post_p3, sizeof(app->social_v4.post_p3), "%s", packs_csv);
+			snprintf(app->social_v4.post_p4, sizeof(app->social_v4.post_p4), "%s", lb->connect_token);
+			if (app->social_v4.lock) LeaveCriticalSection((CRITICAL_SECTION *)app->social_v4.lock);
+			InterlockedExchange(&app->social_v4.req_post_kind, 6);
+			if (app->social_v4.ev) SetEvent((HANDLE)app->social_v4.ev);
+		}
+	}
+#endif
 
 	launch_edition_by_id_with_join(app, ed_idx, lb->connect_token);
 }
@@ -2169,6 +2226,9 @@ static void render_frame(struct fs_app *app)
 		fs_art_pill_button(&app->art, M.hub_content.x + floorf(180.0f * M.s), M.hub_content.y, floorf(210.0f * M.s), sw_h, "FILE SHARE (F10 CAPTURES)",
 			pt_in(app->mx, app->my, M.hub_content.x + floorf(180.0f * M.s), M.hub_content.y, floorf(210.0f * M.s), sw_h),
 			app->workshop_subtab == 1, T->pri_r, T->pri_g, T->pri_b, sc_px(10.5f, M.s));
+		fs_art_pill_button(&app->art, M.hub_content.x + floorf(398.0f * M.s), M.hub_content.y, floorf(204.0f * M.s), sw_h, "OVERLAY THEMES (.ZIP)",
+			pt_in(app->mx, app->my, M.hub_content.x + floorf(398.0f * M.s), M.hub_content.y, floorf(204.0f * M.s), sw_h),
+			app->workshop_subtab == 2, 56, 189, 248, sc_px(10.5f, M.s));
 
 		if (app->workshop_subtab == 0)
 		{
@@ -2179,9 +2239,14 @@ static void render_frame(struct fs_app *app)
 			fs_fileshare_render_strip(&app->art, &app->fileshare,
 				M.hub_content.x, body_y + pk_h + gap_w, M.hub_content.w, strip_h, app->mx, app->my);
 		}
-		else
+		else if (app->workshop_subtab == 1)
 		{
 			fs_fileshare_render_gallery(&app->art, &app->fileshare,
+				M.hub_content.x, body_y, M.hub_content.w, body_h, app->mx, app->my);
+		}
+		else
+		{
+			fs_theme_workshop_render(&app->art, &app->ov_themes, &app->theme_ws, &app->live,
 				M.hub_content.x, body_y, M.hub_content.w, body_h, app->mx, app->my);
 		}
 	}
@@ -3196,6 +3261,15 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 			SDL_StopTextInput(app->window);
 			return;
 		}
+		if (pt_in(mx, my, M.hub_content.x + floorf(398.0f * s), M.hub_content.y, floorf(204.0f * s), sw_h))
+		{
+			app->workshop_subtab = 2;
+			fs_audio_play(&app->audio, FS_SFX_BLADE);
+			if (!app->theme_ws.catalog_loaded)
+				fs_theme_workshop_refresh_async(&app->theme_ws, &app->live);
+			SDL_StartTextInput(app->window);
+			return;
+		}
 		if (app->workshop_subtab == 0)
 		{
 			float strip_h = floorf(108.0f * s);
@@ -3214,10 +3288,53 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 				show_toast(app, toast_msg);
 			}
 		}
-		else
+		else if (app->workshop_subtab == 1)
 		{
 			if (fs_fileshare_click_gallery(&app->fileshare, &app->live, mx, my,
 				M.hub_content.x, body_y, M.hub_content.w, body_h, toast_msg, sizeof(toast_msg)) && toast_msg[0])
+			{
+				fs_audio_play(&app->audio, FS_SFX_CLICK);
+				show_toast(app, toast_msg);
+			}
+		}
+		else
+		{
+			int cat_idx = -1;
+			char folder_out[64] = "";
+			int act = fs_theme_workshop_handle_click(&app->theme_ws, &app->ov_themes, &app->live, mx, my,
+				M.hub_content.x, body_y, M.hub_content.w, body_h, &cat_idx, folder_out, sizeof(folder_out),
+				toast_msg, sizeof(toast_msg));
+			if (act == FS_TW_ACT_APPLY_THEME && folder_out[0])
+			{
+				if (fs_overlay_theme_select_by_folder(&app->ov_themes, folder_out))
+				{
+					snprintf(app->cfg.overlay_theme, sizeof(app->cfg.overlay_theme), "%s", folder_out);
+					fs_config_save(&app->cfg, app->toml_path);
+					fs_art_clear_text_cache(&app->art);
+					fs_audio_play(&app->audio, FS_SFX_CLICK);
+					show_toast(app, "Applied Community Overlay Theme!");
+				}
+			}
+			else if (act == FS_TW_ACT_RESCAN_THEMES)
+			{
+				fs_overlay_theme_rescan(&app->ov_themes, app->cfg.overlay_theme);
+				fs_audio_play(&app->audio, FS_SFX_CLICK);
+				show_toast(app, "Rescanned Suite\\OverlayThemes.");
+			}
+			else if (act == FS_TW_ACT_QUEUE_INSTALL && cat_idx >= 0 && cat_idx < app->theme_ws.catalog_count)
+			{
+				const struct fs_remote_theme_entry *te = &app->theme_ws.catalog[cat_idx];
+				if (fs_downloads_queue_theme(&app->downloads, te->theme_id, te->title, te->download_url, te->sha256))
+				{
+					fs_audio_play(&app->audio, FS_SFX_CLICK);
+					show_toast(app, "Queued SHA-256 verified Overlay Theme install...");
+				}
+				else
+				{
+					show_toast(app, "Cannot install theme: invalid ID, URL, or SHA-256.");
+				}
+			}
+			else if (toast_msg[0])
 			{
 				fs_audio_play(&app->audio, FS_SFX_CLICK);
 				show_toast(app, toast_msg);
@@ -3389,6 +3506,18 @@ int main(int argc, char **argv)
 			}
 			return fs_updater_apply_staged_update(wait_pid, payload_dir, suite_root, relaunch, uerr, sizeof(uerr)) ? 0 : 1;
 		}
+		else if (strcmp(argv[i], "--test-theme-zip") == 0 && i + 2 < argc)
+		{
+			static const char *const k_theme_exts[] = { ".toml", ".png", ".ttf", ".otf", ".txt", ".md", NULL };
+			const char *zpath = argv[++i];
+			const char *zdest = argv[++i];
+			char zerr[192] = "";
+			int ok = fs_zip_extract_checked(
+				zpath, zdest, "theme.toml", k_theme_exts,
+				15ULL * 1024ULL * 1024ULL, NULL, NULL, NULL, zerr, sizeof(zerr));
+			printf("%s%s%s\n", ok ? "THEME_ZIP_OK" : "THEME_ZIP_REJECTED: ", ok ? "" : zerr, "");
+			return ok ? 0 : 1;
+		}
 	}
 
 	for (i = 1; i < argc; i++)
@@ -3451,7 +3580,7 @@ int main(int argc, char **argv)
 		{
 			cli_workshop_subtab = atoi(argv[++i]);
 			if (cli_workshop_subtab < 0) cli_workshop_subtab = 0;
-			if (cli_workshop_subtab > 1) cli_workshop_subtab = 1;
+			if (cli_workshop_subtab > 2) cli_workshop_subtab = 2;
 		}
 		else if (strcmp(argv[i], "--preview-drawer") == 0 && i + 1 < argc)
 		{
@@ -3616,6 +3745,7 @@ int main(int argc, char **argv)
 	fs_custom_games_init(&app->custom_games, app->renderer, app->suite_root);
 	fs_custom_games_load(&app->custom_games);
 	fs_pack_workshop_init(&app->packs, app->suite_root, app->cfg.api_base_url);
+	fs_theme_workshop_init(&app->theme_ws, app->suite_root, app->cfg.api_base_url, dump_path ? 1 : 0);
 	fs_art_set_theme(&app->art, FS_THEME_HALO_CE);
 	fs_editions_refresh_status(app->suite_root, &app->cfg, app->rt);
 	fs_setup_refresh_counts(&app->setup, app->suite_root, &app->cfg);
@@ -3725,6 +3855,7 @@ int main(int argc, char **argv)
 		fs_discord_shutdown(&app->discord);
 		fs_audio_shutdown(&app->audio);
 		fs_downloads_shutdown(&app->downloads);
+		fs_theme_workshop_shutdown(&app->theme_ws);
 		fs_pack_workshop_shutdown(&app->packs);
 		fs_custom_games_shutdown(&app->custom_games);
 		fs_overlay_theme_shutdown(&app->ov_themes);
@@ -3807,6 +3938,10 @@ int main(int argc, char **argv)
 				{
 					fs_pack_workshop_handle_wheel(&app->packs, (int)ev.wheel.y);
 				}
+				else if (app->hub_panel == FS_PANEL_WORKSHOP && app->workshop_subtab == 2)
+				{
+					fs_theme_workshop_handle_wheel(&app->theme_ws, (int)ev.wheel.y);
+				}
 			}
 			else if (ev.type == SDL_EVENT_TEXT_INPUT)
 			{
@@ -3820,6 +3955,8 @@ int main(int argc, char **argv)
 					fs_live_ui_handle_text_input(&app->live_ui, &app->packs, ev.text.text);
 				else if (app->hub_panel == FS_PANEL_WORKSHOP && app->workshop_subtab == 0)
 					fs_pack_workshop_handle_text(&app->packs, ev.text.text);
+				else if (app->hub_panel == FS_PANEL_WORKSHOP && app->workshop_subtab == 2)
+					fs_theme_workshop_handle_text(&app->theme_ws, ev.text.text);
 			}
 			else if (ev.type == SDL_EVENT_KEY_DOWN)
 			{
@@ -3828,10 +3965,12 @@ int main(int argc, char **argv)
 					fs_live_ui_text_active(&app->live_ui, &app->packs);
 				int pack_txt = (!app->overlay_mode && app->hub_panel == FS_PANEL_WORKSHOP && app->workshop_subtab == 0) &&
 					fs_pack_workshop_text_active(&app->packs);
+				int tw_txt = (!app->overlay_mode && app->hub_panel == FS_PANEL_WORKSHOP && app->workshop_subtab == 2) &&
+					fs_theme_workshop_text_active(&app->theme_ws);
 				int onb_txt = (app->onboarding.open && (app->onboarding.input_focused || app->onboarding.auth_focus > 0));
 				int v4_txt = (!app->overlay_mode && (app->social_v4.chat_focused || app->social_v4.rail_chat_focused ||
 					app->social_v4.lfg_modal_open || app->social_v4.host_modal_open));
-				int any_txt = (app->cg_modal_open || live_txt || pack_txt || onb_txt || v4_txt);
+				int any_txt = (app->cg_modal_open || live_txt || pack_txt || tw_txt || onb_txt || v4_txt);
 
 				if (k == SDLK_ESCAPE)
 				{
@@ -3882,6 +4021,8 @@ int main(int argc, char **argv)
 						fs_live_ui_handle_tab(&app->live_ui, &app->packs);
 					else if (app->hub_panel == FS_PANEL_WORKSHOP && app->workshop_subtab == 0)
 						fs_pack_workshop_handle_tab(&app->packs);
+					else if (app->hub_panel == FS_PANEL_WORKSHOP && app->workshop_subtab == 2)
+						fs_theme_workshop_handle_tab(&app->theme_ws);
 				}
 				else if (k == SDLK_V && (ev.key.mod & SDL_KMOD_CTRL) && any_txt)
 				{
@@ -3892,6 +4033,7 @@ int main(int argc, char **argv)
 						else if (v4_txt) fs_social_v4_handle_text_input(&app->social_v4, clip);
 						else if (app->cg_modal_open) cg_handle_text_input(app, clip);
 						else if (pack_txt) fs_pack_workshop_handle_paste(&app->packs, clip);
+						else if (tw_txt) fs_theme_workshop_handle_paste(&app->theme_ws, clip);
 						else fs_live_ui_handle_paste(&app->live_ui, &app->packs, clip);
 						SDL_free(clip);
 					}
@@ -3906,6 +4048,7 @@ int main(int argc, char **argv)
 					else if (v4_txt) fs_social_v4_handle_backspace(&app->social_v4);
 					else if (app->cg_modal_open) cg_handle_backspace(app);
 					else if (pack_txt) fs_pack_workshop_handle_backspace(&app->packs);
+					else if (tw_txt) fs_theme_workshop_handle_backspace(&app->theme_ws);
 					else fs_live_ui_handle_backspace(&app->live_ui, &app->packs);
 				}
 				else if (k == SDLK_RETURN || k == SDLK_KP_ENTER)
@@ -4017,26 +4160,48 @@ int main(int argc, char **argv)
 			{
 				if (job_toast[0]) show_toast(app, job_toast);
 			}
+			if (fs_theme_workshop_tick(&app->theme_ws, &app->ov_themes, job_toast, sizeof(job_toast)))
+			{
+				if (job_toast[0]) show_toast(app, job_toast);
+			}
+			if (app->downloads.theme_installed_flag)
+			{
+				app->downloads.theme_installed_flag = 0;
+				fs_overlay_theme_rescan(&app->ov_themes, app->cfg.overlay_theme);
+				show_toast(app, "Overlay Theme installed & scanned!");
+			}
 			fs_fileshare_tick(&app->fileshare, job_toast, sizeof(job_toast));
 			if (job_toast[0]) show_toast(app, job_toast);
 			fs_downloads_active_summary(&app->downloads, app->rt, dl_bar_txt, sizeof(dl_bar_txt), &dl_badge);
 			if (app->social_v4.pending_join_slug[0] && !app->social_v4.pending_launch_ready && dl_badge == 0)
 			{
-				int ed_i = fs_editions_find_by_slug(app->social_v4.pending_join_slug);
-				char join_tok[240];
-				snprintf(join_tok, sizeof(join_tok), "%s", app->social_v4.pending_join_token);
-				app->social_v4.pending_join_slug[0] = '\0';
-				app->social_v4.pending_join_token[0] = '\0';
-				app->social_v4.pending_launch_ready = 0;
-				if (ed_i >= 0)
+				if (app->downloads.last_pack_failed)
 				{
-					fs_audio_play(&app->audio, FS_SFX_LAUNCH);
-					launch_edition_by_id_with_join(app, ed_i, join_tok);
+					app->downloads.last_pack_failed = 0;
+					app->social_v4.pending_join_slug[0] = '\0';
+					app->social_v4.pending_join_token[0] = '\0';
+					show_toast(app, "Auto-join cancelled: required .ofpack download/verification failed.");
+				}
+				else
+				{
+					int ed_i = fs_editions_find_by_slug(app->social_v4.pending_join_slug);
+					char join_tok[240];
+					snprintf(join_tok, sizeof(join_tok), "%s", app->social_v4.pending_join_token);
+					app->social_v4.pending_join_slug[0] = '\0';
+					app->social_v4.pending_join_token[0] = '\0';
+					app->social_v4.pending_launch_ready = 0;
+					if (ed_i >= 0)
+					{
+						fs_audio_play(&app->audio, FS_SFX_LAUNCH);
+						launch_edition_by_id_with_join(app, ed_i, join_tok);
+					}
 				}
 			}
 			{
-				int launch_nonce = 0;
+				int launch_nonce = 0, preq_cnt = 0;
 				char ped_slug[24] = "", pjoin_tok[240] = "";
+				char preq_packs[8][48];
+				memset(preq_packs, 0, sizeof(preq_packs));
 #ifdef _WIN32
 				if (app->social_v4.lock) EnterCriticalSection((CRITICAL_SECTION *)app->social_v4.lock);
 #endif
@@ -4045,18 +4210,38 @@ int main(int argc, char **argv)
 				{
 					snprintf(ped_slug, sizeof(ped_slug), "%s", app->social_v4.party_target_edition);
 					snprintf(pjoin_tok, sizeof(pjoin_tok), "%s", app->social_v4.party_join_token);
+					preq_cnt = app->social_v4.party_required_pack_count;
+					if (preq_cnt > 0)
+						memcpy(preq_packs, app->social_v4.party_required_packs, sizeof(preq_packs));
 				}
 #ifdef _WIN32
 				if (app->social_v4.lock) LeaveCriticalSection((CRITICAL_SECTION *)app->social_v4.lock);
 #endif
 				if (launch_nonce > 0 && launch_nonce != app->social_v4.last_seen_launch_nonce)
 				{
-					int ped_i = fs_editions_find_by_slug(ped_slug);
 					app->social_v4.last_seen_launch_nonce = launch_nonce;
-					if (ped_i >= 0 && !app->overlay_mode && !app->session.active)
+					if (!app->overlay_mode && !app->session.active)
 					{
-						fs_audio_play(&app->audio, FS_SFX_LAUNCH);
-						launch_edition_by_id_with_join(app, ped_i, pjoin_tok);
+						if (preq_cnt > 0)
+						{
+							struct fs_lobby_entry syn;
+							memset(&syn, 0, sizeof(syn));
+							snprintf(syn.edition, sizeof(syn.edition), "%s", ped_slug[0] ? ped_slug : "faberce");
+							snprintf(syn.connect_token, sizeof(syn.connect_token), "%s", pjoin_tok);
+							syn.required_pack_count = preq_cnt;
+							memcpy(syn.required_packs, preq_packs, sizeof(syn.required_packs));
+							fs_audio_play(&app->audio, FS_SFX_LAUNCH);
+							v4_join_lobby_entry(app, &syn);
+						}
+						else
+						{
+							int ped_i = fs_editions_find_by_slug(ped_slug);
+							if (ped_i >= 0)
+							{
+								fs_audio_play(&app->audio, FS_SFX_LAUNCH);
+								launch_edition_by_id_with_join(app, ped_i, pjoin_tok);
+							}
+						}
 					}
 				}
 			}
@@ -4110,6 +4295,7 @@ int main(int argc, char **argv)
 	fs_discord_shutdown(&app->discord);
 	fs_audio_shutdown(&app->audio);
 	fs_downloads_shutdown(&app->downloads);
+	fs_theme_workshop_shutdown(&app->theme_ws);
 	fs_pack_workshop_shutdown(&app->packs);
 	fs_custom_games_shutdown(&app->custom_games);
 	fs_overlay_theme_shutdown(&app->ov_themes);

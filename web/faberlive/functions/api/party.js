@@ -30,6 +30,7 @@ async function ensurePartyTables(db) {
          target_edition TEXT DEFAULT 'faberce',
          launch_nonce INTEGER DEFAULT 0,
          join_token TEXT DEFAULT '',
+         required_packs_json TEXT DEFAULT '[]',
          updated_at INTEGER NOT NULL
        )`
     ),
@@ -47,6 +48,9 @@ async function ensurePartyTables(db) {
        )`
     )
   ]);
+  try {
+    await db.prepare("ALTER TABLE fireteam_parties ADD COLUMN required_packs_json TEXT DEFAULT '[]'").run();
+  } catch (_) {}
 }
 
 async function fetchPartyForPlayer(db, playerId) {
@@ -66,10 +70,12 @@ async function fetchPartyForPlayer(db, playerId) {
     .first();
   if (!mRow || !mRow.party_id) return null;
   const party = await db
-    .prepare("SELECT party_id, leader_player_id, target_edition, launch_nonce, join_token, updated_at FROM fireteam_parties WHERE party_id = ?1")
+    .prepare("SELECT party_id, leader_player_id, target_edition, launch_nonce, join_token, required_packs_json, updated_at FROM fireteam_parties WHERE party_id = ?1")
     .bind(mRow.party_id)
     .first();
   if (!party) return null;
+  let reqPacks = [];
+  try { reqPacks = JSON.parse(party.required_packs_json || "[]"); } catch (_) { reqPacks = []; }
   const members = (
     await db
       .prepare(
@@ -85,6 +91,7 @@ async function fetchPartyForPlayer(db, playerId) {
     target_edition: party.target_edition || "faberce",
     launch_nonce: Number(party.launch_nonce || 0),
     join_token: party.join_token || "",
+    required_packs: Array.isArray(reqPacks) ? reqPacks : [],
     updated_at: Number(party.updated_at || nowSec()),
     members: members.map((m) => ({
       player_id: m.player_id,
@@ -138,7 +145,7 @@ export async function onRequestPost(context) {
     const now = nowSec();
     const gamertag = String(body.gamertag || (acc && acc.profile_name) || "Spartan").trim().slice(0, 32);
     const np = Math.max(0, Math.min(511, Number(body.nameplate || 0)));
-    const fg = Math.max(0, Math.min(163, Number(body.emblem_fg || 0)));
+    const fg = Math.max(0, Math.min(195, Number(body.emblem_fg || 0)));
     const bg = Math.max(0, Math.min(15, Number(body.emblem_bg || 0)));
 
     if (action === "create") {
@@ -149,8 +156,8 @@ export async function onRequestPost(context) {
       if (db) {
         await db.batch([
           db.prepare(
-            `INSERT INTO fireteam_parties (party_id, leader_player_id, target_edition, launch_nonce, join_token, updated_at)
-             VALUES (?1, ?2, ?3, 0, '', ?4)`
+            `INSERT INTO fireteam_parties (party_id, leader_player_id, target_edition, launch_nonce, join_token, required_packs_json, updated_at)
+             VALUES (?1, ?2, ?3, 0, '', '[]', ?4)`
           ).bind(partyId, pid, ed, now),
           db.prepare(
             `INSERT INTO fireteam_members (party_id, player_id, gamertag, nameplate, emblem_fg, emblem_bg, ready, updated_at)
@@ -163,7 +170,7 @@ export async function onRequestPost(context) {
       } else {
         MEM_PARTIES.set(partyId, {
           party_id: partyId, leader_player_id: pid, target_edition: ed,
-          launch_nonce: 0, join_token: "", updated_at: now,
+          launch_nonce: 0, join_token: "", required_packs: [], updated_at: now,
           members: [{ player_id: pid, gamertag, nameplate: np, emblem_fg: fg, emblem_bg: bg, ready: 1 }]
         });
         MEM_MEMBER_TO_PARTY.set(pid, partyId);
@@ -214,34 +221,124 @@ export async function onRequestPost(context) {
       return jsonResponse({ ok: true, party: await fetchPartyForPlayer(db, pid) });
     }
 
+    if (action === "set_edition") {
+      const p = await fetchPartyForPlayer(db, pid);
+      if (!p) return jsonResponse({ ok: false, error: "Not in a Fireteam." }, 404);
+      if (p.leader_player_id !== pid) return jsonResponse({ ok: false, error: "Only the Fireteam Leader can change edition." }, 403);
+      const ed = normalizeGameId(body.target_edition || p.target_edition || "faberce");
+      if (db) {
+        await db.prepare("UPDATE fireteam_parties SET target_edition = ?1, updated_at = ?2 WHERE party_id = ?3")
+          .bind(ed, now, p.party_id).run();
+      } else {
+        p.target_edition = ed;
+        p.updated_at = now;
+      }
+      return jsonResponse({ ok: true, party: await fetchPartyForPlayer(db, pid) });
+    }
+
+    if (action === "kick") {
+      const p = await fetchPartyForPlayer(db, pid);
+      if (!p) return jsonResponse({ ok: false, error: "Not in a Fireteam." }, 404);
+      if (p.leader_player_id !== pid) return jsonResponse({ ok: false, error: "Only the Fireteam Leader can remove members." }, 403);
+      const targetPid = String(body.target_player_id || "").trim().toUpperCase();
+      if (!targetPid || targetPid === pid) {
+        return jsonResponse({ ok: false, error: "Specify another member target_player_id." }, 400);
+      }
+      if (db) {
+        await db.prepare("DELETE FROM fireteam_members WHERE party_id = ?1 AND player_id = ?2").bind(p.party_id, targetPid).run();
+        await db.prepare("UPDATE fireteam_parties SET updated_at = ?1 WHERE party_id = ?2").bind(now, p.party_id).run();
+      } else {
+        p.members = p.members.filter((m) => m.player_id !== targetPid);
+        MEM_MEMBER_TO_PARTY.delete(targetPid);
+        p.updated_at = now;
+      }
+      return jsonResponse({ ok: true, party: await fetchPartyForPlayer(db, pid) });
+    }
+
+    if (action === "promote") {
+      const p = await fetchPartyForPlayer(db, pid);
+      if (!p) return jsonResponse({ ok: false, error: "Not in a Fireteam." }, 404);
+      if (p.leader_player_id !== pid) return jsonResponse({ ok: false, error: "Only the Fireteam Leader can promote." }, 403);
+      const targetPid = String(body.target_player_id || "").trim().toUpperCase();
+      if (!targetPid || !p.members.some((m) => m.player_id === targetPid)) {
+        return jsonResponse({ ok: false, error: "Target Spartan is not in this Fireteam." }, 404);
+      }
+      if (db) {
+        await db.prepare("UPDATE fireteam_parties SET leader_player_id = ?1, updated_at = ?2 WHERE party_id = ?3")
+          .bind(targetPid, now, p.party_id).run();
+      } else {
+        p.leader_player_id = targetPid;
+        p.updated_at = now;
+      }
+      return jsonResponse({ ok: true, party: await fetchPartyForPlayer(db, pid) });
+    }
+
+    if (action === "heartbeat") {
+      const p = await fetchPartyForPlayer(db, pid);
+      if (!p) return jsonResponse({ ok: true, party: null });
+      if (db) {
+        await db.batch([
+          db.prepare("UPDATE fireteam_members SET updated_at = ?1 WHERE party_id = ?2 AND player_id = ?3").bind(now, p.party_id, pid),
+          db.prepare("UPDATE fireteam_parties SET updated_at = ?1 WHERE party_id = ?2").bind(now, p.party_id)
+        ]);
+      } else {
+        p.updated_at = now;
+      }
+      return jsonResponse({ ok: true, party: await fetchPartyForPlayer(db, pid) });
+    }
+
     if (action === "launch") {
       const p = await fetchPartyForPlayer(db, pid);
       if (!p) return jsonResponse({ ok: false, error: "Not in a Fireteam." }, 404);
       if (p.leader_player_id !== pid) return jsonResponse({ ok: false, error: "Only the Fireteam Leader can launch." }, 403);
       const ed = normalizeGameId(body.target_edition || p.target_edition || "faberce");
       const token = String(body.join_token || "").trim().slice(0, 240);
+      const reqPacks = Array.isArray(body.required_packs)
+        ? body.required_packs.slice(0, 8).map((x) => String(x || "").trim().slice(0, 48)).filter(Boolean)
+        : [];
       const nextNonce = Number(p.launch_nonce || 0) + 1;
       if (db) {
         await db.prepare(
-          "UPDATE fireteam_parties SET target_edition = ?1, launch_nonce = ?2, join_token = ?3, updated_at = ?4 WHERE party_id = ?5"
-        ).bind(ed, nextNonce, token, now, p.party_id).run();
+          "UPDATE fireteam_parties SET target_edition = ?1, launch_nonce = ?2, join_token = ?3, required_packs_json = ?4, updated_at = ?5 WHERE party_id = ?6"
+        ).bind(ed, nextNonce, token, JSON.stringify(reqPacks), now, p.party_id).run();
       } else {
         p.target_edition = ed;
         p.launch_nonce = nextNonce;
         p.join_token = token;
+        p.required_packs = reqPacks;
         p.updated_at = now;
       }
       return jsonResponse({ ok: true, party: await fetchPartyForPlayer(db, pid) });
     }
 
     if (action === "leave") {
+      const curParty = await fetchPartyForPlayer(db, pid);
       if (db) {
         await db.prepare("DELETE FROM fireteam_members WHERE player_id = ?1").bind(pid).run();
+        if (curParty) {
+          const rem = (await db.prepare(
+            "SELECT player_id FROM fireteam_members WHERE party_id = ?1 ORDER BY updated_at ASC LIMIT 1"
+          ).bind(curParty.party_id).first());
+          if (!rem || !rem.player_id) {
+            await db.prepare("DELETE FROM fireteam_parties WHERE party_id = ?1").bind(curParty.party_id).run();
+          } else if (curParty.leader_player_id === pid) {
+            await db.prepare("UPDATE fireteam_parties SET leader_player_id = ?1, updated_at = ?2 WHERE party_id = ?3")
+              .bind(rem.player_id, now, curParty.party_id).run();
+          }
+        }
       } else {
         const oldId = MEM_MEMBER_TO_PARTY.get(pid);
         MEM_MEMBER_TO_PARTY.delete(pid);
         const op = oldId && MEM_PARTIES.get(oldId);
-        if (op) op.members = op.members.filter((m) => m.player_id !== pid);
+        if (op) {
+          op.members = op.members.filter((m) => m.player_id !== pid);
+          if (op.members.length === 0) {
+            MEM_PARTIES.delete(oldId);
+          } else if (op.leader_player_id === pid) {
+            op.leader_player_id = op.members[0].player_id;
+          }
+          op.updated_at = now;
+        }
       }
       return jsonResponse({ ok: true, party: null });
     }

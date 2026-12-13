@@ -17,6 +17,8 @@ const seasonsUrl = pathToFileURL(path.join(WEB_ROOT, "functions/api/seasons.js")
 const challengesUrl = pathToFileURL(path.join(WEB_ROOT, "functions/api/challenges.js")).href;
 const catalogUrl = pathToFileURL(path.join(WEB_ROOT, "functions/_lib/seasons_catalog.js")).href;
 const manifestUrl = pathToFileURL(path.join(WEB_ROOT, "functions/api/lite-manifest.js")).href;
+const partyUrl = pathToFileURL(path.join(WEB_ROOT, "functions/api/party.js")).href;
+const themesUrl = pathToFileURL(path.join(WEB_ROOT, "functions/api/themes.js")).href;
 
 const security = await import(secUrl);
 const statsApi = await import(statsUrl);
@@ -25,6 +27,8 @@ const seasonsApi = await import(seasonsUrl);
 const challengesApi = await import(challengesUrl);
 const seasonsCatalog = await import(catalogUrl);
 const manifestApi = await import(manifestUrl);
+const partyApi = await import(partyUrl);
+const themesApi = await import(themesUrl);
 
 // Minimal in-memory D1 mock supporting spartan_profiles, user_accounts, user_linked_devices,
 // player_signing_keys, match_attestations, social_presence, social_friends, social_messages, social_invites.
@@ -1798,4 +1802,219 @@ console.log("15. Testing /api/lite-manifest (stable & testing channels)...");
   assert.ok(testingJson.lite_dll_url.includes("testing"));
 }
 
-console.log("ALL HALOSTATS-WEB v4.6.0 SECURITY, ED25519, PRIVACY, SOCIAL, SEASONS, LOCKER & MANIFEST TESTS PASSED!");
+// --- SUITE 16: /api/party Enhanced Fireteam Actions & Leader Succession ---
+console.log("16. Testing /api/party set_edition, required_packs launch, kick, promote & leave succession...");
+{
+  const pLead = "FTLEAD0000000001";
+  const pMem1 = "FTMEM10000000002";
+  const pMem2 = "FTMEM20000000003";
+  const memEnv = {};
+
+  // Register three accounts for Bearer authentication
+  const accLRes = await statsApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/stats", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "register", username: "ft_leader_16", profile_name: "FTLeader", password: "StrongPassword123!" })
+    }), env
+  });
+  const tokL = (await accLRes.json()).token;
+  const accM1Res = await statsApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/stats", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "register", username: "ft_mem1_16", profile_name: "FTMem1", password: "StrongPassword123!" })
+    }), env
+  });
+  const tokM1 = (await accM1Res.json()).token;
+  const accM2Res = await statsApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/stats", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "register", username: "ft_mem2_16", profile_name: "FTMem2", password: "StrongPassword123!" })
+    }), env
+  });
+  const tokM2 = (await accM2Res.json()).token;
+  assert.ok(tokL && tokM1 && tokM2);
+
+  const crRes = await partyApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/party", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokL}` },
+      body: JSON.stringify({ action: "create", player_id: pLead, gamertag: "FTLeader", emblem_fg: 195, target_edition: "faberce" })
+    }), env: memEnv
+  });
+  assert.equal(crRes.status, 200);
+  const crJson = await crRes.json();
+  assert.equal(crJson.party.members[0].emblem_fg, 195);
+
+  const j1Res = await partyApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/party", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokM1}` },
+      body: JSON.stringify({ action: "join", player_id: pMem1, gamertag: "FTMem1", leader_player_id: pLead })
+    }), env: memEnv
+  });
+  assert.equal(j1Res.status, 200);
+
+  const j2Res = await partyApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/party", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokM2}` },
+      body: JSON.stringify({ action: "join", player_id: pMem2, gamertag: "FTMem2", leader_player_id: pLead })
+    }), env: memEnv
+  });
+  assert.equal(j2Res.status, 200);
+  assert.equal((await j2Res.json()).party.members.length, 3);
+
+  // Non-leader cannot set_edition (403)
+  const badEdRes = await partyApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/party", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokM1}` },
+      body: JSON.stringify({ action: "set_edition", player_id: pMem1, target_edition: "openforge" })
+    }), env: memEnv
+  });
+  assert.equal(badEdRes.status, 403);
+
+  // Leader sets edition + launches with required_packs
+  const edRes = await partyApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/party", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokL}` },
+      body: JSON.stringify({ action: "set_edition", player_id: pLead, target_edition: "openforge" })
+    }), env: memEnv
+  });
+  assert.equal(edRes.status, 200);
+  assert.equal((await edRes.json()).party.target_edition, "openforge");
+
+  const lnRes = await partyApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/party", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokL}` },
+      body: JSON.stringify({ action: "launch", player_id: pLead, target_edition: "openforge", join_token: "127.0.0.1:2305", required_packs: ["pack_a", "pack_b"] })
+    }), env: memEnv
+  });
+  const lnJson = await lnRes.json();
+  assert.equal(lnJson.party.launch_nonce, 1);
+  assert.deepEqual(lnJson.party.required_packs, ["pack_a", "pack_b"]);
+
+  // Leader kicks pMem2, then leaves -> automatic succession promotes pMem1!
+  const kickRes = await partyApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/party", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokL}` },
+      body: JSON.stringify({ action: "kick", player_id: pLead, target_player_id: pMem2 })
+    }), env: memEnv
+  });
+  assert.equal(kickRes.status, 200);
+  assert.equal((await kickRes.json()).party.members.length, 2);
+
+  await partyApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/party", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokL}` },
+      body: JSON.stringify({ action: "leave", player_id: pLead })
+    }), env: memEnv
+  });
+  const afterLeave = await partyApi.onRequestGet({
+    request: new Request(`https://halostats.cc/api/party?player_id=${pMem1}`),
+    env: memEnv
+  });
+  const afterJson = await afterLeave.json();
+  assert.equal(afterJson.party.leader_player_id, pMem1);
+  assert.equal(afterJson.party.members.length, 1);
+}
+
+// --- SUITE 17: /api/themes Community Overlay Themes Moderation & Caps ---
+console.log("17. Testing /api/themes submission validation, 15MB cap & admin review...");
+{
+  const memEnv = {};
+  const userRes = await statsApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/stats", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "register", username: "theme_author_17", profile_name: "ThemeAuthor", password: "StrongPassword123!" })
+    }), env
+  });
+  const userTok = (await userRes.json()).token;
+
+  const admRes = await statsApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/stats", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "register", username: "theme_admin_17", profile_name: "ThemeAdmin", password: "StrongPassword123!" })
+    }), env
+  });
+  const admTok = (await admRes.json()).token;
+  const admAcc = await security.resolveAccountByToken(env, admTok);
+  admAcc.is_admin = 1;
+
+  const validSha = "a".repeat(64);
+  const validUrl = "https://github.com/SutlabSol/CommunityThemes/releases/download/v1.0/reach_nobles.zip";
+
+  // Reserved stock theme rejected (400)
+  const resvRes = await themesApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/themes", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${userTok}` },
+      body: JSON.stringify({ action: "submit", theme_id: "halo_ce_classic", title: "Fake", download_url: validUrl, sha256: validSha, size_bytes: 1024 })
+    }), env: memEnv
+  });
+  assert.equal(resvRes.status, 400);
+
+  // > 15 MB rejected (400)
+  const bigRes = await themesApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/themes", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${userTok}` },
+      body: JSON.stringify({ action: "submit", theme_id: "reach_nobles", title: "Too Big", download_url: validUrl, sha256: validSha, size_bytes: 15 * 1024 * 1024 + 1 })
+    }), env: memEnv
+  });
+  assert.equal(bigRes.status, 400);
+
+  // Non-GitHub or non-.zip rejected (400)
+  const badUrlRes = await themesApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/themes", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${userTok}` },
+      body: JSON.stringify({ action: "submit", theme_id: "reach_nobles", title: "Evil Link", download_url: "https://evil.example/theme.exe", sha256: validSha, size_bytes: 2048 })
+    }), env: memEnv
+  });
+  assert.equal(badUrlRes.status, 400);
+
+  // Valid submit enters pending queue (not yet in public approved list)
+  const subRes = await themesApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/themes", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${userTok}` },
+      body: JSON.stringify({ action: "submit", theme_id: "reach_nobles", title: "Reach Noble", version: "1.2.0", download_url: validUrl, sha256: validSha, size_bytes: 204800, primary_color: "#7DD3FC", accent_color: "#F59E0B" })
+    }), env: memEnv
+  });
+  assert.equal(subRes.status, 200);
+  assert.equal((await subRes.json()).status, "pending");
+
+  const pubBefore = await (await themesApi.onRequestGet({
+    request: new Request("https://halostats.cc/api/themes"), env: memEnv
+  })).json();
+  assert.equal(pubBefore.themes.length, 0);
+
+  // Non-admin review rejected (403)
+  const nonAdmRev = await themesApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/themes", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${userTok}` },
+      body: JSON.stringify({ action: "review", theme_id: "reach_nobles", decision: "approved" })
+    }), env: memEnv
+  });
+  assert.equal(nonAdmRev.status, 403);
+
+  // Admin review approves -> appears publicly & record_install increments count
+  const admRev = await themesApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/themes", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${admTok}` },
+      body: JSON.stringify({ action: "review", theme_id: "reach_nobles", decision: "approved", review_notes: "Clean" })
+    }), env: memEnv
+  });
+  assert.equal(admRev.status, 200);
+
+  const instRes = await themesApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/themes", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${userTok}` },
+      body: JSON.stringify({ action: "record_install", theme_id: "reach_nobles" })
+    }), env: memEnv
+  });
+  assert.equal(instRes.status, 200);
+  assert.equal((await instRes.json()).install_count, 1);
+
+  const pubAfter = await (await themesApi.onRequestGet({
+    request: new Request("https://halostats.cc/api/themes"), env: memEnv
+  })).json();
+  assert.equal(pubAfter.themes.length, 1);
+  assert.equal(pubAfter.themes[0].theme_id, "reach_nobles");
+  assert.equal(pubAfter.themes[0].install_count, 1);
+}
+
+console.log("ALL HALOSTATS-WEB v4.7.0 SECURITY, ED25519, PRIVACY, SOCIAL, SEASONS, LOCKER, PARTY & THEMES TESTS PASSED!");

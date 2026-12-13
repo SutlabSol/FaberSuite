@@ -184,10 +184,74 @@ static DWORD WINAPI dl_worker_proc(LPVOID param)
 		ok = fs_updater_download_to_file_resumable(
 			a->item.source, dst_file, dl_worker_progress_cb, dl,
 			&dl->pause_flag, &dl->cancel_flag, err, sizeof(err));
+		if (ok && a->item.expected_sha256[0])
+		{
+			if (!fs_updater_verify_file_sha256(dst_file, a->item.expected_sha256, NULL, 0))
+			{
+				remove(dst_file);
+				ok = 0;
+				snprintf(err, sizeof(err), "SHA-256 mismatch on %s.ofpack (deleted)", a->item.id);
+			}
+		}
 		if (ok)
 			snprintf(msg, sizeof(msg), "Downloaded asset pack %s", a->item.title);
 		else
 			snprintf(msg, sizeof(msg), "%s", err[0] ? err : "Pack download failed");
+	}
+	else if (a->item.kind == FS_DL_THEME)
+	{
+		static const char *const k_theme_exts[] = { ".toml", ".png", ".ttf", ".otf", ".txt", ".md", NULL };
+		char suite_dir[600], tmp_dir[600], zip_path[600], themes_dir[600], dest_dir[600], err[160] = "";
+		snprintf(suite_dir, sizeof(suite_dir), "%s\\Suite", a->suite_root);
+		CreateDirectoryA(suite_dir, NULL);
+		snprintf(tmp_dir, sizeof(tmp_dir), "%s\\Suite\\_theme_dl", a->suite_root);
+		CreateDirectoryA(tmp_dir, NULL);
+		snprintf(themes_dir, sizeof(themes_dir), "%s\\Suite\\OverlayThemes", a->suite_root);
+		CreateDirectoryA(themes_dir, NULL);
+		snprintf(zip_path, sizeof(zip_path), "%s\\%s.zip", tmp_dir, a->item.id);
+		snprintf(dest_dir, sizeof(dest_dir), "%s\\%s", themes_dir, a->item.id);
+		remove(zip_path);
+		if (!fs_updater_url_is_trusted(a->item.source) || strlen(a->item.expected_sha256) != 64u)
+		{
+			ok = 0;
+			snprintf(err, sizeof(err), "Untrusted URL or missing SHA-256 on Overlay Theme");
+		}
+		else if (fs_updater_download_to_file_resumable(
+			a->item.source, zip_path, dl_worker_progress_cb, dl,
+			&dl->pause_flag, &dl->cancel_flag, err, sizeof(err)))
+		{
+			FILE *zf = fopen(zip_path, "rb");
+			long long zsz = -1;
+			if (zf)
+			{
+				_fseeki64(zf, 0, SEEK_END);
+				zsz = _ftelli64(zf);
+				fclose(zf);
+			}
+			if (zsz <= 0 || (unsigned long long)zsz > 15ULL * 1024ULL * 1024ULL)
+			{
+				remove(zip_path);
+				ok = 0;
+				snprintf(err, sizeof(err), "Theme archive exceeds 15 MB cap");
+			}
+			else if (!fs_updater_verify_file_sha256(zip_path, a->item.expected_sha256, NULL, 0))
+			{
+				remove(zip_path);
+				ok = 0;
+				snprintf(err, sizeof(err), "SHA-256 mismatch on theme archive (deleted)");
+			}
+			else
+			{
+				ok = fs_zip_extract_checked(
+					zip_path, dest_dir, "theme.toml", k_theme_exts,
+					15ULL * 1024ULL * 1024ULL, dl_worker_progress_cb, dl, &dl->cancel_flag, err, sizeof(err));
+				remove(zip_path);
+			}
+		}
+		if (ok)
+			snprintf(msg, sizeof(msg), "Installed Overlay Theme %s", a->item.title);
+		else
+			snprintf(msg, sizeof(msg), "%s", err[0] ? err : "Overlay theme install failed");
 	}
 	else if (a->item.kind == FS_DL_SPV3_IMPORT)
 	{
@@ -465,16 +529,54 @@ int fs_downloads_queue_edition(struct fs_downloads_state *dl, int edition_idx, i
 	return dl_enqueue(dl, &item);
 }
 
-int fs_downloads_queue_pack(struct fs_downloads_state *dl, const char *pack_id, const char *title, const char *url)
+int fs_downloads_queue_pack_verified(struct fs_downloads_state *dl, const char *pack_id, const char *title, const char *url, const char *expected_sha256)
 {
 	struct fs_dl_item item;
 	if (!dl || !url || !url[0]) return 0;
+	dl->last_pack_failed = 0;
 	memset(&item, 0, sizeof(item));
 	item.kind = FS_DL_PACK;
 	item.edition_idx = -1;
 	snprintf(item.id, sizeof(item.id), "%s", (pack_id && pack_id[0]) ? pack_id : "pack");
 	snprintf(item.title, sizeof(item.title), "%s", (title && title[0]) ? title : item.id);
 	snprintf(item.source, sizeof(item.source), "%s", url);
+	if (expected_sha256 && strlen(expected_sha256) == 64u)
+		snprintf(item.expected_sha256, sizeof(item.expected_sha256), "%s", expected_sha256);
+	return dl_enqueue(dl, &item);
+}
+
+int fs_downloads_queue_pack(struct fs_downloads_state *dl, const char *pack_id, const char *title, const char *url)
+{
+	return fs_downloads_queue_pack_verified(dl, pack_id, title, url, NULL);
+}
+
+int fs_downloads_queue_theme(struct fs_downloads_state *dl, const char *theme_id, const char *title, const char *url, const char *expected_sha256)
+{
+	static const char *const k_reserved[] = {
+		"halo_ce_classic", "forerunner_abyss", "unsc_autumn", "covenant_plasma", "silent_cartographer"
+	};
+	struct fs_dl_item item;
+	size_t i;
+	if (!dl || !theme_id || strlen(theme_id) < 3u || !url || !url[0] || !expected_sha256 || strlen(expected_sha256) != 64u)
+		return 0;
+	for (i = 0; theme_id[i]; i++)
+	{
+		unsigned char c = (unsigned char)theme_id[i];
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'))
+			return 0;
+	}
+	for (i = 0; i < sizeof(k_reserved) / sizeof(k_reserved[0]); i++)
+	{
+		if (_stricmp(theme_id, k_reserved[i]) == 0)
+			return 0;
+	}
+	memset(&item, 0, sizeof(item));
+	item.kind = FS_DL_THEME;
+	item.edition_idx = -1;
+	snprintf(item.id, sizeof(item.id), "%s", theme_id);
+	snprintf(item.title, sizeof(item.title), "%s", (title && title[0]) ? title : theme_id);
+	snprintf(item.source, sizeof(item.source), "%s", url);
+	snprintf(item.expected_sha256, sizeof(item.expected_sha256), "%s", expected_sha256);
 	return dl_enqueue(dl, &item);
 }
 
@@ -691,6 +793,12 @@ int fs_downloads_tick(
 				dl->hub_update_available = 0;
 				dl->hub_restart_pending = 1;
 			}
+			dl->last_job_kind = fin_item.kind;
+			dl->last_job_ok = job_ok;
+			if (fin_item.kind == FS_DL_PACK && !job_ok)
+				dl->last_pack_failed = 1;
+			if (job_ok && fin_item.kind == FS_DL_THEME)
+				dl->theme_installed_flag = 1;
 
 			fs_editions_refresh_status(dl->suite_root, cfg, rt);
 			if (out_need_refresh) *out_need_refresh = 1;

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=4.6.0" />
+  <link rel="stylesheet" href="styles.css?v=4.7.0" />
 </head>
 <body>
   <div class="bg-grid"></div>
@@ -20,8 +20,8 @@
       <a href="#directory" class="brand" id="brandLink" title="Return to FaberOnline Directory">
         <img src="faber_logo.png" alt="FaberOnline" class="brand-logo" />
         <div class="brand-stack">
-          <div class="brand-title">FABERONLINE <span class="cc">HALOSTATS.CC</span> <span class="brand-pill">v4.6</span></div>
-          <div class="brand-sub">HALO CE SOCIAL PLATFORM &bull; v4.6.0</div>
+          <div class="brand-title">FABERONLINE <span class="cc">HALOSTATS.CC</span> <span class="brand-pill">v4.7</span></div>
+          <div class="brand-sub">HALO CE SOCIAL PLATFORM &bull; v4.7.0</div>
         </div>
       </a>
 
@@ -439,57 +439,118 @@
     <!-- VIEW 5: SHAREDFORGE ASSET PACKS (GITHUB RELEASES <= 2 GB)        -->
     <!-- ================================================================ -->
     <section id="viewPacks" class="hidden">
-      <div class="panel" style="margin-bottom:18px;">
-        <div class="panel-head">
-          <h3>SHAREDFORGE COMMUNITY ASSET PACKS (.OFPACK)</h3>
-          <span class="panel-tag">GITHUB RELEASES UP TO 2 GB &bull; SHA-256 VERIFIED &bull; FABERCE &amp; OPENFORGE</span>
+      <div class="suite-game-bar" id="packsWorkshopSubbar" style="margin-bottom:16px;">
+        <span class="gt-label">WORKSHOP:</span>
+        <button class="game-pill active" data-workshopsub="packs" type="button">Asset Packs (.ofpack)</button>
+        <button class="game-pill" data-workshopsub="themes" type="button">Overlay Themes (.zip)</button>
+      </div>
+
+      <div id="packsSubView">
+        <div class="panel" style="margin-bottom:18px;">
+          <div class="panel-head">
+            <h3>SHAREDFORGE COMMUNITY ASSET PACKS (.OFPACK)</h3>
+            <span class="panel-tag">GITHUB RELEASES UP TO 2 GB &bull; SHA-256 VERIFIED &bull; FABERCE &amp; OPENFORGE</span>
+          </div>
+          <div class="panel-body">
+            <div id="packsApprovedGrid" class="card-grid-3" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:14px;"></div>
+          </div>
         </div>
-        <div class="panel-body">
-          <div id="packsApprovedGrid" class="card-grid-3" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:14px;"></div>
+
+        <div id="packsAdminPanel" class="panel hidden" style="margin-bottom:18px;border-color:var(--gold);">
+          <div class="panel-head">
+            <h3 style="color:var(--gold);">ADMIN ASSET PACK REVIEW QUEUE</h3>
+            <span class="panel-tag">APPROVE OR REJECT COMMUNITY .OFPACK SUBMISSIONS</span>
+          </div>
+          <div class="panel-body">
+            <div id="packsPendingList" style="display:flex;flex-direction:column;gap:10px;"></div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3>SUBMIT ASSET PACK FOR REVIEW</h3>
+            <span class="panel-tag">HOST .OFPACK VIA GITHUB RELEASES (&lt;= 2 GB)</span>
+          </div>
+          <div class="panel-body">
+            <p style="font-size:0.84rem;color:var(--text-dim);margin-bottom:12px;">
+              Upload your compiled <code>.ofpack</code> to a public <strong>GitHub Release</strong> (supporting assets up to 2 GB) and submit the direct HTTPS release link + SHA-256 digest here or directly from <strong>FaberOnline &rarr; 04 Workshop</strong>.
+            </p>
+            <form id="submitPackForm" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">
+              <input type="text" id="packSubmitId" placeholder="pack_id (e.g. forerunner_ruins)" required style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
+              <input type="text" id="packSubmitTitle" placeholder="Pack Title" required style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
+              <input type="text" id="packSubmitVersion" placeholder="Version (e.g. 1.0.0)" value="1.0.0" required style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
+              <select id="packSubmitCategory" style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;">
+                <option value="props">Props &amp; Scenery</option>
+                <option value="weapons">Weapons &amp; Equipment</option>
+                <option value="vehicles">Vehicles</option>
+                <option value="structures">Forerunner / UNSC Structures</option>
+                <option value="misc">Mixed Forge Pack</option>
+              </select>
+              <input type="url" id="packSubmitUrl" placeholder="https://github.com/owner/repo/releases/download/v1.0/pack.ofpack" required style="grid-column:1 / -1;background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
+              <input type="text" id="packSubmitSha256" placeholder="SHA-256 (64 lowercase hex chars)" required style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
+              <input type="number" id="packSubmitSizeBytes" placeholder="Exact File Size in Bytes (<= 2147483648)" min="1" max="2147483648" required style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
+              <input type="number" id="packSubmitTags" placeholder="Tag Count (optional)" min="0" value="0" style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
+              <input type="text" id="packSubmitDesc" placeholder="Brief description of included Forge assets..." style="grid-column:1 / -1;background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
+              <div style="grid-column:1 / -1;display:flex;align-items:center;gap:12px;">
+                <button type="submit" class="btn-ghost" style="border-color:var(--emerald);color:var(--emerald);">Submit Pack for Review</button>
+                <span id="packSubmitMsg" style="font-size:0.82rem;color:var(--text-dim);"></span>
+              </div>
+            </form>
+            <div id="packsOwnSubmissions" style="margin-top:14px;display:flex;flex-direction:column;gap:8px;"></div>
+          </div>
         </div>
       </div>
 
-      <div id="packsAdminPanel" class="panel hidden" style="margin-bottom:18px;border-color:var(--gold);">
-        <div class="panel-head">
-          <h3 style="color:var(--gold);">ADMIN ASSET PACK REVIEW QUEUE</h3>
-          <span class="panel-tag">APPROVE OR REJECT COMMUNITY .OFPACK SUBMISSIONS</span>
+      <div id="themesSubView" class="hidden">
+        <div class="panel" style="margin-bottom:18px;">
+          <div class="panel-head">
+            <h3>COMMUNITY OVERLAY THEMES (.ZIP)</h3>
+            <span class="panel-tag">GITHUB RELEASES &lt;= 15 MB &bull; SHA-256 VERIFIED &bull; ALLOWLIST SAFE</span>
+          </div>
+          <div class="panel-body">
+            <div id="themesApprovedGrid" class="card-grid-3" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:14px;"></div>
+          </div>
         </div>
-        <div class="panel-body">
-          <div id="packsPendingList" style="display:flex;flex-direction:column;gap:10px;"></div>
-        </div>
-      </div>
 
-      <div class="panel">
-        <div class="panel-head">
-          <h3>SUBMIT ASSET PACK FOR REVIEW</h3>
-          <span class="panel-tag">HOST .OFPACK VIA GITHUB RELEASES (&lt;= 2 GB)</span>
+        <div id="themesAdminPanel" class="panel hidden" style="margin-bottom:18px;border-color:var(--gold);">
+          <div class="panel-head">
+            <h3 style="color:var(--gold);">ADMIN OVERLAY THEME REVIEW QUEUE</h3>
+            <span class="panel-tag">APPROVE OR REJECT COMMUNITY OVERLAY THEME SUBMISSIONS</span>
+          </div>
+          <div class="panel-body">
+            <div id="themesPendingList" style="display:flex;flex-direction:column;gap:10px;"></div>
+          </div>
         </div>
-        <div class="panel-body">
-          <p style="font-size:0.84rem;color:var(--text-dim);margin-bottom:12px;">
-            Upload your compiled <code>.ofpack</code> to a public <strong>GitHub Release</strong> (supporting assets up to 2 GB) and submit the direct HTTPS release link + SHA-256 digest here or directly from <strong>FaberSuite &rarr; 03 Asset Packs</strong>.
-          </p>
-          <form id="submitPackForm" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">
-            <input type="text" id="packSubmitId" placeholder="pack_id (e.g. forerunner_ruins)" required style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
-            <input type="text" id="packSubmitTitle" placeholder="Pack Title" required style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
-            <input type="text" id="packSubmitVersion" placeholder="Version (e.g. 1.0.0)" value="1.0.0" required style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
-            <select id="packSubmitCategory" style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;">
-              <option value="props">Props &amp; Scenery</option>
-              <option value="weapons">Weapons &amp; Equipment</option>
-              <option value="vehicles">Vehicles</option>
-              <option value="structures">Forerunner / UNSC Structures</option>
-              <option value="misc">Mixed Forge Pack</option>
-            </select>
-            <input type="url" id="packSubmitUrl" placeholder="https://github.com/owner/repo/releases/download/v1.0/pack.ofpack" required style="grid-column:1 / -1;background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
-            <input type="text" id="packSubmitSha256" placeholder="SHA-256 (64 lowercase hex chars)" required style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
-            <input type="number" id="packSubmitSizeBytes" placeholder="Exact File Size in Bytes (<= 2147483648)" min="1" max="2147483648" required style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
-            <input type="number" id="packSubmitTags" placeholder="Tag Count (optional)" min="0" value="0" style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
-            <input type="text" id="packSubmitDesc" placeholder="Brief description of included Forge assets..." style="grid-column:1 / -1;background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
-            <div style="grid-column:1 / -1;display:flex;align-items:center;gap:12px;">
-              <button type="submit" class="btn-ghost" style="border-color:var(--emerald);color:var(--emerald);">Submit Pack for Review</button>
-              <span id="packSubmitMsg" style="font-size:0.82rem;color:var(--text-dim);"></span>
-            </div>
-          </form>
-          <div id="packsOwnSubmissions" style="margin-top:14px;display:flex;flex-direction:column;gap:8px;"></div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3>SUBMIT OVERLAY THEME FOR REVIEW</h3>
+            <span class="panel-tag">ZIP MUST CONTAIN theme.toml (&lt;= 15 MB, .toml/.png/.ttf/.otf/.txt/.md ONLY)</span>
+          </div>
+          <div class="panel-body">
+            <p style="font-size:0.84rem;color:var(--text-dim);margin-bottom:12px;">
+              Package your custom <code>theme.toml</code>, 9-slice <code>.png</code> assets, and fonts into a <code>.zip</code> (&le; 15 MB) on GitHub Releases and submit its direct HTTPS URL and SHA-256 digest below or from <strong>FaberOnline &rarr; 04 Workshop &rarr; Overlay Themes</strong>.
+            </p>
+            <form id="submitThemeForm" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">
+              <input type="text" id="themeSubmitId" placeholder="theme_id (e.g. reach_nobles)" required style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
+              <input type="text" id="themeSubmitTitle" placeholder="Theme Title" required style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
+              <input type="text" id="themeSubmitVersion" placeholder="Version (e.g. 1.0.0)" value="1.0.0" required style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
+              <div style="display:flex;gap:8px;align-items:center;background:#050b16;border:1px solid var(--border);border-radius:6px;padding:6px 10px;">
+                <span style="font-size:0.75rem;color:var(--text-dim);">Colors:</span>
+                <input type="color" id="themeSubmitPrimary" value="#5EC8FA" title="Primary Color" style="width:34px;height:24px;border:none;background:none;" />
+                <input type="color" id="themeSubmitAccent" value="#F5A623" title="Accent Color" style="width:34px;height:24px;border:none;background:none;" />
+              </div>
+              <input type="url" id="themeSubmitUrl" placeholder="https://github.com/owner/repo/releases/download/v1.0/my_theme.zip" required style="grid-column:1 / -1;background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
+              <input type="text" id="themeSubmitSha256" placeholder="SHA-256 (64 lowercase hex chars)" required style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
+              <input type="number" id="themeSubmitSizeBytes" placeholder="Exact ZIP Size in Bytes (<= 15728640)" min="1" max="15728640" required style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
+              <input type="text" id="themeSubmitDesc" placeholder="Brief description of your overlay theme..." style="grid-column:1 / -1;background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
+              <div style="grid-column:1 / -1;display:flex;align-items:center;gap:12px;">
+                <button type="submit" class="btn-ghost" style="border-color:var(--cyan-bright);color:var(--cyan-bright);">Submit Overlay Theme for Review</button>
+                <span id="themeSubmitMsg" style="font-size:0.82rem;color:var(--text-dim);"></span>
+              </div>
+            </form>
+            <div id="themesOwnSubmissions" style="margin-top:14px;display:flex;flex-direction:column;gap:8px;"></div>
+          </div>
         </div>
       </div>
     </section>
@@ -781,6 +842,6 @@
 
   <div class="toast hidden" id="toastEl"></div>
 
-  <script src="app.js?v=4.6.0"></script>
+  <script src="app.js?v=4.7.0"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 /**
- * Cloudflare Pages Function — /api/lite-manifest (FaberOnline v4.6.0)
+ * Cloudflare Pages Function — /api/lite-manifest (FaberOnline v4.7.0)
  * Publishes FaberOnline.exe Hub self-update metadata, FaberOnlineLite.dll runtime
  * version & SHA-256 digests, on-demand cosmetic asset URLs, and official SPV3.3 link.
  */
@@ -8,24 +8,24 @@ import { CORS_HEADERS, jsonResponse } from "../_lib/security.js";
 
 const STABLE_MANIFEST = {
   channel: "stable",
-  hub_version: "4.6.0",
-  hub_release_tag: "v4.6.0",
+  hub_version: "4.7.0",
+  hub_release_tag: "v4.7.0",
   hub_zip_url: "https://github.com/SutlabSol/FaberSuite/releases/latest/download/FaberOnline-windows-release.zip",
-  hub_zip_sha256: "",
-  lite_dll_version: "4.6.0",
+  hub_zip_sha256: "0bfd2aa0404781524b176e7c18bffc94a8caa1843a7b323021b5f42650f05946",
+  lite_dll_version: "4.7.0",
   lite_dll_url: "https://github.com/SutlabSol/FaberSuite/releases/latest/download/FaberOnlineLite.dll",
-  lite_dll_sha256: ""
+  lite_dll_sha256: "7201070aa7c991ba703aa2d89169eb7ae788fbd38efc77cb18578a12069a5748"
 };
 
 const TESTING_MANIFEST = {
   channel: "testing",
-  hub_version: "4.6.0",
-  hub_release_tag: "v4.6.0-testing",
-  hub_zip_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v4.6.0-testing/FaberOnline-windows-release.zip",
-  hub_zip_sha256: "",
-  lite_dll_version: "4.6.0",
-  lite_dll_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v4.6.0-testing/FaberOnlineLite.dll",
-  lite_dll_sha256: ""
+  hub_version: "4.7.0",
+  hub_release_tag: "v4.7.0-testing",
+  hub_zip_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v4.7.0-testing/FaberOnline-windows-release.zip",
+  hub_zip_sha256: "0bfd2aa0404781524b176e7c18bffc94a8caa1843a7b323021b5f42650f05946",
+  lite_dll_version: "4.7.0",
+  lite_dll_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v4.7.0-testing/FaberOnlineLite.dll",
+  lite_dll_sha256: "7201070aa7c991ba703aa2d89169eb7ae788fbd38efc77cb18578a12069a5748"
 };
 
 export async function onRequestOptions() {
@@ -54,7 +54,7 @@ export async function onRequestGet(context) {
     lite_dll_version: active.lite_dll_version,
     lite_dll_url: active.lite_dll_url,
     lite_dll_sha256: active.lite_dll_sha256,
-    cosmetics_version: "4.6.0",
+    cosmetics_version: "4.7.0",
     emblems_fg_url: "https://halostats.cc/emblems_fg_atlas.png",
     emblems_bg_url: "https://halostats.cc/emblems_bg_atlas.png",
     nameplate_url_template: "https://halostats.cc/nameplates/np_{id}.png",

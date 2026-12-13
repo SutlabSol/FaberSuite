@@ -1,4 +1,5 @@
 #include "fs_social_v4.h"
+#include "shared_forge_packs.h"
 #include "sha256.h"
 #include "monocypher-ed25519.h"
 
@@ -471,6 +472,8 @@ static void v4_parse_party_json(struct fs_social_v4_state *v4, const char *js, c
 	int r, i;
 	char pid_out[48] = "", lead_out[24] = "", ed_out[24] = "", tok_out[240] = "";
 	int nonce_out = 0;
+	char req_packs_out[8][48];
+	int req_pack_n = 0;
 	struct fs_party_member mems[FS_MAX_PARTY];
 	int mem_n = 0;
 
@@ -481,6 +484,7 @@ static void v4_parse_party_json(struct fs_social_v4_state *v4, const char *js, c
 	if (r < 1 || toks[0].type != JSMN_OBJECT) { free(toks); return; }
 
 	memset(mems, 0, sizeof(mems));
+	memset(req_packs_out, 0, sizeof(req_packs_out));
 	for (i = 1; i < r;)
 	{
 		if (v4_jsmn_eq(js, &toks[i], "party") && toks[i + 1].type == JSMN_OBJECT)
@@ -493,6 +497,15 @@ static void v4_parse_party_json(struct fs_social_v4_state *v4, const char *js, c
 				else if (v4_jsmn_eq(js, &toks[f], "target_edition")) v4_tok_str(js, &toks[f + 1], ed_out, sizeof(ed_out));
 				else if (v4_jsmn_eq(js, &toks[f], "join_token")) v4_tok_str(js, &toks[f + 1], tok_out, sizeof(tok_out));
 				else if (v4_jsmn_eq(js, &toks[f], "launch_nonce")) nonce_out = v4_tok_int(js, &toks[f + 1]);
+				else if (v4_jsmn_eq(js, &toks[f], "required_packs") && toks[f + 1].type == JSMN_ARRAY)
+				{
+					int pk, pc = f + 2;
+					for (pk = 0; pk < toks[f + 1].size && req_pack_n < 8; pk++)
+					{
+						v4_tok_str(js, &toks[pc], req_packs_out[req_pack_n++], 48);
+						pc = v4_jsmn_skip(toks, pc);
+					}
+				}
 				else if (v4_jsmn_eq(js, &toks[f], "members") && toks[f + 1].type == JSMN_ARRAY)
 				{
 					int arr = f + 1, k, cur = arr + 1;
@@ -530,6 +543,8 @@ static void v4_parse_party_json(struct fs_social_v4_state *v4, const char *js, c
 	snprintf(v4->party_leader_id, sizeof(v4->party_leader_id), "%s", lead_out);
 	snprintf(v4->party_target_edition, sizeof(v4->party_target_edition), "%s", ed_out);
 	snprintf(v4->party_join_token, sizeof(v4->party_join_token), "%s", tok_out);
+	v4->party_required_pack_count = req_pack_n;
+	if (req_pack_n > 0) memcpy(v4->party_required_packs, req_packs_out, (size_t)req_pack_n * sizeof(req_packs_out[0]));
 	v4->party_member_count = mem_n;
 	if (mem_n > 0) memcpy(v4->party_members, mems, (size_t)mem_n * sizeof(mems[0]));
 	if (v4->last_seen_launch_nonce == 0) v4->last_seen_launch_nonce = nonce_out;
@@ -693,12 +708,33 @@ static DWORD WINAPI v4_worker_proc(LPVOID param)
 			}
 			else if (post_kind == 2)
 			{
+				char packs_arr[512] = "[]";
+				if (v4->host_include_packs)
+				{
+					int pcnt = shared_forge_packs_count(), pi_idx, added = 0;
+					size_t off = 1;
+					packs_arr[0] = '[';
+					for (pi_idx = 0; pi_idx < pcnt && added < 8 && off + 64 < sizeof(packs_arr); pi_idx++)
+					{
+						const struct shared_forge_pack_info *pi = shared_forge_packs_get(pi_idx);
+						char epid[64];
+						if (!pi || !pi->active || !pi->enabled || !pi->id[0]) continue;
+						v4_json_esc(pi->id, epid, sizeof(epid));
+						off += (size_t)snprintf(packs_arr + off, sizeof(packs_arr) - off, "%s\"%s\"", added > 0 ? "," : "", epid);
+						added++;
+					}
+					snprintf(packs_arr + off, sizeof(packs_arr) - off, "]");
+				}
 				snprintf(body, sizeof(body),
-					"{\"action\":\"host_heartbeat\",\"player_id\":\"%s\",\"gamertag\":\"%s\",\"edition\":\"%s\",\"title\":\"%s\",\"map_name\":\"%s\",\"gametype\":\"%s\",\"players\":1,\"max_players\":16}",
+					"{\"action\":\"host_heartbeat\",\"player_id\":\"%s\",\"gamertag\":\"%s\",\"edition\":\"%s\",\"title\":\"%s\",\"map_name\":\"%s\",\"gametype\":\"%s\",\"required_packs\":%s,\"players\":1,\"max_players\":16}",
 					self_pid, etag, ep1[0] ? ep1 : "faberce", ep2[0] ? ep2 : "FaberOnline Custom Lobby",
-					ep3[0] ? ep3 : "Blood Gulch", ep4[0] ? ep4 : "CTF");
+					ep3[0] ? ep3 : "Blood Gulch", ep4[0] ? ep4 : "CTF", packs_arr);
 			}
-			else if (post_kind >= 3 && post_kind <= 7)
+			else if (post_kind == 8)
+			{
+				snprintf(body, sizeof(body), "{\"action\":\"host_close\",\"player_id\":\"%s\"}", self_pid);
+			}
+			else if (post_kind >= 3 && post_kind <= 10)
 			{
 				ep_path = "/api/party";
 				if (post_kind == 3)
@@ -709,15 +745,45 @@ static DWORD WINAPI v4_worker_proc(LPVOID param)
 				else if (post_kind == 5)
 					snprintf(body, sizeof(body), "{\"action\":\"leave\",\"player_id\":\"%s\"}", self_pid);
 				else if (post_kind == 6)
-					snprintf(body, sizeof(body), "{\"action\":\"launch\",\"player_id\":\"%s\",\"target_edition\":\"%s\",\"join_token\":\"%s\"}",
-						self_pid, ep1[0] ? ep1 : "faberce", ep4);
+				{
+					char packs_arr[512] = "[]";
+					if (p3[0])
+					{
+						char tmp_csv[64], *tok_ctx = NULL;
+						char *tok;
+						size_t off = 1;
+						int added = 0;
+						snprintf(tmp_csv, sizeof(tmp_csv), "%s", p3);
+						packs_arr[0] = '[';
+						tok = strtok_s(tmp_csv, ",", &tok_ctx);
+						while (tok && added < 8 && off + 64 < sizeof(packs_arr))
+						{
+							char epid[64];
+							v4_json_esc(tok, epid, sizeof(epid));
+							off += (size_t)snprintf(packs_arr + off, sizeof(packs_arr) - off, "%s\"%s\"", added > 0 ? "," : "", epid);
+							added++;
+							tok = strtok_s(NULL, ",", &tok_ctx);
+						}
+						snprintf(packs_arr + off, sizeof(packs_arr) - off, "]");
+					}
+					snprintf(body, sizeof(body), "{\"action\":\"launch\",\"player_id\":\"%s\",\"target_edition\":\"%s\",\"join_token\":\"%s\",\"required_packs\":%s}",
+						self_pid, ep1[0] ? ep1 : "faberce", ep4, packs_arr);
+				}
 				else if (post_kind == 7)
 					snprintf(body, sizeof(body), "{\"action\":\"join\",\"player_id\":\"%s\",\"gamertag\":\"%s\",\"nameplate\":%d,\"emblem_fg\":%d,\"emblem_bg\":%d,\"leader_player_id\":\"%s\"}",
 						self_pid, etag, np, fg, bg, ep1);
+				else if (post_kind == 9)
+					snprintf(body, sizeof(body), "{\"action\":\"set_edition\",\"player_id\":\"%s\",\"target_edition\":\"%s\"}",
+						self_pid, ep1[0] ? ep1 : "faberce");
+				else if (post_kind == 10)
+					snprintf(body, sizeof(body), "{\"action\":\"kick\",\"player_id\":\"%s\",\"target_player_id\":\"%s\"}",
+						self_pid, ep1);
 			}
 			if (body[0] && fs_v4_http_req(v4->api_base_url, live, "POST", ep_path, body, resp, 65536))
 			{
 				if (strcmp(ep_path, "/api/party") == 0) v4_parse_party_json(v4, resp, self_pid);
+				if (post_kind == 2) v4->host_active = 1;
+				else if (post_kind == 8) v4->host_active = 0;
 				want_refresh = 1;
 			}
 		}
@@ -742,6 +808,15 @@ static DWORD WINAPI v4_worker_proc(LPVOID param)
 		if (want_refresh)
 		{
 			char q[128];
+			static DWORD s_last_party_hb = 0;
+			DWORD now_hb = GetTickCount();
+			if (v4->party_id[0] && (s_last_party_hb == 0 || (now_hb - s_last_party_hb) >= 55000UL))
+			{
+				char hb_body[160];
+				s_last_party_hb = now_hb;
+				snprintf(hb_body, sizeof(hb_body), "{\"action\":\"heartbeat\",\"player_id\":\"%s\"}", self_pid);
+				fs_v4_http_req(v4->api_base_url, live, "POST", "/api/party", hb_body, resp, 65536);
+			}
 			if (fs_v4_http_req(v4->api_base_url, live, "GET", "/api/lobbies", NULL, resp, 65536))
 				v4_parse_lobbies_json(v4, resp);
 			if (self_pid[0])
@@ -892,6 +967,7 @@ void fs_social_v4_init(struct fs_social_v4_state *v4, const char *api_base_url, 
 		(api_base_url && api_base_url[0]) ? api_base_url : "https://halostats.cc");
 	v4->preview_mode = preview_mode ? 1 : 0;
 	v4->req_claim_idx = -1;
+	v4->host_include_packs = 1;
 	snprintf(v4->host_title, sizeof(v4->host_title), "FaberOnline Custom Lobby");
 	snprintf(v4->host_map, sizeof(v4->host_map), "Blood Gulch");
 	snprintf(v4->host_mode, sizeof(v4->host_mode), "CTF");
@@ -1403,6 +1479,9 @@ void fs_social_v4_render_lobbies(
 		v4_pt_in(mx, my, x + w - 134.0f * sc, y, 134.0f * sc, 28.0f * sc), 1, 34, 197, 94, v4_px(10.5f, sc));
 	fs_art_pill_button(art, x + w - 234.0f * sc, y, 92.0f * sc, 28.0f * sc, "REFRESH",
 		v4_pt_in(mx, my, x + w - 234.0f * sc, y, 92.0f * sc, 28.0f * sc), 0, T->pri_r, T->pri_g, T->pri_b, v4_px(10.0f, sc));
+	if (v4->host_active)
+		fs_art_pill_button(art, x + w - 344.0f * sc, y, 102.0f * sc, 28.0f * sc, "CLOSE LOBBY",
+			v4_pt_in(mx, my, x + w - 344.0f * sc, y, 102.0f * sc, 28.0f * sc), 0, 239, 68, 68, v4_px(9.5f, sc));
 
 	/* Left: Live Server List */
 	fs_art_draw_glass_panel(art, x, list_y, lw, list_h, 10.0f * sc,
@@ -1413,20 +1492,30 @@ void fs_social_v4_render_lobbies(
 	if (v4->host_modal_open)
 	{
 		float hy = list_y + 38.0f * sc;
-		fs_art_draw_rounded_box(art, x + 12.0f * sc, hy, lw - 24.0f * sc, 82.0f * sc, 8.0f * sc, T->surf_r, T->surf_g, T->surf_b, 240);
-		snprintf(line, sizeof(line), "Host Title: %s  |  Edition: %s  |  Map: %s",
-			v4->host_title, k_lobby_filters[1 + (v4->host_ed_idx % 4)], v4->host_map);
-		fs_art_draw_text(art, FS_FONT_BOLD, line, x + 22.0f * sc, hy + 10.0f * sc, v4_px(11.0f, sc), T->txt_r, T->txt_g, T->txt_b, 255, lw - 44.0f * sc);
-		fs_art_button(art, x + 22.0f * sc, hy + 40.0f * sc, 184.0f * sc, 28.0f * sc, "PUBLISH & LAUNCH HOST",
-			v4_pt_in(mx, my, x + 22.0f * sc, hy + 40.0f * sc, 184.0f * sc, 28.0f * sc), 1, 34, 197, 94, v4_px(10.0f, sc));
-		fs_art_pill_button(art, x + 216.0f * sc, hy + 40.0f * sc, 128.0f * sc, 28.0f * sc, "CYCLE EDITION",
-			v4_pt_in(mx, my, x + 216.0f * sc, hy + 40.0f * sc, 128.0f * sc, 28.0f * sc), 0, T->pri_r, T->pri_g, T->pri_b, v4_px(9.5f, sc));
+		float pw_b = floorf((lw - 56.0f * sc) / 4.0f);
+		fs_art_draw_rounded_box(art, x + 12.0f * sc, hy, lw - 24.0f * sc, 102.0f * sc, 8.0f * sc, T->surf_r, T->surf_g, T->surf_b, 244);
+		snprintf(line, sizeof(line), "%s  |  %s  |  %s (%s)  |  Packs: %s",
+			v4->host_title, k_lobby_filters[1 + (v4->host_ed_idx % 4)], v4->host_map, v4->host_mode,
+			v4->host_include_packs ? "Auto-Sync ON" : "Vanilla");
+		fs_art_draw_text(art, FS_FONT_BOLD, line, x + 22.0f * sc, hy + 8.0f * sc, v4_px(10.5f, sc), T->txt_r, T->txt_g, T->txt_b, 255, lw - 44.0f * sc);
+		fs_art_pill_button(art, x + 22.0f * sc, hy + 32.0f * sc, pw_b, 24.0f * sc, "CYCLE EDITION",
+			v4_pt_in(mx, my, x + 22.0f * sc, hy + 32.0f * sc, pw_b, 24.0f * sc), 0, T->pri_r, T->pri_g, T->pri_b, v4_px(9.0f, sc));
+		fs_art_pill_button(art, x + 22.0f * sc + (pw_b + 6.0f * sc), hy + 32.0f * sc, pw_b, 24.0f * sc, "CYCLE MAP",
+			v4_pt_in(mx, my, x + 22.0f * sc + (pw_b + 6.0f * sc), hy + 32.0f * sc, pw_b, 24.0f * sc), 0, T->sec_r, T->sec_g, T->sec_b, v4_px(9.0f, sc));
+		fs_art_pill_button(art, x + 22.0f * sc + 2.0f * (pw_b + 6.0f * sc), hy + 32.0f * sc, pw_b, 24.0f * sc, "CYCLE MODE",
+			v4_pt_in(mx, my, x + 22.0f * sc + 2.0f * (pw_b + 6.0f * sc), hy + 32.0f * sc, pw_b, 24.0f * sc), 0, 167, 139, 250, v4_px(9.0f, sc));
+		fs_art_pill_button(art, x + 22.0f * sc + 3.0f * (pw_b + 6.0f * sc), hy + 32.0f * sc, pw_b, 24.0f * sc,
+			v4->host_include_packs ? "PACKS: ON" : "PACKS: OFF",
+			v4_pt_in(mx, my, x + 22.0f * sc + 3.0f * (pw_b + 6.0f * sc), hy + 32.0f * sc, pw_b, 24.0f * sc),
+			v4->host_include_packs, 79, 209, 197, v4_px(9.0f, sc));
+		fs_art_button(art, x + 22.0f * sc, hy + 64.0f * sc, 204.0f * sc, 28.0f * sc, "PUBLISH & LAUNCH HOST",
+			v4_pt_in(mx, my, x + 22.0f * sc, hy + 64.0f * sc, 204.0f * sc, 28.0f * sc), 1, 34, 197, 94, v4_px(10.0f, sc));
 	}
 
 	{
-		float ry0 = list_y + (v4->host_modal_open ? 128.0f : 38.0f) * sc;
+		float ry0 = list_y + (v4->host_modal_open ? 148.0f : 38.0f) * sc;
 		float rh = floorf(56.0f * sc), rgap = floorf(7.0f * sc);
-		int max_r = (int)((list_h - (v4->host_modal_open ? 136.0f : 46.0f) * sc) / (rh + rgap));
+		int max_r = (int)((list_h - (v4->host_modal_open ? 156.0f : 46.0f) * sc) / (rh + rgap));
 		if (max_r < 0) max_r = 0;
 		for (i = 0; i < v4->lobby_count && shown < max_r; i++)
 		{
@@ -1437,12 +1526,16 @@ void fs_social_v4_render_lobbies(
 			shown++;
 			fs_art_draw_rounded_box(art, x + 10.0f * sc, ry, lw - 20.0f * sc, rh, 8.0f * sc, T->surf_r, T->surf_g, T->surf_b, 224);
 			snprintf(line, sizeof(line), "[%s] %s", v4_pretty_edition(lb->edition), lb->title);
-			fs_art_draw_text(art, FS_FONT_BOLD, line, x + 18.0f * sc, ry + 7.0f * sc, v4_px(12.0f, sc), T->txt_r, T->txt_g, T->txt_b, 255, lw - 180.0f * sc);
+			fs_art_draw_text(art, FS_FONT_BOLD, line, x + 18.0f * sc, ry + 7.0f * sc, v4_px(12.0f, sc), T->txt_r, T->txt_g, T->txt_b, 255, lw - 196.0f * sc);
 			snprintf(line, sizeof(line), "%s  |  %s  |  %d/%d Players  |  %s", lb->map_name, lb->gametype, lb->players, lb->max_players, lb->host_gamertag);
-			fs_art_draw_text(art, FS_FONT_REGULAR, line, x + 18.0f * sc, ry + 28.0f * sc, v4_px(10.0f, sc), T->mut_r, T->mut_g, T->mut_b, 255, lw - 180.0f * sc);
+			fs_art_draw_text(art, FS_FONT_REGULAR, line, x + 18.0f * sc, ry + 28.0f * sc, v4_px(10.0f, sc), T->mut_r, T->mut_g, T->mut_b, 255, lw - 196.0f * sc);
 			if (lb->required_pack_count > 0)
-				fs_art_draw_pill(art, x + lw - 178.0f * sc, ry + 14.0f * sc, 72.0f * sc, 24.0f * sc, "AUTO-MOD",
+			{
+				char mp_lbl[24];
+				snprintf(mp_lbl, sizeof(mp_lbl), "MODS (%d)", lb->required_pack_count);
+				fs_art_draw_pill(art, x + lw - 184.0f * sc, ry + 14.0f * sc, 78.0f * sc, 24.0f * sc, mp_lbl,
 					T->chrome_r, T->chrome_g, T->chrome_b, 230, 79, 209, 197, 210, 79, 209, 197, 1, v4_px(9.0f, sc));
+			}
 			fs_art_button(art, x + lw - 98.0f * sc, ry + 12.0f * sc, 80.0f * sc, 28.0f * sc, "JOIN",
 				v4_pt_in(mx, my, x + lw - 98.0f * sc, ry + 12.0f * sc, 80.0f * sc, 28.0f * sc), 1, 34, 197, 94, v4_px(10.5f, sc));
 		}
@@ -1462,10 +1555,14 @@ void fs_social_v4_render_lobbies(
 	{
 		float by = list_y + 38.0f * sc + (float)i * floorf(46.0f * sc);
 		const struct fs_lfg_entry *b = &v4->lfg[i];
+		int can_sq = (b->player_id[0] != '\0');
 		fs_art_draw_rounded_box(art, rx + 10.0f * sc, by, rw - 20.0f * sc, 40.0f * sc, 7.0f * sc, T->surf_r, T->surf_g, T->surf_b, 220);
 		snprintf(line, sizeof(line), "%s [%s] (+%d)", b->gamertag, v4_pretty_edition(b->edition), b->slots_needed);
-		fs_art_draw_text(art, FS_FONT_BOLD, line, rx + 16.0f * sc, by + 5.0f * sc, v4_px(10.0f, sc), T->txt_r, T->txt_g, T->txt_b, 255, rw - 32.0f * sc);
-		fs_art_draw_text(art, FS_FONT_REGULAR, b->message, rx + 16.0f * sc, by + 20.0f * sc, v4_px(9.5f, sc), T->mut_r, T->mut_g, T->mut_b, 255, rw - 32.0f * sc);
+		fs_art_draw_text(art, FS_FONT_BOLD, line, rx + 16.0f * sc, by + 5.0f * sc, v4_px(10.0f, sc), T->txt_r, T->txt_g, T->txt_b, 255, rw - (can_sq ? 92.0f : 32.0f) * sc);
+		fs_art_draw_text(art, FS_FONT_REGULAR, b->message, rx + 16.0f * sc, by + 20.0f * sc, v4_px(9.5f, sc), T->mut_r, T->mut_g, T->mut_b, 255, rw - (can_sq ? 92.0f : 32.0f) * sc);
+		if (can_sq)
+			fs_art_pill_button(art, rx + rw - 68.0f * sc, by + 9.0f * sc, 52.0f * sc, 22.0f * sc, "SQUAD",
+				v4_pt_in(mx, my, rx + rw - 68.0f * sc, by + 9.0f * sc, 52.0f * sc, 22.0f * sc), 0, 56, 189, 248, v4_px(8.5f, sc));
 	}
 
 	/* Right Bottom: #GLOBAL Comms */
@@ -1538,10 +1635,46 @@ int fs_social_v4_click_lobbies(
 		snprintf(out_act->str_arg, sizeof(out_act->str_arg), "Refreshing live lobbies from HaloStats.cc...");
 		return 1;
 	}
+	if (v4->host_active && v4_pt_in(mx, my, x + w - 344.0f * sc, y, 102.0f * sc, 28.0f * sc))
+	{
+#ifdef _WIN32
+		InterlockedExchange(&v4->req_post_kind, 8);
+		if (v4->ev) SetEvent((HANDLE)v4->ev);
+#endif
+		v4->host_active = 0;
+		out_act->kind = FS_V4_ACT_TOAST;
+		snprintf(out_act->str_arg, sizeof(out_act->str_arg), "Closed live lobby listing.");
+		return 1;
+	}
 	if (v4->host_modal_open)
 	{
+		static const char *const k_host_maps[6] = { "Blood Gulch", "Hang Em High", "Sidewinder", "Battle Creek", "Chill Out", "Prisoner" };
+		static const char *const k_host_modes[5] = { "CTF", "Slayer", "King of the Hill", "Firefight", "Forge" };
 		float hy = list_y + 38.0f * sc;
-		if (v4_pt_in(mx, my, x + 22.0f * sc, hy + 40.0f * sc, 184.0f * sc, 28.0f * sc))
+		float pw_b = floorf((lw - 56.0f * sc) / 4.0f);
+		if (v4_pt_in(mx, my, x + 22.0f * sc, hy + 32.0f * sc, pw_b, 24.0f * sc))
+		{
+			v4->host_ed_idx = (v4->host_ed_idx + 1) % 4;
+			return 1;
+		}
+		if (v4_pt_in(mx, my, x + 22.0f * sc + (pw_b + 6.0f * sc), hy + 32.0f * sc, pw_b, 24.0f * sc))
+		{
+			v4->host_map_idx = (v4->host_map_idx + 1) % 6;
+			snprintf(v4->host_map, sizeof(v4->host_map), "%s", k_host_maps[v4->host_map_idx]);
+			return 1;
+		}
+		if (v4_pt_in(mx, my, x + 22.0f * sc + 2.0f * (pw_b + 6.0f * sc), hy + 32.0f * sc, pw_b, 24.0f * sc))
+		{
+			v4->host_mode_idx = (v4->host_mode_idx + 1) % 5;
+			snprintf(v4->host_mode, sizeof(v4->host_mode), "%s", k_host_modes[v4->host_mode_idx]);
+			return 1;
+		}
+		if (v4_pt_in(mx, my, x + 22.0f * sc + 3.0f * (pw_b + 6.0f * sc), hy + 32.0f * sc, pw_b, 24.0f * sc))
+		{
+			v4->host_include_packs = !v4->host_include_packs;
+			return 1;
+		}
+		if (v4_pt_in(mx, my, x + 22.0f * sc, hy + 64.0f * sc, 204.0f * sc, 28.0f * sc))
 		{
 			const char *ed_slug = k_lobby_slugs[1 + (v4->host_ed_idx % 4)];
 #ifdef _WIN32
@@ -1555,21 +1688,17 @@ int fs_social_v4_click_lobbies(
 			if (v4->ev) SetEvent((HANDLE)v4->ev);
 #endif
 			v4->host_modal_open = 0;
+			v4->host_active = 1;
 			out_act->kind = FS_V4_ACT_HOST_LOBBY;
 			snprintf(out_act->slug, sizeof(out_act->slug), "%s", ed_slug);
-			return 1;
-		}
-		if (v4_pt_in(mx, my, x + 216.0f * sc, hy + 40.0f * sc, 128.0f * sc, 28.0f * sc))
-		{
-			v4->host_ed_idx = (v4->host_ed_idx + 1) % 4;
 			return 1;
 		}
 	}
 
 	{
-		float ry0 = list_y + (v4->host_modal_open ? 128.0f : 38.0f) * sc;
+		float ry0 = list_y + (v4->host_modal_open ? 148.0f : 38.0f) * sc;
 		float rh = floorf(56.0f * sc), rgap = floorf(7.0f * sc);
-		int max_r = (int)((list_h - (v4->host_modal_open ? 136.0f : 46.0f) * sc) / (rh + rgap));
+		int max_r = (int)((list_h - (v4->host_modal_open ? 156.0f : 46.0f) * sc) / (rh + rgap));
 		int lcnt, match_idx = -1;
 		if (max_r < 0) max_r = 0;
 #ifdef _WIN32
@@ -1614,6 +1743,28 @@ int fs_social_v4_click_lobbies(
 		return 1;
 	}
 
+	for (i = 0; i < v4->lfg_count && i < 3; i++)
+	{
+		float by = list_y + 38.0f * sc + (float)i * floorf(46.0f * sc);
+		if (v4->lfg[i].player_id[0] &&
+			v4_pt_in(mx, my, rx + rw - 68.0f * sc, by + 9.0f * sc, 52.0f * sc, 22.0f * sc))
+		{
+#ifdef _WIN32
+			if (!v4->preview_mode)
+			{
+				if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
+				snprintf(v4->post_p1, sizeof(v4->post_p1), "%s", v4->lfg[i].player_id);
+				if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
+				InterlockedExchange(&v4->req_post_kind, 7);
+				if (v4->ev) SetEvent((HANDLE)v4->ev);
+			}
+#endif
+			out_act->kind = FS_V4_ACT_TOAST;
+			snprintf(out_act->str_arg, sizeof(out_act->str_arg), "Joining %s's Fireteam...", v4->lfg[i].gamertag);
+			return 1;
+		}
+	}
+
 	{
 		float in_y = chat_y + chat_h - 36.0f * sc;
 		if (v4_pt_in(mx, my, rx + 10.0f * sc, in_y, rw - 82.0f * sc, 28.0f * sc))
@@ -1651,8 +1802,8 @@ void fs_social_v4_render_fireteam_rail(
 	float sc = s < 0.85f ? 0.85f : (s > 1.12f ? 1.12f : s);
 	const char *self_pid = live ? fs_faberlive_active_profile_id(live) : "";
 	int in_party, is_leader;
-	float row_y = y + 66.0f * sc;
-	float fr_y = row_y + 186.0f * sc;
+	float row_y = y + 88.0f * sc;
+	float fr_y = row_y + 190.0f * sc;
 	float in_y = y + h - 38.0f * sc;
 	int i;
 	char hdr[64], line[120];
@@ -1672,31 +1823,47 @@ void fs_social_v4_render_fireteam_rail(
 
 	if (!in_party)
 	{
+		row_y = y + 66.0f * sc;
+		fr_y = row_y + 186.0f * sc;
 		fs_art_button(art, x + 10.0f * sc, y + 34.0f * sc, w - 20.0f * sc, 26.0f * sc, "+ CREATE FIRETEAM",
 			v4_pt_in(mx, my, x + 10.0f * sc, y + 34.0f * sc, w - 20.0f * sc, 26.0f * sc), 1, 34, 197, 94, v4_px(10.0f, sc));
 	}
 	else
 	{
 		float hw = floorf((w - 26.0f * sc) * 0.5f);
+		char ed_lbl[32], code_lbl[32];
 		fs_art_button(art, x + 10.0f * sc, y + 34.0f * sc, hw, 24.0f * sc, is_leader ? "LAUNCH" : "READY",
 			v4_pt_in(mx, my, x + 10.0f * sc, y + 34.0f * sc, hw, 24.0f * sc), 1, 34, 197, 94, v4_px(9.5f, sc));
 		fs_art_pill_button(art, x + 16.0f * sc + hw, y + 34.0f * sc, hw, 24.0f * sc, "LEAVE",
 			v4_pt_in(mx, my, x + 16.0f * sc + hw, y + 34.0f * sc, hw, 24.0f * sc), 0, 239, 68, 68, v4_px(9.5f, sc));
+		snprintf(ed_lbl, sizeof(ed_lbl), "ED: %s", v4_pretty_edition(v4->party_target_edition));
+		snprintf(code_lbl, sizeof(code_lbl), "%s", v4->party_id);
+		fs_art_pill_button(art, x + 10.0f * sc, y + 62.0f * sc, hw, 20.0f * sc, ed_lbl,
+			v4_pt_in(mx, my, x + 10.0f * sc, y + 62.0f * sc, hw, 20.0f * sc), 0, 56, 189, 248, v4_px(8.5f, sc));
+		fs_art_pill_button(art, x + 16.0f * sc + hw, y + 62.0f * sc, hw, 20.0f * sc, code_lbl,
+			v4_pt_in(mx, my, x + 16.0f * sc + hw, y + 62.0f * sc, hw, 20.0f * sc), 0, T->sec_r, T->sec_g, T->sec_b, v4_px(8.5f, sc));
 	}
 
 	/* Fireteam Slots */
 	if (in_party)
 	{
-		for (i = 0; i < v4->party_member_count && i < 4; i++)
+		for (i = 0; i < v4->party_member_count && i < 5; i++)
 		{
 			const struct fs_party_member *pm = &v4->party_members[i];
-			float ry = row_y + (float)i * 42.0f * sc;
-			fs_art_draw_rounded_box(art, x + 10.0f * sc, ry, w - 20.0f * sc, 37.0f * sc, 7.0f * sc, T->surf_r, T->surf_g, T->surf_b, 226);
+			float ry = row_y + (float)i * 37.0f * sc;
+			int is_m_leader = (v4->party_leader_id[0] && strcmp(pm->player_id, v4->party_leader_id) == 0);
+			int can_kick = (is_leader && self_pid && strcmp(pm->player_id, self_pid) != 0);
+			char tag_disp[48];
+			snprintf(tag_disp, sizeof(tag_disp), "%s%s", is_m_leader ? "[L] " : "", pm->gamertag);
+			fs_art_draw_rounded_box(art, x + 10.0f * sc, ry, w - 20.0f * sc, 33.0f * sc, 7.0f * sc, T->surf_r, T->surf_g, T->surf_b, 226);
 			if (cos_ctx)
-				fs_cosmetics_draw_nameplate(cos_ctx, pm->nameplate, x + 12.0f * sc, ry + 2.0f * sc, w - 24.0f * sc, 33.0f * sc, 88);
-			fs_art_draw_text(art, FS_FONT_BOLD, pm->gamertag, x + 18.0f * sc, ry + 6.0f * sc, v4_px(10.5f, sc), 255, 255, 255, 255, w - 72.0f * sc);
-			fs_art_draw_text(art, FS_FONT_BOLD, pm->ready ? "READY" : "WAIT", x + w - 52.0f * sc, ry + 11.0f * sc,
-				v4_px(9.0f, sc), pm->ready ? 52 : 245, pm->ready ? 211 : 166, pm->ready ? 153 : 35, 255, 42.0f * sc);
+				fs_cosmetics_draw_nameplate(cos_ctx, pm->nameplate, x + 12.0f * sc, ry + 2.0f * sc, w - 24.0f * sc, 29.0f * sc, 88);
+			fs_art_draw_text(art, FS_FONT_BOLD, tag_disp, x + 18.0f * sc, ry + 5.0f * sc, v4_px(10.0f, sc), 255, 255, 255, 255, w - (can_kick ? 92.0f : 72.0f) * sc);
+			fs_art_draw_text(art, FS_FONT_BOLD, pm->ready ? "READY" : "WAIT", x + w - (can_kick ? 72.0f : 52.0f) * sc, ry + 9.0f * sc,
+				v4_px(8.8f, sc), pm->ready ? 52 : 245, pm->ready ? 211 : 166, pm->ready ? 153 : 35, 255, 42.0f * sc);
+			if (can_kick)
+				fs_art_pill_button(art, x + w - 30.0f * sc, ry + 6.0f * sc, 18.0f * sc, 20.0f * sc, "X",
+					v4_pt_in(mx, my, x + w - 30.0f * sc, ry + 6.0f * sc, 18.0f * sc, 20.0f * sc), 0, 239, 68, 68, v4_px(8.5f, sc));
 		}
 	}
 	else if (live)
@@ -1757,8 +1924,8 @@ int fs_social_v4_click_fireteam_rail(
 	const char *self_pid = (self_pid_raw && self_pid_raw[0]) ? self_pid_raw : (live ? live->player_id : "");
 	int in_party, is_leader, cur_ready = 0;
 	char target_ed[24] = "faberce";
-	float row_y = y + 66.0f * sc;
-	float fr_y = row_y + 186.0f * sc;
+	float row_y = y + 88.0f * sc;
+	float fr_y = row_y + 190.0f * sc;
 	float in_y = y + h - 38.0f * sc;
 	int i;
 
@@ -1769,6 +1936,11 @@ int fs_social_v4_click_fireteam_rail(
 	if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
 #endif
 	in_party = (v4->party_id[0] != '\0');
+	if (!in_party)
+	{
+		row_y = y + 66.0f * sc;
+		fr_y = row_y + 186.0f * sc;
+	}
 	is_leader = (!in_party || !live || !v4->party_leader_id[0] ||
 		strcmp(v4->party_leader_id, self_pid) == 0 || strcmp(v4->party_leader_id, "SELF") == 0);
 	if (v4->party_target_edition[0])
@@ -1804,6 +1976,32 @@ int fs_social_v4_click_fireteam_rail(
 	if (in_party)
 	{
 		float hw = floorf((w - 26.0f * sc) * 0.5f);
+		if (v4_pt_in(mx, my, x + 10.0f * sc, y + 62.0f * sc, hw, 20.0f * sc) && is_leader)
+		{
+			static const char *const k_ft_eds[4] = { "faberce", "openforge", "spv3", "opence" };
+			int cur_ei = 0, ei;
+			for (ei = 0; ei < 4; ei++) { if (_stricmp(target_ed, k_ft_eds[ei]) == 0) { cur_ei = ei; break; } }
+			cur_ei = (cur_ei + 1) % 4;
+#ifdef _WIN32
+			if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
+			snprintf(v4->party_target_edition, sizeof(v4->party_target_edition), "%s", k_ft_eds[cur_ei]);
+			snprintf(v4->post_p1, sizeof(v4->post_p1), "%s", k_ft_eds[cur_ei]);
+			if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
+			if (!v4->preview_mode) { InterlockedExchange(&v4->req_post_kind, 9); if (v4->ev) SetEvent((HANDLE)v4->ev); }
+#else
+			snprintf(v4->party_target_edition, sizeof(v4->party_target_edition), "%s", k_ft_eds[cur_ei]);
+#endif
+			out_act->kind = FS_V4_ACT_TOAST;
+			snprintf(out_act->str_arg, sizeof(out_act->str_arg), "Fireteam target set to %s", v4_pretty_edition(k_ft_eds[cur_ei]));
+			return 1;
+		}
+		if (v4_pt_in(mx, my, x + 16.0f * sc + hw, y + 62.0f * sc, hw, 20.0f * sc))
+		{
+			SDL_SetClipboardText(v4->party_id);
+			out_act->kind = FS_V4_ACT_TOAST;
+			snprintf(out_act->str_arg, sizeof(out_act->str_arg), "Copied Fireteam code: %s", v4->party_id);
+			return 1;
+		}
 		if (v4_pt_in(mx, my, x + 10.0f * sc, y + 34.0f * sc, hw, 24.0f * sc))
 		{
 			if (is_leader)
@@ -1813,6 +2011,7 @@ int fs_social_v4_click_fireteam_rail(
 				{
 					if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
 					snprintf(v4->post_p1, sizeof(v4->post_p1), "%s", target_ed);
+					v4->post_p3[0] = '\0';
 					v4->post_p4[0] = '\0';
 					if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
 					InterlockedExchange(&v4->req_post_kind, 6);
@@ -1857,6 +2056,31 @@ int fs_social_v4_click_fireteam_rail(
 			out_act->kind = FS_V4_ACT_TOAST;
 			snprintf(out_act->str_arg, sizeof(out_act->str_arg), "Left Fireteam.");
 			return 1;
+		}
+		if (is_leader)
+		{
+			for (i = 0; i < v4->party_member_count && i < 5; i++)
+			{
+				float ry = row_y + (float)i * 37.0f * sc;
+				const char *mpid = v4->party_members[i].player_id;
+				if (self_pid && strcmp(mpid, self_pid) != 0 &&
+					v4_pt_in(mx, my, x + w - 30.0f * sc, ry + 6.0f * sc, 18.0f * sc, 20.0f * sc))
+				{
+#ifdef _WIN32
+					if (!v4->preview_mode)
+					{
+						if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
+						snprintf(v4->post_p1, sizeof(v4->post_p1), "%s", mpid);
+						if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
+						InterlockedExchange(&v4->req_post_kind, 10);
+						if (v4->ev) SetEvent((HANDLE)v4->ev);
+					}
+#endif
+					out_act->kind = FS_V4_ACT_TOAST;
+					snprintf(out_act->str_arg, sizeof(out_act->str_arg), "Removed %s from Fireteam.", v4->party_members[i].gamertag);
+					return 1;
+				}
+			}
 		}
 	}
 

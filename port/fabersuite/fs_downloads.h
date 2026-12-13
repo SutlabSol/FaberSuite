@@ -21,7 +21,8 @@ enum fs_dl_kind
 	FS_DL_EDITION = 1,
 	FS_DL_PACK = 2,
 	FS_DL_SPV3_IMPORT = 3,
-	FS_DL_SELF_UPDATE = 4
+	FS_DL_SELF_UPDATE = 4,
+	FS_DL_THEME = 5
 };
 
 struct fs_dl_item
@@ -106,6 +107,10 @@ struct fs_downloads_state
 	int hub_restart_pending;
 	char hub_helper_exe[600];
 	char hub_payload_dir[600];
+	int last_job_kind;
+	int last_job_ok;
+	int last_pack_failed;
+	int theme_installed_flag;
 
 	int scroll_offset;
 };
@@ -119,6 +124,8 @@ void fs_downloads_shutdown(struct fs_downloads_state *dl);
 
 int fs_downloads_queue_edition(struct fs_downloads_state *dl, int edition_idx, int is_beta);
 int fs_downloads_queue_pack(struct fs_downloads_state *dl, const char *pack_id, const char *title, const char *url);
+int fs_downloads_queue_pack_verified(struct fs_downloads_state *dl, const char *pack_id, const char *title, const char *url, const char *expected_sha256);
+int fs_downloads_queue_theme(struct fs_downloads_state *dl, const char *theme_id, const char *title, const char *url, const char *expected_sha256);
 int fs_downloads_queue_spv3_import(struct fs_downloads_state *dl, const char *source_path);
 int fs_downloads_queue_self_update(struct fs_downloads_state *dl);
 void fs_downloads_check_installed_async(

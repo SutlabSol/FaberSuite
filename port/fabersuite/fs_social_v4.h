@@ -108,6 +108,8 @@ struct fs_social_v4_state
 	int party_launch_nonce;
 	int last_seen_launch_nonce;
 	char party_join_token[240];
+	char party_required_packs[8][48];
+	int party_required_pack_count;
 	int party_member_count;
 	struct fs_party_member party_members[FS_MAX_PARTY];
 
@@ -126,7 +128,12 @@ struct fs_social_v4_state
 	char host_title[64];
 	char host_map[40];
 	char host_mode[28];
+	char host_connect_token[128];
 	int host_ed_idx;
+	int host_map_idx;
+	int host_mode_idx;
+	int host_include_packs;
+	int host_active;
 	int host_modal_open;
 
 	char rail_chat_draft[160];
@@ -142,7 +149,7 @@ struct fs_social_v4_state
 	volatile long stop_flag;
 	volatile long req_refresh;
 	volatile long req_claim_idx;
-	volatile long req_post_kind; /* 1=lfg, 2=host, 3=party_create, 4=party_ready, 5=party_leave, 6=party_launch, 7=party_join */
+	volatile long req_post_kind; /* 1=lfg, 2=host, 3=party_create, 4=party_ready, 5=party_leave, 6=party_launch, 7=party_join, 8=host_close, 9=set_edition, 10=kick */
 	char post_p1[64];
 	char post_p2[128];
 	char post_p3[64];

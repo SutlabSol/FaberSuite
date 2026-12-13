@@ -500,7 +500,7 @@ const MCC_NAMEPLATE_THEMES = [
   { name: "[ANIM] Inheritor", bg: "linear-gradient(90deg, rgba(16,38,68,0.95), rgba(52,18,62,0.95))", border: "#88ecff" }
 ];
 
-const COSMETICS_CACHE_VER = "4.6.0";
+const COSMETICS_CACHE_VER = "4.7.0";
 
 const EMBLEM_BASE_24 = [
   "Wolf", "Falcon", "Anvil", "Orbital Compass", "Crossed Sabers", "Sentinel Eye",
@@ -1353,6 +1353,14 @@ let state = {
     pending_packs: [],
     is_admin: false
   },
+  overlayThemesData: {
+    themes: [],
+    installed_ids: [],
+    my_submissions: [],
+    pending_themes: [],
+    is_admin: false
+  },
+  workshopSub: "packs",
   currentAccount: null,
   sessionToken: "",
   activePlayer: null,
@@ -2036,7 +2044,11 @@ function setActiveView(viewName) {
   if (viewName === "challenges") renderChallengesView();
   if (viewName === "locker") { renderLockerView(); loadLockerView(); }
   if (viewName === "events") renderEventsView();
-  if (viewName === "packs") renderPacksView();
+  if (viewName === "packs") {
+    setWorkshopSub(state.workshopSub || "packs");
+    renderPacksView();
+    renderThemesView();
+  }
   if (viewName === "comms") renderCommsView();
 }
 
@@ -3159,6 +3171,121 @@ function renderPacksView() {
 window.__togglePackSub = togglePackSubscription;
 window.__reviewPack = reviewPendingPack;
 
+function setWorkshopSub(sub) {
+  state.workshopSub = sub === "themes" ? "themes" : "packs";
+  document.getElementById("packsSubView")?.classList.toggle("hidden", state.workshopSub !== "packs");
+  document.getElementById("themesSubView")?.classList.toggle("hidden", state.workshopSub !== "themes");
+  document.querySelectorAll("#packsWorkshopSubbar [data-workshopsub]").forEach((b) => {
+    b.classList.toggle("active", b.getAttribute("data-workshopsub") === state.workshopSub);
+  });
+}
+
+async function fetchOverlayThemes() {
+  try {
+    const res = await fetch(`/api/themes?t=${Date.now()}`, { headers: authHeaders() });
+    const data = await res.json();
+    if (res.ok && data.ok) {
+      state.overlayThemesData = {
+        themes: Array.isArray(data.themes) ? data.themes : [],
+        installed_ids: Array.isArray(data.installed_ids) ? data.installed_ids : [],
+        my_submissions: Array.isArray(data.my_submissions) ? data.my_submissions : [],
+        pending_themes: Array.isArray(data.pending_themes) ? data.pending_themes : [],
+        is_admin: Boolean(data.is_admin || (state.currentAccount && state.currentAccount.is_admin))
+      };
+      renderThemesView();
+    }
+  } catch (_) {}
+}
+
+async function reviewPendingTheme(themeId, decision) {
+  const notes = decision === "rejected"
+    ? (window.prompt(`Rejection reason for ${themeId}:`, "Invalid release archive or disallowed files") || "")
+    : "Approved via HaloStats Admin Queue";
+  try {
+    const res = await fetch("/api/themes", {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ action: "review", theme_id: themeId, decision, review_notes: notes })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || "Theme review failed");
+    await fetchOverlayThemes();
+    showToast(`Theme ${themeId} ${decision}.`);
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+function renderThemesView() {
+  const td = state.overlayThemesData || {};
+  const themes = td.themes || [];
+  const instSet = new Set(td.installed_ids || []);
+  const grid = document.getElementById("themesApprovedGrid");
+  if (grid) {
+    grid.innerHTML = themes.length
+      ? themes.map((t) => {
+          const isInst = instSet.has(t.theme_id);
+          return `
+            <div class="sub-card ${isInst ? "emerald-border" : ""}" style="display:flex;flex-direction:column;gap:8px;">
+              <div style="height:6px;border-radius:4px;background:linear-gradient(90deg,${escapeHtml(t.primary_color || "#5EC8FA")},${escapeHtml(t.accent_color || "#F5A623")});"></div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <span style="font-family:var(--font-display);font-weight:700;font-size:1.05rem;color:#fff;">${escapeHtml(t.title)}</span>
+                <span class="nav-badge">ZIP</span>
+              </div>
+              <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--cyan-bright);">
+                ${escapeHtml(t.theme_id)} &bull; v${escapeHtml(t.version)} &bull; by ${escapeHtml(t.author_name)}
+              </div>
+              <p style="font-size:0.82rem;color:var(--text-dim);margin:0;">${escapeHtml(t.description || "Custom FaberOnline overlay skin")}</p>
+              <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text-muted);margin-top:auto;">
+                Size: ${formatPackBytes(t.size_bytes)} &bull; Installs: ${Number(t.install_count || 0)} &bull; SHA: ${escapeHtml(String(t.sha256 || "").slice(0, 12))}...
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+                <a class="btn-ghost" href="${escapeHtml(t.download_url)}" target="_blank" rel="noopener">Download .zip</a>
+                <span style="font-size:0.75rem;color:var(--text-dim);align-self:center;">Install in Hub &rarr; 04 Workshop</span>
+              </div>
+            </div>
+          `;
+        }).join("")
+      : `<div class="sub-card" style="grid-column:1 / -1;">No approved community overlay themes yet. Sign in below to submit a custom theme!</div>`;
+  }
+
+  const adminPanel = document.getElementById("themesAdminPanel");
+  const pendingList = document.getElementById("themesPendingList");
+  const isAdmin = Boolean(td.is_admin || (state.currentAccount && state.currentAccount.is_admin));
+  adminPanel?.classList.toggle("hidden", !isAdmin);
+  if (isAdmin && pendingList) {
+    const pend = td.pending_themes || [];
+    pendingList.innerHTML = pend.length
+      ? pend.map((t) => `
+          <div class="sub-card gold-border" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <div>
+              <div style="font-family:var(--font-display);font-weight:700;color:#fff;">${escapeHtml(t.title)} <span style="font-family:var(--font-mono);font-size:0.75rem;color:var(--gold);">[${escapeHtml(t.theme_id)} v${escapeHtml(t.version)}]</span></div>
+              <div style="font-size:0.78rem;color:var(--text-dim);">By ${escapeHtml(t.author_name)} &bull; ${formatPackBytes(t.size_bytes)} &bull; SHA-256: <code>${escapeHtml(String(t.sha256 || "").slice(0, 16))}...</code></div>
+              <div style="font-size:0.76rem;color:var(--cyan-bright);">${escapeHtml(t.download_url)}</div>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button class="btn-ghost" type="button" onclick="window.__reviewTheme('${escapeHtml(t.theme_id)}','approved')" style="border-color:var(--emerald);color:var(--emerald);">Approve</button>
+              <button class="btn-ghost" type="button" onclick="window.__reviewTheme('${escapeHtml(t.theme_id)}','rejected')" style="border-color:#fb7185;color:#fb7185;">Reject</button>
+            </div>
+          </div>
+        `).join("")
+      : `<div class="sub-card">No pending overlay theme submissions in queue.</div>`;
+  }
+
+  const ownBox = document.getElementById("themesOwnSubmissions");
+  if (ownBox) {
+    const own = td.my_submissions || [];
+    ownBox.innerHTML = own.map((t) => `
+      <div class="sub-card" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <div><strong>${escapeHtml(t.title)}</strong> (<code>${escapeHtml(t.theme_id)}</code>) &mdash; Status: <span style="color:var(--gold);">${escapeHtml(t.status.toUpperCase())}</span></div>
+        <span style="font-size:0.78rem;color:var(--text-dim);">${escapeHtml(t.review_notes || "Awaiting moderator review")}</span>
+      </div>
+    `).join("");
+  }
+}
+
+window.__reviewTheme = reviewPendingTheme;
+
 function formatAgeSec(epochSec) {
   const diff = Math.max(0, Math.floor(Date.now() / 1000) - Number(epochSec || 0));
   if (diff < 60) return `${diff}s ago`;
@@ -3758,6 +3885,48 @@ function bindEvents() {
     }
   });
 
+  // Workshop subtab switch + Overlay Theme Submission Form
+  document.querySelectorAll("#packsWorkshopSubbar [data-workshopsub]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      setWorkshopSub(btn.getAttribute("data-workshopsub") || "packs");
+      fetchOverlayThemes();
+    });
+  });
+
+  document.getElementById("submitThemeForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById("themeSubmitMsg");
+    if (!state.sessionToken) {
+      if (msg) { msg.textContent = "Sign in first to submit an overlay theme."; msg.style.color = "#fb7185"; }
+      return;
+    }
+    try {
+      const res = await fetch("/api/themes", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          action: "submit",
+          theme_id: document.getElementById("themeSubmitId")?.value.trim(),
+          title: document.getElementById("themeSubmitTitle")?.value.trim(),
+          version: document.getElementById("themeSubmitVersion")?.value.trim(),
+          primary_color: document.getElementById("themeSubmitPrimary")?.value || "#5EC8FA",
+          accent_color: document.getElementById("themeSubmitAccent")?.value || "#F5A623",
+          download_url: document.getElementById("themeSubmitUrl")?.value.trim(),
+          sha256: document.getElementById("themeSubmitSha256")?.value.trim(),
+          size_bytes: Number(document.getElementById("themeSubmitSizeBytes")?.value || 0),
+          description: document.getElementById("themeSubmitDesc")?.value.trim()
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || "Theme submission failed");
+      if (msg) { msg.textContent = data.message || "Submitted for admin review!"; msg.style.color = "#34d399"; }
+      e.target.reset();
+      await fetchOverlayThemes();
+    } catch (err) {
+      if (msg) { msg.textContent = err.message; msg.style.color = "#fb7185"; }
+    }
+  });
+
   // Web Locker Handlers
   document.querySelectorAll("#lockerCatTabs [data-lockercat]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -4284,10 +4453,13 @@ async function initHaloStats() {
   updateHeaderAuthUi();
   if (window.location.hash === "#locker") {
     setActiveView("locker");
+  } else if (window.location.hash === "#packs?sub=themes") {
+    state.workshopSub = "themes";
+    setActiveView("packs");
   }
   renderDirectory();
   updateChallengeCountdowns();
-  await Promise.all([fetchLiveStats(), fetchLiveEvents(), fetchAssetPacks(), fetchLiveLobbies(), fetchFileshare(), pollSocialHub()]);
+  await Promise.all([fetchLiveStats(), fetchLiveEvents(), fetchAssetPacks(), fetchOverlayThemes(), fetchLiveLobbies(), fetchFileshare(), pollSocialHub()]);
   if (state.view === "locker") await loadLockerView(true);
   setInterval(updateChallengeCountdowns, 1000);
   setInterval(pollSocialHub, 10000);
