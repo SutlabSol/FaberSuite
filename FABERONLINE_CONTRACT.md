@@ -46,6 +46,10 @@ Any external repo fixing game-specific bugs leaves `FaberOnlineLite.dll` and `ha
 
 - `FABER_LITE_ABI_VERSION = 1U`
 - Exported entry point: `const struct fl_api_v1 * __cdecl faber_lite_query_api(unsigned int abi_version)`
+- Optional cosmetics/armor exports resolved dynamically by `port/faberlite_sdk/faber_lite_loader.c`:
+  - `int __cdecl faber_lite_get_extra_cosmetic(const char *key, char *out_val, size_t cap)` — supports Seasonal keys (`visor_style`, `armor_fx`, `weapon_skin`, `armor_skin`, `*_enabled`, `cosmetics_version`) and Biped/Armor keys (`armor_line`, `armor_species`, `elite_preset`, `spartan_preset`, `armor_primary_color`, `armor_secondary_color`, `armor_visor_color`, `armor_regions`, `cosmetics_file`).
+  - `int __cdecl faber_lite_fetch_lobby_armor(const char *gamertags_csv, char *out_buf, size_t cap)` — queries `GET /api/social?action=lobby_armor&lobby_names=...` and emits `<gamertag>|ARMOR:<14 ints>|<vs>:<fx>:<ws>:<as>\n` lines for peer rendering.
+  - `int __cdecl faber_lite_set_local_armor(const char *armor_line)` — validates and writes `ARMOR:` into shared `%LOCALAPPDATA%\FaberOnline\cosmetics.txt` (or `HALO_FABER_COSMETICS_FILE`) and triggers `on_cosmetics_updated`.
 - When `HALO_FABERLIVE_OVERLAY=1`: `faber_lite_loader.c` keeps `FaberOnlineLite.dll` unloaded/dormant and forwards UI requests to the `FaberOnline.exe` host event.
 - Offline safety: if not signed in or `FaberOnlineLite.dll` is missing, games launch and run locally with zero popups or network stalls.
 
@@ -62,6 +66,8 @@ Any external repo fixing game-specific bugs leaves `FaberOnlineLite.dll` and `ha
   - `reset_password_by_code` (`{ username, code, new_password }`) → requires `device_id` to already exist in `user_linked_devices` for `username`.
   - `login_with_code` / `login_by_code` (`{ code, device_label }`)
   - `link_device` *(Bearer token + 6-digit code)*
+- Social & Peer Cosmetics Endpoints:
+  - `GET /api/social?action=poll&lobby_names=...` and `GET /api/social?action=lobby_armor&lobby_names=...` — returns `lobby_cosmetics[]` (`gamertag`, `armor_loadout` with `species`, `elite_preset`, `spartan_preset`, `primary_color`, `secondary_color`, `visor_color`, `regions`, and Seasonal fields), falling back from `social_presence` to `spartan_profiles`.
 - Manifest Endpoint (`GET /api/lite-manifest`): publishes current `FaberOnlineLite.dll` version/URL, cosmetic atlas versions/URLs, nameplate URL template, and official SPV3.3 ModDB URL.
 
 ---

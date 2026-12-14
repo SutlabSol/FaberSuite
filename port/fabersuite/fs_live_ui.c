@@ -651,12 +651,13 @@ static void draw_visor_swatch(
 
 struct custom_boxes
 {
-	SDL_FRect subtab[3], btn_save;
+	SDL_FRect subtab[4], btn_save;
 	float left_w, right_x, right_w, body_y, body_h;
 	SDL_FRect em_slot_btn[3], swatch[FS_HALO_COLOR_COUNT];
 	SDL_FRect bg_prev, bg_next, sec_tog;
 	SDL_FRect np_disp_tog, np_corner_btn, ctry_prev, ctry_next, clan_in;
 	SDL_FRect btn_unlock, btn_back_eq, btn_season_sync;
+	SDL_FRect sp_btn[2], preset_btn[5];
 	SDL_FRect filt[4], pack_tab[4], np_subfilt[4], season_cat[7], tier_filt[6], page_prev, page_next;
 	float grid_x, grid_y, grid_w, grid_h;
 };
@@ -668,9 +669,9 @@ static void compute_custom_boxes(const struct fs_live_layout *L, struct custom_b
 	memset(C, 0, sizeof(*C));
 	{
 		float gap = floorf(7.0f * s);
-		float save_w = floorf(192.0f * s);
-		float sw = floorf((L->cw - save_w - gap * 3.0f) / 3.0f);
-		for (i = 0; i < 3; i++)
+		float save_w = floorf(184.0f * s);
+		float sw = floorf((L->cw - save_w - gap * 4.0f) / 4.0f);
+		for (i = 0; i < 4; i++)
 			C->subtab[i] = (SDL_FRect){ L->cx + (float)i * (sw + gap), L->cy, sw, floorf(30.0f * s) };
 		C->btn_save = (SDL_FRect){ L->cx + L->cw - save_w, L->cy, save_w, floorf(30.0f * s) };
 	}
@@ -767,6 +768,29 @@ static void compute_custom_boxes(const struct fs_live_layout *L, struct custom_b
 		C->grid_y = (subtab == 2) ? (C->body_y + floorf(94.0f * s)) : ((subtab == 1) ? (C->body_y + floorf(70.0f * s)) : (C->body_y + floorf(44.0f * s)));
 		C->grid_w = rw;
 		C->grid_h = (subtab == 2) ? (C->body_h - floorf(104.0f * s)) : ((subtab == 1) ? (C->body_h - floorf(80.0f * s)) : (C->body_h - floorf(56.0f * s)));
+
+		/* Biped & Armor subtab right-panel geometry */
+		{
+			float sg = floorf(10.0f * s);
+			float sw2 = floorf((rw - sg) / 2.0f);
+			float sp_y = C->body_y + floorf(46.0f * s);
+			float pr_y = C->body_y + floorf(154.0f * s);
+			float pg = floorf(8.0f * s);
+			float pw3 = floorf((rw - pg * 2.0f) / 3.0f);
+			float ph = floorf(36.0f * s);
+			C->sp_btn[0] = (SDL_FRect){ rx, sp_y, sw2, floorf(74.0f * s) };
+			C->sp_btn[1] = (SDL_FRect){ rx + sw2 + sg, sp_y, sw2, floorf(74.0f * s) };
+			for (i = 0; i < 5; i++)
+			{
+				int row = i / 3;
+				int col = i % 3;
+				C->preset_btn[i] = (SDL_FRect){
+					rx + (float)col * (pw3 + pg),
+					pr_y + (float)row * (ph + pg),
+					pw3, ph
+				};
+			}
+		}
 	}
 }
 
@@ -1215,10 +1239,10 @@ static void render_customize_tab(
 	struct custom_boxes C;
 	float s = L->s;
 	const struct fs_faberce_cosmetics *c = &live->cosmetics;
-	static const char *const k_tabs[3] = { "1. EMBLEMS", "2. NAMEPLATES", "3. SEASONS" };
+	static const char *const k_tabs[4] = { "1. EMBLEMS", "2. NAMEPLATES", "3. SEASONS", "4. BIPED & ARMOR" };
 	char line[256];
 	int i;
-	int subtab = (ui->custom_subtab >= 0 && ui->custom_subtab < 3) ? ui->custom_subtab : 0;
+	int subtab = (ui->custom_subtab >= 0 && ui->custom_subtab < 4) ? ui->custom_subtab : 0;
 	int disp_np = ((subtab == 1 || (subtab == 2 && ui->season_cat_tab < 2)) && ui->np_preview_id >= 0) ? ui->np_preview_id : c->nameplate;
 	int disp_fg = ((subtab == 0 || (subtab == 2 && ui->season_cat_tab == 2)) && ui->fg_preview_id >= 0) ? ui->fg_preview_id : c->fg;
 	int disp_vs = (subtab == 2 && ui->season_cat_tab == 3 && ui->visor_preview_id >= 0) ? ui->visor_preview_id : c->visor_style;
@@ -1236,15 +1260,15 @@ static void render_customize_tab(
 	int disp_fx_locked = !fs_faberlive_armor_fx_is_unlocked(live, disp_fx);
 	int disp_ws_locked = !fs_faberlive_weapon_skin_is_unlocked(live, disp_ws);
 	int disp_as_locked = !fs_faberlive_armor_skin_is_unlocked(live, disp_as);
-	int any_locked_preview = (subtab == 0) ? disp_fg_locked : (subtab == 1 ? disp_locked : (disp_locked || disp_fg_locked || disp_vs_locked || disp_fx_locked || disp_ws_locked || disp_as_locked));
+	int any_locked_preview = (subtab == 0) ? disp_fg_locked : (subtab == 1 ? disp_locked : (subtab == 2 ? (disp_locked || disp_fg_locked || disp_vs_locked || disp_fx_locked || disp_ws_locked || disp_as_locked) : 0));
 
 	compute_custom_boxes(L, &C, subtab);
 
-	for (i = 0; i < 3; i++)
+	for (i = 0; i < 4; i++)
 	{
 		fs_art_pill_button(art, C.subtab[i].x, C.subtab[i].y, C.subtab[i].w, C.subtab[i].h,
 			k_tabs[i], pt_in_rc(mx, my, &C.subtab[i]), subtab == i,
-			T->pri_r, T->pri_g, T->pri_b, lu_px(11.0f, s));
+			T->pri_r, T->pri_g, T->pri_b, lu_px(10.5f, s));
 	}
 	fs_art_button(art, C.btn_save.x, C.btn_save.y, C.btn_save.w, C.btn_save.h,
 		c->dirty_local ? "SAVE & SYNC*" : "SAVE & SYNC",
@@ -1505,10 +1529,31 @@ static void render_customize_tab(
 			}
 
 			fs_art_draw_text(art, FS_FONT_REGULAR,
-				"Armor is customized in-game & auto-syncs across FaberSuite.",
+				"Pick Spartan or Sangheili Elite in 4. BIPED & ARMOR — syncs to FaberCE & OpenForge.",
 				px, C.body_y + C.body_h - floorf(42.0f * s), lu_px(9.5f, s), T->sec_r, T->sec_g, T->sec_b, 255, pw);
 			fs_art_draw_text(art, FS_FONT_REGULAR,
 				"Nameplates sync across FaberOnline, FaberCE, OpenForge, SPV3 & Stubbs.",
+				px, C.body_y + C.body_h - floorf(24.0f * s), lu_px(9.5f, s), T->mut_r, T->mut_g, T->mut_b, 255, pw);
+		}
+		else if (subtab == 3)
+		{
+			static const char *const k_aslot[3] = { "PRIMARY", "SECONDARY", "VISOR" };
+			int active_acol = (ui->armor_color_slot == 0) ? c->armor_primary
+				: (ui->armor_color_slot == 1 ? c->armor_secondary : c->armor_visor);
+			for (i = 0; i < 3; i++)
+			{
+				fs_art_pill_button(art, C.em_slot_btn[i].x, C.em_slot_btn[i].y, C.em_slot_btn[i].w, C.em_slot_btn[i].h,
+					k_aslot[i], pt_in_rc(mx, my, &C.em_slot_btn[i]), ui->armor_color_slot == i, T->pri_r, T->pri_g, T->pri_b, lu_px(10.0f, s));
+			}
+			render_color_swatches(art, &C, active_acol, mx, my);
+			snprintf(line, sizeof(line), "Color: %s", fs_cosmetics_color_name(active_acol));
+			fs_art_draw_text(art, FS_FONT_BOLD, line,
+				px, C.swatch[17].y + C.swatch[17].h + floorf(10.0f * s), lu_px(11.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, pw);
+			fs_art_draw_text(art, FS_FONT_REGULAR,
+				"Team Games: Red/Blue Primary (keeps Spartan/Elite biped).",
+				px, C.body_y + C.body_h - floorf(42.0f * s), lu_px(9.5f, s), T->sec_r, T->sec_g, T->sec_b, 255, pw);
+			fs_art_draw_text(art, FS_FONT_REGULAR,
+				"Slayer / FFA / Co-op / Forge: Full custom colors.",
 				px, C.body_y + C.body_h - floorf(24.0f * s), lu_px(9.5f, s), T->mut_r, T->mut_g, T->mut_b, 255, pw);
 		}
 		else
@@ -1843,6 +1888,79 @@ static void render_customize_tab(
 				info_x, gy + floorf(20.0f * s), lu_px(9.0f, s),
 				eq ? 245 : (locked ? 245 : 52), eq ? 166 : (locked ? 166 : 211), eq ? 35 : (locked ? 35 : 153),
 				255, info_w);
+		}
+	}
+	else if (subtab == 3)
+	{
+		float rx = C.right_x + floorf(12.0f * s);
+		float rw = C.right_w - floorf(24.0f * s);
+		int is_el = (c->armor_species == 1);
+		const char *preset_lbl = is_el
+			? fs_cosmetics_elite_preset_name(c->elite_preset)
+			: fs_cosmetics_spartan_preset_name(c->spartan_preset);
+		static const char *const k_sp_title[2] = { "SPARTAN-II (MJOLNIR MK-V)", "SANGHEILI ELITE (COVENANT)" };
+		static const char *const k_sp_sub[2] = {
+			"Classic UNSC armor with modular permutations",
+			"Auto-extracted locally from campaign donor maps (b40/a30)"
+		};
+
+		fs_art_draw_text(art, FS_FONT_BOLD, "PLAYABLE BIPED & ARMOR STUDIO (FABERCE + OPENFORGE)",
+			rx, C.body_y + floorf(14.0f * s), lu_px(13.0f, s), 56, 189, 248, 255, rw);
+
+		for (i = 0; i < 2; i++)
+		{
+			int sel = (c->armor_species == i);
+			int hov = pt_in_rc(mx, my, &C.sp_btn[i]);
+			fs_art_draw_glass_panel(art, C.sp_btn[i].x, C.sp_btn[i].y, C.sp_btn[i].w, C.sp_btn[i].h, 9.0f * s,
+				sel ? T->surf_r : T->chrome_r, sel ? T->surf_g : T->chrome_g, sel ? T->surf_b : T->chrome_b, 238,
+				sel ? 245 : (hov ? T->pri_r : T->border_r),
+				sel ? 166 : (hov ? T->pri_g : T->border_g),
+				sel ? 35 : (hov ? T->pri_b : T->border_b),
+				sel ? 255 : 185, sel);
+			fs_art_draw_text(art, FS_FONT_BOLD, k_sp_title[i],
+				C.sp_btn[i].x + floorf(12.0f * s), C.sp_btn[i].y + floorf(12.0f * s), lu_px(12.5f, s),
+				sel ? 245 : T->txt_r, sel ? 166 : T->txt_g, sel ? 35 : T->txt_b, 255, C.sp_btn[i].w - floorf(24.0f * s));
+			fs_art_draw_text(art, FS_FONT_REGULAR, k_sp_sub[i],
+				C.sp_btn[i].x + floorf(12.0f * s), C.sp_btn[i].y + floorf(36.0f * s), lu_px(10.0f, s),
+				T->mut_r, T->mut_g, T->mut_b, 255, C.sp_btn[i].w - floorf(24.0f * s));
+		}
+
+		fs_art_draw_text(art, FS_FONT_BOLD, is_el ? "SANGHEILI ELITE RANK / PRESET" : "SPARTAN-II ARMOR PRESET",
+			rx, C.body_y + floorf(132.0f * s), lu_px(11.5f, s), T->sec_r, T->sec_g, T->sec_b, 255, rw);
+
+		for (i = 0; i < 5; i++)
+		{
+			const char *pname = is_el ? fs_cosmetics_elite_preset_name(i) : fs_cosmetics_spartan_preset_name(i);
+			int active_p = is_el ? (c->elite_preset == i) : (c->spartan_preset == i);
+			fs_art_pill_button(art, C.preset_btn[i].x, C.preset_btn[i].y, C.preset_btn[i].w, C.preset_btn[i].h,
+				pname, pt_in_rc(mx, my, &C.preset_btn[i]), active_p,
+				is_el ? 56 : 34, is_el ? 189 : 197, is_el ? 248 : 94, lu_px(10.5f, s));
+		}
+
+		{
+			float sy = C.preset_btn[4].y + C.preset_btn[4].h + floorf(18.0f * s);
+			float sh = (C.body_y + C.body_h - floorf(12.0f * s)) - sy;
+			if (sh > floorf(48.0f * s))
+			{
+				fs_art_draw_glass_panel(art, rx, sy, rw, sh, 9.0f * s,
+					T->surf_r, T->surf_g, T->surf_b, 232, T->border_r, T->border_g, T->border_b, 175, 0);
+				snprintf(line, sizeof(line), "ACTIVE BIPED: %s  |  %s",
+					is_el ? "SANGHEILI ELITE" : "SPARTAN-II", preset_lbl);
+				fs_art_draw_text(art, FS_FONT_BOLD, line,
+					rx + floorf(14.0f * s), sy + floorf(12.0f * s), lu_px(12.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, rw - floorf(28.0f * s));
+				snprintf(line, sizeof(line), "Primary: %s   |   Secondary: %s   |   Visor: %s",
+					fs_cosmetics_color_name(c->armor_primary),
+					fs_cosmetics_color_name(c->armor_secondary),
+					fs_cosmetics_color_name(c->armor_visor));
+				fs_art_draw_text(art, FS_FONT_REGULAR, line,
+					rx + floorf(14.0f * s), sy + floorf(36.0f * s), lu_px(11.0f, s), 56, 189, 248, 255, rw - floorf(28.0f * s));
+				if (sh >= floorf(84.0f * s))
+				{
+					fs_art_draw_text(art, FS_FONT_REGULAR,
+						"Synced live to FaberOnline & HaloStats.cc. Peers see your chosen biped across FaberCE & OpenForge.",
+						rx + floorf(14.0f * s), sy + floorf(58.0f * s), lu_px(10.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, rw - floorf(28.0f * s));
+				}
+			}
 		}
 	}
 	else
@@ -2978,11 +3096,11 @@ int fs_live_ui_handle_click(
 		struct custom_boxes C;
 		struct fs_faberce_cosmetics *c = &live->cosmetics;
 		float s = L.s;
-		int subtab = (ui->custom_subtab >= 0 && ui->custom_subtab < 3) ? ui->custom_subtab : 0;
+		int subtab = (ui->custom_subtab >= 0 && ui->custom_subtab < 4) ? ui->custom_subtab : 0;
 		ui->custom_subtab = subtab;
 		compute_custom_boxes(&L, &C, subtab);
 
-		for (i = 0; i < 3; i++)
+		for (i = 0; i < 4; i++)
 		{
 			if (pt_in_rc(mx, my, &C.subtab[i]))
 			{
@@ -2999,7 +3117,7 @@ int fs_live_ui_handle_click(
 		if (pt_in_rc(mx, my, &C.btn_save))
 		{
 			fs_faberlive_cosmetics_save(live);
-			if (out_toast) snprintf(out_toast, toast_sz, "Saved Emblem, Nameplate, Visor & Clan Tag and synced Live.");
+			if (out_toast) snprintf(out_toast, toast_sz, "Saved Emblem, Nameplate, Biped & Armor, Visor & Clan Tag and synced Live.");
 			return FS_LIVE_ACT_TOAST;
 		}
 
@@ -3187,6 +3305,48 @@ int fs_live_ui_handle_click(
 					{
 						ui->np_preview_id = picked;
 					}
+					return FS_LIVE_ACT_NONE;
+				}
+			}
+		}
+		else if (subtab == 3)
+		{
+			for (i = 0; i < 3; i++)
+			{
+				if (pt_in_rc(mx, my, &C.em_slot_btn[i])) { ui->armor_color_slot = i; return FS_LIVE_ACT_NONE; }
+			}
+			for (i = 0; i < FS_HALO_COLOR_COUNT; i++)
+			{
+				if (pt_in_rc(mx, my, &C.swatch[i]))
+				{
+					if (ui->armor_color_slot == 0) c->armor_primary = i;
+					else if (ui->armor_color_slot == 1) c->armor_secondary = i;
+					else c->armor_visor = i;
+					c->dirty_local = 1;
+					fs_faberlive_cosmetics_save(live);
+					return FS_LIVE_ACT_NONE;
+				}
+			}
+			for (i = 0; i < 2; i++)
+			{
+				if (pt_in_rc(mx, my, &C.sp_btn[i]))
+				{
+					c->armor_species = i;
+					c->dirty_local = 1;
+					fs_faberlive_cosmetics_save(live);
+					return FS_LIVE_ACT_NONE;
+				}
+			}
+			for (i = 0; i < 5; i++)
+			{
+				if (pt_in_rc(mx, my, &C.preset_btn[i]))
+				{
+					if (c->armor_species == 1)
+						fs_cosmetics_apply_elite_preset(c, i);
+					else
+						fs_cosmetics_apply_spartan_preset(c, i);
+					c->dirty_local = 1;
+					fs_faberlive_cosmetics_save(live);
 					return FS_LIVE_ACT_NONE;
 				}
 			}

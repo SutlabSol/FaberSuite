@@ -45,7 +45,7 @@ struct fs_live_ui_state
 	int hub_embed_mode;     /* 0=full overlay/modal, 1=Hub FaberLive (Pro/Frn/Sta/Cht), 2=Hub Customize */
 
 	/* FaberCE Cosmetics Studio state */
-	int custom_subtab;      /* 0=Emblem, 1=Nameplate & Clan, 2=Seasons */
+	int custom_subtab;      /* 0=Emblem, 1=Nameplate & Clan, 2=Seasons, 3=Biped & Armor */
 	int emblem_filter;      /* 0=All (196), 1=Classic (24), 2=Framed (140), 3=Season 2 (32) */
 	int emblem_page;
 	int emblem_color_slot;  /* 0=Primary, 1=Secondary, 2=Background */

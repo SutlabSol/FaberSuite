@@ -409,45 +409,6 @@ int fs_faberlive_cosmetics_load(const char *suite_root, struct fs_faberce_cosmet
 	return 0;
 }
 
-static void refresh_armor_from_disk(const char *suite_root, struct fs_faberce_cosmetics *c)
-{
-	char suite_path[600] = "", shared_dir[600], shared_path[600] = "";
-	const char *pick_path = NULL;
-	struct fs_faberce_cosmetics disk;
-	int i;
-	if (!c) return;
-	if (suite_root && suite_root[0])
-		snprintf(suite_path, sizeof(suite_path), "%s\\Suite\\FaberLive_data\\faberce_cosmetics.txt", suite_root);
-	if (resolve_shared_user_dir(shared_dir, sizeof(shared_dir)))
-		snprintf(shared_path, sizeof(shared_path), "%s\\cosmetics.txt", shared_dir);
-#ifdef _WIN32
-	{
-		WIN32_FILE_ATTRIBUTE_DATA fa_suite, fa_shared;
-		int has_suite = (suite_path[0] && GetFileAttributesExA(suite_path, GetFileExInfoStandard, &fa_suite)) ? 1 : 0;
-		int has_shared = (shared_path[0] && GetFileAttributesExA(shared_path, GetFileExInfoStandard, &fa_shared)) ? 1 : 0;
-		if (has_shared && (!has_suite || CompareFileTime(&fa_shared.ftLastWriteTime, &fa_suite.ftLastWriteTime) > 0))
-			pick_path = shared_path;
-		else if (has_suite)
-			pick_path = suite_path;
-		else if (has_shared)
-			pick_path = shared_path;
-	}
-#else
-	if (suite_path[0]) pick_path = suite_path;
-	else if (shared_path[0]) pick_path = shared_path;
-#endif
-	if (!pick_path) return;
-	fs_faberlive_cosmetics_set_defaults(&disk);
-	if (!parse_cosmetics_file(pick_path, &disk)) return;
-	c->armor_species = disk.armor_species;
-	c->elite_preset = disk.elite_preset;
-	c->spartan_preset = disk.spartan_preset;
-	c->armor_primary = disk.armor_primary;
-	c->armor_secondary = disk.armor_secondary;
-	c->armor_visor = disk.armor_visor;
-	for (i = 0; i < 8; i++) c->armor_regions[i] = disk.armor_regions[i];
-}
-
 int fs_faberlive_cosmetics_save(struct fs_faberlive_state *st)
 {
 	char suite_dir[600], id_dir[600], path[600], shared_dir[600], shared_path[600];
@@ -455,7 +416,6 @@ int fs_faberlive_cosmetics_save(struct fs_faberlive_state *st)
 	int ok = 0;
 	if (!st || !st->suite_root[0]) return 0;
 	c = &st->cosmetics;
-	refresh_armor_from_disk(st->suite_root, c);
 	{
 		long long now_rev = (long long)time(NULL);
 		if (now_rev <= c->cosmetics_rev) now_rev = c->cosmetics_rev + 1;
@@ -1395,16 +1355,13 @@ static int apply_remote_cosmetics_locked(
 	}
 	if (has_arm && rem_arm)
 	{
-		if (!st->cosmetics.has_file)
-		{
-			st->cosmetics.armor_species = rem_arm->armor_species;
-			st->cosmetics.elite_preset = rem_arm->elite_preset;
-			st->cosmetics.spartan_preset = rem_arm->spartan_preset;
-			st->cosmetics.armor_primary = rem_arm->armor_primary;
-			st->cosmetics.armor_secondary = rem_arm->armor_secondary;
-			st->cosmetics.armor_visor = rem_arm->armor_visor;
-			for (i = 0; i < 8; i++) st->cosmetics.armor_regions[i] = rem_arm->armor_regions[i];
-		}
+		st->cosmetics.armor_species = rem_arm->armor_species;
+		st->cosmetics.elite_preset = rem_arm->elite_preset;
+		st->cosmetics.spartan_preset = rem_arm->spartan_preset;
+		st->cosmetics.armor_primary = rem_arm->armor_primary;
+		st->cosmetics.armor_secondary = rem_arm->armor_secondary;
+		st->cosmetics.armor_visor = rem_arm->armor_visor;
+		for (i = 0; i < 8; i++) st->cosmetics.armor_regions[i] = rem_arm->armor_regions[i];
 		st->cosmetics.visor_style = rem_arm->visor_style;
 		st->cosmetics.armor_fx = rem_arm->armor_fx;
 		st->cosmetics.weapon_skin = rem_arm->weapon_skin;

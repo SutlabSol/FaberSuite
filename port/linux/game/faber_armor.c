@@ -19,6 +19,7 @@
 #include "math/real_math.h"
 #include "game/players.h"
 #include "game/game.h"
+#include "game/game_engine.h"
 #include "models/model_definitions.h"
 #include "models/models.h"
 #include "objects/objects.h"
@@ -229,12 +230,19 @@ boolean faber_armor_ensure_xbox_elites_extracted(boolean force_retry)
 	};
 	char resolved[512];
 	char used_donor[512];
+	char shared_flag[512];
+	char const *shared_root = getenv("HALO_FORGE_SHARED_ROOT");
+	char const *data_root = getenv("HALO_DATA_ROOT");
 	int i;
 	int got_std = 0, got_spec = 0;
 	FILE *fp;
 
 	ensure_dirs();
-	if (!force_retry && file_exists(FABER_ELITE_EXTRACTED_FLAG))
+	shared_flag[0] = '\0';
+	if (shared_root && shared_root[0])
+		snprintf(shared_flag, sizeof(shared_flag), "%s/cosmetics/elites/extracted_v1.flag", shared_root);
+
+	if (!force_retry && (file_exists(FABER_ELITE_EXTRACTED_FLAG) || (shared_flag[0] && file_exists(shared_flag))))
 	{
 		s_xbox_elites_extracted = TRUE;
 		snprintf(s_xbox_status, sizeof(s_xbox_status), "Xbox Sangheili Elite Tags Ready (.ocetags cached)");
@@ -251,12 +259,24 @@ boolean faber_armor_ensure_xbox_elites_extracted(boolean force_retry)
 		resolved[0] = '\0';
 		if (!forge_get_readable_donor_map_path(s_donor_candidates[i], resolved, sizeof(resolved)))
 		{
-			char alt[260];
+			char alt[512];
 			snprintf(alt, sizeof(alt), "maps\\%s", s_donor_candidates[i]);
 			if (file_exists(s_donor_candidates[i]))
 				snprintf(resolved, sizeof(resolved), "%s", s_donor_candidates[i]);
 			else if (file_exists(alt))
 				snprintf(resolved, sizeof(resolved), "%s", alt);
+			else if (data_root && data_root[0])
+			{
+				snprintf(alt, sizeof(alt), "%s\\maps\\%s", data_root, s_donor_candidates[i]);
+				if (strncmp(s_donor_candidates[i], "maps\\", 5) != 0 && file_exists(alt))
+					snprintf(resolved, sizeof(resolved), "%s", alt);
+				else
+				{
+					snprintf(alt, sizeof(alt), "%s\\%s", data_root, s_donor_candidates[i]);
+					if (file_exists(alt))
+						snprintf(resolved, sizeof(resolved), "%s", alt);
+				}
+			}
 		}
 		if (!resolved[0])
 			continue;
@@ -292,6 +312,22 @@ boolean faber_armor_ensure_xbox_elites_extracted(boolean force_retry)
 		{
 			fprintf(fp, "donor=%s std=%d spec=%d\n", used_donor, got_std, got_spec);
 			fclose(fp);
+		}
+		if (shared_root && shared_root[0] && shared_flag[0])
+		{
+#ifdef _WIN32
+			char sdir[512];
+			snprintf(sdir, sizeof(sdir), "%s/cosmetics", shared_root);
+			_mkdir(sdir);
+			snprintf(sdir, sizeof(sdir), "%s/cosmetics/elites", shared_root);
+			_mkdir(sdir);
+#endif
+			fp = fopen(shared_flag, "wb");
+			if (fp)
+			{
+				fprintf(fp, "donor=%s std=%d spec=%d\n", used_donor, got_std, got_spec);
+				fclose(fp);
+			}
 		}
 		snprintf(s_xbox_status, sizeof(s_xbox_status),
 			"Extracted Xbox Elite tags (%s%s%s)",
@@ -526,6 +562,12 @@ void faber_armor_load_profile_line(char const *line)
 		s_profile_loadout.visor_color = (byte)PIN(vc, 0, 17);
 		for (i = 0; i < FABER_ARMOR_REGION_SLOTS; i++)
 			s_profile_loadout.region_perms[i] = (byte)PIN(rp[i], 0, 15);
+		if (s_profile_loadout.species == _faber_species_elite)
+		{
+			faber_armor_ensure_xbox_elites_extracted(FALSE);
+			if (game_in_progress() && !game_time_menu_scene())
+				resolve_elite_model_outside_render(s_profile_loadout.elite_preset == _elite_preset_specops);
+		}
 	}
 }
 
@@ -780,16 +822,20 @@ void faber_armor_render_override(
 
 	base_model = *in_out_model_index;
 
-	/* Apply 2-Color armor + visor tint cleanly into caller's stack scratch buffer */
-	if (*in_out_colors)
-		csmemcpy(out_color_scratch, *in_out_colors, sizeof(real_rgb_color) * 4);
-	else
-		csmemset(out_color_scratch, 0, sizeof(real_rgb_color) * 4);
+	/* Apply 2-Color armor + visor tint; in team modes preserve Red/Blue team primary while allowing custom Slayer colors in FFA */
+	{
+		boolean team_game = game_engine_has_teams() && !firefight_active();
+		if (*in_out_colors)
+			csmemcpy(out_color_scratch, *in_out_colors, sizeof(real_rgb_color) * 4);
+		else
+			csmemset(out_color_scratch, 0, sizeof(real_rgb_color) * 4);
 
-	out_color_scratch[0] = player_profile_get_rgb_color((long)lo.primary_color);
-	out_color_scratch[1] = player_profile_get_rgb_color((long)lo.secondary_color);
-	out_color_scratch[2] = player_profile_get_rgb_color((long)lo.visor_color);
-	*in_out_colors = out_color_scratch;
+		if (!team_game)
+			out_color_scratch[0] = player_profile_get_rgb_color((long)lo.primary_color);
+		out_color_scratch[1] = player_profile_get_rgb_color((long)lo.secondary_color);
+		out_color_scratch[2] = player_profile_get_rgb_color((long)lo.visor_color);
+		*in_out_colors = out_color_scratch;
+	}
 
 	/* Optional Sangheili Elite visual model swap with safe 19->26 bone remapping */
 	if (lo.species == _faber_species_elite && *in_out_node_matrices && out_node_scratch)

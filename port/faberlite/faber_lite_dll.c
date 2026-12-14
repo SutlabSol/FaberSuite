@@ -341,7 +341,7 @@ static int fl_load_cosmetics_local(int *out_changed)
 	char line[256];
 	int prev_fg, prev_bg, prev_sec, prev_c1, prev_c2, prev_c3, prev_np, prev_ctry, prev_vs, prev_fx, prev_ve, prev_fxe;
 	int prev_ws, prev_as, prev_wse, prev_ase;
-	char prev_clan[8];
+	char prev_clan[8], prev_armor[128];
 
 	if (out_changed) *out_changed = 0;
 	if (!g_fl.user_root[0]) return 0;
@@ -380,6 +380,7 @@ static int fl_load_cosmetics_local(int *out_changed)
 	prev_wse = g_fl.weapon_skins_enabled;
 	prev_ase = g_fl.armor_skins_enabled;
 	snprintf(prev_clan, sizeof(prev_clan), "%s", g_fl.clan_tag);
+	snprintf(prev_armor, sizeof(prev_armor), "%s", g_fl.armor_line);
 
 	while (fgets(line, sizeof(line), fp))
 	{
@@ -479,7 +480,8 @@ static int fl_load_cosmetics_local(int *out_changed)
 			prev_fx != g_fl.armor_fx || prev_ws != g_fl.weapon_skin || prev_as != g_fl.armor_skin ||
 			prev_ve != g_fl.visor_enabled || prev_fxe != g_fl.armor_fx_enabled ||
 			prev_wse != g_fl.weapon_skins_enabled || prev_ase != g_fl.armor_skins_enabled ||
-			strcmp(prev_clan, g_fl.clan_tag) != 0)
+			strcmp(prev_clan, g_fl.clan_tag) != 0 ||
+			strcmp(prev_armor, g_fl.armor_line) != 0)
 		{
 			*out_changed = 1;
 		}
@@ -895,12 +897,11 @@ static void fl_sync_cosmetics_from_cloud(void)
 			}
 		}
 
-		if (got_emblem)
+				if (got_emblem)
 		{
 			EnterCriticalSection(&g_fl.lock);
 			if (!g_fl.has_cosmetics || cloud_rev > g_fl.cosmetics_rev)
 			{
-				int had_file = g_fl.has_cosmetics;
 				g_fl.fg = fl_pin_int(fg, 0, 195);
 				g_fl.bg = fl_pin_int(bg, 0, 15);
 				g_fl.secondary_layer = tog ? 1 : 0;
@@ -912,15 +913,12 @@ static void fl_sync_cosmetics_from_cloud(void)
 				snprintf(g_fl.clan_tag, sizeof(g_fl.clan_tag), "%s", ctag);
 				if (got_armor)
 				{
-					if (!had_file)
-					{
-						snprintf(g_fl.armor_line, sizeof(g_fl.armor_line),
-							"%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d",
-							fl_pin_int(ar_sp, 0, 1), fl_pin_int(ar_ep, 0, 4), fl_pin_int(ar_spp, 0, 4),
-							fl_pin_int(ar_p, 0, 17), fl_pin_int(ar_s, 0, 17), fl_pin_int(ar_v, 0, 17),
-							ar_reg[0], ar_reg[1], ar_reg[2], ar_reg[3],
-							ar_reg[4], ar_reg[5], ar_reg[6], ar_reg[7]);
-					}
+					snprintf(g_fl.armor_line, sizeof(g_fl.armor_line),
+						"%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d",
+						fl_pin_int(ar_sp, 0, 1), fl_pin_int(ar_ep, 0, 4), fl_pin_int(ar_spp, 0, 4),
+						fl_pin_int(ar_p, 0, 17), fl_pin_int(ar_s, 0, 17), fl_pin_int(ar_v, 0, 17),
+						ar_reg[0], ar_reg[1], ar_reg[2], ar_reg[3],
+						ar_reg[4], ar_reg[5], ar_reg[6], ar_reg[7]);
 					g_fl.visor_style = fl_pin_int(ar_vs, 0, 15);
 					g_fl.armor_fx = fl_pin_int(ar_fx, 0, 15);
 					g_fl.weapon_skin = fl_pin_int(ar_ws, 0, 15);
@@ -1879,16 +1877,112 @@ __declspec(dllexport) const struct fl_api_v1 * __cdecl faber_lite_query_api(unsi
 	return &k_api_v1;
 }
 
+static void fl_parse_armor_line_fields(
+	const char *line, int *sp, int *ep, int *spp, int *pc, int *sc, int *vc, int reg[8])
+{
+	int v[14] = { 0, 0, 0, 10, 5, 5, 0, 0, 0, 0, 0, 0, 0, 0 };
+	int i, n = 0;
+	const char *p = line ? line : "";
+	if (strncmp(p, "ARMOR:", 6) == 0)
+		p += 6;
+	if (p[0])
+	{
+		n = sscanf(p, "%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d",
+			&v[0], &v[1], &v[2], &v[3], &v[4], &v[5],
+			&v[6], &v[7], &v[8], &v[9], &v[10], &v[11], &v[12], &v[13]);
+	}
+	if (n < 6)
+	{
+		v[0] = 0; v[1] = 0; v[2] = 0; v[3] = 10; v[4] = 5; v[5] = 5;
+		for (i = 6; i < 14; i++) v[i] = 0;
+	}
+	if (sp)  *sp  = fl_pin_int(v[0], 0, 1);
+	if (ep)  *ep  = fl_pin_int(v[1], 0, 4);
+	if (spp) *spp = fl_pin_int(v[2], 0, 4);
+	if (pc)  *pc  = fl_pin_int(v[3], 0, 17);
+	if (sc)  *sc  = fl_pin_int(v[4], 0, 17);
+	if (vc)  *vc  = fl_pin_int(v[5], 0, 17);
+	if (reg)
+	{
+		for (i = 0; i < 8; i++)
+			reg[i] = fl_pin_int(v[6 + i], 0, 15);
+	}
+}
+
+static const char *fl_find_matching_brace(const char *s, char open_ch, char close_ch)
+{
+	int depth = 0;
+	int in_str = 0;
+	int esc = 0;
+	if (!s || *s != open_ch)
+		return NULL;
+	while (*s)
+	{
+		char ch = *s;
+		if (in_str)
+		{
+			if (esc) esc = 0;
+			else if (ch == '\\') esc = 1;
+			else if (ch == '"') in_str = 0;
+		}
+		else
+		{
+			if (ch == '"') in_str = 1;
+			else if (ch == open_ch) depth++;
+			else if (ch == close_ch)
+			{
+				depth--;
+				if (depth == 0)
+					return s;
+			}
+		}
+		s++;
+	}
+	return NULL;
+}
+
+static void fl_url_encode(const char *src, char *dst, size_t cap)
+{
+	static const char hx[] = "0123456789ABCDEF";
+	size_t o = 0;
+	if (!dst || cap == 0) return;
+	dst[0] = '\0';
+	if (!src) return;
+	while (*src && o + 1 < cap)
+	{
+		unsigned char ch = (unsigned char)*src++;
+		if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') ||
+			(ch >= '0' && ch <= '9') || ch == '-' || ch == '_' || ch == '.' || ch == '~')
+		{
+			dst[o++] = (char)ch;
+		}
+		else if (o + 3 < cap)
+		{
+			dst[o++] = '%';
+			dst[o++] = hx[(ch >> 4) & 0xF];
+			dst[o++] = hx[ch & 0xF];
+		}
+		else
+		{
+			break;
+		}
+	}
+	dst[o] = '\0';
+}
+
 __declspec(dllexport) int __cdecl faber_lite_get_extra_cosmetic(const char *key, char *out_val, size_t cap)
 {
 	static const int k_vs_fallback[16] = { 5, 0, 13, 10, 1, 2, 6, 9, 8, 14, 0, 13, 3, 5, 9, 7 };
 	int vs = 0, fx = 0, ws = 0, as = 0, ve = 1, fxe = 1, wse = 1, ase = 1;
+	int sp = 0, ep = 0, spp = 0, pc = 10, sc = 5, vc = 5;
+	int reg[8] = { 0 };
 	int ok = 0;
 	if (out_val && cap > 0) out_val[0] = '\0';
 	if (!key || !key[0] || !out_val || cap == 0) return 0;
 	if (!g_fl.initialized) return 0;
 	EnterCriticalSection(&g_fl.lock);
 	fl_load_cosmetics_local(NULL);
+	fl_parse_armor_line_fields(g_fl.armor_line, &sp, &ep, &spp, &pc, &sc, &vc, reg);
 	vs = fl_pin_int(g_fl.visor_style, 0, 15);
 	fx = fl_pin_int(g_fl.armor_fx, 0, 15);
 	ws = fl_pin_int(g_fl.weapon_skin, 0, 15);
@@ -1942,6 +2036,58 @@ __declspec(dllexport) int __cdecl faber_lite_get_extra_cosmetic(const char *key,
 		snprintf(out_val, cap, "%d", ase);
 		ok = 1;
 	}
+	else if (strcmp(key, "armor_line") == 0)
+	{
+		snprintf(out_val, cap, "%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d",
+			sp, ep, spp, pc, sc, vc,
+			reg[0], reg[1], reg[2], reg[3], reg[4], reg[5], reg[6], reg[7]);
+		ok = 1;
+	}
+	else if (strcmp(key, "armor_species") == 0)
+	{
+		snprintf(out_val, cap, "%d", sp);
+		ok = 1;
+	}
+	else if (strcmp(key, "elite_preset") == 0)
+	{
+		snprintf(out_val, cap, "%d", ep);
+		ok = 1;
+	}
+	else if (strcmp(key, "spartan_preset") == 0)
+	{
+		snprintf(out_val, cap, "%d", spp);
+		ok = 1;
+	}
+	else if (strcmp(key, "armor_primary_color") == 0)
+	{
+		snprintf(out_val, cap, "%d", pc);
+		ok = 1;
+	}
+	else if (strcmp(key, "armor_secondary_color") == 0)
+	{
+		snprintf(out_val, cap, "%d", sc);
+		ok = 1;
+	}
+	else if (strcmp(key, "armor_visor_color") == 0)
+	{
+		snprintf(out_val, cap, "%d", vc);
+		ok = 1;
+	}
+	else if (strcmp(key, "armor_regions") == 0)
+	{
+		snprintf(out_val, cap, "%d:%d:%d:%d:%d:%d:%d:%d",
+			reg[0], reg[1], reg[2], reg[3], reg[4], reg[5], reg[6], reg[7]);
+		ok = 1;
+	}
+	else if (strcmp(key, "cosmetics_file") == 0)
+	{
+		const char *env_cos = getenv("HALO_FABER_COSMETICS_FILE");
+		if (env_cos && env_cos[0])
+			snprintf(out_val, cap, "%s", env_cos);
+		else if (g_fl.user_root[0])
+			snprintf(out_val, cap, "%s\\cosmetics.txt", g_fl.user_root);
+		ok = out_val[0] ? 1 : 0;
+	}
 	else if (strcmp(key, "cosmetics_version") == 0)
 	{
 		snprintf(out_val, cap, "%s", FL_VERSION_STR);
@@ -1949,4 +2095,145 @@ __declspec(dllexport) int __cdecl faber_lite_get_extra_cosmetic(const char *key,
 	}
 	LeaveCriticalSection(&g_fl.lock);
 	return ok;
+}
+
+__declspec(dllexport) int __cdecl faber_lite_fetch_lobby_armor(const char *gamertags_csv, char *out_buf, size_t cap)
+{
+	char enc_csv[640], path[768];
+	char *resp;
+	const char *arr, *arr_end, *cur;
+	size_t used = 0;
+	int count = 0;
+
+	if (out_buf && cap > 0) out_buf[0] = '\0';
+	if (!g_fl.initialized || !gamertags_csv || !gamertags_csv[0] || !out_buf || cap < 64)
+		return -1;
+
+	fl_url_encode(gamertags_csv, enc_csv, sizeof(enc_csv));
+	if (!enc_csv[0]) return 0;
+
+	resp = (char *)calloc(1, 32768);
+	if (!resp) return -1;
+	snprintf(path, sizeof(path), "/api/social?action=lobby_armor&lobby_names=%s", enc_csv);
+	if (!fl_core_http_req("GET", path, "", NULL, resp, 32768) || !strstr(resp, "\"ok\":true"))
+	{
+		free(resp);
+		return -1;
+	}
+
+	arr = strstr(resp, "\"lobby_cosmetics\"");
+	arr = arr ? strchr(arr, '[') : NULL;
+	arr_end = arr ? fl_find_matching_brace(arr, '[', ']') : NULL;
+	cur = arr ? (arr + 1) : NULL;
+	while (cur && arr_end && cur < arr_end)
+	{
+		const char *obj = strchr(cur, '{');
+		const char *end = (obj && obj < arr_end) ? fl_find_matching_brace(obj, '{', '}') : NULL;
+		char obj_buf[1024], gt[48] = "";
+		size_t n;
+		if (!obj || !end || end > arr_end) break;
+		n = (size_t)(end - obj + 1);
+		if (n >= sizeof(obj_buf)) n = sizeof(obj_buf) - 1;
+		memcpy(obj_buf, obj, n);
+		obj_buf[n] = '\0';
+		fl_core_extract_json_str(obj_buf, "gamertag", gt, sizeof(gt));
+		if (gt[0])
+		{
+			const char *sub = strstr(obj_buf, "\"armor_loadout\"");
+			const char *sub_open = sub ? strchr(sub, '{') : NULL;
+			const char *sub_close = sub_open ? fl_find_matching_brace(sub_open, '{', '}') : NULL;
+			if (sub_open && sub_close && sub_close > sub_open)
+			{
+				char ar_buf[512];
+				size_t aln = (size_t)(sub_close - sub_open + 1);
+				int sp = 0, ep = 0, spp = 0, pc = 10, sc = 5, vc = 5;
+				int vs = 0, fx = 0, ws = 0, as = 0;
+				int reg[8] = { 0 };
+				const char *reg_p;
+				if (aln >= sizeof(ar_buf)) aln = sizeof(ar_buf) - 1;
+				memcpy(ar_buf, sub_open, aln);
+				ar_buf[aln] = '\0';
+				fl_core_extract_json_int(ar_buf, "species", &sp);
+				fl_core_extract_json_int(ar_buf, "elite_preset", &ep);
+				fl_core_extract_json_int(ar_buf, "spartan_preset", &spp);
+				fl_core_extract_json_int(ar_buf, "primary_color", &pc);
+				fl_core_extract_json_int(ar_buf, "secondary_color", &sc);
+				fl_core_extract_json_int(ar_buf, "visor_color", &vc);
+				fl_core_extract_json_int(ar_buf, "visor_style", &vs);
+				fl_core_extract_json_int(ar_buf, "armor_fx", &fx);
+				fl_core_extract_json_int(ar_buf, "weapon_skin", &ws);
+				fl_core_extract_json_int(ar_buf, "armor_skin", &as);
+				reg_p = strstr(ar_buf, "\"regions\"");
+				if (reg_p) reg_p = strchr(reg_p, '[');
+				if (reg_p)
+				{
+					int r[8] = { 0 };
+					if (sscanf(reg_p, "[%d,%d,%d,%d,%d,%d,%d,%d]",
+						&r[0], &r[1], &r[2], &r[3], &r[4], &r[5], &r[6], &r[7]) >= 4)
+					{
+						int k;
+						for (k = 0; k < 8; k++) reg[k] = fl_pin_int(r[k], 0, 15);
+					}
+				}
+				{
+					int w = snprintf(out_buf + used, cap - used,
+						"%s|ARMOR:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d|%d:%d:%d:%d\n",
+						gt,
+						fl_pin_int(sp, 0, 1), fl_pin_int(ep, 0, 4), fl_pin_int(spp, 0, 4),
+						fl_pin_int(pc, 0, 17), fl_pin_int(sc, 0, 17), fl_pin_int(vc, 0, 17),
+						reg[0], reg[1], reg[2], reg[3], reg[4], reg[5], reg[6], reg[7],
+						fl_pin_int(vs, 0, 15), fl_pin_int(fx, 0, 15),
+						fl_pin_int(ws, 0, 15), fl_pin_int(as, 0, 15));
+					if (w > 0 && used + (size_t)w < cap)
+					{
+						used += (size_t)w;
+						count++;
+					}
+				}
+			}
+		}
+		cur = end + 1;
+	}
+	free(resp);
+	return count;
+}
+
+__declspec(dllexport) int __cdecl faber_lite_set_local_armor(const char *armor_line)
+{
+	int v[14] = { 0, 0, 0, 10, 5, 5, 0, 0, 0, 0, 0, 0, 0, 0 };
+	int i, n;
+	const char *p;
+	void (*cb_fn)(void) = NULL;
+	long long now_rev;
+
+	if (!g_fl.initialized || !armor_line || !armor_line[0])
+		return 0;
+	p = (strncmp(armor_line, "ARMOR:", 6) == 0) ? (armor_line + 6) : armor_line;
+	n = sscanf(p, "%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d",
+		&v[0], &v[1], &v[2], &v[3], &v[4], &v[5],
+		&v[6], &v[7], &v[8], &v[9], &v[10], &v[11], &v[12], &v[13]);
+	if (n < 6)
+		return 0;
+	for (i = n; i < 14; i++) v[i] = 0;
+
+	EnterCriticalSection(&g_fl.lock);
+	snprintf(g_fl.armor_line, sizeof(g_fl.armor_line),
+		"%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d",
+		fl_pin_int(v[0], 0, 1), fl_pin_int(v[1], 0, 4), fl_pin_int(v[2], 0, 4),
+		fl_pin_int(v[3], 0, 17), fl_pin_int(v[4], 0, 17), fl_pin_int(v[5], 0, 17),
+		fl_pin_int(v[6], 0, 15), fl_pin_int(v[7], 0, 15),
+		fl_pin_int(v[8], 0, 15), fl_pin_int(v[9], 0, 15),
+		fl_pin_int(v[10], 0, 15), fl_pin_int(v[11], 0, 15),
+		fl_pin_int(v[12], 0, 15), fl_pin_int(v[13], 0, 15));
+	now_rev = (long long)time(NULL);
+	if (now_rev <= g_fl.cosmetics_rev) now_rev = g_fl.cosmetics_rev + 1;
+	g_fl.cosmetics_rev = now_rev;
+	g_fl.has_cosmetics = 1;
+	fl_save_cosmetics_local_cache();
+	cb_fn = g_fl.cb.on_cosmetics_updated;
+	LeaveCriticalSection(&g_fl.lock);
+
+	if (cb_fn)
+		cb_fn();
+	return 1;
 }

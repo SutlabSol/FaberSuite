@@ -1,5 +1,11 @@
 # Changelog
 
+## [5.1.0] - FaberOnline v5.1.0
+- **Biped & Armor Studio (HaloStats.cc Web Locker + FaberOnline Customize)**: Added full Spartan-II / Sangheili Elite species selection, preset pickers, and 18-color Primary / Secondary / Visor swatches syncing across HaloStats.cc, `FaberOnline.exe`, `FaberOnlineLite.dll`, `FaberCE`, and `OpenForge`.
+- **Multiplayer Peer Armor Sync**: Added `GET /api/social?action=lobby_armor&lobby_names=...` (with `spartan_profiles` fallback), `faber_lite_fetch_lobby_armor`, `faber_lite_set_local_armor`, and `faber_lite_get_extra_cosmetic` armor keys so every peer sees each player's Spartan or Elite biped.
+- **Team Colors vs. FFA Slayer Custom Colors**: Preserved authoritative Red/Blue team armor primary in team modes while still keeping Spartan/Elite biped swaps, and applied custom Primary/Secondary/Visor colors in FFA Slayer, Co-op, Firefight, and Forge.
+- **FaberOnlineLite Overlay**: Fixed tab, auth mode, and chat room toggle buttons staying lit after switching away; inactive toggles now repaint immediately in a dimmer unlit state while only the active button stays highlighted.
+
 ## [5.0.1] - FaberOnline v5.0.1
 - **Halo CE HUD Pickup-Prompt Weapon Mastery Nameplates (`np_16.png`–`np_55.png`):** Replaced all 40 weapon mastery nameplates across all 10 Halo CE weapons (`M6D`, `MA5B`, `M90`, `S2 AM`, `M19`, `T-25 PP`, `T-25 PR`, `T-33 NDL`, `M7057`, `T-33 FRG`) and 4 tiers (Bronze, Silver, Gold, Platinum) with clean-room holographic schematic renders matching the in-game HUD pickup-prompt icons, and rebuilt `mcc_weapon_mask[10]` offline fallback silhouettes in `mcc_emblem_nameplate_data.h`.
 

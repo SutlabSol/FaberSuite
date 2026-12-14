@@ -2285,8 +2285,8 @@ static void resolve_suite_cosmetics_path(char *out_path, size_t out_sz)
 	char const *env_cos = getenv("HALO_FABER_COSMETICS_FILE");
 	if (!out_path || !out_sz) return;
 	out_path[0] = '\0';
-	/* Sync FaberLive nameplate & emblem when running in FaberCE or SPV3 (not Original Xbox) */
-	if (mode && mode[0] && strcmp(mode, "faberce") != 0 && strcmp(mode, "spv3") != 0)
+	/* Sync FaberLive cosmetics when running in FaberCE, OpenForge, or SPV3 (not Original Xbox) */
+	if (mode && mode[0] && strcmp(mode, "faberce") != 0 && strcmp(mode, "openforge") != 0 && strcmp(mode, "spv3") != 0)
 		return;
 	if (env_cos && env_cos[0])
 	{
@@ -2301,6 +2301,21 @@ static void resolve_suite_cosmetics_path(char *out_path, size_t out_sz)
 			snprintf(out_path, out_sz, "../FaberLive_data/faberce_cosmetics.txt");
 			return;
 		}
+#ifdef _WIN32
+		{
+			char const *local_app = getenv("LOCALAPPDATA");
+			if (local_app && local_app[0])
+			{
+				char shared_cos[512];
+				snprintf(shared_cos, sizeof(shared_cos), "%s\\FaberOnline\\cosmetics.txt", local_app);
+				if (posix_stat(shared_cos, &info) == 0)
+				{
+					snprintf(out_path, out_sz, "%s", shared_cos);
+					return;
+				}
+			}
+		}
+#endif
 	}
 }
 

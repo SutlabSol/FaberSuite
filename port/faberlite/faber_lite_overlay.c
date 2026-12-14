@@ -114,6 +114,7 @@ static HBRUSH s_br_panel = NULL;
 static HBRUSH s_br_edit = NULL;
 
 /* Control HWNDs */
+static HWND h_tab_acc, h_tab_soc, h_tab_stat;
 static HWND h_mode_in, h_mode_reg, h_mode_code;
 static HWND h_lbl_1, h_lbl_2, h_lbl_3, h_lbl_4;
 static HWND h_ed_user, h_ed_pass, h_ed_prof, h_ed_code;
@@ -388,7 +389,20 @@ static void fl_sync_control_visibility(void)
 	ShowWindow(h_ed_stats, t2 ? SW_SHOW : SW_HIDE);
 	ShowWindow(h_btn_stat_ref, t2 ? SW_SHOW : SW_HIDE);
 
-	InvalidateRect(s_hwnd, NULL, FALSE);
+	{
+		HWND toggles[] = {
+			h_tab_acc, h_tab_soc, h_tab_stat,
+			h_mode_in, h_mode_reg, h_mode_code,
+			h_room_glob, h_room_gm
+		};
+		int i;
+		for (i = 0; i < (int)(sizeof(toggles) / sizeof(toggles[0])); ++i)
+		{
+			if (toggles[i])
+				InvalidateRect(toggles[i], NULL, FALSE);
+		}
+	}
+	RedrawWindow(s_hwnd, NULL, NULL, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
 /* ---------- Owner-Drawn Halo CE Pill Buttons & Painting */
@@ -399,7 +413,12 @@ static void fl_paint_button(const DRAWITEMSTRUCT *dis)
 	RECT rc = dis->rcItem;
 	int id = (int)dis->CtlID;
 	int active = 0;
-	COLORREF fill = RGB(14, 32, 58), border = RGB(56, 189, 248), txt = RGB(224, 242, 254);
+	int is_toggle = (id == IDC_TAB_ACCOUNT || id == IDC_TAB_SOCIAL || id == IDC_TAB_STATS ||
+	                 id == IDC_MODE_SIGNIN || id == IDC_MODE_REGISTER || id == IDC_MODE_CODE ||
+	                 id == IDC_ROOM_GLOBAL || id == IDC_ROOM_GAME);
+	COLORREF fill = is_toggle ? RGB(10, 24, 46) : RGB(14, 32, 58);
+	COLORREF border = is_toggle ? RGB(38, 96, 150) : RGB(56, 189, 248);
+	COLORREF txt = is_toggle ? RGB(162, 202, 232) : RGB(224, 242, 254);
 	char text[64] = "";
 
 	GetWindowTextA(dis->hwndItem, text, sizeof(text));
@@ -444,7 +463,12 @@ static void fl_paint_button(const DRAWITEMSTRUCT *dis)
 	}
 
 	if (dis->itemState & ODS_SELECTED)
-		fill = RGB(GetRValue(fill) + 18, GetGValue(fill) + 18, GetBValue(fill) + 18);
+	{
+		int r = (int)GetRValue(fill) + 18;
+		int g = (int)GetGValue(fill) + 18;
+		int b = (int)GetBValue(fill) + 18;
+		fill = RGB(r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
+	}
 
 	{
 		HBRUSH br_back = s_br_panel;
@@ -592,9 +616,9 @@ static LRESULT CALLBACK fl_overlay_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPAR
 		(void)fl_mk_ctrl(hwnd, "BUTTON", "WEB GUIDE", WS_VISIBLE | BS_OWNERDRAW, 560, 21, 120, 34, IDC_BTN_WEBGUIDE, s_fnt_bold);
 		(void)fl_mk_ctrl(hwnd, "BUTTON", "RESUME [ESC]", WS_VISIBLE | BS_OWNERDRAW, 690, 21, 126, 34, IDC_BTN_RESUME, s_fnt_bold);
 
-		(void)fl_mk_ctrl(hwnd, "BUTTON", "01 ACCOUNT & PROFILE", WS_VISIBLE | BS_OWNERDRAW, 20, 74, 210, 34, IDC_TAB_ACCOUNT, s_fnt_bold);
-		(void)fl_mk_ctrl(hwnd, "BUTTON", "02 FRIENDS & CHAT", WS_VISIBLE | BS_OWNERDRAW, 240, 74, 200, 34, IDC_TAB_SOCIAL, s_fnt_bold);
-		(void)fl_mk_ctrl(hwnd, "BUTTON", "03 SERVICE RECORD", WS_VISIBLE | BS_OWNERDRAW, 450, 74, 200, 34, IDC_TAB_STATS, s_fnt_bold);
+		h_tab_acc = fl_mk_ctrl(hwnd, "BUTTON", "01 ACCOUNT & PROFILE", WS_VISIBLE | BS_OWNERDRAW, 20, 74, 210, 34, IDC_TAB_ACCOUNT, s_fnt_bold);
+		h_tab_soc = fl_mk_ctrl(hwnd, "BUTTON", "02 FRIENDS & CHAT", WS_VISIBLE | BS_OWNERDRAW, 240, 74, 200, 34, IDC_TAB_SOCIAL, s_fnt_bold);
+		h_tab_stat = fl_mk_ctrl(hwnd, "BUTTON", "03 SERVICE RECORD", WS_VISIBLE | BS_OWNERDRAW, 450, 74, 200, 34, IDC_TAB_STATS, s_fnt_bold);
 
 		/* Account Controls */
 		h_mode_in = fl_mk_ctrl(hwnd, "BUTTON", "SIGN IN", BS_OWNERDRAW, 44, 130, 126, 30, IDC_MODE_SIGNIN, s_fnt_bold);
@@ -754,6 +778,8 @@ static LRESULT CALLBACK fl_overlay_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPAR
 	case WM_COMMAND:
 	{
 		int id = LOWORD(wp);
+		if (HIWORD(wp) != BN_CLICKED)
+			return 0;
 		if (id == IDC_BTN_RESUME)
 		{
 			fl_overlay_hide();

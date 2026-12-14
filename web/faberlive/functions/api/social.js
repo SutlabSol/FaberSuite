@@ -66,21 +66,62 @@ function sanitizeEmblem(raw) {
 
 function sanitizeArmor(raw) {
   const a = (raw && typeof raw === "object") ? raw : {};
-  const regs = Array.isArray(a.regions) ? a.regions.slice(0, 8).map((x) => Number(x || 0)) : [0, 0, 0, 0, 0, 0, 0, 0];
+  const regs = Array.isArray(a.regions)
+    ? a.regions.slice(0, 8).map((x) => Math.max(0, Math.min(15, Math.floor(Number(x || 0)))))
+    : [0, 0, 0, 0, 0, 0, 0, 0];
   while (regs.length < 8) regs.push(0);
   return {
-    species: Number(a.species ?? 0),
-    elite_preset: Number(a.elite_preset ?? 0),
-    spartan_preset: Number(a.spartan_preset ?? 0),
-    primary_color: Number(a.primary_color ?? 0),
-    secondary_color: Number(a.secondary_color ?? 0),
-    visor_color: Number(a.visor_color ?? 4),
-    visor_style: Math.max(0, Math.min(15, Number(a.visor_style ?? 0))),
-    armor_fx: Math.max(0, Math.min(15, Number(a.armor_fx ?? 0))),
-    weapon_skin: Math.max(0, Math.min(15, Number(a.weapon_skin ?? 0))),
-    armor_skin: Math.max(0, Math.min(15, Number(a.armor_skin ?? 0))),
+    species: Math.max(0, Math.min(1, Math.floor(Number(a.species ?? 0)))),
+    elite_preset: Math.max(0, Math.min(4, Math.floor(Number(a.elite_preset ?? 0)))),
+    spartan_preset: Math.max(0, Math.min(4, Math.floor(Number(a.spartan_preset ?? 0)))),
+    primary_color: Math.max(0, Math.min(17, Math.floor(Number(a.primary_color ?? 10)))),
+    secondary_color: Math.max(0, Math.min(17, Math.floor(Number(a.secondary_color ?? 5)))),
+    visor_color: Math.max(0, Math.min(17, Math.floor(Number(a.visor_color ?? 5)))),
+    visor_style: Math.max(0, Math.min(15, Math.floor(Number(a.visor_style ?? 0)))),
+    armor_fx: Math.max(0, Math.min(15, Math.floor(Number(a.armor_fx ?? 0)))),
+    weapon_skin: Math.max(0, Math.min(15, Math.floor(Number(a.weapon_skin ?? 0)))),
+    armor_skin: Math.max(0, Math.min(15, Math.floor(Number(a.armor_skin ?? 0)))),
     regions: regs
   };
+}
+
+async function resolveLobbyCosmetics(db, lobbyCsv) {
+  const out = [];
+  if (!lobbyCsv) return out;
+  const names = [...new Set(String(lobbyCsv).split(",").map((s) => s.trim().toLowerCase()).filter(Boolean))].slice(0, 16);
+  if (!names.length) return out;
+
+  if (db) {
+    for (const nm of names) {
+      const pr = await db.prepare(
+        "SELECT gamertag, armor_json FROM social_presence WHERE lower(gamertag) = ?1 ORDER BY cosmetics_rev DESC, last_seen_ts DESC LIMIT 1"
+      ).bind(nm).first();
+      if (pr && pr.armor_json) {
+        const parsed = safeJsonParse(pr.armor_json, null);
+        if (parsed && typeof parsed === "object") {
+          out.push({ gamertag: String(pr.gamertag), armor_loadout: sanitizeArmor(parsed) });
+          continue;
+        }
+      }
+      const sp = await db.prepare(
+        "SELECT gamertag, payload_json FROM spartan_profiles WHERE lower(gamertag) = ?1 ORDER BY updated_at DESC LIMIT 1"
+      ).bind(nm).first();
+      if (sp && sp.payload_json) {
+        const payload = safeJsonParse(sp.payload_json, null);
+        if (payload && typeof payload === "object" && payload.armor_loadout && typeof payload.armor_loadout === "object") {
+          out.push({ gamertag: String(sp.gamertag || nm), armor_loadout: sanitizeArmor(payload.armor_loadout) });
+        }
+      }
+    }
+  } else {
+    const wanted = new Set(names);
+    for (const pr of MEM_SOCIAL.presence.values()) {
+      if (wanted.has(String(pr.gamertag || "").toLowerCase())) {
+        out.push({ gamertag: String(pr.gamertag), armor_loadout: sanitizeArmor(safeJsonParse(pr.armor_json, {})) });
+      }
+    }
+  }
+  return out;
 }
 
 function safeJsonParse(str, fallback) {
@@ -395,6 +436,14 @@ export async function onRequestGet(context) {
       });
     }
 
+    if (action === "lobby_armor") {
+      const lobbyCsvOnly = String(url.searchParams.get("lobby_names") || "").trim();
+      return jsonResponse({
+        ok: true,
+        lobby_cosmetics: await resolveLobbyCosmetics(db, lobbyCsvOnly)
+      });
+    }
+
     const playerId = String(url.searchParams.get("player_id") || "").trim().toUpperCase();
     const clanTag = String(url.searchParams.get("clan_tag") || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 6);
     const reqRoomRaw = String(url.searchParams.get("room") || "all").trim().toLowerCase();
@@ -535,17 +584,7 @@ export async function onRequestGet(context) {
       }
 
       if (lobbyCsv) {
-        const names = lobbyCsv.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean).slice(0, 16);
-        for (const nm of names) {
-          const pr = await db.prepare("SELECT gamertag, armor_json FROM social_presence WHERE lower(gamertag) = ?1 LIMIT 1")
-            .bind(nm).first();
-          if (pr) {
-            lobbyCosmetics.push({
-              gamertag: String(pr.gamertag),
-              armor_loadout: sanitizeArmor(safeJsonParse(pr.armor_json, {}))
-            });
-          }
-        }
+        lobbyCosmetics.push(...(await resolveLobbyCosmetics(db, lobbyCsv)));
       }
     } else {
       const visiblePres = [];
@@ -606,12 +645,7 @@ export async function onRequestGet(context) {
         invites = MEM_SOCIAL.invites.filter((iv) => iv.to_id === playerId && !iv.acked).slice(-5);
       }
       if (lobbyCsv) {
-        const names = new Set(lobbyCsv.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean));
-        for (const pr of MEM_SOCIAL.presence.values()) {
-          if (names.has(String(pr.gamertag || "").toLowerCase())) {
-            lobbyCosmetics.push({ gamertag: pr.gamertag, armor_loadout: sanitizeArmor(safeJsonParse(pr.armor_json, {})) });
-          }
-        }
+        lobbyCosmetics.push(...(await resolveLobbyCosmetics(null, lobbyCsv)));
       }
     }
 
@@ -822,8 +856,25 @@ export async function onRequestPost(context) {
       const prevArmRaw = (existingPres && existingPres.armor_json)
         ? safeJsonParse(existingPres.armor_json, {})
         : ((spPayload && spPayload.armor_loadout) ? spPayload.armor_loadout : {});
+      const prevArmObj = (prevArmRaw && typeof prevArmRaw === "object") ? prevArmRaw : {};
+      const speciesVal = Math.max(0, Math.min(1, Math.floor(Number(rawArm.species ?? prevArmObj.species ?? 0))));
+      const elitePresetVal = Math.max(0, Math.min(4, Math.floor(Number(rawArm.elite_preset ?? prevArmObj.elite_preset ?? 0))));
+      const spartanPresetVal = Math.max(0, Math.min(4, Math.floor(Number(rawArm.spartan_preset ?? prevArmObj.spartan_preset ?? 0))));
+      const priArmVal = Math.max(0, Math.min(17, Math.floor(Number(rawArm.primary_color ?? prevArmObj.primary_color ?? 10))));
+      const secArmVal = Math.max(0, Math.min(17, Math.floor(Number(rawArm.secondary_color ?? prevArmObj.secondary_color ?? 5))));
+      const visArmVal = Math.max(0, Math.min(17, Math.floor(Number(rawArm.visor_color ?? prevArmObj.visor_color ?? 5))));
+      const rawRegs = Array.isArray(rawArm.regions) ? rawArm.regions : (Array.isArray(prevArmObj.regions) ? prevArmObj.regions : [0, 0, 0, 0, 0, 0, 0, 0]);
+      const armRegs = rawRegs.slice(0, 8).map((x) => Math.max(0, Math.min(15, Math.floor(Number(x || 0)))));
+      while (armRegs.length < 8) armRegs.push(0);
       const mergedArmor = sanitizeArmor({
-        ...(prevArmRaw && typeof prevArmRaw === "object" ? prevArmRaw : {}),
+        ...prevArmObj,
+        species: speciesVal,
+        elite_preset: elitePresetVal,
+        spartan_preset: spartanPresetVal,
+        primary_color: priArmVal,
+        secondary_color: secArmVal,
+        visor_color: visArmVal,
+        regions: armRegs,
         visor_style: visorStyle,
         armor_fx: armorFx,
         weapon_skin: weaponSkin,

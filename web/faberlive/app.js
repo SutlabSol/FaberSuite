@@ -440,6 +440,28 @@ const HALO_EMBLEM_COLORS = [
   "#f0736b"  // 17: Salmon
 ];
 
+const HALO_COLOR_NAMES = [
+  "White", "Black", "Red", "Blue", "Gray", "Yellow",
+  "Green", "Pink", "Purple", "Cyan", "Cobalt", "Orange",
+  "Teal", "Sage", "Brown", "Tan", "Maroon", "Salmon"
+];
+
+const SPARTAN_PRESETS = [
+  { id: 0, name: "MK-V Standard", primary: 6, secondary: 5, visor: 5, regions: [0, 0, 0, 0, 0, 0, 0, 0] },
+  { id: 1, name: "ODST Drop Pod", primary: 4, secondary: 1, visor: 9, regions: [1, 1, 1, 1, 1, 1, 1, 1] },
+  { id: 2, name: "CQB Breacher", primary: 2, secondary: 0, visor: 5, regions: [2, 2, 2, 2, 2, 2, 2, 2] },
+  { id: 3, name: "Recon Stealth", primary: 13, secondary: 11, visor: 11, regions: [3, 3, 3, 3, 3, 3, 3, 3] },
+  { id: 4, name: "Legendary Cmdr", primary: 10, secondary: 5, visor: 5, regions: [3, 3, 3, 3, 3, 3, 3, 3] }
+];
+
+const ELITE_PRESETS = [
+  { id: 0, name: "Elite Minor", primary: 10, secondary: 9, visor: 9, regions: [0, 0, 0, 0, 0, 0, 0, 0] },
+  { id: 1, name: "Elite Major", primary: 2, secondary: 5, visor: 9, regions: [1, 0, 0, 0, 0, 0, 0, 0] },
+  { id: 2, name: "Commander / Zealot", primary: 5, secondary: 0, visor: 9, regions: [1, 1, 1, 0, 0, 0, 0, 0] },
+  { id: 3, name: "Spec-Ops Stealth", primary: 1, secondary: 8, visor: 8, regions: [0, 0, 0, 0, 0, 0, 0, 0] },
+  { id: 4, name: "Custom Modular", primary: 9, secondary: 11, visor: 5, regions: [0, 0, 0, 0, 0, 0, 0, 0] }
+];
+
 const COUNTRY_FLAGS = [
   { code: "AU", name: "Australia", grad: "linear-gradient(135deg, #002b7f 55%, #e4002b 100%)" },
   { code: "NZ", name: "New Zealand", grad: "linear-gradient(135deg, #00247d 60%, #cc142b 100%)" },
@@ -500,7 +522,7 @@ const MCC_NAMEPLATE_THEMES = [
   { name: "[ANIM] Inheritor", bg: "linear-gradient(90deg, rgba(16,38,68,0.95), rgba(52,18,62,0.95))", border: "#88ecff" }
 ];
 
-const COSMETICS_CACHE_VER = "5.0.1";
+const COSMETICS_CACHE_VER = "5.1.0";
 
 const EMBLEM_BASE_24 = [
   "Wolf", "Falcon", "Anvil", "Orbital Compass", "Crossed Sabers", "Sentinel Eye",
@@ -1386,6 +1408,9 @@ let state = {
     cosmetics_rev: 0,
     draft: {
       fg: 0, bg: 1, toggle: 1, c1: 11, c2: 0, c3: 3, nameplate: 0,
+      species: 0, elite_preset: 0, spartan_preset: 0,
+      armor_primary: 10, armor_secondary: 5, armor_visor: 5,
+      armor_regions: [0, 0, 0, 0, 0, 0, 0, 0],
       visor_style: 0, armor_fx: 0, weapon_skin: 0, armor_skin: 0,
       clan_tag: "", country_idx: 0
     },
@@ -3967,7 +3992,14 @@ function bindEvents() {
   document.getElementById("lockerResetBtn")?.addEventListener("click", () => {
     if (state.locker.equipped) applyEquippedToLockerDraft(state.locker.equipped);
     else {
-      state.locker.draft = { fg: 0, bg: 1, toggle: 1, c1: 11, c2: 0, c3: 3, nameplate: 0, visor_style: 0, armor_fx: 0, weapon_skin: 0, armor_skin: 0, clan_tag: "", country_idx: 0 };
+      state.locker.draft = {
+        fg: 0, bg: 1, toggle: 1, c1: 11, c2: 0, c3: 3, nameplate: 0,
+        species: 0, elite_preset: 0, spartan_preset: 0,
+        armor_primary: 10, armor_secondary: 5, armor_visor: 5,
+        armor_regions: [0, 0, 0, 0, 0, 0, 0, 0],
+        visor_style: 0, armor_fx: 0, weapon_skin: 0, armor_skin: 0,
+        clan_tag: "", country_idx: 0
+      };
     }
     state.locker.dirty = false;
     renderLockerView();
@@ -3983,6 +4015,10 @@ function applyEquippedToLockerDraft(eq) {
   if (!eq || typeof eq !== "object") return;
   const e = eq.emblem || {};
   const a = eq.armor_loadout || {};
+  const regs = Array.isArray(a.regions)
+    ? a.regions.slice(0, 8).map((x) => Math.max(0, Math.min(15, Number(x || 0))))
+    : [0, 0, 0, 0, 0, 0, 0, 0];
+  while (regs.length < 8) regs.push(0);
   state.locker.draft = {
     fg: Number(e.fg ?? 0),
     bg: Number(e.bg ?? 1),
@@ -3991,6 +4027,13 @@ function applyEquippedToLockerDraft(eq) {
     c2: Number(e.c2 ?? 0),
     c3: Number(e.c3 ?? 3),
     nameplate: Number(e.nameplate ?? 0),
+    species: Number(a.species ?? 0) === 1 ? 1 : 0,
+    elite_preset: Math.max(0, Math.min(4, Number(a.elite_preset ?? 0))),
+    spartan_preset: Math.max(0, Math.min(4, Number(a.spartan_preset ?? 0))),
+    armor_primary: Math.max(0, Math.min(17, Number(a.primary_color ?? 10))),
+    armor_secondary: Math.max(0, Math.min(17, Number(a.secondary_color ?? 5))),
+    armor_visor: Math.max(0, Math.min(17, Number(a.visor_color ?? 5))),
+    armor_regions: regs,
     visor_style: Number(a.visor_style ?? 0),
     armor_fx: Number(a.armor_fx ?? 0),
     weapon_skin: Number(a.weapon_skin ?? 0),
@@ -4139,6 +4182,13 @@ async function saveLockerCosmetics() {
           fg: d.fg, bg: d.bg, toggle: d.toggle, c1: d.c1, c2: d.c2, c3: d.c3, nameplate: d.nameplate
         },
         armor_loadout: {
+          species: d.species ? 1 : 0,
+          elite_preset: d.elite_preset,
+          spartan_preset: d.spartan_preset,
+          primary_color: d.armor_primary,
+          secondary_color: d.armor_secondary,
+          visor_color: d.armor_visor,
+          regions: Array.isArray(d.armor_regions) ? d.armor_regions.slice(0, 8) : [0, 0, 0, 0, 0, 0, 0, 0],
           visor_style: d.visor_style,
           armor_fx: d.armor_fx,
           weapon_skin: d.weapon_skin,
@@ -4208,7 +4258,18 @@ function renderLockerPreview() {
 
   const chipsEl = document.getElementById("lockerActiveChips");
   if (chipsEl) {
+    const isElite = Number(d.species) === 1;
+    const presetObj = isElite
+      ? (ELITE_PRESETS[d.elite_preset] || ELITE_PRESETS[0])
+      : (SPARTAN_PRESETS[d.spartan_preset] || SPARTAN_PRESETS[0]);
+    const armPriHex = HALO_EMBLEM_COLORS[d.armor_primary] || HALO_EMBLEM_COLORS[10];
+    const armSecHex = HALO_EMBLEM_COLORS[d.armor_secondary] || HALO_EMBLEM_COLORS[5];
     const chips = [
+      {
+        lbl: isElite ? "Biped: Elite" : "Biped: Spartan",
+        val: presetObj.name,
+        bg: `linear-gradient(135deg, ${armPriHex}, ${armSecHex})`
+      },
       { lbl: "Visor", val: vs.name, bg: `linear-gradient(135deg, ${vs.hi}, ${vs.lo})` },
       { lbl: "Armor FX", val: fx.name, bg: `linear-gradient(135deg, ${fx.hi}, ${fx.lo})` },
       { lbl: "Weapon Skin", val: ws.name, bg: `linear-gradient(135deg, ${ws.hi}, ${ws.lo})` },
@@ -4291,6 +4352,98 @@ function renderLockerGridOnly() {
     if (sf === "1" || sf === "2" || sf === "3") return seasonNum === Number(sf);
     return true;
   };
+
+  if (L.cat === "biped") {
+    const isElite = Number(d.species) === 1;
+    const presetList = isElite ? ELITE_PRESETS : SPARTAN_PRESETS;
+    const activePresetId = isElite ? d.elite_preset : d.spartan_preset;
+    const priName = HALO_COLOR_NAMES[d.armor_primary] || "Cobalt";
+    const secName = HALO_COLOR_NAMES[d.armor_secondary] || "Yellow";
+    const visName = HALO_COLOR_NAMES[d.armor_visor] || "Yellow";
+    grid.innerHTML = `
+      <div class="sub-card" style="grid-column:1/-1;display:flex;flex-direction:column;gap:14px;">
+        <div style="font-family:var(--font-display);font-weight:700;color:var(--cyan-bright);font-size:1.05rem;">PLAYABLE BIPED SPECIES (FABERCE &amp; OPENFORGE)</div>
+        <div style="font-size:0.82rem;color:var(--text-dim);">
+          Renders across <strong>FaberCE</strong> &amp; <strong>OpenForge</strong>: uses your custom Primary/Secondary colors in FFA Slayer, Forge, Co-op &amp; Firefight, and preserves Red/Blue team armor in Team games while keeping your chosen Spartan or Elite biped.
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;">
+          <button type="button" class="pill ${!isElite ? "active" : ""}" data-lspecies="0" style="justify-content:flex-start;flex-direction:column;align-items:flex-start;gap:4px;padding:12px;text-align:left;">
+            <strong style="font-family:var(--font-display);font-size:0.98rem;">SPARTAN-II (MJOLNIR MK-V)</strong>
+            <span style="font-size:0.75rem;opacity:0.85;">Classic UNSC Spartan armor with modular variants</span>
+          </button>
+          <button type="button" class="pill ${isElite ? "active" : ""}" data-lspecies="1" style="justify-content:flex-start;flex-direction:column;align-items:flex-start;gap:4px;padding:12px;text-align:left;">
+            <strong style="font-family:var(--font-display);font-size:0.98rem;">SANGHEILI ELITE (COVENANT)</strong>
+            <span style="font-size:0.75rem;opacity:0.85;">Auto-extracted locally from campaign donor maps (b40/a30)</span>
+          </button>
+        </div>
+
+        <div style="font-family:var(--font-display);font-weight:700;color:var(--cyan-bright);font-size:0.98rem;">${isElite ? "SANGHEILI ELITE RANK / PRESET" : "SPARTAN-II ARMOR PRESET"}</div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;">
+          ${presetList.map((p) => `
+            <button type="button" class="pill ${activePresetId === p.id ? "active" : ""}" data-lpreset="${p.id}">${escapeHtml(p.name)}</button>
+          `).join("")}
+        </div>
+
+        <div>
+          <div class="locker-ctl-lbl">Armor Primary (Slayer / FFA) &mdash; ${escapeHtml(priName)}</div>
+          <div class="locker-swatch-row">
+            ${HALO_EMBLEM_COLORS.map((hex, idx) => `
+              <button type="button" class="locker-swatch-btn ${d.armor_primary === idx ? "active" : ""}" style="background:${hex};" data-larmcol="armor_primary:${idx}" title="${escapeHtml(HALO_COLOR_NAMES[idx] || `#${idx}`)}"></button>
+            `).join("")}
+          </div>
+        </div>
+        <div>
+          <div class="locker-ctl-lbl">Armor Secondary &mdash; ${escapeHtml(secName)}</div>
+          <div class="locker-swatch-row">
+            ${HALO_EMBLEM_COLORS.map((hex, idx) => `
+              <button type="button" class="locker-swatch-btn ${d.armor_secondary === idx ? "active" : ""}" style="background:${hex};" data-larmcol="armor_secondary:${idx}" title="${escapeHtml(HALO_COLOR_NAMES[idx] || `#${idx}`)}"></button>
+            `).join("")}
+          </div>
+        </div>
+        <div>
+          <div class="locker-ctl-lbl">Armor Visor / Plasma Glow &mdash; ${escapeHtml(visName)}</div>
+          <div class="locker-swatch-row">
+            ${HALO_EMBLEM_COLORS.map((hex, idx) => `
+              <button type="button" class="locker-swatch-btn ${d.armor_visor === idx ? "active" : ""}" style="background:${hex};" data-larmcol="armor_visor:${idx}" title="${escapeHtml(HALO_COLOR_NAMES[idx] || `#${idx}`)}"></button>
+            `).join("")}
+          </div>
+        </div>
+      </div>
+    `;
+    grid.querySelectorAll("[data-lspecies]").forEach((b) => {
+      b.addEventListener("click", () => {
+        L.draft.species = Number(b.getAttribute("data-lspecies") || 0) === 1 ? 1 : 0;
+        L.dirty = true;
+        renderLockerView();
+      });
+    });
+    grid.querySelectorAll("[data-lpreset]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const pid = Number(b.getAttribute("data-lpreset") || 0);
+        const list = Number(L.draft.species) === 1 ? ELITE_PRESETS : SPARTAN_PRESETS;
+        const p = list[pid] || list[0];
+        if (Number(L.draft.species) === 1) L.draft.elite_preset = p.id;
+        else L.draft.spartan_preset = p.id;
+        L.draft.armor_primary = p.primary;
+        L.draft.armor_secondary = p.secondary;
+        L.draft.armor_visor = p.visor;
+        L.draft.armor_regions = p.regions.slice(0, 8);
+        L.dirty = true;
+        renderLockerView();
+      });
+    });
+    grid.querySelectorAll("[data-larmcol]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const [field, rawIdx] = String(b.getAttribute("data-larmcol") || "").split(":");
+        if (field && rawIdx !== undefined) {
+          L.draft[field] = Math.max(0, Math.min(17, Number(rawIdx || 0)));
+          L.dirty = true;
+          renderLockerView();
+        }
+      });
+    });
+    return;
+  }
 
   if (L.cat === "clan") {
     const curCtry = COUNTRY_FLAGS[d.country_idx] || COUNTRY_FLAGS[0];
