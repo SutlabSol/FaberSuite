@@ -465,7 +465,11 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
                 flags += f" -include {forge_net_override}"
             add_object(source, flags)
         port_game_cflags = f"{game_cflags} -idirafter {posix_include}"
+        msvc_comdat_source: Optional[Path] = None
         for source in sorted(Path(linux_config["game_sources"]).glob("*.c")):
+            if source.name == "msvc_comdat.c":
+                msvc_comdat_source = source
+                continue
             flags = port_game_cflags
             if source.name == "menu_functions.c":
                 flags += f" -include {forge_net_override}"
@@ -536,6 +540,10 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
                                          "-D_CRT_SECURE_NO_WARNINGS", "-w"]))
         for source, cflags in common_third_party_objects(abi, EXPAT_SOURCES):
             add_object(source, cflags)
+        # Windows COFF weak inline fallbacks must link after every COMDAT
+        # producer so lld-link -flto=full lets linkonce_odr copies override them.
+        if msvc_comdat_source is not None:
+            add_object(msvc_comdat_source, port_game_cflags)
 
         n.build(
             outputs=output,

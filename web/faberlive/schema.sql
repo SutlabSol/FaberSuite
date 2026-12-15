@@ -335,6 +335,13 @@ CREATE TABLE IF NOT EXISTS fileshare_items (
   created_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS fileshare_likes (
+  item_id TEXT NOT NULL,
+  player_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (item_id, player_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_live_lobbies_exp ON live_lobbies(expires_at DESC, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_lfg_beacons_exp ON lfg_beacons(expires_at DESC, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_fileshare_created ON fileshare_items(created_at DESC);

@@ -14,6 +14,7 @@ import {
 } from "../_lib/security.js";
 
 const MEM_FILESHARE = [];
+const MEM_FILESHARE_LIKES = new Set();
 
 export async function onRequestOptions() {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -21,18 +22,28 @@ export async function onRequestOptions() {
 
 async function ensureFileshareTable(db) {
   if (!db) return;
-  await db.prepare(
-    `CREATE TABLE IF NOT EXISTS fileshare_items (
-       item_id TEXT PRIMARY KEY,
-       owner_id TEXT NOT NULL,
-       gamertag TEXT NOT NULL,
-       title TEXT NOT NULL,
-       edition TEXT DEFAULT 'faberce',
-       image_b64 TEXT NOT NULL,
-       likes INTEGER DEFAULT 0,
-       created_at INTEGER NOT NULL
-     )`
-  ).run();
+  await db.batch([
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS fileshare_items (
+         item_id TEXT PRIMARY KEY,
+         owner_id TEXT NOT NULL,
+         gamertag TEXT NOT NULL,
+         title TEXT NOT NULL,
+         edition TEXT DEFAULT 'faberce',
+         image_b64 TEXT NOT NULL,
+         likes INTEGER DEFAULT 0,
+         created_at INTEGER NOT NULL
+       )`
+    ),
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS fileshare_likes (
+         item_id TEXT NOT NULL,
+         player_id TEXT NOT NULL,
+         created_at INTEGER NOT NULL,
+         PRIMARY KEY (item_id, player_id)
+       )`
+    )
+  ]);
 }
 
 export async function onRequestGet(context) {
@@ -104,14 +115,42 @@ export async function onRequestPost(context) {
 
     if (action === "like") {
       const itemId = String(body.item_id || "").trim().slice(0, 64);
+      const likerId = (acc && acc.user_id) ? `acct:${acc.user_id}` : (pid ? `pid:${pid}` : "");
       if (!itemId) return jsonResponse({ ok: false, error: "Missing item_id." }, 400);
+      if (!likerId) return jsonResponse({ ok: false, error: "Authentication required to like items." }, 401);
       if (db) {
-        await db.prepare("UPDATE fileshare_items SET likes = likes + 1 WHERE item_id = ?1").bind(itemId).run();
+        const existing = await db.prepare("SELECT item_id, likes FROM fileshare_items WHERE item_id = ?1").bind(itemId).first();
+        if (!existing) return jsonResponse({ ok: false, error: "File share item not found." }, 404);
+        const ins = await db
+          .prepare("INSERT OR IGNORE INTO fileshare_likes (item_id, player_id, created_at) VALUES (?1, ?2, ?3)")
+          .bind(itemId, likerId, now)
+          .run();
+        const inserted = Number((ins && ins.meta && ins.meta.changes) || 0) === 1;
+        if (inserted) {
+          await db.prepare("UPDATE fileshare_items SET likes = likes + 1 WHERE item_id = ?1").bind(itemId).run();
+        }
+        return jsonResponse({
+          ok: true,
+          item_id: itemId,
+          already_liked: !inserted,
+          likes: Number(existing.likes || 0) + (inserted ? 1 : 0)
+        });
       } else {
         const it = MEM_FILESHARE.find((x) => x.item_id === itemId);
-        if (it) it.likes++;
+        if (!it) return jsonResponse({ ok: false, error: "File share item not found." }, 404);
+        const likeKey = `${itemId}|${likerId}`;
+        const inserted = !MEM_FILESHARE_LIKES.has(likeKey);
+        if (inserted) {
+          MEM_FILESHARE_LIKES.add(likeKey);
+          it.likes = Number(it.likes || 0) + 1;
+        }
+        return jsonResponse({
+          ok: true,
+          item_id: itemId,
+          already_liked: !inserted,
+          likes: Number(it.likes || 0)
+        });
       }
-      return jsonResponse({ ok: true, item_id: itemId });
     }
 
     if (action === "upload") {

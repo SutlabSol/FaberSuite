@@ -3,7 +3,7 @@ import { onRequestPost as statsPost, onRequestGet as statsGet } from "../web/fab
 import { onRequestPost as socialPost, onRequestGet as socialGet } from "../web/faberlive/functions/api/social.js";
 import { onRequestPost as seasonsPost, onRequestGet as seasonsGet } from "../web/faberlive/functions/api/seasons.js";
 import { onRequestPost as savesPost, onRequestGet as savesGet } from "../web/faberlive/functions/api/saves.js";
-import { onRequestPost as filesharePost } from "../web/faberlive/functions/api/fileshare.js";
+import { onRequestPost as filesharePost, onRequestGet as fileshareGet } from "../web/faberlive/functions/api/fileshare.js";
 import { onRequestPost as lobbiesPost } from "../web/faberlive/functions/api/lobbies.js";
 import { onRequestPost as partyPost, onRequestGet as partyGet } from "../web/faberlive/functions/api/party.js";
 import { onRequestPost as challengesPost } from "../web/faberlive/functions/api/challenges.js";
@@ -465,7 +465,55 @@ async function runTests() {
   assert.equal(unlinkRes.status, 200);
   const unlinkJson = await unlinkRes.json();
   assert.equal(unlinkJson.account.linked_devices.length, 0);
-  console.log("[PASS] v5.2.1 security & functional regression suite (10 checks passed)");
+
+  // 6i. Fileshare per-user like deduplication (duplicate like idempotent, distinct user increments, missing -> 404)
+  const fsUpload = await filesharePost({
+    request: makeReq("https://halostats.cc/api/fileshare", "POST", {
+      action: "upload",
+      title: "Clean Shot",
+      image_b64: "iVBORw0KAAAA"
+    }, authHdrA),
+    env
+  });
+  assert.equal(fsUpload.status, 200);
+  const fsUpJson = await fsUpload.json();
+  const fsId = fsUpJson.item_id;
+  assert.ok(fsId);
+
+  const likeA1 = await (await filesharePost({
+    request: makeReq("https://halostats.cc/api/fileshare", "POST", { action: "like", item_id: fsId }, authHdrA),
+    env
+  })).json();
+  assert.equal(likeA1.ok, true);
+  assert.equal(likeA1.already_liked, false);
+  assert.equal(likeA1.likes, 1);
+
+  const likeA2 = await (await filesharePost({
+    request: makeReq("https://halostats.cc/api/fileshare", "POST", { action: "like", item_id: fsId }, authHdrA),
+    env
+  })).json();
+  assert.equal(likeA2.ok, true);
+  assert.equal(likeA2.already_liked, true);
+  assert.equal(likeA2.likes, 1);
+
+  const likeB1 = await (await filesharePost({
+    request: makeReq("https://halostats.cc/api/fileshare", "POST", { action: "like", item_id: fsId }, authHdrB),
+    env
+  })).json();
+  assert.equal(likeB1.ok, true);
+  assert.equal(likeB1.already_liked, false);
+  assert.equal(likeB1.likes, 2);
+
+  const fsList = await (await fileshareGet({ request: makeReq("https://halostats.cc/api/fileshare"), env })).json();
+  const fsListed = fsList.items.find((x) => x.item_id === fsId);
+  assert.equal(fsListed.likes, 2);
+
+  const likeMissing = await filesharePost({
+    request: makeReq("https://halostats.cc/api/fileshare", "POST", { action: "like", item_id: "fs_nonexistent" }, authHdrA),
+    env
+  });
+  assert.equal(likeMissing.status, 404);
+  console.log("[PASS] v5.2.2 security & functional regression suite (11 checks passed)");
 }
 
 runTests().catch((err) => {

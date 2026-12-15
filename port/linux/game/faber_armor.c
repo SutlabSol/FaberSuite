@@ -30,16 +30,9 @@
 #include "units/units.h"
 
 #include "faber_armor.h"
+#include "faber_game_hooks.h"
 #include "launchpad_mode.h"
 #include "halo_firefight.h"
-
-int forge_get_readable_donor_map_path(char const *leaf_map, char *out_buf, unsigned long out_sz);
-int forge_extract_tag_from_donor_map_to_ocetags(
-	char const *donor_map_path,
-	unsigned long group_tag,
-	char const *tag_path,
-	char const *label_opt);
-long forge_resolve_engine_tag(unsigned long group_tag, char const *tag_path, char const *fallback_donor);
 
 void platform_log(char const *format, ...);
 
@@ -257,7 +250,7 @@ boolean faber_armor_ensure_xbox_elites_extracted(boolean force_retry)
 	for (i = 0; i < (int)NUMBEROF(s_donor_candidates); i++)
 	{
 		resolved[0] = '\0';
-		if (!forge_get_readable_donor_map_path(s_donor_candidates[i], resolved, sizeof(resolved)))
+		if (!faber_hook_get_readable_donor_map_path(s_donor_candidates[i], resolved, sizeof(resolved)))
 		{
 			char alt[512];
 			snprintf(alt, sizeof(alt), "maps\\%s", s_donor_candidates[i]);
@@ -283,8 +276,8 @@ boolean faber_armor_ensure_xbox_elites_extracted(boolean force_retry)
 
 		if (!got_std)
 		{
-			if (forge_extract_tag_from_donor_map_to_ocetags(
-					resolved, BIPED_DEFINITION_TAG, FABER_ELITE_TAG_PATH, "Sangheili Elite"))
+			if (faber_hook_extract_tag_from_donor_map(
+					resolved, (uint32_t)BIPED_DEFINITION_TAG, FABER_ELITE_TAG_PATH, "Sangheili Elite"))
 			{
 				got_std = 1;
 				snprintf(used_donor, sizeof(used_donor), "%s", s_donor_candidates[i]);
@@ -292,8 +285,8 @@ boolean faber_armor_ensure_xbox_elites_extracted(boolean force_retry)
 		}
 		if (!got_spec)
 		{
-			if (forge_extract_tag_from_donor_map_to_ocetags(
-					resolved, BIPED_DEFINITION_TAG, FABER_ELITE_SPECOPS_TAG_PATH, "Sangheili SpecOps"))
+			if (faber_hook_extract_tag_from_donor_map(
+					resolved, (uint32_t)BIPED_DEFINITION_TAG, FABER_ELITE_SPECOPS_TAG_PATH, "Sangheili SpecOps"))
 			{
 				got_spec = 1;
 				if (!used_donor[0])
@@ -369,7 +362,7 @@ static long resolve_elite_model_outside_render(boolean specops)
 		s_elite_resolve_attempted[which] = TRUE;
 		bipd = tag_loaded(BIPED_DEFINITION_TAG, path);
 		if (bipd == NONE)
-			bipd = forge_resolve_engine_tag(BIPED_DEFINITION_TAG, path, NULL);
+			bipd = faber_hook_resolve_engine_tag((uint32_t)BIPED_DEFINITION_TAG, path, NULL);
 		if (bipd != NONE)
 		{
 			struct biped_definition *bd = (struct biped_definition *)tag_get(BIPED_DEFINITION_TAG, bipd);
@@ -846,7 +839,7 @@ void faber_armor_render_override(
 
 	/* Apply 2-Color armor + visor tint; in team modes preserve Red/Blue team primary while allowing custom Slayer colors in FFA */
 	{
-		boolean team_game = game_engine_has_teams() && !firefight_active();
+		boolean team_game = game_engine_has_teams() && !(firefight_active() || faber_hook_firefight_active());
 		if (*in_out_colors)
 			csmemcpy(out_color_scratch, *in_out_colors, sizeof(real_rgb_color) * 4);
 		else

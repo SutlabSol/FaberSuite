@@ -21,6 +21,7 @@
 #include "text/font_group.h"
 
 #include "faber_guide.h"
+#include "faber_game_hooks.h"
 #include "faber_social.h"
 #include "launchpad_mode.h"
 #include "halo_firefight.h"
@@ -514,7 +515,7 @@ void faber_guide_update(void)
 	}
 	else if (!text_locked)
 	{
-		if ((pressed & PLATFORM_UI_ED_KEY_F9) && !faber_social_has_active_invite())
+		if ((pressed & PLATFORM_UI_ED_KEY_F9) && !faber_social_has_active_invite() && !faber_hook_monitor_mode_active())
 		{
 			faber_guide_open_tab(s_guide_tab);
 		}

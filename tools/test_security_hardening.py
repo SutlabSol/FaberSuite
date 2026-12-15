@@ -197,3 +197,75 @@ def test_winhttp_url_hardening_c(tmp_path: Path) -> None:
     exe = mcc_test_support.compile_tool(tmp_path, [harness_src], extra_flags=("-lwinhttp",))
     res = subprocess.run([str(exe)], capture_output=True, text=True, check=False)
     assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
+
+
+def test_faber_game_hooks_abi(tmp_path: Path) -> None:
+    hooks_harness = r"""
+#include <stdio.h>
+#include <string.h>
+#include "faber_game_hooks.h"
+
+#define ASSERT_EQ(a, b) do { \
+    int _a = (int)(a), _b = (int)(b); \
+    if (_a != _b) { fprintf(stderr, "line %d: %d != %d\n", __LINE__, _a, _b); return 1; } \
+} while (0)
+
+static int stub_monitor(void) { return 1; }
+static unsigned char stub_firefight(void) { return 1; }
+static long stub_resolve(uint32_t group_tag, char const *tag_path, uint32_t *out_actual_group)
+{
+    (void)tag_path;
+    if (out_actual_group) *out_actual_group = group_tag + 1u;
+    return 42L;
+}
+
+int main(void)
+{
+    struct faber_game_hooks bad = { 0 }, good = { 0 };
+    char buf[64];
+    uint32_t actual = 0u;
+
+    faber_game_hooks_reset();
+    ASSERT_EQ(strcmp(faber_hook_game_id(), "opence"), 0);
+    ASSERT_EQ(strcmp(faber_hook_data_dir(), "."), 0);
+    ASSERT_EQ(faber_hook_monitor_mode_active(), 0);
+    ASSERT_EQ(faber_hook_firefight_active(), 0);
+    ASSERT_EQ((int)faber_hook_resolve_engine_tag(0x7363656Eu, "x", &actual), -1);
+    ASSERT_EQ((int)actual, (int)0x7363656Eu);
+
+    ASSERT_EQ(faber_game_hooks_register(NULL), 0);
+    bad.abi_version = FABER_GAME_HOOKS_VERSION + 1U;
+    ASSERT_EQ(faber_game_hooks_register(&bad), 0);
+
+    good.abi_version = FABER_GAME_HOOKS_VERSION;
+    good.game_id = "fabercore";
+    good.data_dir = "Faber_data";
+    good.monitor_mode_active = stub_monitor;
+    good.firefight_active = stub_firefight;
+    good.resolve_engine_tag = stub_resolve;
+    ASSERT_EQ(faber_game_hooks_register(&good), 1);
+
+    ASSERT_EQ(strcmp(faber_hook_game_id(), "fabercore"), 0);
+    ASSERT_EQ(strcmp(faber_hook_data_dir(), "Faber_data"), 0);
+    ASSERT_EQ(faber_hook_monitor_mode_active(), 1);
+    ASSERT_EQ(faber_hook_firefight_active(), 1);
+    ASSERT_EQ((int)faber_hook_resolve_engine_tag(10u, "x", &actual), 42);
+    ASSERT_EQ((int)actual, 11);
+    ASSERT_EQ(faber_hook_get_armor_line(buf, sizeof(buf)), 0);
+
+    faber_game_hooks_reset();
+    ASSERT_EQ(faber_hook_monitor_mode_active(), 0);
+    return 0;
+}
+"""
+    (tmp_path / "faber_game_hooks.h").write_text(
+        (ROOT / "port/linux/include/faber_game_hooks.h").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    (tmp_path / "faber_game_hooks.c").write_text(
+        (ROOT / "port/linux/game/faber_game_hooks.c").read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    harness_src = tmp_path / "hooks_test.c"
+    harness_src.write_text(hooks_harness, encoding="utf-8")
+    exe = mcc_test_support.compile_tool(tmp_path, [harness_src, tmp_path / "faber_game_hooks.c"])
+    res = subprocess.run([str(exe)], capture_output=True, text=True, check=False)
+    assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"

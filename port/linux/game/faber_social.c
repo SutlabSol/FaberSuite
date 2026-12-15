@@ -30,6 +30,7 @@
 #include "text/font_group.h"
 
 #include "faber_social.h"
+#include "faber_game_hooks.h"
 #include "faber_guide.h"
 #include "faber_armor.h"
 #include "halo_firefight.h"
@@ -616,7 +617,7 @@ static void build_local_activity(char *out_act, size_t act_sz, short *out_cur, s
 		char const *raw = (global_scenario_index != NONE) ? tag_get_name(global_scenario_index) : "map";
 		char const *slash = strrchr(raw, '\\');
 		char const *mname = slash ? (slash + 1) : raw;
-		if (firefight_active())
+		if (firefight_active() || faber_hook_firefight_active())
 		{
 			cur = ng ? MAX(1, ng->player_count) : 1;
 			max_p = ng ? MAX(1, (int)ng->maximum_players) : 4;
@@ -990,6 +991,18 @@ static char const *faber_social_status_wire_str(short st)
 	return "online";
 }
 
+static boolean social_build_signed_headers(
+	char const *method,
+	char const *path,
+	char const *body,
+	char *out_headers,
+	size_t headers_sz)
+{
+	if (faber_hook_build_signed_headers(method, path, body, out_headers, headers_sz))
+		return TRUE;
+	return firefight_stats_build_signed_headers_ex(method, path, body, out_headers, headers_sz);
+}
+
 static void dispatch_social_post(char const *json_body, short kind)
 {
 	char api_base[256];
@@ -1004,7 +1017,7 @@ static void dispatch_social_post(char const *json_body, short kind)
 	}
 	firefight_stats_get_api_base_url(api_base, sizeof(api_base));
 	snprintf(url, sizeof(url), "%s/api/social", api_base);
-	if (!firefight_stats_build_signed_headers("/api/social", json_body, headers, sizeof(headers)))
+	if (!social_build_signed_headers("POST", "/api/social", json_body, headers, sizeof(headers)))
 	{
 		soc_set_toast("Profile key not ready");
 		platform_log("social: build_signed_headers failed for action kind %d", (int)kind);
@@ -1087,7 +1100,7 @@ static void send_heartbeat_now(void)
 		char headers[1024];
 		firefight_stats_get_api_base_url(api_base, sizeof(api_base));
 		snprintf(url, sizeof(url), "%s/api/social", api_base);
-		if (firefight_stats_build_signed_headers("/api/social", body, headers, sizeof(headers)))
+		if (social_build_signed_headers("POST", "/api/social", body, headers, sizeof(headers)))
 			s_hb_ticket = community_net_post_url(url, headers, body, 4096);
 	}
 }
@@ -1448,7 +1461,7 @@ void faber_social_inspect_profile(char const *player_id, char const *gamertag)
 	if (s_inspect_ticket > 0)
 		community_net_forget(s_inspect_ticket);
 	hdrs[0] = '\0';
-	has_hdrs = firefight_stats_build_signed_headers_ex("GET", "/api/social", "", hdrs, sizeof(hdrs));
+	has_hdrs = social_build_signed_headers("GET", "/api/social", "", hdrs, sizeof(hdrs));
 	s_inspect_ticket = community_net_get(url, has_hdrs ? hdrs : NULL, 16384);
 }
 
@@ -1734,7 +1747,7 @@ void faber_social_update(void)
 					"%s/api/social?action=poll&player_id=%s&since=%ld&clan_tag=%s&lobby_names=%s&room=%s",
 					api_base, e_pid, s_last_msg_id, e_ctag, e_lobby, e_room);
 				hdrs[0] = '\0';
-				has_hdrs = firefight_stats_build_signed_headers_ex("GET", "/api/social", "", hdrs, sizeof(hdrs));
+				has_hdrs = social_build_signed_headers("GET", "/api/social", "", hdrs, sizeof(hdrs));
 				s_poll_ticket = community_net_get(url, has_hdrs ? hdrs : NULL, SOCIAL_ANS_BUF_MAX);
 			}
 		}
