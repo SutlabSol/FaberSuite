@@ -1,0 +1,199 @@
+"""Security hardening unit tests for faber_lite_loader.c, community_net.c,
+firefight_stats.c, fs_social_v4.c, fs_pack_workshop.c, and fs_faberlive.c."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT))
+
+import mcc_test_support  # noqa: E402
+from harness import function  # noqa: E402
+
+
+COMMON_HARNESS_C = r"""
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef unsigned char boolean;
+enum { FALSE = 0, TRUE = 1 };
+
+#include "security_common.inc"
+
+#define ASSERT_EQ(a, b) do { \
+    int _a = (int)(a), _b = (int)(b); \
+    if (_a != _b) { fprintf(stderr, "line %d: %d != %d\n", __LINE__, _a, _b); return 1; } \
+} while (0)
+
+int main(void)
+{
+    /* 1. fl_pid_is_digits (1..16 ASCII digits only) */
+    ASSERT_EQ(fl_pid_is_digits("1"), 1);
+    ASSERT_EQ(fl_pid_is_digits("123456"), 1);
+    ASSERT_EQ(fl_pid_is_digits("1234567890123456"), 1);
+    ASSERT_EQ(fl_pid_is_digits(NULL), 0);
+    ASSERT_EQ(fl_pid_is_digits(""), 0);
+    ASSERT_EQ(fl_pid_is_digits("12345678901234567"), 0);
+    ASSERT_EQ(fl_pid_is_digits("1234abc"), 0);
+    ASSERT_EQ(fl_pid_is_digits("../1234"), 0);
+    ASSERT_EQ(fl_pid_is_digits(" 1234"), 0);
+    ASSERT_EQ(fl_pid_is_digits("1234 "), 0);
+    ASSERT_EQ(fl_pid_is_digits("-1234"), 0);
+
+    /* 2. community_net_url_allowed */
+    ASSERT_EQ(community_net_url_allowed("https://halostats.cc/api/social?action=poll"), 1);
+    ASSERT_EQ(community_net_url_allowed("HTTPS://HALOSTATS.CC/api/stats"), 1);
+    ASSERT_EQ(community_net_url_allowed("http://127.0.0.1:8787/api/social"), 1);
+    ASSERT_EQ(community_net_url_allowed("http://127.0.0.1/api/social"), 1);
+    ASSERT_EQ(community_net_url_allowed("http://localhost:8080/api"), 1);
+    ASSERT_EQ(community_net_url_allowed("http://localhost"), 1);
+    ASSERT_EQ(community_net_url_allowed("http://halostats.cc/api/social"), 0);
+    ASSERT_EQ(community_net_url_allowed("http://127.0.0.1.evil.com/api"), 0);
+    ASSERT_EQ(community_net_url_allowed("http://localhost.evil.com/api"), 0);
+    ASSERT_EQ(community_net_url_allowed("file:///c:/windows/win.ini"), 0);
+    ASSERT_EQ(community_net_url_allowed("https://"), 0);
+    ASSERT_EQ(community_net_url_allowed("https:///path"), 0);
+    ASSERT_EQ(community_net_url_allowed("halostats.cc"), 0);
+    ASSERT_EQ(community_net_url_allowed(""), 0);
+    ASSERT_EQ(community_net_url_allowed(NULL), 0);
+
+    /* 3. stats_url_is_safe */
+    ASSERT_EQ(stats_url_is_safe("https://halostats.cc/api/stats"), 1);
+    ASSERT_EQ(stats_url_is_safe("http://127.0.0.1:8787/api/stats"), 1);
+    ASSERT_EQ(stats_url_is_safe("http://localhost/api/stats"), 1);
+    ASSERT_EQ(stats_url_is_safe("http://halostats.cc/api/stats"), 0);
+    ASSERT_EQ(stats_url_is_safe("http://127.0.0.1.attacker/api/stats"), 0);
+    ASSERT_EQ(stats_url_is_safe("http://localhost.attacker/api/stats"), 0);
+    ASSERT_EQ(stats_url_is_safe("ftp://halostats.cc/api/stats"), 0);
+    ASSERT_EQ(stats_url_is_safe(""), 0);
+
+    return 0;
+}
+"""
+
+
+WINHTTP_HARNESS_C = r"""
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <winhttp.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "security_winhttp.inc"
+
+#define ASSERT_EQ(a, b) do { \
+    int _a = (int)(a), _b = (int)(b); \
+    if (_a != _b) { fprintf(stderr, "line %d: %d != %d\n", __LINE__, _a, _b); return 1; } \
+} while (0)
+
+int main(void)
+{
+    wchar_t host[256], path[768];
+    char base_path[128];
+    INTERNET_PORT port = 0;
+    int is_https = 0;
+
+    /* 1. v4_parse_base_url & v4_url_is_safe_http */
+    ASSERT_EQ(v4_url_is_safe_http("https://halostats.cc"), 1);
+    ASSERT_EQ(v4_url_is_safe_http("http://127.0.0.1:8787"), 1);
+    ASSERT_EQ(v4_url_is_safe_http("http://localhost:8080/v1"), 1);
+    ASSERT_EQ(v4_url_is_safe_http("http://evil.example"), 0);
+    ASSERT_EQ(v4_url_is_safe_http("http://localhost.evil.example"), 0);
+    ASSERT_EQ(v4_url_is_safe_http("halostats.cc"), 0);
+
+    ASSERT_EQ(v4_parse_base_url("https://halostats.cc", host, 256, &port, &is_https, base_path, sizeof(base_path)), 1);
+    ASSERT_EQ(is_https, 1);
+    ASSERT_EQ(v4_parse_base_url("http://127.0.0.1:8787", host, 256, &port, &is_https, base_path, sizeof(base_path)), 1);
+    ASSERT_EQ(is_https, 0);
+    ASSERT_EQ(port, 8787);
+    ASSERT_EQ(v4_parse_base_url("http://localhost:8080", host, 256, &port, &is_https, base_path, sizeof(base_path)), 1);
+    ASSERT_EQ(v4_parse_base_url("http://evil.example", host, 256, &port, &is_https, base_path, sizeof(base_path)), 0);
+    ASSERT_EQ(v4_parse_base_url("http://localhost.evil.com", host, 256, &port, &is_https, base_path, sizeof(base_path)), 0);
+    ASSERT_EQ(v4_parse_base_url("halostats.cc", host, 256, &port, &is_https, base_path, sizeof(base_path)), 0);
+    ASSERT_EQ(v4_parse_base_url("ftp://halostats.cc", host, 256, &port, &is_https, base_path, sizeof(base_path)), 0);
+
+    /* 2. pw_crack_url */
+    ASSERT_EQ(pw_crack_url("https://halostats.cc/api/packs", host, 256, &port, path, 768, &is_https), 1);
+    ASSERT_EQ(is_https, 1);
+    ASSERT_EQ(port, INTERNET_DEFAULT_HTTPS_PORT);
+    ASSERT_EQ(pw_crack_url("http://127.0.0.1:8787/api/packs", host, 256, &port, path, 768, &is_https), 1);
+    ASSERT_EQ(is_https, 0);
+    ASSERT_EQ(port, 8787);
+    ASSERT_EQ(pw_crack_url("http://localhost/api/packs", host, 256, &port, path, 768, &is_https), 1);
+    ASSERT_EQ(pw_crack_url("http://evil.example/api/packs", host, 256, &port, path, 768, &is_https), 0);
+    ASSERT_EQ(pw_crack_url("http://127.0.0.1.evil.com/api/packs", host, 256, &port, path, 768, &is_https), 0);
+    ASSERT_EQ(pw_crack_url("ftp://halostats.cc/pack.ofpack", host, 256, &port, path, 768, &is_https), 0);
+
+    return 0;
+}
+"""
+
+
+def test_loader_static_hardening() -> None:
+    loader_txt = (ROOT / "port/faberlite_sdk/faber_lite_loader.c").read_text(encoding="utf-8")
+    assert "LoadLibraryA(" not in loader_txt, "Unqualified LoadLibraryA CWD hijacking vector must not exist"
+    assert "LOAD_WITH_ALTERED_SEARCH_PATH" in loader_txt
+    assert "fl_pid_is_digits" in loader_txt
+
+
+def test_redirect_downgrade_disabled_everywhere() -> None:
+    for rel in (
+        "port/faberlite/faber_lite_dll.c",
+        "port/fabersuite/fs_faberlive.c",
+        "port/fabersuite/fs_pack_workshop.c",
+        "port/fabersuite/fs_social_v4.c",
+        "port/fabersuite/fs_updater.c",
+    ):
+        txt = (ROOT / rel).read_text(encoding="utf-8")
+        assert "WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP" in txt, (
+            f"Missing HTTPS->HTTP redirect downgrade protection in {rel}"
+        )
+
+
+def test_common_security_helpers_c(tmp_path: Path) -> None:
+    loader_src = (ROOT / "port/faberlite_sdk/faber_lite_loader.c").read_text(encoding="utf-8")
+    net_src = (ROOT / "port/linux/src/community_net.c").read_text(encoding="utf-8")
+    stats_src = (ROOT / "port/linux/game/firefight_stats.c").read_text(encoding="utf-8")
+
+    extracted = "\n".join([
+        function(loader_src, "fl_pid_is_digits"),
+        function(net_src, "community_net_has_prefix_ci"),
+        function(net_src, "community_net_url_allowed"),
+        function(stats_src, "stats_url_has_prefix_ci"),
+        function(stats_src, "stats_url_is_safe"),
+    ]) + "\n"
+    (tmp_path / "security_common.inc").write_text(extracted, encoding="utf-8")
+    harness_src = tmp_path / "security_common_test.c"
+    harness_src.write_text(COMMON_HARNESS_C, encoding="utf-8")
+
+    exe = mcc_test_support.compile_tool(tmp_path, [harness_src])
+    res = subprocess.run([str(exe)], capture_output=True, text=True, check=False)
+    assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="WinHTTP URL cracking test runs on Windows")
+def test_winhttp_url_hardening_c(tmp_path: Path) -> None:
+    v4_src = (ROOT / "port/fabersuite/fs_social_v4.c").read_text(encoding="utf-8")
+    pw_src = (ROOT / "port/fabersuite/fs_pack_workshop.c").read_text(encoding="utf-8")
+
+    extracted = "\n".join([
+        function(v4_src, "v4_ascii_ci_prefix"),
+        function(v4_src, "v4_url_is_safe_http"),
+        function(v4_src, "v4_parse_base_url"),
+        function(pw_src, "pw_crack_url"),
+    ]) + "\n"
+    (tmp_path / "security_winhttp.inc").write_text(extracted, encoding="utf-8")
+    harness_src = tmp_path / "security_winhttp_test.c"
+    harness_src.write_text(WINHTTP_HARNESS_C, encoding="utf-8")
+
+    exe = mcc_test_support.compile_tool(tmp_path, [harness_src], extra_flags=("-lwinhttp",))
+    res = subprocess.run([str(exe)], capture_output=True, text=True, check=False)
+    assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"

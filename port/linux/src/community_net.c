@@ -235,15 +235,58 @@ int community_net_send(const char *path, const char *body, const char *player)
 	return community_net_start(url, headers, body, COMMUNITY_NET_ANSWER_MAXIMUM);
 }
 
+static int community_net_has_prefix_ci(const char *s, const char *prefix)
+{
+	size_t i;
+
+	if (!s || !prefix)
+		return 0;
+	for (i = 0; prefix[i]; i++)
+	{
+		char a = s[i];
+		char b = prefix[i];
+		if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
+		if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
+		if (a != b)
+			return 0;
+	}
+	return 1;
+}
+
+static int community_net_url_allowed(const char *url)
+{
+	if (!url || !url[0])
+		return 0;
+	if (community_net_has_prefix_ci(url, "https://"))
+	{
+		char c = url[8];
+		return c != '\0' && c != '/' && c != '?' && c != '#' && c != ' ' && c != '\t';
+	}
+	if (community_net_has_prefix_ci(url, "http://127.0.0.1") &&
+		(url[16] == '\0' || url[16] == '/' || url[16] == ':'))
+	{
+		return 1;
+	}
+	if (community_net_has_prefix_ci(url, "http://localhost") &&
+		(url[16] == '\0' || url[16] == '/' || url[16] == ':'))
+	{
+		return 1;
+	}
+	return 0;
+}
+
 int community_net_get(const char *url, const char *headers, int answer_maximum)
 {
-	return answer_maximum > 0 ? community_net_start(url, headers ? headers : "", NULL, answer_maximum) : 0;
+	if (!community_net_url_allowed(url) || answer_maximum <= 0)
+		return 0;
+	return community_net_start(url, headers ? headers : "", NULL, answer_maximum);
 }
 
 int community_net_post_url(const char *url, const char *headers, const char *body, int answer_maximum)
 {
-	return (url && url[0] && answer_maximum > 0) ?
-		community_net_start(url, headers ? headers : "Content-Type: application/json; charset=utf-8\r\n", body, answer_maximum) : 0;
+	if (!community_net_url_allowed(url) || answer_maximum <= 0)
+		return 0;
+	return community_net_start(url, headers ? headers : "Content-Type: application/json; charset=utf-8\r\n", body, answer_maximum);
 }
 
 static struct community_net_slot *community_net_slot_of(int ticket)

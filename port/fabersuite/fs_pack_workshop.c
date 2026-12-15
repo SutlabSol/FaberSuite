@@ -209,8 +209,20 @@ static int pw_crack_url(const char *url, wchar_t *host, DWORD hcap, INTERNET_POR
 	uc.lpszUrlPath = path; uc.dwUrlPathLength = pcap;
 	if (!WinHttpCrackUrl(wurl, 0, 0, &uc))
 		return 0;
-	*port = uc.nPort;
-	if (is_https) *is_https = (uc.nScheme == INTERNET_SCHEME_HTTPS) ? 1 : 0;
+	if (!host[0])
+		return 0;
+	if (uc.nScheme == INTERNET_SCHEME_HTTP)
+	{
+		if (_wcsicmp(host, L"127.0.0.1") != 0 && _wcsicmp(host, L"localhost") != 0)
+			return 0;
+		*port = uc.nPort ? uc.nPort : INTERNET_DEFAULT_HTTP_PORT;
+		if (is_https) *is_https = 0;
+		return 1;
+	}
+	if (uc.nScheme != INTERNET_SCHEME_HTTPS)
+		return 0;
+	*port = uc.nPort ? uc.nPort : INTERNET_DEFAULT_HTTPS_PORT;
+	if (is_https) *is_https = 1;
 	return 1;
 }
 
@@ -259,6 +271,10 @@ static int pw_http_json(
 		WinHttpCloseHandle(hConn); WinHttpCloseHandle(hSess);
 		if (err_buf) snprintf(err_buf, err_sz, "WinHttpOpenRequest failed.");
 		return 0;
+	}
+	{
+		DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+		WinHttpSetOption(hReq, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
 	}
 
 	if (bearer_token && bearer_token[0])

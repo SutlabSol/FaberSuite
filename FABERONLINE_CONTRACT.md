@@ -14,7 +14,7 @@ Any external repo fixing game-specific bugs leaves `FaberOnlineLite.dll` and `ha
 | Variable | Value Passed | Required Client Behavior |
 | :--- | :--- | :--- |
 | `HALO_FABERLIVE_OVERLAY` | `"1"` | Set for `FaberOnline`-bridged apps (`FaberCE`, `OpenForge`, `FaberCore`, `Stubbs`). Child **must** keep `FaberOnlineLite.dll` dormant, hide duplicate corner nameplates, and forward Guide hotkeys to host overlay events. |
-| `HALO_FABERLIVE_OVERLAY_PID` | `<uint32 pid>` | Host PID for signaling `Local\FaberOnline_OverlayGuide_<pid>` or `Local\FaberOnline_OverlayToggle_<pid>` (hosts also create legacy `Local\FaberSuite_*` events). |
+| `HALO_FABERLIVE_OVERLAY_PID` | `<uint32 pid>` | Host PID for signaling `Local\FaberOnline_OverlayGuide_<pid>` or `Local\FaberOnline_OverlayToggle_<pid>` (hosts also create legacy `Local\FaberSuite_*` events). Clients **must** validate the PID as `1..16` ASCII decimal digits (`0-9`) before formatting event names. |
 | `HALO_UPDATE_AUTO` | `"false"` | Honored natively by `OpenCE`, `Content Evolved`, `Chupathingy CE`, `FaberCE`, and `OpenForge` (`port_config.c`) to disable in-game self-update prompts when managed by `FaberOnline`'s **Downloads** tab. |
 | `HALO_DISABLE_SELF_UPDATE` | `"1"` | Explicit opt-out guard checked in `FaberCE` / `OpenForge` `updater.c`. |
 | `HALO_EXTERNAL_LAUNCHPAD` | `"1"` | Instructs `FaberCE` / `FaberCore` to skip internal multi-title launchpad screens and exit cleanly (`exit(0)`) back to `FaberOnline`. |
@@ -51,6 +51,7 @@ Any external repo fixing game-specific bugs leaves `FaberOnlineLite.dll` and `ha
   - `int __cdecl faber_lite_get_extra_cosmetic(const char *key, char *out_val, size_t cap)` — supports Seasonal keys (`visor_style`, `armor_fx`, `weapon_skin`, `armor_skin`, `*_enabled`, `cosmetics_version`) and Biped/Armor keys (`armor_line`, `armor_species`, `elite_preset`, `spartan_preset`, `armor_primary_color`, `armor_secondary_color`, `armor_visor_color`, `armor_regions`, `cosmetics_file`).
   - `int __cdecl faber_lite_fetch_lobby_armor(const char *gamertags_csv, char *out_buf, size_t cap)` — queries `GET /api/social?action=lobby_armor&lobby_names=...` and emits `<gamertag>|ARMOR:<14 ints>|<vs>:<fx>:<ws>:<as>\n` lines for peer rendering.
   - `int __cdecl faber_lite_set_local_armor(const char *armor_line)` — validates and writes `ARMOR:` into shared `%LOCALAPPDATA%\FaberOnline\cosmetics.txt` (or `HALO_FABER_COSMETICS_FILE`) and triggers `on_cosmetics_updated`.
+- Explicit-path DLL loading (canonical for both `FaberCE` and `OpenForge`): `faber_lite_loader.c` must load `FaberOnlineLite.dll` strictly via explicit paths (`%LOCALAPPDATA%\FaberOnline\runtime\FaberOnlineLite.dll`, then `<exe_dir>\FaberOnlineLite.dll`) using `LoadLibraryExA(..., NULL, LOAD_WITH_ALTERED_SEARCH_PATH)` — never an unqualified `LoadLibraryA("FaberOnlineLite.dll")` CWD fallback.
 - When `HALO_FABERLIVE_OVERLAY=1`: `faber_lite_loader.c` keeps `FaberOnlineLite.dll` unloaded/dormant and forwards UI requests to the `FaberOnline.exe` host event.
 - Offline safety: if not signed in or `FaberOnlineLite.dll` is missing, games launch and run locally with zero popups or network stalls.
 

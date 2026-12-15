@@ -1,37 +1,39 @@
 <div align="center">
 
-# FaberOnline (FaberSuite) — v5.2.1
+# FaberOnline — v5.2.1
 
-**A unified, zero-duplication multi-edition Launchpad, Map Studio, Forge, Firefight, and Community Network built over [OpenCE](https://github.com/OpenCommunityEdition/OpenCE) (Halo: Combat Evolved Decompilation Port).**
+**A unified launchpad, overlay, runtime SDK, and community network for Halo: Combat Evolved editions and tools built around [OpenCE](https://github.com/OpenCommunityEdition/OpenCE).**
 
-[![Latest Release](https://img.shields.io/github/v/release/SutlabSol/OpenCE-Faber?label=release&color=2ea44f)](https://github.com/SutlabSol/OpenCE-Faber/releases/latest)
+[![Latest Release](https://img.shields.io/github/v/release/SutlabSol/FaberSuite?label=release&color=2ea44f)](https://github.com/SutlabSol/FaberSuite/releases/latest)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows-0078D6)](#installation)
 [![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)](LICENSE)
 
-[**Download Latest Release**](https://github.com/SutlabSol/OpenCE-Faber/releases/latest) ·
-[Architecture & Compatibility](#expanding-on-opence--continued-compatibility) ·
+[**Download Latest Release**](https://github.com/SutlabSol/FaberSuite/releases/latest) ·
+[Architecture & Compatibility](#architecture--compatibility) ·
 [Features](#features) ·
+[Protocol Contract](FABERONLINE_CONTRACT.md) ·
 [Attribution](CREDITS.MD) ·
 [Building from Source](#building-from-source)
 
-![OpenCE : Faber Main Menu](docs/images/main_menu.png)
+![FaberOnline Main Menu](docs/images/main_menu.png)
 
 </div>
 
 ---
 
-## Expanding on OpenCE & Continued Compatibility
+## Architecture & Compatibility
 
-**FaberOnline (`v5.2.1`)** brings **`FaberOnline.exe`** (thin Halo CE-themed SDL3 launcher & process supervisor), **`FaberOnlineLite.dll` (`v5.2.1`)**, **`FaberCore.exe`**, **`Stubbs.exe`**, and **FaberLive (`halostats.cc`)** together with 100% clean-room original branding and cosmetics tracked in [`ASSET_PROVENANCE.json`](ASSET_PROVENANCE.json):
+**FaberOnline (`v5.2.1`)** pairs the **`FaberOnline.exe`** Halo CE-themed SDL3 launchpad and overlay supervisor with **`FaberOnlineLite.dll` (`v5.2.1`)**, **`FaberCore.exe`**, **`Stubbs.exe`**, and **FaberLive (`halostats.cc`)**, using original branding and cosmetics tracked in [`ASSET_PROVENANCE.json`](ASSET_PROVENANCE.json):
 
-- **Single Shared `GAME MAPS/` Folder & Zero-Copy Migration:** All editions — including optional external installs (`External/OpenCE/`, `External/ContentEvolved/`, `External/ChupathingyCE/`) — read map files from the single shared `GAME MAPS/` root (`maps`, `custom_maps`, `mcc_maps`, `stubbs_maps`, `yelo_maps`, `spv34_maps`, plus `spv3_maps` fallback) without duplicating `.map` / `.yelo` files on disk.
-- **3 Live-Switchable Front Layouts, 5 Halo CE Themes & Toggleable Visibility:** Switch between **Grid**, **Vertical Scroll**, and **Horizontal Carousel**, plus 5 visual themes (**Halo CE Classic**, **Forerunner Abyss**, **UNSC Autumn**, **Covenant Plasma**, **Silent Cartographer**) persisted in `Suite/fabersuite.toml`. Optional suite editions and external clients stay hidden until enabled or installed in **Content Setup**.
-- **SharedForge Ecosystem (`SharedForge/`):** `FaberCE.exe` Multiplayer Forge and `OpenForge.exe --studio` share `.ofpack` asset packs (`SharedForge/packs/`), extracted Xbox donor tags (`SharedForge/xbox_cache/`), stock index, and compiled shared caches — protected in MP lobbies via the `!FP:` Asset Guard.
-- **Isolated Saves & Netcode:** Each edition runs in its own isolated directory (`HALO_SAVE_ROOT`, `HALO_LOG_ROOT`, `HALO_CACHE_ROOT`) with isolated network protocols (OpenCE `44`, SPV3 `14`, Forge `0x4631`, Stubbs `12`). External clients never score FaberLive stats or achievements (display-only presence + multi-room `#Global` / edition chat).
-- **Full Attribution & Packaging:** Every direct and upstream dependency is tracked in [`CREDITS.MD`](CREDITS.MD) and the built-in 5-tab **CREDITS** viewer. Run `python tools/ci_build.py fabersuite release --zip` to build **`dist/FaberSuite-windows-release.zip`**.
+- **Shared `GAME MAPS/` Folder with Zero Duplication:** Installed editions, including optional external clients under `External/OpenCE/`, `External/ContentEvolved/`, and `External/ChupathingyCE/`, read from one `GAME MAPS/` directory (`maps`, `custom_maps`, `mcc_maps`, `stubbs_maps`, `yelo_maps`, `spv34_maps`, plus `spv3_maps` fallback).
+- **Hub + Standalone Sibling Model:** `FaberOnline.exe` ships `FaberCore.exe` (Halo CE core & SPV3.4 engine) and `Stubbs.exe`. Standalone sibling editions **FaberCE** ([`SutlabSol/OpenCE-Faber`](https://github.com/SutlabSol/OpenCE-Faber)) and **OpenForge** ([`SutlabSol/OpenForge`](https://github.com/SutlabSol/OpenForge)) can run standalone using `FaberOnlineLite.dll`, or plug into `FaberOnline.exe` via the [`FABERONLINE_CONTRACT.md`](FABERONLINE_CONTRACT.md) bridge.
+- **3 Hub Layouts & 5 Halo CE Themes:** Switch live between **Grid**, **Vertical Scroll**, and **Horizontal Carousel** layouts and five visual themes (**Halo CE Classic**, **Forerunner Abyss**, **UNSC Autumn**, **Covenant Plasma**, **Silent Cartographer**) saved in `Suite/fabersuite.toml`.
+- **SharedForge Ecosystem (`Suite/SharedForge/`):** Connected **FaberCE** and **OpenForge** installs share `.ofpack` asset packs (`SharedForge/packs/`), extracted Xbox donor tags (`SharedForge/xbox_cache/`), and stock indexes, protected in multiplayer lobbies by the `!FP:` Asset Guard.
+- **Isolated Saves & Netcode:** Each edition writes to isolated `HALO_SAVE_ROOT`, `HALO_LOG_ROOT`, and `HALO_CACHE_ROOT` folders using its own network protocol (OpenCE `45`, SPV3 `14`, Stubbs `12`). External clients show display-only presence and chat without scoring FaberLive stats or achievements.
+- **Full Attribution & Packaging:** Direct and upstream dependencies live in [`CREDITS.MD`](CREDITS.MD) and the in-app **CREDITS** viewer. Run `python tools/ci_build.py faberonline release --zip` to build **`dist/FaberOnline-windows-release.zip`**.
 
 > [!IMPORTANT]
-> **No proprietary game maps or copyrighted assets are included in this repository or its releases.** You must supply your own Halo: Combat Evolved `maps/` (or Xbox `.iso` disc image), SPV3 archive, or Stubbs PC folder via **Content Setup** in `FaberSuite.exe`.
+> **No proprietary game maps or copyrighted assets ship in this repository or its releases.** Add your own Halo: Combat Evolved `maps/` (or Xbox `.iso` disc image), SPV3 archive, or Stubbs folder through **Content Setup** in `FaberOnline.exe`.
 
 ---
 
@@ -73,7 +75,7 @@ Edit any map in real time, solo or in online Co-Op Forge sessions:
 - **Standalone `.map` Export (`[F5]`):** Save your creation to `custom_maps/<map_name>.map`, with its preview thumbnail and description stored inside the map (drop a `Faber_data/custom_bmp/<map_name>.bmp` to use your own thumbnail), backed by reserved/non-Faber overwrite guards, atomic `.tmp` saves, and pre-write tag/BSP overlap verification.
 
 > [!NOTE]
-> Forge is currently built into the Windows build only.
+> Standalone Forge and Map Studio now ship in sister repositories [`SutlabSol/OpenCE-Faber`](https://github.com/SutlabSol/OpenCE-Faber) (`FaberCE`) and [`SutlabSol/OpenForge`](https://github.com/SutlabSol/OpenForge) (`OpenForge`), managed directly from `FaberOnline.exe` downloads.
 
 ---
 
@@ -136,25 +138,25 @@ You need your own copy of **Halo: Combat Evolved** map files (no `.map` files ar
 
 ---
 
-### Full Standalone Release
-Use `FaberCE-windows-release.zip` from [Releases](https://github.com/SutlabSol/OpenCE-Faber/releases/latest) — a complete, self-contained installation:
-1. Download **`FaberCE-windows-release.zip`** from the [Releases](https://github.com/SutlabSol/OpenCE-Faber/releases/latest) page and extract it to a new folder (e.g. `C:\Games\FaberCE\`).
-2. Copy your `maps/` folder (or Halo Xbox `.iso` / `.xiso`) and optional `custom_maps/` / `mcc_maps/` folders into that directory.
-3. Launch **`FaberCE.exe`**.
+### Full `FaberOnline` Hub Release
+Use `FaberOnline-windows-release.zip` from [Releases](https://github.com/SutlabSol/FaberSuite/releases/latest) for a self-contained desktop installation:
+1. Download **`FaberOnline-windows-release.zip`** from the [Releases](https://github.com/SutlabSol/FaberSuite/releases/latest) page and extract it to a folder such as `C:\Games\FaberOnline\`.
+2. Add your Halo maps via **Content Setup** or place your `maps/` folder (or Halo Xbox `.iso` / `.xiso`) inside `GAME MAPS\maps\`.
+3. Launch **`FaberOnline.exe`** and use the in-app **Downloads** / **Editions** tabs to install **FaberCE**, **OpenForge**, **OpenCE**, or other supported editions.
 
 ```text
-FaberCE/
-├── FaberCE.exe             # Primary OpenCE : Faber executable
-├── SDL3.dll                # SDL3 runtime library
-├── brokers.txt             # P2P lobby broker list
-├── masters.txt             # Custom Edition master server list
-├── init.txt.example        # Dedicated server command template
-├── gametypes/              # Built-in server gametype templates
-├── LICENSE.txt             # AGPL-3.0 license + third-party notices (*-LICENSE.txt)
-├── Faber_data/             # Faber UI assets, marker tags, custom_tags/, and local cached_tags/
-├── maps/                   # (User-provided) Halo Xbox / PC campaign & multiplayer .map files
-├── custom_maps/            # (User-provided) Halo Custom Edition .map files & resource maps
-└── mcc_maps/               # (Optional) Local Halo 1 MCC packages
+FaberOnline/
+├── FaberOnline.exe         # Thin SDL3 Hub launchpad, overlay & process supervisor
+├── FaberOnlineLite.dll     # Runtime SDK DLL shared with standalone editions
+├── Documentation/          # READMEs, licenses, notices, init.txt.example, gametypes/
+├── GAME MAPS/              # Shared maps/, custom_maps/, mcc_maps/, spv34_maps/, stubbs_maps/
+├── External/               # Optional standalone client folders (FaberCE, OpenForge, OpenCE, ...)
+└── Suite/
+    ├── FaberCore/          # FaberCore.exe (Halo CE core & SPV3.4 campaign/MP engine)
+    ├── Stubbs/             # Stubbs.exe runtime
+    ├── HubAssets/          # Clean-room Hub fonts, card art, presets, emblem atlases
+    ├── SharedForge/        # Shared .ofpack asset packs, xbox_cache/, stock index
+    └── FaberLive_data/     # Portable identity, session & local cosmetic caches
 ```
 
 ---
@@ -172,18 +174,18 @@ FaberCE/
 ### Compile & Package
 ```powershell
 python configure.py --release --portable --lto=off --pgo=off
-ninja fabersuite_all
-# Or build + package release dist/FaberSuite-windows-release.zip:
-python tools/ci_build.py fabersuite release --zip
+ninja faberonline_all
+# Or build + package release dist/FaberOnline-windows-release.zip:
+python tools/ci_build.py faberonline release --zip
 ```
 *(Run `python configure.py` without `--release --portable` for debug/dev builds.)*
 
-This builds a spotless, deduplicated runtime tree in `build/windows/` (with all compiler intermediates isolated in `build/windows_work/`):
-- `build/windows/FaberSuite.exe` — Single clean executable at the root (delay-loads DLLs and assets from `Suite/FaberCE/`)
-- `build/windows/Documentation/` — All READMEs, licenses, notices, `init.txt.example`, and `gametypes/`
+This builds the runtime layout in `build/windows/` with all compiler intermediates kept under `build/windows_work/`:
+- `build/windows/FaberOnline.exe` & `build/windows/FaberOnlineLite.dll` — Thin Hub launchpad & Shared Lite runtime DLL
+- `build/windows/Documentation/` — READMEs, licenses, notices, `init.txt.example`, and `gametypes/`
 - `build/windows/GAME MAPS/` & `build/windows/External/`
-- `build/windows/Suite/FaberCE/` (`FaberCE.exe`, `SDL3.dll`, `WebView2Loader.dll`, `Faber_data/{fonts,suite_art,ui,...}`, `Launch_UI_Studio.bat`, `talking-timer.bin`)
-- `build/windows/Suite/OpenForge/` (`OpenForge.exe`, `OpenForge/`)
+- `build/windows/Suite/HubAssets/` (`fonts/`, `art/`, `cosmetics/`)
+- `build/windows/Suite/FaberCore/` (`FaberCore.exe`, `SDL3.dll`, `Faber_data/`, `Launch_UI_Studio.bat`, `talking-timer.bin`)
 - `build/windows/Suite/Stubbs/` (`Stubbs.exe`)
 - `build/windows/Suite/SharedForge/packs/` & `build/windows/Suite/FaberLive_data/`
 
@@ -193,7 +195,7 @@ This builds a spotless, deduplicated runtime tree in `build/windows/` (with all 
 - **Companion Visual Theme Studio (`Launch_UI_Studio.bat`)**: Browser-based drag-and-drop XML/PNG editor for themes, menus, HUD, overlays, and Forge UI with live game reload triggers.
 
 ### Other platforms
-The Linux, Android and web builds (`ninja linux`, `ninja android`, `ninja web`; see [AGENTS.md](AGENTS.md) and the READMEs under `port/`) compile everything in `port/linux/game/`, including Firefight, Theater, the firing range, the tag editor and the server director, but **not Forge** (`port/forge/`), which is Windows-only for now. See [port/forge/assets/README.md](port/forge/assets/README.md).
+The Linux, Android, and web builds (`ninja linux`, `ninja android`, `ninja web`; see [AGENTS.md](AGENTS.md) and the READMEs under `port/`) compile the shared game layer in `port/linux/game/`, including Firefight, Theater, the firing range, and the dedicated server director. Standalone Forge builds for Windows in `SutlabSol/OpenCE-Faber` (`FaberCE`) and `SutlabSol/OpenForge` (`OpenForge`).
 
 ---
 

@@ -94,6 +94,38 @@ static void v4_hmac_sha256_hex(const char *key, size_t key_len, const unsigned c
 	v4_bytes_to_hex(f_dig, 32, out_hex);
 }
 
+static int v4_ascii_ci_prefix(const char *s, const char *prefix)
+{
+	size_t i;
+	if (!s || !prefix) return 0;
+	for (i = 0; prefix[i]; i++)
+	{
+		char a = s[i];
+		char b = prefix[i];
+		if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
+		if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
+		if (a != b) return 0;
+	}
+	return 1;
+}
+
+static int v4_url_is_safe_http(const char *url)
+{
+	if (!url || !url[0]) return 0;
+	if (v4_ascii_ci_prefix(url, "https://"))
+	{
+		char c = url[8];
+		return (c != '\0' && c != '/' && c != '?' && c != '#' && c != ' ' && c != '\t') ? 1 : 0;
+	}
+	if (v4_ascii_ci_prefix(url, "http://127.0.0.1") &&
+		(url[16] == '\0' || url[16] == '/' || url[16] == ':'))
+		return 1;
+	if (v4_ascii_ci_prefix(url, "http://localhost") &&
+		(url[16] == '\0' || url[16] == '/' || url[16] == ':'))
+		return 1;
+	return 0;
+}
+
 #ifdef _WIN32
 static int v4_parse_base_url(const char *url, wchar_t *host, size_t host_cap, INTERNET_PORT *port, int *is_https, char *base_path, size_t bp_cap)
 {
@@ -107,6 +139,21 @@ static int v4_parse_base_url(const char *url, wchar_t *host, size_t host_cap, IN
 	base_path[0] = '\0';
 	if (strncmp(p, "https://", 8) == 0) p += 8;
 	else if (strncmp(p, "http://", 7) == 0) { p += 7; *is_https = 0; *port = INTERNET_DEFAULT_HTTP_PORT; }
+	else return 0;
+	slash = strchr(p, '/');
+	hlen = slash ? (size_t)(slash - p) : strlen(p);
+	if (hlen >= sizeof(host_a)) hlen = sizeof(host_a) - 1;
+	memcpy(host_a, p, hlen);
+	host_a[hlen] = '\0';
+	colon = strchr(host_a, ':');
+	if (colon)
+	{
+		int pt = atoi(colon + 1);
+		if (pt > 0 && pt < 65535) *port = (INTERNET_PORT)pt;
+		*(char *)colon = '\0';
+	}
+	if (!*is_https && _stricmp(host_a, "127.0.0.1") != 0 && _stricmp(host_a, "localhost") != 0)
+		return 0;
 	slash = strchr(p, '/');
 	hlen = slash ? (size_t)(slash - p) : strlen(p);
 	if (hlen >= sizeof(host_a)) hlen = sizeof(host_a) - 1;
@@ -230,6 +277,10 @@ int fs_v4_http_req(
 	if (is_https) flags |= WINHTTP_FLAG_SECURE;
 	req = WinHttpOpenRequest(con, wmethod, wpath, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
 	if (!req) { WinHttpCloseHandle(con); WinHttpCloseHandle(ses); return 0; }
+	{
+		DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+		WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
+	}
 
 	ok = WinHttpSendRequest(req,
 		hdrs[0] ? whdrs : WINHTTP_NO_ADDITIONAL_HEADERS,
@@ -984,7 +1035,7 @@ void fs_social_v4_init(struct fs_social_v4_state *v4, const char *api_base_url, 
 	if (!v4) return;
 	memset(v4, 0, sizeof(*v4));
 	snprintf(v4->api_base_url, sizeof(v4->api_base_url), "%s",
-		(api_base_url && api_base_url[0]) ? api_base_url : "https://halostats.cc");
+		v4_url_is_safe_http(api_base_url) ? api_base_url : "https://halostats.cc");
 	v4->preview_mode = preview_mode ? 1 : 0;
 	v4->req_claim_idx = -1;
 	v4->host_include_packs = 1;

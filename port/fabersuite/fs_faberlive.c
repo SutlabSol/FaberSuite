@@ -879,6 +879,10 @@ static int faberlive_http_request_timeout(
 	if (is_https) flags |= WINHTTP_FLAG_SECURE;
 	req = WinHttpOpenRequest(con, wmethod, wpath, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
 	if (!req) { WinHttpCloseHandle(con); WinHttpCloseHandle(ses); return 0; }
+	{
+		DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+		WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
+	}
 
 	ok = WinHttpSendRequest(
 		req,

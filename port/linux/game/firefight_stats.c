@@ -2891,16 +2891,56 @@ boolean firefight_stats_export_json(
 	return FALSE;
 }
 
+static boolean stats_url_has_prefix_ci(const char *s, const char *prefix)
+{
+	size_t i;
+
+	if (!s || !prefix)
+		return FALSE;
+	for (i = 0; prefix[i]; i++)
+	{
+		char a = s[i];
+		char b = prefix[i];
+		if (a >= 'A' && a <= 'Z') a = (char)(a - 'A' + 'a');
+		if (b >= 'A' && b <= 'Z') b = (char)(b - 'A' + 'a');
+		if (a != b)
+			return FALSE;
+	}
+	return TRUE;
+}
+
+static boolean stats_url_is_safe(const char *url)
+{
+	if (!url || !url[0])
+		return FALSE;
+	if (stats_url_has_prefix_ci(url, "https://"))
+	{
+		char c = url[8];
+		return (c != '\0' && c != '/' && c != '?' && c != '#' && c != ' ' && c != '\t') ? TRUE : FALSE;
+	}
+	if (stats_url_has_prefix_ci(url, "http://127.0.0.1") &&
+		(url[16] == '\0' || url[16] == '/' || url[16] == ':'))
+	{
+		return TRUE;
+	}
+	if (stats_url_has_prefix_ci(url, "http://localhost") &&
+		(url[16] == '\0' || url[16] == '/' || url[16] == ':'))
+	{
+		return TRUE;
+	}
+	return FALSE;
+}
+
 static const char *get_stats_telemetry_url(void)
 {
 	const char *env_url = getenv("HALO_STATS_URL");
 	const char *cfg_url;
 
-	if (env_url && env_url[0])
+	if (env_url && env_url[0] && stats_url_is_safe(env_url))
 		return env_url;
 
 	cfg_url = config_string("stats.api_url");
-	if (cfg_url && cfg_url[0])
+	if (cfg_url && cfg_url[0] && stats_url_is_safe(cfg_url))
 		return cfg_url;
 
 	return DEFAULT_HALO_STATS_API_URL;
