@@ -7,11 +7,7 @@ implements the Xbox APIs the game calls, and features the Xbox game did not
 have (a new netcode, internet play, the PC version's menus, Custom Edition
 maps, touch controls). The project is published as OpenCE.
 
-This repository is **OpenCE : Faber**, a fork of OpenCE that adds Forge (an
-in-engine editor), Firefight, Theater, a Creation Hub (tag editor, tag
-injector, firing range), ranks, and a dedicated server director, while staying
-able to play with stock OpenCE. "Faber" below covers what the fork adds; the
-section of that name lists its own rules.
+This repository is **FaberOnline (`FaberSuite`)**, a personal fork of OpenCE that builds the unified Windows Hub (`FaberOnline.exe`), shared standalone runtime (`FaberOnlineLite.dll`), embedded Halo CE core (`FaberCore.exe` with Firefight, Theater, SPV3.4 parity, Creation Hub, ranks, and dedicated server director), `Stubbs.exe`, and the `halostats.cc` web portal (`web/faberlive/`), while staying compatible with stock OpenCE. Standalone Forge and Map Studio live in sister repositories **FaberCE** (`SutlabSol/OpenCE-Faber`) and **OpenForge** (`SutlabSol/OpenForge`). "Faber" below covers the rules this fork adds.
 
 Start with [README.md](README.md). The other documents are listed at the
 end.
@@ -24,7 +20,11 @@ end.
 | `port/linux/src/` | The platform layer the three ports share: Direct3D 8 on OpenGL (`d3d8_gl.c`), DirectSound and XInput on SDL3, files, threads, memory, sockets, settings (`port_config.c`), the mods folder (`port_mods.c`), internet play (`p2p*.c`) |
 | `port/linux/game/` | The port's game-side code, compiled as the game's sources are: the distributed netcode (`network_*.c`), co-op, OpenCE's gametypes (`game_modes.c`, `infection.c`, `gun_game.c`), map sharing (`map_share*.c`), the menus (`menu_tags.c`, `menu_functions.c`), Custom Edition maps (`custom_edition_*.c`, `cache_file_formats.c`), the tag validator (`tag_validate.c`, `tag_schema_*.c`), mods (`mods.c`, `mod_*.c`), streamer mode's word filter (`text_filter*.c`), touch, FOV and more |
 | `port/linux/include/` | The port's headers: the limits (`halo_port_limits.h`, with `HALO_PORT_NETWORK_VERSION`), capacities (`halo_port_capacity.h`), the prefix header, `halo_linux_source_fixups.h` (port functions the game's sources call) |
-| `port/forge/` | Faber's Forge, built into the Windows build only: the 3D editor, the local tag cache, runtime tag cloning, `.map` export, Forge networking (`src/`, `include/forge_engine.h`), the CLI cache compiler (`tools/`), and what is packaged into `Faber_data/` (`assets/`). Its README and `projectrules.md` are in `assets/` |
+| `port/fabersuite/` | `FaberOnline.exe` Windows Hub launchpad, overlay host, Fireteam UI, importers, downloads, self-updater, and Hub configuration (`fs_version.h`) |
+| `port/faberlite/` & `port/faberlite_sdk/` | `FaberOnlineLite.dll` standalone runtime (`FL_VERSION_STR`) and the frozen v1 C ABI loader shim (`faber_lite_loader.{h,c}`) shared with `FaberCE` and `OpenForge` |
+| `port/shared_forge/` | Shared `.ofpack` pack reader, Zstd decompression, Xbox donor cache, and `Suite/SharedForge/` path helpers |
+| `suite_src/stubbs/` | Embedded Stubbs the Zombie engine built into `build/windows/Suite/Stubbs/Stubbs.exe` |
+| `web/faberlive/` | Sole Cloudflare Pages deployment source for `https://halostats.cc` (`wrangler.toml`, `functions/api/`, static portal, D1 schema) |
 | `port/include/xdk/` | Stand-ins for the Xbox SDK's headers (declarations only) |
 | `port/windows/` | The Windows build's own files (`win32_*.c`, headers) |
 | `port/android/` | The Android app: the guest runtime, the host library (`host/`), the Java app (`app/`), host imports (`host_imports.list`) |
@@ -47,6 +47,8 @@ ninja android                  # the Android guest image and native libraries
 ninja android_apk              # the APK (Gradle)
 ninja web                      # build/web/site (Emscripten: port/web/README.md)
 ninja windows                  # on Windows, or on Linux after configure.py --windows-cross
+ninja faberonline_all            # build/windows/ Hub, FaberOnlineLite.dll, FaberCore.exe & Stubbs.exe
+python tools/ci_build.py faberonline release --zip   # portable dist/FaberOnline-windows-release.zip
 python tools/ci_build.py linux release   # what CI builds
 ```
 
@@ -283,37 +285,13 @@ The decompilation's upstream, punpckhdq/halo, is AGPL 3.0 from 17 October
 
 ### Faber
 
-- Forge (`port/forge/src`) is compiled by `tools/windows_build.py` only.
-  The Linux, Android and web builds must still link: a name that the shared
-  code (`source/`, `port/linux/game`, `port/linux/src`) calls and Forge
-  defines needs a fallback in `port/linux/game/forge_fallbacks.c`, which
-  compiles to nothing on Windows. Forge reads the keyboard with Win32's
-  `GetAsyncKeyState`; replace that with the engine's input before building
-  Forge anywhere else.
-- Forge has its own network version, `FORGE_NETWORK_VERSION`
-  (`port/forge/include/forge_engine.h`), used while
-  `g_forge_session_enabled` is set; `forge_net_override.h` routes
-  `HALO_PORT_NETWORK_VERSION` through `forge_get_network_version()` in the
-  units the Windows build force-includes it into. Raise
-  `FORGE_NETWORK_VERSION` for changes to what Forge clients send each
-  other, and `HALO_PORT_NETWORK_VERSION` for changes to what every build
-  sends.
-- `FORGE_VERSION_STRING` is the release version; `tools/linux_build.py`
-  derives the build number from it.
-- Faber-only runtime files live in `Faber_data/` beside the executable
-  (`ninja windows` packages `port/forge/assets` there with
-  `OpenCE - Faber.exe`, the same build as `halo.exe`). Do not move the files
-  OpenCE shares (`maps/`, `custom_maps/`, `saves/`, `config.toml`).
-- Faber raises the memory limits: the contiguous window
-  (`PORT_WINDOW_SIZE` in `port/linux/include/halo_port_window.h`, 512 MB)
-  and the cache and texture sizes. Check Android and the web, whose address
-  space is smaller, when raising them further.
-- No retail data in the repository: no `.map` files, and no tags extracted
-  from them. Forge's tag cache is built from the user's own maps on first
-  use. A tag file that is checked in (`port/forge/assets/cached_tags/`, the
-  embedded `forge_marker_ftags_embed.h`) must be the project's own work, and
-  say how it was made.
-- Forge's own rules are in `port/forge/assets/projectrules.md`.
+- **Windows Hub & Lite Runtime (`port/fabersuite/`, `port/faberlite/`):** Built by `tools/windows_build.py` only. Shared engine code (`source/`, `port/linux/game`, `port/linux/src`) must still compile and link for Linux, Android, and Web targets; keep cross-platform networking and stats helpers (`community_net.c`, `firefight_stats.c`, `faber_social.c`) in strict C89 (`gnu89`).
+- **Cross-Repo Contract & Frozen ABI (`FABERONLINE_CONTRACT.md`, `port/faberlite_sdk/`):** Standalone sister clients **FaberCE** (`"faberce"`) and **OpenForge** (`"openforge"`) load `FaberOnlineLite.dll` via `faber_lite_loader.c` (`FABER_LITE_ABI_VERSION == 1U`, explicit-path `LoadLibraryExA(..., LOAD_WITH_ALTERED_SEARCH_PATH)` only) and yield to `FaberOnline.exe` when `HALO_FABERLIVE_OVERLAY=1`. Validate `HALO_FABERLIVE_OVERLAY_PID` as `1..16` ASCII digits before opening overlay events.
+- **Version Strings (`SemVer 2.0.0`):** Keep `FABERONLINE_VERSION_STRING` (`port/fabersuite/fs_version.h`) and `FL_VERSION_STR` (`port/faberlite/faber_lite_internal.h`) synchronized with `fabersuite.rc`, `fabersuite.manifest`, `credits_manifest.json`, `fs_updater.c`, `web/faberlive/`, `README.md`, `CREDITS.MD`, and `CHANGELOG.md`. Run `tools/sync_release_manifest.py` after every release build.
+- **Windows Staging Layout (`build/windows/`):** Packages `FaberOnline.exe`, `FaberOnlineLite.dll`, `Documentation/`, `External/`, shared `GAME MAPS/`, `Suite/FaberCore/FaberCore.exe`, `Suite/Stubbs/Stubbs.exe`, `Suite/HubAssets/`, `Suite/SharedForge/`, and `Suite/FaberLive_data/`. Never relocate or duplicate user map trees under `GAME MAPS/`.
+- **`halostats.cc` Production Deployment (`web/faberlive/`):** Deploy from `web/faberlive` using `npx --yes wrangler pages deploy . --project-name halostats-cc --branch halostats`. Enforce Bearer or signed `X-Faber-*` auth on private routes and HTTPS-only endpoints (explicit `http://127.0.0.1[:/]` / `http://localhost[:/]` allowed only for local test harnesses).
+- **Memory Limits:** `PORT_WINDOW_SIZE` (`port/linux/include/halo_port_window.h`, 512 MB) and raised cache/texture caps apply carefully so 32-bit Android (`arm64_32`) and `wasm32` address spaces remain valid.
+- **No Retail Assets:** Never commit `.map` files, Xbox ISOs, or extracted retail tags (`dist/` ships empty placeholder directories under `GAME MAPS/`).
 
 ### Commits and pull requests
 
@@ -402,10 +380,10 @@ The decompilation's upstream, punpckhdq/halo, is AGPL 3.0 from 17 October
 
 | Document | About |
 | --- | --- |
-| [README.md](README.md) | Faber's features, installation and Windows build |
+| [README.md](README.md) | FaberOnline Hub features, installation, and Windows build |
+| [FABERONLINE_CONTRACT.md](FABERONLINE_CONTRACT.md) | Cross-repo env vars, ABI v1, storage schema, and `halostats.cc` contract |
+| [CREDITS.MD](CREDITS.MD) | Source code lineage and clean-room asset attribution |
 | [CODINGSTANDARDS.md](CODINGSTANDARDS.md) | Comments, tests and how work is planned, built and reviewed |
-| [port/forge/assets/README.md](port/forge/assets/README.md) | Forge: its layout, the local tag cache, map export, networking |
-| [port/forge/assets/projectrules.md](port/forge/assets/projectrules.md) | The rules Forge code follows |
 | [port/linux/README.md](port/linux/README.md) | The Linux build, controls, menus, every setting, updates, frame rate, field of view, system link, internet play, voice chat, the server browser, map sharing, security, map checks, how the port operates, the game source changes |
 | [port/linux/NETCODE.md](port/linux/NETCODE.md) | The distributed netcode, network versions, joining a game in progress, map sharing, transport, testing |
 | [port/windows/README.md](port/windows/README.md) | The Windows build, its headers, inline functions, crash reports |

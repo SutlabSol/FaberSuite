@@ -76,7 +76,7 @@ def main() -> int:
     configure = [sys.executable, "configure.py", "--portable"]
     if args.config == "release":
         configure.append("--release")
-    if args.platform in ("fabersuite", "windows") or args.config != "release":
+    if args.platform in ("faberonline", "fabersuite", "windows") or args.config != "release":
         configure += ["--lto=off", "--pgo=off"]
     if args.config == "profile":
         configure.append("--profile")
