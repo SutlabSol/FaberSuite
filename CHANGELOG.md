@@ -1,5 +1,9 @@
 # Changelog
 
+## [5.2.3] - FaberOnline v5.2.3
+- **Cross-Fork Modularization & LTO Link Order (`port/linux/include/faber_game_hooks.h`, `port/linux/game/`, `tools/windows_build.py`):** Ported `OpenForge` (`f51faf28`) fork-agnostic `faber_game_hooks.{h,c}` (`FABER_GAME_HOOKS_VERSION == 1U`) and decoupled `faber_armor.c`, `faber_guide.c`, and `faber_social.c` via fail-safe `faber_hook_*` wrappers; deferred `msvc_comdat.c` to the end of `windows_link` inputs so `-flto=full` builds link cleanly without COMDAT symbol collisions.
+- **File Share Per-User Like Deduplication (`web/faberlive/schema.sql`, `web/faberlive/functions/api/fileshare.js`):** Added the `fileshare_likes` table (`PRIMARY KEY (item_id, player_id)`) and idempotent `INSERT OR IGNORE` tracking in `POST /api/fileshare` (`action=like`) with regression coverage in `tests/test_faberlive_api.mjs` and `tools/test_security_hardening.py`.
+
 ## [5.2.2] - FaberOnline v5.2.2
 - **Lite SDK DLL-Load & Overlay PID Hardening (`port/faberlite_sdk/faber_lite_loader.c`, `FABERONLINE_CONTRACT.md`):** Backported `OpenForge` (`fa314150`) explicit-path `LoadLibraryExA(..., NULL, LOAD_WITH_ALTERED_SEARCH_PATH)` loading, removed the unqualified CWD `LoadLibraryA("FaberOnlineLite.dll")` fallback, and enforced strict `1..16` ASCII digit PID validation (`fl_pid_is_digits`) on `HALO_FABERLIVE_OVERLAY_PID`.
 - **HTTPS-Only & Redirect Downgrade Hardening (`port/fabersuite/`, `port/linux/`):** Blocked remote cleartext `http://` URLs and enabled `WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP` across `fs_social_v4.c`, `fs_pack_workshop.c`, and `fs_faberlive.c`, plus added portable C89 HTTPS-only / loopback-only validation in `community_net.c` and `firefight_stats.c` (`HALO_STATS_URL` / `stats.api_url`) backed by `tools/test_security_hardening.py`.
