@@ -8,6 +8,12 @@ typedef int boolean;
 typedef union { struct { real i,j,k; }; real n[3]; } real_vector3d;
 #define FALSE 0
 #define TRUE 1
+#ifndef NONE
+#define NONE (-1)
+#endif
+#define _skull_sputnik 0
+#define _damage_category_melee 0
+#define _object_being_damaged_body_depleted_bit 0
 #define _real_epsilon 0.0001f
 #define TEST_FLAG(v,b) ((v) & (1u << (b)))
 #define FLAG(b) (1u << (b))
@@ -16,10 +22,18 @@ typedef union { struct { real i,j,k; }; real n[3]; } real_vector3d;
 static struct unit_datum { struct { int type; } object; struct { unsigned long flags; } unit; } entity, *object=&entity;
 static struct { struct { real acceleration_scale; } object; } definition, *object_definition=&definition;
 static struct { struct damage_definition damage; } effect, *damage_effect=&effect;
-static struct { real_vector3d direction; real scale; } hit, *damage=&hit;
-static int object_index, loaded=1, calls;
+static struct { real_vector3d direction; real scale; real_vector3d epicenter; long owner_object_index; long owner_player_index; long definition_index; } hit, *damage=&hit;
+static int object_index, loaded=1, calls, being_damaged_flags, body_part;
 static real_vector3d received;
 static int mcc_cache_tags_loaded(void) { return loaded; }
+static boolean network_game_distributed_client(void) { return TRUE; }
+static void skulls_melee_damage(long obj, long owner_obj, long owner_p) { (void)obj; (void)owner_obj; (void)owner_p; }
+static void skulls_damage_dealt(long obj, long owner_p) { (void)obj; (void)owner_p; }
+static void campaign_score_killing_blow(long obj, short part, boolean melee, real_vector3d const *dir, long def) { (void)obj; (void)part; (void)melee; (void)dir; (void)def; }
+static boolean skull_active(int skull) { (void)skull; return FALSE; }
+static real skulls_item_push_scale(long obj) { (void)obj; return 1.0f; }
+static boolean biped_ragdoll_accelerate(long obj, real_vector3d const *ep, real_vector3d const *acc) { (void)obj; (void)ep; (void)acc; return FALSE; }
+static void spv3_ragdoll_note_damage(long obj, real_vector3d const *dir, real sc, short node, boolean exp) { (void)obj; (void)dir; (void)sc; (void)node; (void)exp; }
 static void normalize3d(real_vector3d *v) {
     real n=(real)sqrt(v->i*v->i+v->j*v->j+v->k*v->k);
     if (n>=_real_epsilon) { v->i/=n; v->j/=n; v->k/=n; }

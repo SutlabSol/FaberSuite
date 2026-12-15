@@ -392,7 +392,7 @@ void _rasterizer_hud_motion_sensor_blip_end(
 			IDirect3DDevice8_SetRenderState(
 				global_d3d_device,
 				D3DRS_DESTBLEND,
-				spv3_coop_is_spv3_map(NULL) ? D3DBLEND_ONE : D3DBLEND_SRCALPHA);
+				D3DBLEND_SRCALPHA);
 			IDirect3DDevice8_SetRenderState(
 				global_d3d_device,
 				D3DRS_BLENDOP,
@@ -484,7 +484,7 @@ void _rasterizer_hud_motion_sensor_blip_end(
 			IDirect3DDevice8_SetRenderState(
 				global_d3d_device,
 				D3DRS_DESTBLEND,
-				spv3_coop_is_spv3_map(NULL) ? D3DBLEND_ONE : D3DBLEND_SRCALPHA);
+				D3DBLEND_SRCALPHA);
 
 			csmemset(&pixel_shader, 0, sizeof(pixel_shader));
 			pixel_shader.texture_modes = 1;

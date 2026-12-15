@@ -46,6 +46,62 @@ seconds.
 
 /* ---------- paths */
 
+FILE *platform_fopen64(const char *host_path, const char *mode)
+{
+#if defined(__GLIBC__) && !defined(__LP64__)
+	return fopen64(host_path, mode);
+#else
+	return fopen(host_path, mode);
+#endif
+}
+
+int platform_stream_seek64(FILE *stream, unsigned long long offset, int whence)
+{
+	if (!stream)
+		return 0;
+#if defined(_WIN32)
+	return _fseeki64(stream, (long long)offset, whence) == 0;
+#elif defined(__GLIBC__) && !defined(__LP64__)
+	return fseeko64(stream, (off64_t)offset, whence) == 0;
+#else
+	return fseeko(stream, (off_t)offset, whence) == 0;
+#endif
+}
+
+int platform_stream_size64(FILE *stream, unsigned long long *out_size)
+{
+	if (!stream || !out_size)
+		return 0;
+#if defined(_WIN32)
+	{
+		long long end_pos;
+		if (_fseeki64(stream, 0, SEEK_END) != 0 || (end_pos = _ftelli64(stream)) < 0 ||
+			_fseeki64(stream, 0, SEEK_SET) != 0)
+			return 0;
+		*out_size = (unsigned long long)end_pos;
+		return 1;
+	}
+#elif defined(__GLIBC__) && !defined(__LP64__)
+	{
+		off64_t end_pos;
+		if (fseeko64(stream, 0, SEEK_END) != 0 || (end_pos = ftello64(stream)) < 0 ||
+			fseeko64(stream, 0, SEEK_SET) != 0)
+			return 0;
+		*out_size = (unsigned long long)end_pos;
+		return 1;
+	}
+#else
+	{
+		off_t end_pos;
+		if (fseeko(stream, 0, SEEK_END) != 0 || (end_pos = ftello(stream)) < 0 ||
+			fseeko(stream, 0, SEEK_SET) != 0)
+			return 0;
+		*out_size = (unsigned long long)end_pos;
+		return 1;
+	}
+#endif
+}
+
 /* whether the file system tells names apart by case (else a name not there
 as it is spelt is not there in any spelling) */
 #if defined(HALO_SWITCH) || defined(_WIN32)
@@ -114,6 +170,7 @@ static BOOL has_suite_data(const char *directory)
 	return posix_find_entry_case_insensitive(directory, "maps", on_disk, sizeof(on_disk)) ||
 		posix_find_entry_case_insensitive(directory, "custom_maps", on_disk, sizeof(on_disk)) ||
 		posix_find_entry_case_insensitive(directory, "mcc_maps", on_disk, sizeof(on_disk)) ||
+		posix_find_entry_case_insensitive(directory, "spv34_maps", on_disk, sizeof(on_disk)) ||
 		posix_find_entry_case_insensitive(directory, "spv3_maps", on_disk, sizeof(on_disk)) ||
 		posix_find_entry_case_insensitive(directory, "yelo_maps", on_disk, sizeof(on_disk));
 }
@@ -497,6 +554,7 @@ static int translate_elsewhere(const char *cursor, char *resolved, unsigned long
 	const char *logs_folder = config_string("paths.logs");
 	const char *custom_maps = config_string("paths.custom_maps");
 	const char *yelo_maps = config_string("paths.yelo_maps");
+	const char *spv34_path = config_string("paths.spv34");
 	const char *spv3_path = config_string("paths.spv3");
 	unsigned long index;
 
@@ -531,26 +589,31 @@ static int translate_elsewhere(const char *cursor, char *resolved, unsigned long
 		*rest = cursor + 9;
 		return 1;
 	}
-	if (spv3_path[0] && names_match(cursor, "spv3_maps", 9) && (!cursor[9] || cursor[9] == '\\' ||
-		cursor[9] == '/'))
+	if ((spv34_path[0] || spv3_path[0]) &&
+		((names_match(cursor, "spv34_maps", 10) && (!cursor[10] || cursor[10] == '\\' || cursor[10] == '/')) ||
+		 (names_match(cursor, "spv3_maps", 9) && (!cursor[9] || cursor[9] == '\\' || cursor[9] == '/'))))
 	{
 		char check[1024];
 		struct posix_file_information info;
+		int prefix_len = names_match(cursor, "spv34_maps", 10) ? 10 : 9;
+		const char *base_spv3 = (prefix_len == 10) ?
+			(spv34_path[0] ? spv34_path : spv3_path) :
+			(spv3_path[0] ? spv3_path : spv34_path);
 
-		snprintf(resolved, size, "%s", spv3_path);
+		snprintf(resolved, size, "%s", base_spv3);
 		trim_separators(resolved);
 		snprintf(check, sizeof(check), "%s/ui.yelo", resolved);
 		if (posix_stat(check, &info) == 0)
 		{
-			*rest = cursor + 9;
+			*rest = cursor + prefix_len;
 			return 1;
 		}
 		snprintf(check, sizeof(check), "%s/maps/ui.yelo", resolved);
 		if (posix_stat(check, &info) == 0)
 		{
-			snprintf(resolved, size, "%s/maps", spv3_path);
+			snprintf(resolved, size, "%s/maps", base_spv3);
 			trim_separators(resolved);
-			*rest = cursor + 9;
+			*rest = cursor + prefix_len;
 			return 1;
 		}
 		if (posix_stat(resolved, &info) == 0 && (info.flags & _posix_file_is_directory))
@@ -558,13 +621,13 @@ static int translate_elsewhere(const char *cursor, char *resolved, unsigned long
 			snprintf(check, sizeof(check), "%s/maps", resolved);
 			if (posix_stat(check, &info) == 0 && (info.flags & _posix_file_is_directory))
 			{
-				snprintf(resolved, size, "%s/maps", spv3_path);
+				snprintf(resolved, size, "%s/maps", base_spv3);
 				trim_separators(resolved);
 			}
-			*rest = cursor + 9;
+			*rest = cursor + prefix_len;
 			return 1;
 		}
-		/* Stale paths.spv3 directory that does not exist on disk: fall back to data root */
+		/* Stale paths.spv34 / paths.spv3 directory that does not exist on disk: fall back to data root */
 		return 0;
 	}
 	return 0;

@@ -434,12 +434,14 @@ int main(void)
 		printf("[PASS] Deterministic PC HW identity, chat room labels & FaberCE cosmetics defaults\n");
 	}
 
-	/* Season 1 Nameplate Pack registry + Credits entitlement cache */
+	/* Season 1 + Season 2 Nameplate Pack registry + Credits entitlement cache */
 	{
-		assert(fs_cosmetics_scan_packs("build\\windows") == 57);
-		assert(fs_cosmetics_pack_count() >= 1);
+		assert(fs_cosmetics_scan_packs("build\\windows") == 81);
+		assert(fs_cosmetics_pack_count() >= 2);
 		const struct fs_cosmetic_pack *pk = fs_cosmetics_pack_get(0);
+		const struct fs_cosmetic_pack *pk2 = fs_cosmetics_pack_get(1);
 		assert(pk && strcmp(pk->pack_id, "s1_ce_archives") == 0 && pk->item_count == 57);
+		assert(pk2 && strcmp(pk2->pack_id, "s2_reclaimer") == 0 && pk2->item_count == 24);
 		const struct fs_pack_nameplate *it100 = fs_cosmetics_find_pack_np(100);
 		const struct fs_pack_nameplate *it156 = fs_cosmetics_find_pack_np(156);
 		assert(it100 && it100->cost_cr == 50 && strcmp(it100->category, "Library") == 0);
@@ -464,29 +466,50 @@ int main(void)
 		printf("[PASS] Season 1 CE Archives pack manifest (57) & offline Credits entitlement cache\n");
 	}
 
-	/* Config defaults: Halo CE theme, 4 suite editions visible by default, GAME MAPS default */
+	/* Config defaults: Halo CE Classic overlay theme, 6 suite editions visible by default, GAME MAPS default */
 	struct fs_config cfg;
 	fs_config_set_defaults(&cfg);
-	assert(cfg.theme == FS_THEME_HALO_CE);
+	assert(strcmp(cfg.overlay_theme, "Halo_CE_Classic") == 0);
 	assert(fs_theme_from_string(fs_theme_to_string(FS_THEME_UNSC)) == FS_THEME_UNSC);
 	assert(fs_theme_from_string(fs_theme_to_string(FS_THEME_COVENANT)) == FS_THEME_COVENANT);
 	assert(fs_theme_from_string(fs_theme_to_string(FS_THEME_CARTOGRAPHER)) == FS_THEME_CARTOGRAPHER);
 	assert(strcmp(cfg.maps_dir, "GAME MAPS") == 0);
+	assert(strcmp(cfg.shared_forge_dir, "Suite\\SharedForge") == 0);
 	int vis_count = 0;
 	for (int i = 0; i < FS_EDITION_COUNT; i++)
 	{
 		if (fs_edition_is_visible(i, &cfg)) vis_count++;
 	}
-	assert(vis_count == 4);
+	assert(vis_count == 6);
 	assert(fs_edition_is_visible(FS_ED_XBOX, &cfg) == 1);
 	assert(fs_edition_is_visible(FS_ED_FABERCE, &cfg) == 1);
 	assert(fs_edition_is_visible(FS_ED_SPV3, &cfg) == 1);
 	assert(fs_edition_is_visible(FS_ED_STUBBS, &cfg) == 1);
-	assert(fs_edition_is_visible(FS_ED_OPENFORGE, &cfg) == 0);
+	assert(fs_edition_is_visible(FS_ED_OPENFORGE, &cfg) == 1);
+	assert(fs_edition_is_visible(FS_ED_MANTLECS, &cfg) == 1);
 	assert(fs_edition_is_visible(FS_ED_OPENCE, &cfg) == 0);
 	assert(fs_edition_is_visible(FS_ED_CONTENT_EVOLVED, &cfg) == 0);
 	assert(fs_edition_is_visible(FS_ED_CHUPATHINGY, &cfg) == 0);
-	printf("[PASS] Launchpad config defaults (4 default cards: Xbox + FaberCE + SPV3 + Stubbs, GAME MAPS/)\n");
+	for (int i = 0; i < FS_EDITION_COUNT; i++)
+	{
+		const struct fs_edition_desc *ed = fs_editions_get(i);
+		assert(ed != NULL);
+		if (!ed->is_external)
+			assert(ed->bridge_mode != FS_BRIDGE_NONE);
+	}
+	{
+		char cfg_toml[512];
+		struct fs_config cfg_rt;
+		snprintf(cfg_toml, sizeof(cfg_toml), "%s\\roundtrip_config.toml", sf_root);
+		snprintf(cfg.overlay_theme, sizeof(cfg.overlay_theme), "Test\"Theme\\Slash");
+		assert(fs_config_save(&cfg, cfg_toml) == 1);
+		fs_config_set_defaults(&cfg_rt);
+		assert(fs_config_load(&cfg_rt, cfg_toml) == 1);
+		assert(strcmp(cfg_rt.shared_forge_dir, "Suite\\SharedForge") == 0);
+		assert(strcmp(cfg_rt.overlay_theme, "Test\"Theme\\Slash") == 0);
+		fs_config_set_defaults(&cfg);
+	}
+	printf("[PASS] Launchpad config defaults, backslash/quote TOML round-trip & bridge_mode invariants\n");
 
 	/* ZIP installer security + config/save preservation */
 	char ext_dir[512], ext_opence[512], ext_saves[512], save_file[512], cfg_file[512];
@@ -571,8 +594,8 @@ int main(void)
 
 		snprintf(src_spv3, sizeof(src_spv3), "%s\\src_spv3", sf_root);
 		CreateDirectoryA(src_spv3, NULL);
-		static const char *const k_spv_files[5] = { "ui.yelo", "spv3a10.yelo", "bitmaps.map", "sounds.map", "loc.map" };
-		for (int si = 0; si < 5; si++)
+		static const char *const k_spv_files[6] = { "ui.yelo", "spv3a10.yelo", "spv3_lobby_spartan.yelo", "bitmaps.map", "sounds.map", "loc.map" };
+		for (int si = 0; si < 6; si++)
 		{
 			char fp[512];
 			snprintf(fp, sizeof(fp), "%s\\%s", src_spv3, k_spv_files[si]);
@@ -583,26 +606,26 @@ int main(void)
 		fs_editions_refresh_status(spv3_suite, &cfg, rt);
 		assert(rt[FS_ED_XBOX].data_ready == 0);
 		assert(rt[FS_ED_SPV3].data_ready == 1);
-		printf("[PASS] SPV3 folder import into GAME MAPS\\spv3_maps & standalone SPV3 readiness\n");
+		printf("[PASS] SPV3.4 folder import into GAME MAPS\\spv34_maps & standalone SPV3 readiness\n");
 	}
 
-	/* SPV3 pre-extracted .ZIP fallback (without data/manifest.bin) */
+	/* SPV3.4 pre-extracted .ZIP extraction (without data/manifest.bin) */
 	{
 		char zip_suite[512], spv3_zip[512], chk[512], msg[256];
 		struct test_prog_rec prec = { 0, 0ULL, 0ULL };
 		struct fs_edition_runtime rt[FS_EDITION_COUNT];
-		const char *names[5] = {
-			"SPV3/maps/ui.yelo", "SPV3/maps/spv3a30.yelo",
+		const char *names[6] = {
+			"SPV3/maps/ui.yelo", "SPV3/maps/spv3a30.yelo", "SPV3/maps/spv3_lobby_spartan.yelo",
 			"SPV3/maps/bitmaps.map", "SPV3/maps/sounds.map", "SPV3/maps/loc.map"
 		};
-		const char *payloads[5] = { "UI_YELO", "A30_YELO", "BMP", "SND", "LOC" };
+		const char *payloads[6] = { "UI_YELO", "A30_YELO", "LOBBY_YELO", "BMP", "SND", "LOC" };
 		snprintf(zip_suite, sizeof(zip_suite), "%s\\spv3_zip_suite", sf_root);
 		CreateDirectoryA(zip_suite, NULL);
 		snprintf(spv3_zip, sizeof(spv3_zip), "%s\\spv3_direct.zip", sf_root);
-		write_multi_stored_zip(spv3_zip, names, payloads, 5);
+		write_multi_stored_zip(spv3_zip, names, payloads, 6);
 		assert(fs_import_spv3_ex(spv3_zip, zip_suite, &cfg, test_import_prog_cb, &prec, NULL, msg, sizeof(msg)) == 1);
 		assert(prec.count > 0);
-		snprintf(chk, sizeof(chk), "%s\\GAME MAPS\\spv3_maps\\spv3a30.yelo", zip_suite);
+		snprintf(chk, sizeof(chk), "%s\\GAME MAPS\\spv34_maps\\spv3a30.yelo", zip_suite);
 		{
 			char buf[32] = "";
 			FILE *f = fopen(chk, "rb");
@@ -723,7 +746,8 @@ int main(void)
 		struct fs_faberlive_state cos_st;
 		struct fs_faberce_cosmetics loaded;
 		char tmp_check[600], dir_s[600];
-		int first_party[] = { FS_ED_XBOX, FS_ED_FABERCE, FS_ED_SPV3, FS_ED_OPENFORGE, FS_ED_STUBBS };
+		int core_ed[] = { FS_ED_XBOX, FS_ED_SPV3, FS_ED_STUBBS };
+		int child_ed[] = { FS_ED_FABERCE, FS_ED_OPENFORGE };
 		int ext_ed[] = { FS_ED_OPENCE, FS_ED_CONTENT_EVOLVED, FS_ED_CHUPATHINGY };
 		int k;
 
@@ -754,15 +778,20 @@ int main(void)
 		assert(loaded.primary_color == 4 && loaded.secondary_color == 7 && loaded.background_color == 12);
 		assert(loaded.nameplate == 5 && strcmp(loaded.clan_tag, "FBR") == 0);
 
-		for (k = 0; k < 5; k++)
+		for (k = 0; k < 3; k++)
 		{
-			const struct fs_edition_desc *ed = fs_editions_get(first_party[k]);
-			assert(ed && ed->is_external == 0);
+			const struct fs_edition_desc *ed = fs_editions_get(core_ed[k]);
+			assert(ed && ed->is_external == 0 && ed->bridge_mode == FS_BRIDGE_EXCLUSIVE);
+		}
+		for (k = 0; k < 2; k++)
+		{
+			const struct fs_edition_desc *ed = fs_editions_get(child_ed[k]);
+			assert(ed && ed->is_external == 1 && ed->bridge_mode == FS_BRIDGE_FABERONLINE);
 		}
 		for (k = 0; k < 3; k++)
 		{
 			const struct fs_edition_desc *ed = fs_editions_get(ext_ed[k]);
-			assert(ed && ed->is_external == 1);
+			assert(ed && ed->is_external == 1 && ed->bridge_mode == FS_BRIDGE_NONE);
 			assert(fs_cloud_scope_for_edition(ext_ed[k]) < 0);
 		}
 		printf("[PASS] Atomic FaberCE cosmetics save/reload & first-party vs external edition isolation\n");

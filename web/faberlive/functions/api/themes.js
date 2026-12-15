@@ -171,7 +171,8 @@ export async function onRequestGet(context) {
       pending_themes
     });
   } catch (err) {
-    return jsonResponse({ ok: false, error: err.message, themes: [], installed_ids: [] }, 500);
+    console.error("GET /api/themes failed:", err);
+    return jsonResponse({ ok: false, error: "Failed to load Overlay Themes.", themes: [], installed_ids: [] }, 500);
   }
 }
 
@@ -349,6 +350,7 @@ export async function onRequestPost(context) {
 
     return jsonResponse({ ok: false, error: "Unknown action." }, 400);
   } catch (err) {
-    return jsonResponse({ ok: false, error: err.message }, 500);
+    console.error("POST /api/themes failed:", err);
+    return jsonResponse({ ok: false, error: "Overlay Theme request failed." }, 500);
   }
 }

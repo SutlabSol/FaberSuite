@@ -185,7 +185,7 @@ def test_licenses_txt_has_every_notice():
         assert (ROOT / path).is_file(), (title, path)
 
 
-@pytest.mark.skipif(not (shutil.which("cc") or shutil.which("clang")), reason="no C compiler")
+@pytest.mark.skipif(sys.platform == "win32" or not (shutil.which("cc") or shutil.which("clang")), reason="POSIX pthread socket test requires POSIX cc/clang")
 def test_the_sockets_inside_the_page(tmp_path):
     compiler = shutil.which("cc") or shutil.which("clang")
     program = tmp_path / "web_net_test"

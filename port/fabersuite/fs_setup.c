@@ -372,8 +372,18 @@ void fs_setup_refresh_counts(struct fs_setup_state *st, const char *suite_root, 
 	st->stubbs_maps_count = count_maps_in_dir(sub);
 	snprintf(sub, sizeof(sub), "%s\\yelo_maps", maps_root);
 	st->yelo_maps_count = count_maps_in_dir(sub);
-	snprintf(sub, sizeof(sub), "%s\\spv3_maps", maps_root);
+	snprintf(sub, sizeof(sub), "%s\\spv34_maps", maps_root);
 	st->spv3_maps_count = count_maps_in_dir(sub);
+	if (st->spv3_maps_count == 0)
+	{
+		snprintf(sub, sizeof(sub), "%s\\spv34_maps\\maps", maps_root);
+		st->spv3_maps_count = count_maps_in_dir(sub);
+	}
+	if (st->spv3_maps_count == 0)
+	{
+		snprintf(sub, sizeof(sub), "%s\\spv3_maps", maps_root);
+		st->spv3_maps_count = count_maps_in_dir(sub);
+	}
 	if (st->spv3_maps_count == 0)
 	{
 		snprintf(sub, sizeof(sub), "%s\\spv3_maps\\maps", maps_root);
@@ -570,8 +580,8 @@ int fs_setup_start_import_job(
 		if (!fs_pick_file_dialog("Xbox ISO (*.iso)\0*.iso\0All Files (*.*)\0*.*\0", "Select Halo: Combat Evolved Xbox .ISO", picked, sizeof(picked))) return 0;
 		return start_async_job(st, FS_JOB_XBOX_ISO, -1, "EXTRACTING HALO XBOX .ISO", picked, suite_root, cfg, NULL);
 	case FS_JOB_SPV3:
-		if (!fs_pick_file_dialog("SPV3 Archive (*.zip)\0*.zip\0All Files (*.*)\0*.*\0", "Select Halo SPV3 .ZIP Archive", picked, sizeof(picked))) return 0;
-		return start_async_job(st, FS_JOB_SPV3, -1, "IMPORTING HALO SPV3 (.ZIP)", picked, suite_root, cfg, NULL);
+		if (!fs_pick_file_dialog("SPV3.4 Archive (*.zip)\0*.zip\0All Files (*.*)\0*.*\0", "Select Halo SPV3.4 .ZIP Archive", picked, sizeof(picked))) return 0;
+		return start_async_job(st, FS_JOB_SPV3, -1, "IMPORTING HALO SPV3.4 (.ZIP)", picked, suite_root, cfg, NULL);
 	case FS_JOB_STUBBS:
 		if (!fs_pick_folder_dialog("Select Stubbs PC Game Folder", picked, sizeof(picked))) return 0;
 		return start_async_job(st, FS_JOB_STUBBS, -1, "IMPORTING STUBBS PC MAPS", picked, suite_root, cfg, NULL);
@@ -743,10 +753,10 @@ int fs_setup_handle_click(
 		}
 		if (pt_in(mx, my, L.bx + L.bw + 10.0f * L.s, L.by2, L.bw, L.bh1))
 		{
-			if (fs_pick_folder_dialog("Select SPV3 Folder (installer data/ folder or installed SPV3 maps/ folder)", picked, sizeof(picked)))
+			if (fs_pick_folder_dialog("Select SPV3.4 Folder (full install, maps/, or downloaded update files)", picked, sizeof(picked)))
 			{
 #ifdef _WIN32
-				start_async_job(st, FS_JOB_SPV3, -1, "IMPORTING HALO SPV3 FOLDER", picked, suite_root, cfg, NULL);
+				start_async_job(st, FS_JOB_SPV3, -1, "SYNCING / IMPORTING HALO SPV3.4 FOLDER", picked, suite_root, cfg, NULL);
 #endif
 			}
 			return 1;
@@ -986,10 +996,10 @@ void fs_setup_render(
 			else if (i == 4)
 			{
 				int sp_tot = st->spv3_maps_count + st->stubbs_maps_count;
-				title = "SPV3 & STUBBS";
+				title = "SPV3.4 & STUBBS";
 				health = (st->spv3_maps_count > 0 && st->stubbs_maps_count > 0) ? 1 : (sp_tot > 0 ? 0 : 0);
 				stat = sp_tot > 0 ? "DETECTED" : "OPTIONAL";
-				snprintf(l1, sizeof(l1), "SPV3 maps: %d  |  Stubbs maps: %d", st->spv3_maps_count, st->stubbs_maps_count);
+				snprintf(l1, sizeof(l1), "SPV3.4 maps: %d  |  Stubbs maps: %d", st->spv3_maps_count, st->stubbs_maps_count);
 				snprintf(l2, sizeof(l2), "Import .zip or disc .iso archives.");
 			}
 			else
@@ -1033,7 +1043,7 @@ void fs_setup_render(
 				fs_art_button(art, cx + 10.0f * L.s, by, cw - 20.0f * L.s, 27.0f * L.s, "OPEN THEMES FOLDER", pt_in(mx, my, cx + 10.0f * L.s, by, cw - 20.0f * L.s, 27.0f * L.s), 0, T->sec_r, T->sec_g, T->sec_b, su_px(10.0f, L.s));
 			else if (i == 4)
 			{
-				fs_art_button(art, cx + 10.0f * L.s, by, bw_half, 27.0f * L.s, "SPV3 .ZIP", pt_in(mx, my, cx + 10.0f * L.s, by, bw_half, 27.0f * L.s), 0, 167, 139, 250, su_px(9.5f, L.s));
+				fs_art_button(art, cx + 10.0f * L.s, by, bw_half, 27.0f * L.s, "SPV3.4 .ZIP", pt_in(mx, my, cx + 10.0f * L.s, by, bw_half, 27.0f * L.s), 0, 167, 139, 250, su_px(9.5f, L.s));
 				fs_art_button(art, cx + 18.0f * L.s + bw_half, by, bw_half, 27.0f * L.s, "STUBBS .ISO", pt_in(mx, my, cx + 18.0f * L.s + bw_half, by, bw_half, 27.0f * L.s), 0, 245, 166, 35, su_px(9.5f, L.s));
 			}
 			else
@@ -1080,7 +1090,7 @@ void fs_setup_render(
 		st->xbox_maps_count, st->custom_maps_count, st->mcc_maps_count);
 	fs_art_draw_text(art, FS_FONT_REGULAR, line,
 		L.left_x + 14.0f * L.s, L.sec1_y + 49.0f * L.s, su_px(11.5f, L.s), T->pri_r, T->pri_g, T->pri_b, 255, L.col_w - 28.0f * L.s);
-	snprintf(line, sizeof(line), "stubbs_maps/: %d   |   yelo_maps/: %d   |   spv3_maps/: %d",
+	snprintf(line, sizeof(line), "stubbs_maps/: %d   |   yelo_maps/: %d   |   spv34_maps/: %d",
 		st->stubbs_maps_count, st->yelo_maps_count, st->spv3_maps_count);
 	fs_art_draw_text(art, FS_FONT_REGULAR, line,
 		L.left_x + 14.0f * L.s, L.sec1_y + 68.0f * L.s, su_px(11.5f, L.s), 52, 211, 153, 255, L.col_w - 28.0f * L.s);
@@ -1089,9 +1099,9 @@ void fs_setup_render(
 		pt_in(mx, my, L.bx, L.by1, L.bw, L.bh1), 0, T->pri_r, T->pri_g, T->pri_b, su_px(10.5f, L.s));
 	fs_art_button(art, L.bx + L.bw + 10.0f * L.s, L.by1, L.bw, L.bh1, "IMPORT XBOX .ISO",
 		pt_in(mx, my, L.bx + L.bw + 10.0f * L.s, L.by1, L.bw, L.bh1), 0, 34, 197, 94, su_px(10.5f, L.s));
-	fs_art_button(art, L.bx, L.by2, L.bw, L.bh1, "IMPORT SPV3 (.ZIP)",
+	fs_art_button(art, L.bx, L.by2, L.bw, L.bh1, "IMPORT SPV3.4 (.ZIP)",
 		pt_in(mx, my, L.bx, L.by2, L.bw, L.bh1), 0, 167, 139, 250, su_px(10.5f, L.s));
-	fs_art_button(art, L.bx + L.bw + 10.0f * L.s, L.by2, L.bw, L.bh1, "IMPORT SPV3 FOLDER",
+	fs_art_button(art, L.bx + L.bw + 10.0f * L.s, L.by2, L.bw, L.bh1, "SYNC / IMPORT SPV3.4",
 		pt_in(mx, my, L.bx + L.bw + 10.0f * L.s, L.by2, L.bw, L.bh1), 0, 192, 132, 252, su_px(10.5f, L.s));
 	fs_art_button(art, L.bx, L.by3, L.bw, L.bh3, "IMPORT STUBBS PC",
 		pt_in(mx, my, L.bx, L.by3, L.bw, L.bh3), 0, 20, 184, 166, su_px(10.5f, L.s));
@@ -1219,7 +1229,7 @@ void fs_setup_render(
 
 		if (st->preview_progress && !fs_setup_is_busy(st))
 		{
-			snprintf(title, sizeof(title), "IMPORTING HALO SPV3 (.ZIP)");
+			snprintf(title, sizeof(title), "IMPORTING HALO SPV3.4 (.ZIP)");
 			snprintf(stage, sizeof(stage), "INFLATING + CRC-32...");
 			snprintf(cur_file, sizeof(cur_file), "spv3a10.yelo");
 			f_done = 7;

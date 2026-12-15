@@ -7,8 +7,10 @@
 export const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Faber-Player, X-Faber-Ts, X-Faber-Enroll, X-Faber-Sig, X-Faber-PubKey, X-Faber-EdSig",
-  "Content-Type": "application/json; charset=utf-8"
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Admin-Key, X-Faber-Player, X-Faber-Ts, X-Faber-Enroll, X-Faber-Sig, X-Faber-PubKey, X-Faber-EdSig",
+  "Content-Type": "application/json; charset=utf-8",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "strict-origin-when-cross-origin"
 };
 
 export const MEM_STORE = {
@@ -71,8 +73,9 @@ export function normalizeChatRoom(raw) {
   return VALID_CHAT_ROOMS.includes(norm) ? norm : "global";
 }
 
-export function jsonResponse(data, status = 200) {
-  return new Response(JSON.stringify(data), { status, headers: CORS_HEADERS });
+export function jsonResponse(data, status = 200, extraHeaders = null) {
+  const headers = extraHeaders ? { ...CORS_HEADERS, ...extraHeaders } : CORS_HEADERS;
+  return new Response(JSON.stringify(data), { status, headers });
 }
 
 export function nowSec() {
@@ -146,6 +149,17 @@ export async function hmacSha256Hex(secretStr, msgStr) {
 export function constTimeEqual(a, b) {
   const sa = String(a || "").toLowerCase();
   const sb = String(b || "").toLowerCase();
+  if (sa.length === 0 || sa.length !== sb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < sa.length; i++) {
+    diff |= sa.charCodeAt(i) ^ sb.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+export function constTimeEqualExact(a, b) {
+  const sa = String(a || "");
+  const sb = String(b || "");
   if (sa.length === 0 || sa.length !== sb.length) return false;
   let diff = 0;
   for (let i = 0; i < sa.length; i++) {
@@ -228,8 +242,11 @@ export async function verifyPassword(usernameLower, password, storedHash) {
   return { ok, needsUpgrade: ok };
 }
 
+const _schemaInitializedDbs = new WeakSet();
+
 export async function ensureSecuritySchema(db) {
   if (!db) return;
+  if (_schemaInitializedDbs.has(db)) return;
   await db.batch([
     db.prepare(
       `CREATE TABLE IF NOT EXISTS player_signing_keys (
@@ -289,6 +306,7 @@ export async function ensureSecuritySchema(db) {
       await db.prepare(stmt).run();
     } catch (_) {}
   }
+  _schemaInitializedDbs.add(db);
 }
 
 export async function loadAccountWithDevicesFromD1(db, userRow) {
@@ -313,21 +331,33 @@ export async function loadAccountWithDevicesFromD1(db, userRow) {
   };
 }
 
+export function revokeAccountSessionToken(oldToken, accObj = null) {
+  const cleanOld = String(oldToken || "").trim();
+  if (cleanOld) MEM_STORE.accountsByToken.delete(cleanOld);
+  if (accObj && accObj.session_token) {
+    MEM_STORE.accountsByToken.delete(String(accObj.session_token).trim());
+  }
+}
+
 export async function resolveAccountByToken(env, token) {
   const clean = String(token || "").trim();
   if (!clean) return null;
-  let acc = MEM_STORE.accountsByToken.get(clean) || null;
-  if (!acc && env && env.DB) {
+  if (env && env.DB) {
     const uRow = await env.DB.prepare("SELECT * FROM user_accounts WHERE session_token = ?1")
       .bind(clean)
       .first();
-    acc = await loadAccountWithDevicesFromD1(env.DB, uRow);
+    if (!uRow) {
+      MEM_STORE.accountsByToken.delete(clean);
+      return null;
+    }
+    const acc = await loadAccountWithDevicesFromD1(env.DB, uRow);
     if (acc) {
       MEM_STORE.accountsByToken.set(clean, acc);
       MEM_STORE.accountsByUser.set(acc.username.toLowerCase(), acc);
     }
+    return acc;
   }
-  return acc;
+  return MEM_STORE.accountsByToken.get(clean) || null;
 }
 
 export async function verifyGameClientRequest(request, env, apiPath, rawBody, bodyPlayerId) {
@@ -379,8 +409,9 @@ export async function verifyGameClientRequest(request, env, apiPath, rawBody, bo
     return { ok: false, status: 401, error: "Request timestamp outside 300s replay window." };
   }
 
+  const method = String(request.method || "POST").toUpperCase();
   const bodyHash = await sha256Hex(rawBody);
-  const canonical = `POST\n${apiPath}\n${hdrTs.trim()}\n${hdrPlayer.trim()}\n${bodyHash}`;
+  const canonical = `${method}\n${apiPath}\n${hdrTs.trim()}\n${hdrPlayer.trim()}\n${bodyHash}`;
 
   // Ed25519 asymmetric verification path (preferred when client sends X-Faber-PubKey + X-Faber-EdSig)
   if (hdrPubKey || hdrEdSig) {
@@ -391,6 +422,12 @@ export async function verifyGameClientRequest(request, env, apiPath, rawBody, bo
     const storedPub = normalizeEd25519Pubkey(existingKeyRow && existingKeyRow.ed25519_pubkey);
     if (storedPub && !constTimeEqual(storedPub, incomingPub)) {
       return { ok: false, status: 401, error: "Ed25519 public key mismatch for enrolled FaberCE profile." };
+    }
+    if (existingKeyRow && !storedPub && existingKeyRow.secret_hex) {
+      const expHmac = await hmacSha256Hex(existingKeyRow.secret_hex, canonical);
+      if (!hdrSig || !constTimeEqual(expHmac, hdrSig.trim())) {
+        return { ok: false, status: 403, error: "HMAC proof required to bind Ed25519 key to enrolled FaberCE profile." };
+      }
     }
     const edOk = await verifyEd25519Hex(incomingPub, canonical, hdrEdSig);
     if (!edOk) {
@@ -453,6 +490,10 @@ export async function verifyGameClientRequest(request, env, apiPath, rawBody, bo
       trustTier: "verified",
       ed25519PubKey: normalizeEd25519Pubkey(existingKeyRow.ed25519_pubkey)
     };
+  }
+
+  if (existingKeyRow) {
+    return { ok: false, status: 401, error: "Ed25519 signature required for enrolled FaberCE profile." };
   }
 
   // First-seen Trust-On-First-Use (TOFU) HMAC enrollment

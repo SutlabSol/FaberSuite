@@ -34,7 +34,7 @@ static const struct fs_edition_desc k_editions[FS_EDITION_COUNT] = {
 		"SutlabSol/OpenForge", "OpenForge-windows-standalone.zip", "-windows-x86-standalone.zip", FS_VER_SEMVER, 1, 0, FS_BRIDGE_FABERONLINE
 	},
 	{
-		FS_ED_SPV3, "spv3", "HALO SPV3", "SPV3 Campaign & Firefight (Net v14)",
+		FS_ED_SPV3, "spv3", "HALO SPV3.4", "SPV3.4 Campaign & 4-Arena Firefight",
 		"spv3", "Suite\\FaberCore", "FaberCore.exe", "--mode spv3",
 		NULL, NULL, NULL, FS_VER_SEMVER, 0, 0, FS_BRIDGE_EXCLUSIVE
 	},
@@ -276,20 +276,33 @@ static int resolve_effective_spv3_dir(
 	size_t cap)
 {
 	char def_root[600];
-	char cands[8][600];
+	char cands[16][600];
+	const char *mr = (maps_root && maps_root[0]) ? maps_root : NULL;
 	int i;
 
 	join_suite_path(suite_root, (cfg && cfg->maps_dir[0]) ? cfg->maps_dir : "GAME MAPS", def_root, sizeof(def_root));
-	snprintf(cands[0], sizeof(cands[0]), "%s\\spv3_maps", def_root);
-	snprintf(cands[1], sizeof(cands[1]), "%s\\spv3_maps\\maps", def_root);
-	snprintf(cands[2], sizeof(cands[2]), "%s\\spv3_maps", (maps_root && maps_root[0]) ? maps_root : def_root);
-	snprintf(cands[3], sizeof(cands[3]), "%s\\spv3_maps\\maps", (maps_root && maps_root[0]) ? maps_root : def_root);
-	snprintf(cands[4], sizeof(cands[4]), "%s\\GAME MAPS\\spv3_maps", suite_root);
-	snprintf(cands[5], sizeof(cands[5]), "%s\\GAME MAPS\\spv3_maps\\maps", suite_root);
-	snprintf(cands[6], sizeof(cands[6]), "%s\\spv3_maps", suite_root);
-	snprintf(cands[7], sizeof(cands[7]), "%s\\spv3_maps\\maps", suite_root);
+	if (!mr) mr = def_root;
 
-	for (i = 0; i < 8; i++)
+	/* Prefer canonical SPV3.4 folders first, then fall back to legacy spv3_maps installs. */
+	snprintf(cands[0], sizeof(cands[0]), "%s\\spv34_maps", def_root);
+	snprintf(cands[1], sizeof(cands[1]), "%s\\spv34_maps\\maps", def_root);
+	snprintf(cands[2], sizeof(cands[2]), "%s\\spv34_maps", mr);
+	snprintf(cands[3], sizeof(cands[3]), "%s\\spv34_maps\\maps", mr);
+	snprintf(cands[4], sizeof(cands[4]), "%s\\GAME MAPS\\spv34_maps", suite_root);
+	snprintf(cands[5], sizeof(cands[5]), "%s\\GAME MAPS\\spv34_maps\\maps", suite_root);
+	snprintf(cands[6], sizeof(cands[6]), "%s\\spv34_maps", suite_root);
+	snprintf(cands[7], sizeof(cands[7]), "%s\\spv34_maps\\maps", suite_root);
+
+	snprintf(cands[8], sizeof(cands[8]), "%s\\spv3_maps", def_root);
+	snprintf(cands[9], sizeof(cands[9]), "%s\\spv3_maps\\maps", def_root);
+	snprintf(cands[10], sizeof(cands[10]), "%s\\spv3_maps", mr);
+	snprintf(cands[11], sizeof(cands[11]), "%s\\spv3_maps\\maps", mr);
+	snprintf(cands[12], sizeof(cands[12]), "%s\\GAME MAPS\\spv3_maps", suite_root);
+	snprintf(cands[13], sizeof(cands[13]), "%s\\GAME MAPS\\spv3_maps\\maps", suite_root);
+	snprintf(cands[14], sizeof(cands[14]), "%s\\spv3_maps", suite_root);
+	snprintf(cands[15], sizeof(cands[15]), "%s\\spv3_maps\\maps", suite_root);
+
+	for (i = 0; i < 16; i++)
 	{
 		if (dir_has_spv3_maps(cands[i]))
 		{
@@ -299,7 +312,7 @@ static int resolve_effective_spv3_dir(
 		}
 	}
 	if (out_dir && cap > 0)
-		snprintf(out_dir, cap, "%s\\spv3_maps", def_root);
+		snprintf(out_dir, cap, "%s\\spv34_maps", def_root);
 	return 0;
 }
 
@@ -460,7 +473,7 @@ void fs_editions_refresh_status(
 	}
 }
 
-/* ---------- Safe ZIP validation & atomic extraction via .partial */
+/* Safe ZIP validation and atomic extraction via .partial. */
 
 static uint16_t z_r16(const uint8_t *p) { return (uint16_t)(p[0] | ((uint16_t)p[1] << 8)); }
 static uint32_t z_r32(const uint8_t *p) { return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24); }
@@ -495,6 +508,8 @@ static int zip_name_is_safe(const char *name)
 	if (name[0] == '/' || name[0] == '\\')
 		return 0;
 	if (isalpha((unsigned char)name[0]) && name[1] == ':')
+		return 0;
+	if (strchr(name, ':') != NULL)
 		return 0;
 	if (strstr(name, "..") != NULL)
 	{
@@ -711,8 +726,11 @@ static int fs_zip_extract_internal(
 				return 0;
 			}
 		}
-		base = strrchr(name, '/');
-		base = base ? (base + 1) : name;
+		{
+			const char *b_f = strrchr(name, '/');
+			const char *b_b = strrchr(name, '\\');
+			base = (b_f && (!b_b || b_f > b_b)) ? (b_f + 1) : (b_b ? (b_b + 1) : name);
+		}
 		if (required_entry_opt && required_entry_opt[0] && _stricmp(base, required_entry_opt) == 0)
 		{
 			found_required = 1;
@@ -874,7 +892,13 @@ static int fs_zip_extract_internal(
 		}
 		free(comp);
 
-		snprintf(out_part, sizeof(out_part), "%s\\%s", partial_dir, rel);
+		if (snprintf(out_part, sizeof(out_part), "%s\\%s", partial_dir, rel) >= (int)sizeof(out_part))
+		{
+			free(comp); free(raw); free(cd_buf); fclose(zf);
+			rm_tree_partial(partial_dir);
+			if (err_buf) snprintf(err_buf, err_sz, "Archive path too long");
+			return 0;
+		}
 		ensure_dirs_recursive(out_part, 1);
 		of = fopen(out_part, "wb");
 		if (!of || (uncomp_sz > 0 && fwrite(raw, 1, uncomp_sz, of) != uncomp_sz))
@@ -925,16 +949,30 @@ static int fs_zip_extract_internal(
 			rel = name + strlen(prefix_strip);
 		if (!rel[0])
 			continue;
-		snprintf(src_p, sizeof(src_p), "%s\\%s", partial_dir, rel);
-		snprintf(dst_p, sizeof(dst_p), "%s\\%s", dest_dir, rel);
+		if (snprintf(src_p, sizeof(src_p), "%s\\%s", partial_dir, rel) >= (int)sizeof(src_p) ||
+			snprintf(dst_p, sizeof(dst_p), "%s\\%s", dest_dir, rel) >= (int)sizeof(dst_p))
+		{
+			free(cd_buf); fclose(zf);
+			rm_tree_partial(partial_dir);
+			if (err_buf) snprintf(err_buf, err_sz, "Archive path exceeds MAX_PATH");
+			return 0;
+		}
 		if (file_exists_a(src_p))
 		{
+			int mv_ok = 0;
 			ensure_dirs_recursive(dst_p, 1);
 #ifdef _WIN32
-			MoveFileExA(src_p, dst_p, MOVEFILE_REPLACE_EXISTING);
+			mv_ok = MoveFileExA(src_p, dst_p, MOVEFILE_REPLACE_EXISTING) ? 1 : 0;
 #else
-			rename(src_p, dst_p);
+			mv_ok = (rename(src_p, dst_p) == 0) ? 1 : 0;
 #endif
+			if (!mv_ok)
+			{
+				free(cd_buf); fclose(zf);
+				rm_tree_partial(partial_dir);
+				if (err_buf) snprintf(err_buf, err_sz, "Failed moving extracted file: %s", rel);
+				return 0;
+			}
 		}
 	}
 
@@ -1018,7 +1056,7 @@ int fs_edition_uninstall_external(int edition_idx, const char *suite_root)
 	return 1;
 }
 
-/* ---------- Process Supervisor */
+/* Process supervisor. */
 
 static void read_suite_gamertag(const char *suite_root, char *out, size_t cap)
 {
@@ -1066,6 +1104,7 @@ static void read_suite_gamertag(const char *suite_root, char *out, size_t cap)
 }
 
 #ifdef _WIN32
+static void clear_halo_env_vars(void);
 struct fs_hwnd_search
 {
 	DWORD pid;
@@ -1168,10 +1207,10 @@ static int session_spawn_edition(
 	ensure_dirs_recursive(maps_abs, 0);
 	{
 		static const char *const k_map_subs[] = {
-			"maps", "custom_maps", "mcc_maps", "stubbs_maps", "yelo_maps", "spv3_maps"
+			"maps", "custom_maps", "mcc_maps", "stubbs_maps", "yelo_maps", "spv34_maps", "spv3_maps"
 		};
 		int si_sub;
-		for (si_sub = 0; si_sub < 6; si_sub++)
+		for (si_sub = 0; si_sub < 7; si_sub++)
 		{
 			char msub[600];
 			snprintf(msub, sizeof(msub), "%s\\%s", maps_abs, k_map_subs[si_sub]);
@@ -1225,9 +1264,15 @@ static int session_spawn_edition(
 		{
 			char spv3_abs[600];
 			if (has_bridge && resolve_effective_spv3_dir(suite_root, cfg, maps_abs, spv3_abs, sizeof(spv3_abs)))
+			{
+				SetEnvironmentVariableA("HALO_SPV34_PATH", spv3_abs);
 				SetEnvironmentVariableA("HALO_SPV3_PATH", spv3_abs);
+			}
 			else
+			{
+				SetEnvironmentVariableA("HALO_SPV34_PATH", NULL);
 				SetEnvironmentVariableA("HALO_SPV3_PATH", NULL);
+			}
 		}
 		/* Disable standalone in-game updaters while managed by FaberOnline */
 		if (ed_idx != FS_ED_MANTLECS)
@@ -1242,7 +1287,7 @@ static int session_spawn_edition(
 		}
 		SetEnvironmentVariableA("HALO_OPENFORGE_STUDIO", (has_bridge && ed_idx == FS_ED_OPENFORGE && strstr(use_args, "--studio")) ? "1" : NULL);
 		SetEnvironmentVariableA("HALO_FORGE_MENU", (has_bridge && strstr(use_args, "--forge-menu")) ? "1" : NULL);
-		if (ed_idx == FS_ED_FABERCE || ed_idx == FS_ED_OPENFORGE || ed_idx == FS_ED_SPV3 || ed_idx == FS_ED_STUBBS)
+		if (ed_idx == FS_ED_XBOX || ed_idx == FS_ED_FABERCE || ed_idx == FS_ED_OPENFORGE || ed_idx == FS_ED_SPV3 || ed_idx == FS_ED_STUBBS)
 		{
 			char cos_abs[600], cos_dir[600], local_app[512];
 			snprintf(cos_abs, sizeof(cos_abs), "%s\\Suite\\FaberLive_data\\faberce_cosmetics.txt", suite_root);
@@ -1290,9 +1335,11 @@ static int session_spawn_edition(
 	si.cb = sizeof(si);
 	if (!CreateProcessA(exe, cmd, NULL, NULL, FALSE, 0, NULL, dir, &si, &pi))
 	{
+		clear_halo_env_vars();
 		if (err_buf && err_sz) snprintf(err_buf, err_sz, "CreateProcess failed (%lu)", (unsigned long)GetLastError());
 		return 0;
 	}
+	clear_halo_env_vars();
 
 	sess->active = 1;
 	sess->edition_idx = ed_idx;
@@ -1312,7 +1359,7 @@ static void clear_halo_env_vars(void)
 		"HALO_FORGE_SHARED_ROOT", "HALO_EXTERNAL_LAUNCHPAD", "HALO_FABER_IDENTITY_FILE",
 		"HALO_SUITE_HANDOFF_FILE", "HALO_FABERLIVE_OVERLAY", "HALO_FABERLIVE_OVERLAY_PID",
 		"HALO_FABER_GAMERTAG", "HALO_FABER_PROFILE_NAME", "HALO_FABER_PROFILE_FILE",
-		"HALO_SPV3_PATH", "HALO_OPENFORGE_STUDIO", "HALO_FORGE_MENU",
+		"HALO_SPV34_PATH", "HALO_SPV3_PATH", "HALO_OPENFORGE_STUDIO", "HALO_FORGE_MENU",
 		"HALO_FABER_COSMETICS_FILE", "HALO_FABER_COSMETICS_DIR",
 		"HALO_NAMEPLATE_ENABLED", "HALO_NAMEPLATE_CORNER", "HALO_SUITE_MODE",
 		"HALO_COSMETICS_VISORS", "HALO_COSMETICS_ARMOR_FX",
@@ -1404,6 +1451,9 @@ int fs_session_start_custom(
 		return 0;
 	}
 
+	if (sess->process_handle) CloseHandle((HANDLE)sess->process_handle);
+	if (sess->thread_handle) CloseHandle((HANDLE)sess->thread_handle);
+	if (sess->job_handle) CloseHandle((HANDLE)sess->job_handle);
 	memset(sess, 0, sizeof(*sess));
 	sess->edition_idx = -1;
 	sess->overlay_host_pid = overlay_host_pid;
@@ -1439,6 +1489,7 @@ int fs_session_start_custom(
 		if (err_buf && err_sz) snprintf(err_buf, err_sz, "CreateProcess failed (%lu)", (unsigned long)GetLastError());
 		return 0;
 	}
+	clear_halo_env_vars();
 
 	hJob = CreateJobObjectA(NULL, NULL);
 	if (hJob)
@@ -1496,6 +1547,9 @@ int fs_session_start_with_join(
 {
 #ifdef _WIN32
 	if (!sess) return 0;
+	if (sess->process_handle) CloseHandle((HANDLE)sess->process_handle);
+	if (sess->thread_handle) CloseHandle((HANDLE)sess->thread_handle);
+	if (sess->job_handle) CloseHandle((HANDLE)sess->job_handle);
 	memset(sess, 0, sizeof(*sess));
 	if (err_buf && err_sz) err_buf[0] = '\0';
 	sess->edition_idx = -1;

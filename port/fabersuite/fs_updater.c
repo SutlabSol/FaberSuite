@@ -120,7 +120,7 @@ static int winhttp_fetch_mem(const char *url, const char *accept_hdr, char **out
 		if (err_buf) snprintf(err_buf, err_sz, "Bad or untrusted URL");
 		return 0;
 	}
-	hSess = WinHttpOpen(L"FaberOnline/5.1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+	hSess = WinHttpOpen(L"FaberOnline/5.2.1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
 	if (!hSess) return 0;
 	WinHttpSetTimeouts(hSess, 6000, 8000, 8000, 15000);
 	hConn = WinHttpConnect(hSess, host, port, 0);
@@ -129,10 +129,10 @@ static int winhttp_fetch_mem(const char *url, const char *accept_hdr, char **out
 	if (!hReq) { WinHttpCloseHandle(hConn); WinHttpCloseHandle(hSess); return 0; }
 
 	{
-		DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+		DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
 		WinHttpSetOption(hReq, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
 	}
-	_snwprintf(hdr, 256, L"Accept: %S\r\nUser-Agent: FaberOnline/5.1.0\r\n", accept_hdr ? accept_hdr : "*/*");
+	_snwprintf(hdr, 256, L"Accept: %S\r\nUser-Agent: FaberOnline/5.2.1\r\n", accept_hdr ? accept_hdr : "*/*");
 	if (!WinHttpSendRequest(hReq, hdr, (DWORD)-1L, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
 		!WinHttpReceiveResponse(hReq, NULL))
 	{
@@ -150,21 +150,35 @@ static int winhttp_fetch_mem(const char *url, const char *accept_hdr, char **out
 
 	buf = (char *)malloc(cap);
 	if (!buf) { WinHttpCloseHandle(hReq); WinHttpCloseHandle(hConn); WinHttpCloseHandle(hSess); return 0; }
-	while (WinHttpQueryDataAvailable(hReq, &avail) && avail > 0)
 	{
-		if (used + avail + 1 > cap)
+		int rd_ok = 1;
+		while (WinHttpQueryDataAvailable(hReq, &avail) && avail > 0)
 		{
-			size_t ncap = cap * 2;
-			char *nb;
-			while (ncap < used + avail + 1) ncap *= 2;
-			if (ncap > 8u * 1024u * 1024u) break;
-			nb = (char *)realloc(buf, ncap);
-			if (!nb) break;
-			buf = nb; cap = ncap;
+			if (used + avail + 1 > cap)
+			{
+				size_t ncap = cap * 2;
+				char *nb;
+				while (ncap < used + avail + 1) ncap *= 2;
+				if (ncap > 8u * 1024u * 1024u) { rd_ok = 0; break; }
+				nb = (char *)realloc(buf, ncap);
+				if (!nb) { rd_ok = 0; break; }
+				buf = nb; cap = ncap;
+			}
+			if (!WinHttpReadData(hReq, buf + used, avail, &got))
+			{
+				rd_ok = 0;
+				break;
+			}
+			if (got == 0) break;
+			used += got;
 		}
-		if (!WinHttpReadData(hReq, buf + used, avail, &got) || got == 0)
-			break;
-		used += got;
+		if (!rd_ok)
+		{
+			if (err_buf) snprintf(err_buf, err_sz, "Response read failed or too large");
+			free(buf);
+			WinHttpCloseHandle(hReq); WinHttpCloseHandle(hConn); WinHttpCloseHandle(hSess);
+			return 0;
+		}
 	}
 	buf[used] = '\0';
 	WinHttpCloseHandle(hReq); WinHttpCloseHandle(hConn); WinHttpCloseHandle(hSess);
@@ -312,7 +326,7 @@ int fs_updater_download_to_file_resumable(
 		}
 	}
 
-	hSess = WinHttpOpen(L"FaberOnline/5.1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+	hSess = WinHttpOpen(L"FaberOnline/5.2.1", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
 	if (!hSess) return 0;
 	WinHttpSetTimeouts(hSess, 8000, 10000, 15000, 60000);
 	hConn = WinHttpConnect(hSess, host, port, 0);
@@ -320,13 +334,13 @@ int fs_updater_download_to_file_resumable(
 	hReq = WinHttpOpenRequest(hConn, L"GET", path, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, is_https ? WINHTTP_FLAG_SECURE : 0);
 	if (!hReq) { WinHttpCloseHandle(hConn); WinHttpCloseHandle(hSess); return 0; }
 	{
-		DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+		DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
 		WinHttpSetOption(hReq, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
 	}
 	if (resume_off > 0ULL)
-		_snwprintf(extra_hdr, 256, L"User-Agent: FaberOnline/5.1.0\r\nRange: bytes=%llu-\r\n", resume_off);
+		_snwprintf(extra_hdr, 256, L"User-Agent: FaberOnline/5.2.1\r\nRange: bytes=%llu-\r\n", resume_off);
 	else
-		_snwprintf(extra_hdr, 256, L"User-Agent: FaberOnline/5.1.0\r\n");
+		_snwprintf(extra_hdr, 256, L"User-Agent: FaberOnline/5.2.1\r\n");
 
 	if (!WinHttpSendRequest(hReq, extra_hdr, (DWORD)-1L, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
 		!WinHttpReceiveResponse(hReq, NULL))
@@ -338,12 +352,11 @@ int fs_updater_download_to_file_resumable(
 	WinHttpQueryHeaders(hReq, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &ssz, WINHTTP_NO_HEADER_INDEX);
 	if (status == 416 && resume_off > 0ULL)
 	{
-		/* Already completely downloaded in .dl */
 		WinHttpCloseHandle(hReq); WinHttpCloseHandle(hConn); WinHttpCloseHandle(hSess);
-		if (!MoveFileExA(tmp_path, dest_path, MOVEFILE_REPLACE_EXISTING))
+		if (!MoveFileExA(tmp_path, dest_path, MOVEFILE_REPLACE_EXISTING) && rename(tmp_path, dest_path) != 0)
 		{
-			remove(dest_path);
-			rename(tmp_path, dest_path);
+			if (err_buf) snprintf(err_buf, err_sz, "Cannot finalize resumed download");
+			return 0;
 		}
 		return 1;
 	}
@@ -370,66 +383,91 @@ int fs_updater_download_to_file_resumable(
 		WinHttpCloseHandle(hReq); WinHttpCloseHandle(hConn); WinHttpCloseHandle(hSess);
 		return 0;
 	}
-	while (1)
 	{
-		while (pause_flag && *pause_flag)
+		int io_err = 0;
+		while (1)
 		{
-			if (cancel_flag && *cancel_flag) break;
-			if (progress_cb)
+			while (pause_flag && *pause_flag)
 			{
-				struct fs_import_progress pr;
-				const char *leaf = strrchr(dest_path, '\\');
-				memset(&pr, 0, sizeof(pr));
-				snprintf(pr.stage, sizeof(pr.stage), "Download paused");
-				snprintf(pr.current_file, sizeof(pr.current_file), "%s", leaf ? leaf + 1 : dest_path);
-				pr.files_done = 0;
-				pr.files_total = 1;
-				pr.bytes_done = done_bytes;
-				pr.bytes_total = total_len;
-				pr.fraction = (total_len > 0ULL) ? (float)((double)done_bytes / (double)total_len) : -1.0f;
-				progress_cb(&pr, progress_user);
+				if (cancel_flag && *cancel_flag) break;
+				if (progress_cb)
+				{
+					struct fs_import_progress pr;
+					const char *leaf = strrchr(dest_path, '\\');
+					memset(&pr, 0, sizeof(pr));
+					snprintf(pr.stage, sizeof(pr.stage), "Download paused");
+					snprintf(pr.current_file, sizeof(pr.current_file), "%s", leaf ? leaf + 1 : dest_path);
+					pr.files_done = 0;
+					pr.files_total = 1;
+					pr.bytes_done = done_bytes;
+					pr.bytes_total = total_len;
+					pr.fraction = (total_len > 0ULL) ? (float)((double)done_bytes / (double)total_len) : -1.0f;
+					progress_cb(&pr, progress_user);
+				}
+				Sleep(100);
 			}
-			Sleep(100);
+			if (cancel_flag && *cancel_flag)
+			{
+				fclose(f);
+				remove(tmp_path);
+				WinHttpCloseHandle(hReq); WinHttpCloseHandle(hConn); WinHttpCloseHandle(hSess);
+				if (err_buf) snprintf(err_buf, err_sz, "Download cancelled");
+				return 0;
+			}
+			if (!WinHttpQueryDataAvailable(hReq, &avail))
+			{
+				io_err = 1;
+				break;
+			}
+			if (avail == 0)
+				break;
+			{
+				DWORD chunk = (avail > (DWORD)sizeof(buf)) ? (DWORD)sizeof(buf) : avail;
+				if (!WinHttpReadData(hReq, buf, chunk, &got))
+				{
+					io_err = 1;
+					break;
+				}
+				if (got == 0) break;
+				if (fwrite(buf, 1, got, f) != got)
+				{
+					io_err = 1;
+					break;
+				}
+				done_bytes += (unsigned long long)got;
+				if (progress_cb)
+				{
+					struct fs_import_progress pr;
+					const char *leaf = strrchr(dest_path, '\\');
+					memset(&pr, 0, sizeof(pr));
+					snprintf(pr.stage, sizeof(pr.stage), "Downloading release archive...");
+					snprintf(pr.current_file, sizeof(pr.current_file), "%s", leaf ? leaf + 1 : dest_path);
+					pr.files_done = 0;
+					pr.files_total = 1;
+					pr.bytes_done = done_bytes;
+					pr.bytes_total = total_len;
+					pr.fraction = (total_len > 0ULL) ? (float)((double)done_bytes / (double)total_len) : -1.0f;
+					progress_cb(&pr, progress_user);
+				}
+			}
 		}
-		if (cancel_flag && *cancel_flag)
+		fclose(f);
+		WinHttpCloseHandle(hReq); WinHttpCloseHandle(hConn); WinHttpCloseHandle(hSess);
+		if (io_err)
 		{
-			fclose(f);
-			remove(tmp_path);
-			WinHttpCloseHandle(hReq); WinHttpCloseHandle(hConn); WinHttpCloseHandle(hSess);
-			if (err_buf) snprintf(err_buf, err_sz, "Download cancelled");
+			if (err_buf) snprintf(err_buf, err_sz, "Download stream interrupted or disk write failed");
 			return 0;
 		}
-		if (!WinHttpQueryDataAvailable(hReq, &avail) || avail == 0)
-			break;
-		{
-			DWORD chunk = (avail > (DWORD)sizeof(buf)) ? (DWORD)sizeof(buf) : avail;
-			if (!WinHttpReadData(hReq, buf, chunk, &got) || got == 0)
-				break;
-			fwrite(buf, 1, got, f);
-			done_bytes += (unsigned long long)got;
-			if (progress_cb)
-			{
-				struct fs_import_progress pr;
-				const char *leaf = strrchr(dest_path, '\\');
-				memset(&pr, 0, sizeof(pr));
-				snprintf(pr.stage, sizeof(pr.stage), "Downloading release archive...");
-				snprintf(pr.current_file, sizeof(pr.current_file), "%s", leaf ? leaf + 1 : dest_path);
-				pr.files_done = 0;
-				pr.files_total = 1;
-				pr.bytes_done = done_bytes;
-				pr.bytes_total = total_len;
-				pr.fraction = (total_len > 0ULL) ? (float)((double)done_bytes / (double)total_len) : -1.0f;
-				progress_cb(&pr, progress_user);
-			}
-		}
 	}
-	fclose(f);
-	WinHttpCloseHandle(hReq); WinHttpCloseHandle(hConn); WinHttpCloseHandle(hSess);
 
 	if (!MoveFileExA(tmp_path, dest_path, MOVEFILE_REPLACE_EXISTING))
 	{
 		remove(dest_path);
-		rename(tmp_path, dest_path);
+		if (rename(tmp_path, dest_path) != 0)
+		{
+			if (err_buf) snprintf(err_buf, err_sz, "Failed finalizing downloaded file");
+			return 0;
+		}
 	}
 	return 1;
 #else
@@ -831,6 +869,35 @@ int fs_updater_check_hub_manifest(
 	extract_json_str(json, "lite_dll_version", out_info->lite_dll_version, sizeof(out_info->lite_dll_version));
 	extract_json_str(json, "lite_dll_url", out_info->lite_dll_url, sizeof(out_info->lite_dll_url));
 	extract_json_str(json, "lite_dll_sha256", out_info->lite_dll_sha256, sizeof(out_info->lite_dll_sha256));
+	{
+		char spv3_cand[512] = "";
+		if (!extract_json_str(json, "spv3_download_url", spv3_cand, sizeof(spv3_cand)))
+			extract_json_str(json, "spv3_moddb_url", spv3_cand, sizeof(spv3_cand));
+		if (spv3_cand[0])
+		{
+			size_t si;
+			int bad_char = 0;
+			for (si = 0; spv3_cand[si]; si++)
+			{
+				unsigned char ch = (unsigned char)spv3_cand[si];
+				if (ch <= 0x20 || ch == '"' || ch == '\'' || ch == '<' || ch == '>')
+				{
+					bad_char = 1;
+					break;
+				}
+			}
+			if (!bad_char && (
+				_strnicmp(spv3_cand, "https://www.mediafire.com/", 26) == 0 ||
+				_strnicmp(spv3_cand, "https://mediafire.com/", 22) == 0 ||
+				_strnicmp(spv3_cand, "https://www.moddb.com/", 22) == 0 ||
+				_strnicmp(spv3_cand, "https://moddb.com/", 18) == 0 ||
+				_strnicmp(spv3_cand, "https://github.com/", 19) == 0 ||
+				_strnicmp(spv3_cand, "https://halostats.cc/", 21) == 0))
+			{
+				snprintf(out_info->spv3_download_url, sizeof(out_info->spv3_download_url), "%s", spv3_cand);
+			}
+		}
+	}
 	free(json);
 
 	if (!out_info->latest_version[0])
@@ -1094,7 +1161,10 @@ int fs_updater_apply_staged_update(
 		MoveFileExA(dst_exe, old_exe, MOVEFILE_REPLACE_EXISTING);
 	if (!CopyFileA(src_exe, dst_exe, FALSE))
 	{
-		if (err_buf) snprintf(err_buf, err_sz, "Failed replacing FaberOnline.exe (%lu)", (unsigned long)GetLastError());
+		DWORD errc = GetLastError();
+		if (GetFileAttributesA(old_exe) != INVALID_FILE_ATTRIBUTES)
+			MoveFileExA(old_exe, dst_exe, MOVEFILE_REPLACE_EXISTING);
+		if (err_buf) snprintf(err_buf, err_sz, "Failed replacing FaberOnline.exe (%lu)", (unsigned long)errc);
 		return 0;
 	}
 

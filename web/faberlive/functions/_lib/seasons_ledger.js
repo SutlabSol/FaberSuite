@@ -148,8 +148,10 @@ export async function loadAggregateMetricsForOwner(db, ownerId, fallbackPid = ""
         }
       }
     }
-    if (fallbackPid && !pidList.includes(fallbackPid.toUpperCase())) {
-      pidList.push(fallbackPid.toUpperCase());
+  } else {
+    const fallbackTrim = String(fallbackPid || "").trim().toUpperCase();
+    if (fallbackTrim && !pidList.includes(fallbackTrim)) {
+      pidList.push(fallbackTrim);
     }
   }
 
@@ -466,12 +468,21 @@ export async function unlockSeasonItem(db, ownerId, item) {
          SET credits_balance = credits_balance - ?1,
              lifetime_spent = lifetime_spent + ?1,
              updated_at = datetime('now')
-         WHERE owner_id = ?2 AND credits_balance >= ?1`
+         WHERE owner_id = ?2
+           AND credits_balance >= ?1
+           AND NOT EXISTS (SELECT 1 FROM user_unlocks WHERE owner_id = ?2 AND item_id = ?3)`
       )
-      .bind(cost, ownerId)
+      .bind(cost, ownerId, item.item_id)
       .run();
     if (Number((upd && upd.meta && upd.meta.changes) || 0) === 0) {
+      const existingRace = await db
+        .prepare("SELECT item_id FROM user_unlocks WHERE owner_id = ?1 AND item_id = ?2")
+        .bind(ownerId, item.item_id)
+        .first();
       const fresh = await ensureWalletRow(db, ownerId);
+      if (existingRace) {
+        return { ok: true, already_unlocked: true, wallet: fresh };
+      }
       return { ok: false, status: 400, error: "Insufficient credits.", wallet: fresh };
     }
     await db
@@ -626,7 +637,8 @@ export async function buildSignedReceipt(env, ownerId, wallet, unlockedIds) {
   const sortedIds = [...(unlockedIds || [])].sort();
   const bal = Number((wallet && wallet.credits_balance) || 0);
   const canonical = `${ownerId}|${bal}|${sortedIds.join(",")}|${issuedAt}`;
-  const secret = (env && env.RECEIPT_SECRET) || "fabersuite-seasons-v1";
+  const secret = env && env.RECEIPT_SECRET;
+  if (!secret) return null;
   const sig = await hmacSha256Hex(secret, canonical);
   return {
     owner_id: ownerId,

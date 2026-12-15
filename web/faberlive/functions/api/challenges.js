@@ -170,13 +170,23 @@ export async function onRequestGet(context) {
     const auth = request.headers.get("Authorization") || "";
     const bearer = auth.replace(/^Bearer\s+/i, "").trim();
     const acc = bearer ? await resolveAccountByToken(env, bearer) : null;
-    const pid = String(url.searchParams.get("player_id") || "").trim().toUpperCase();
+    let pid = String(url.searchParams.get("player_id") || "").trim().toUpperCase();
+    if (acc) {
+      const owns = !pid || pid === String(acc.user_id || "").toUpperCase() ||
+        (acc.linked_devices || []).some((d) => String(d.device_id || "").toUpperCase() === pid);
+      if (!owns) {
+        pid = (acc.linked_devices && acc.linked_devices[0] && acc.linked_devices[0].device_id)
+          ? String(acc.linked_devices[0].device_id).toUpperCase()
+          : "";
+      }
+    }
     const ownerId = await resolveOwnerKey(db, pid, acc);
 
     const out = await computeChallengesForPlayer(db, pid, ownerId);
     return jsonResponse({ ok: true, ...out });
   } catch (err) {
-    return jsonResponse({ ok: false, error: err.message }, 500);
+    console.error("GET /api/challenges failed:", err);
+    return jsonResponse({ ok: false, error: "Failed to load challenges." }, 500);
   }
 }
 
@@ -195,13 +205,21 @@ export async function onRequestPost(context) {
     const auth = request.headers.get("Authorization") || "";
     const bearer = auth.replace(/^Bearer\s+/i, "").trim();
     const acc = bearer ? await resolveAccountByToken(env, bearer) : null;
-    const pid = String(body.player_id || request.headers.get("X-Faber-Player") || "").trim().toUpperCase();
+    let pid = String(body.player_id || request.headers.get("X-Faber-Player") || "").trim().toUpperCase();
 
     if (!acc) {
       const verify = await verifyGameClientRequest(request, env, "/api/challenges", rawBody, pid);
-      if (!verify.ok) {
-        return jsonResponse({ ok: false, error: verify.error || "Authentication required." }, verify.status || 401);
+      if (!verify.ok || verify.mode === "legacy") {
+        return jsonResponse({ ok: false, error: verify.error || "Signed identity or Bearer account required." }, verify.status || 401);
       }
+    } else if (pid) {
+      const owns = pid === String(acc.user_id || "").toUpperCase() ||
+        (acc.linked_devices || []).some((d) => String(d.device_id || "").toUpperCase() === pid);
+      if (!owns) {
+        return jsonResponse({ ok: false, error: "Session token does not own target player_id." }, 403);
+      }
+    } else if (acc.linked_devices && acc.linked_devices[0] && acc.linked_devices[0].device_id) {
+      pid = String(acc.linked_devices[0].device_id).toUpperCase();
     }
 
     const ownerId = await resolveOwnerKey(db, pid, acc);
@@ -224,31 +242,37 @@ export async function onRequestPost(context) {
     const now = nowSec();
 
     if (db) {
-      await db.batch([
-        db.prepare(
-          `INSERT INTO challenge_claims (owner_id, challenge_key, reward_cr, claimed_at)
-           VALUES (?1, ?2, ?3, ?4) ON CONFLICT(owner_id, challenge_key) DO NOTHING`
-        ).bind(ownerId, fullKey, ch.reward_cr, now),
-        db.prepare(
-          `INSERT INTO user_wallets (owner_id, credits_balance, lifetime_earned, lifetime_spent)
-           VALUES (?1, ?2, ?2, 0)
-           ON CONFLICT(owner_id) DO UPDATE SET
-             credits_balance = credits_balance + excluded.credits_balance,
-             lifetime_earned = lifetime_earned + excluded.lifetime_earned`
-        ).bind(ownerId, ch.reward_cr),
-        db.prepare(
-          `INSERT INTO credit_ledger (grant_key, owner_id, delta_cr, reason, created_at)
-           VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(grant_key) DO NOTHING`
-        ).bind(grantKey, ownerId, ch.reward_cr, `Challenge: ${ch.title}`, now)
-      ]);
+      const ins = await db.prepare(
+        `INSERT INTO challenge_claims (owner_id, challenge_key, reward_cr, claimed_at)
+         VALUES (?1, ?2, ?3, ?4) ON CONFLICT(owner_id, challenge_key) DO NOTHING`
+      ).bind(ownerId, fullKey, ch.reward_cr, now).run();
+      if (Number((ins && ins.meta && ins.meta.changes) || 0) === 1) {
+        await db.batch([
+          db.prepare(
+            `INSERT INTO user_wallets (owner_id, credits_balance, lifetime_earned, lifetime_spent)
+             VALUES (?1, ?2, ?2, 0)
+             ON CONFLICT(owner_id) DO UPDATE SET
+               credits_balance = credits_balance + excluded.credits_balance,
+               lifetime_earned = lifetime_earned + excluded.lifetime_earned`
+          ).bind(ownerId, ch.reward_cr),
+          db.prepare(
+            `INSERT INTO credit_ledger (grant_key, owner_id, delta_cr, reason, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(grant_key) DO NOTHING`
+          ).bind(grantKey, ownerId, ch.reward_cr, `Challenge: ${ch.title}`, now)
+        ]);
+      }
     } else {
-      MEM_CLAIMS.add(`${ownerId}|${fullKey}`);
-      await grantCreditsIdempotent(null, ownerId, grantKey, ch.reward_cr, `Challenge: ${ch.title}`);
+      const memKey = `${ownerId}|${fullKey}`;
+      if (!MEM_CLAIMS.has(memKey)) {
+        MEM_CLAIMS.add(memKey);
+        await grantCreditsIdempotent(null, ownerId, grantKey, ch.reward_cr, `Challenge: ${ch.title}`);
+      }
     }
 
     const refreshed = await computeChallengesForPlayer(db, pid, ownerId);
     return jsonResponse({ ok: true, reward_cr: ch.reward_cr, ...refreshed });
   } catch (err) {
-    return jsonResponse({ ok: false, error: err.message }, 400);
+    console.error("POST /api/challenges failed:", err);
+    return jsonResponse({ ok: false, error: "Failed to claim challenge." }, 400);
   }
 }

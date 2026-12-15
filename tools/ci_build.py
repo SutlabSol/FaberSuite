@@ -155,7 +155,7 @@ def main() -> int:
         # Clean placeholder folders (zero game maps/saves/identity leaked)
         gm = dist / "GAME MAPS"
         gm.mkdir(parents=True, exist_ok=True)
-        for sub in ("maps", "custom_maps", "mcc_maps", "stubbs_maps", "yelo_maps", "spv3_maps"):
+        for sub in ("maps", "custom_maps", "mcc_maps", "stubbs_maps", "yelo_maps", "spv34_maps", "spv3_maps"):
             (gm / sub).mkdir(parents=True, exist_ok=True)
             (gm / sub / ".gitkeep").write_text("", encoding="utf-8")
         (gm / "README.txt").write_text(

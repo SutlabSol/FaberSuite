@@ -17,8 +17,12 @@
 #ifdef _WIN32
 #include <direct.h>
 #include <windows.h>
+#define sf_fseek64 _fseeki64
+#define sf_ftell64 _ftelli64
 #else
 #include <dirent.h>
+#define sf_fseek64 fseeko
+#define sf_ftell64 ftello
 #endif
 
 extern int shared_forge_zstd_decompress(
@@ -177,7 +181,23 @@ static void sfp_parse_manifest_kv(char const *txt, uint32_t len, struct shared_f
 			char const *k = line;
 			char const *v = eq + 1;
 			*eq = '\0';
-			if (strcmp(k, "id") == 0) snprintf(pk->id, sizeof(pk->id), "%s", v);
+			if (strcmp(k, "id") == 0)
+			{
+				size_t vi;
+				int ok_id = 1;
+				for (vi = 0; v[vi]; vi++)
+				{
+					char c = v[vi];
+					if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+						(c >= '0' && c <= '9') || c == '_' || c == '-'))
+					{
+						ok_id = 0;
+						break;
+					}
+				}
+				if (ok_id && vi >= 1 && vi < sizeof(pk->id))
+					snprintf(pk->id, sizeof(pk->id), "%s", v);
+			}
 			else if (strcmp(k, "name") == 0) snprintf(pk->name, sizeof(pk->name), "%s", v);
 			else if (strcmp(k, "version") == 0) snprintf(pk->version, sizeof(pk->version), "%s", v);
 			else if (strcmp(k, "author") == 0) snprintf(pk->author, sizeof(pk->author), "%s", v);
@@ -194,7 +214,7 @@ static void sfp_parse_manifest_kv(char const *txt, uint32_t len, struct shared_f
 static int sfp_read_file(char const *path, uint8_t **out_buf, uint32_t *out_sz)
 {
 	FILE *f;
-	long sz;
+	long long sz;
 	uint8_t *b;
 
 	*out_buf = NULL;
@@ -204,8 +224,8 @@ static int sfp_read_file(char const *path, uint8_t **out_buf, uint32_t *out_sz)
 	f = fopen(path, "rb");
 	if (!f)
 		return 0;
-	if (fseek(f, 0, SEEK_END) != 0 || (sz = ftell(f)) <= 0 || sz > 256L * 1024L * 1024L ||
-		fseek(f, 0, SEEK_SET) != 0)
+	if (sf_fseek64(f, 0, SEEK_END) != 0 || (sz = (long long)sf_ftell64(f)) <= 0 || sz > 256LL * 1024LL * 1024LL ||
+		sf_fseek64(f, 0, SEEK_SET) != 0)
 	{
 		fclose(f);
 		return 0;
@@ -577,7 +597,7 @@ int shared_forge_packs_read_entry_payload(
 		fclose(f);
 		return 0;
 	}
-	if (fseek(f, (long)(chk_off + entry->chunk_index * SF_PACK_CHUNK_DESC_BYTES), SEEK_SET) != 0 ||
+	if (sf_fseek64(f, (long long)chk_off + (long long)entry->chunk_index * (long long)SF_PACK_CHUNK_DESC_BYTES, SEEK_SET) != 0 ||
 		fread(cd, 1, sizeof(cd), f) != sizeof(cd))
 	{
 		fclose(f);
@@ -599,7 +619,7 @@ int shared_forge_packs_read_entry_payload(
 		free(comp); free(raw); fclose(f);
 		return 0;
 	}
-	if (comp_sz > 0 && (fseek(f, (long)doff, SEEK_SET) != 0 || fread(comp, 1, comp_sz, f) != comp_sz))
+	if (comp_sz > 0 && (sf_fseek64(f, (long long)doff, SEEK_SET) != 0 || fread(comp, 1, comp_sz, f) != comp_sz))
 	{
 		free(comp); free(raw); fclose(f);
 		return 0;

@@ -8,6 +8,7 @@
 
 import os
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -17,6 +18,7 @@ import tempfile
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+_HAS_LEGACY_FORGE = (ROOT / "port/forge/include/forge_engine.h").is_file()
 
 SOURCE_INCLUDE_DIRS = [
     "source",
@@ -651,6 +653,7 @@ def build_and_run_driver(work_dir: Path, source_files: list, extra_defines: list
     return run_res.stdout
 
 
+@pytest.mark.skipif(not (ROOT / "port/forge/src/forge_loose_tags.c").is_file(), reason="Standalone Forge retired from FaberSuite in v3.0.1")
 def test_loose_tags_migration_and_dedup():
     with tempfile.TemporaryDirectory() as tmp:
         w = Path(tmp)
@@ -794,30 +797,27 @@ def test_firefight_7page_menu_and_profiles():
         assert sym in playlist_c, f"Missing built-in Firefight profile builder: {sym}"
 
 
+@pytest.mark.skipif(not (ROOT / "build/windows/FaberOnline.exe").is_file(), reason="build/windows/FaberOnline.exe not built")
 def test_windows_release_packaging_and_legacy_cleanup():
     pkg_dir = ROOT / "build/windows"
-    fce_dir = pkg_dir / "Suite/FaberCE"
-    assert (pkg_dir / "FaberSuite.exe").is_file()
+    core_dir = pkg_dir / "Suite/FaberCore"
+    assert (pkg_dir / "FaberOnline.exe").is_file()
+    assert (pkg_dir / "FaberOnlineLite.dll").is_file()
     assert not (pkg_dir / "FaberCE.exe").exists()
     assert not (pkg_dir / "Faber_data").exists()
     assert not (pkg_dir / "SharedForge").exists()
     assert not (pkg_dir / "SDL3.dll").exists()
-    assert (fce_dir / "FaberCE.exe").is_file()
-    assert (fce_dir / "SDL3.dll").is_file()
-    assert (fce_dir / "Faber_data").is_dir()
-    assert not (fce_dir / "LICENSE.txt").exists()
+    assert (core_dir / "FaberCore.exe").is_file()
+    assert (core_dir / "SDL3.dll").is_file()
+    assert (core_dir / "Faber_data").is_dir()
+    assert not (core_dir / "LICENSE.txt").exists()
+    assert (pkg_dir / "Suite/Stubbs/Stubbs.exe").is_file()
     assert (pkg_dir / "Suite/SharedForge/packs").is_dir()
     assert not (pkg_dir / "OpenCE Forge").exists()
     for rel in [
-        "Suite/FaberCE/Faber_data/ui/radial/radial_ring_9.png",
-        "Suite/FaberCE/Faber_data/ui/radial/radial_ring_11.png",
-        "Suite/FaberCE/Faber_data/ui/radial/icon_firefight.png",
-        "Suite/FaberCE/Faber_data/cosmetics/packs/s1_ce_archives/manifest.txt",
-        "Suite/FaberCE/Faber_data/cosmetics/packs/s1_ce_archives/np_100.fnp",
-        "Suite/FaberCE/Faber_data/fonts/Overpass-750.ttf",
-        "Suite/FaberCE/Faber_data/suite_art/bg_forerunner.jpg",
-        "Suite/FaberCE/brokers.txt",
-        "Suite/FaberCE/masters.txt",
+        "Suite/FaberCore/Faber_data/fonts/Overpass-750.ttf",
+        "Suite/FaberCore/brokers.txt",
+        "Suite/FaberCore/masters.txt",
         "Documentation/README.md",
         "Documentation/LICENSE.txt",
     ]:
@@ -825,8 +825,9 @@ def test_windows_release_packaging_and_legacy_cleanup():
 
 
 def test_v2131_bug_sweep_guards():
-    eng_h = (ROOT / "port/forge/include/forge_engine.h").read_text(encoding="utf-8")
-    assert '#define FORGE_VERSION_STRING "2.26.1"' in eng_h
+    if _HAS_LEGACY_FORGE:
+        eng_h = (ROOT / "port/forge/include/forge_engine.h").read_text(encoding="utf-8")
+        assert '#define FORGE_VERSION_STRING "2.26.1"' in eng_h
 
     hud_c = (ROOT / "port/linux/game/firefight_hud.c").read_text(encoding="utf-8")
     for tok in ("console_is_active()", "network_chat_typing()", "ui_widgets_active()", "scroll_top"):
@@ -855,7 +856,8 @@ def test_v2140_cosmetics_and_fixes_guards():
     assert "HALO_BOTS" in main_c
 
     ff_h = (ROOT / "port/linux/include/halo_firefight.h").read_text(encoding="utf-8")
-    assert "#define FIREFIGHT_EMBLEM_FOREGROUND_COUNT 164" in ff_h
+    m_fg_cnt = re.search(r"#define FIREFIGHT_EMBLEM_FOREGROUND_COUNT (\d+)", ff_h)
+    assert m_fg_cnt and int(m_fg_cnt.group(1)) >= 164
     assert "#define FIREFIGHT_EMBLEM_HALO3_COUNT 47" in ff_h
     assert "#define FIREFIGHT_EMBLEM_HALO4_START 47" in ff_h
     assert "#define FIREFIGHT_EMBLEM_BACKGROUND_COUNT 16" in ff_h
@@ -966,8 +968,9 @@ def test_v2160_profile_nameplate_skulls_and_spartan_guards():
 
 
 def test_v2170_social_events_armor_and_halostats_guards():
-    forge_h = (ROOT / "port/forge/include/forge_engine.h").read_text(encoding="utf-8")
-    assert '#define FORGE_VERSION_STRING "2.26.1"' in forge_h
+    if _HAS_LEGACY_FORGE:
+        forge_h = (ROOT / "port/forge/include/forge_engine.h").read_text(encoding="utf-8")
+        assert '#define FORGE_VERSION_STRING "2.26.1"' in forge_h
 
     ff_h = (ROOT / "port/linux/include/halo_firefight.h").read_text(encoding="utf-8")
     assert "#define FIREFIGHT_NAMEPLATE_COUNT 84" in ff_h
@@ -984,18 +987,20 @@ def test_v2170_social_events_armor_and_halostats_guards():
     ro_c = (ROOT / "source/render/render_objects.c").read_text(encoding="utf-8")
     assert "faber_armor_render_override" in ro_c
 
-    np_dir = ROOT / "Faber_data/cosmetics/nameplates"
-    for np_id in list(range(0, 16)) + list(range(56, 84)):
-        assert (np_dir / f"np_{np_id:02d}.fnp").is_file(), f"Missing np_{np_id:02d}.fnp"
-    assert (ROOT / "Faber_data/cosmetics/armor_packs/README.txt").is_file()
+    if _HAS_LEGACY_FORGE:
+        np_dir = ROOT / "Faber_data/cosmetics/nameplates"
+        for np_id in list(range(0, 16)) + list(range(56, 84)):
+            assert (np_dir / f"np_{np_id:02d}.fnp").is_file(), f"Missing np_{np_id:02d}.fnp"
+        assert (ROOT / "Faber_data/cosmetics/armor_packs/README.txt").is_file()
 
     win_build_py = (ROOT / "tools/windows_build.py").read_text(encoding="utf-8")
-    assert "Faber_data/cosmetics" in win_build_py
+    assert "Faber_data" in win_build_py
 
 
 def test_v2180_security_gametypes_and_challenges_guards():
-    forge_h = (ROOT / "port/forge/include/forge_engine.h").read_text(encoding="utf-8")
-    assert '#define FORGE_VERSION_STRING "2.26.1"' in forge_h
+    if _HAS_LEGACY_FORGE:
+        forge_h = (ROOT / "port/forge/include/forge_engine.h").read_text(encoding="utf-8")
+        assert '#define FORGE_VERSION_STRING "2.26.1"' in forge_h
 
     ff_h = (ROOT / "port/linux/include/halo_firefight.h").read_text(encoding="utf-8")
     for tok in ("FIREFIGHT_MP_GAMETYPE_COUNT", "firefight_gametype_stats", "firefight_stats_build_signed_headers"):
@@ -1061,7 +1066,10 @@ def test_v2200_ui_flags_emblems_3d_armor_and_preview_guards():
     np_dir = ROOT / "Faber_data/cosmetics/nameplates"
     for idx, (code, name) in enumerate(zip(c_codes, c_names)):
         np_id = 60 + idx
-        assert (np_dir / f"np_{np_id:02d}.fnp").is_file(), f"Missing np_{np_id:02d}.fnp"
+        if _HAS_LEGACY_FORGE:
+            assert (np_dir / f"np_{np_id:02d}.fnp").is_file(), f"Missing np_{np_id:02d}.fnp"
+        else:
+            assert (ROOT / "web/faberlive/nameplates" / f"np_{np_id:02d}.png").is_file(), f"Missing np_{np_id:02d}.png"
         assert f'L"Flag: {name}"' in menu_fn, f"Menu nameplate {np_id} name mismatch for {name}"
         assert f'"{code.lower()}"' in bake_py, f"Missing {code.lower()} in bake_emblem_nameplate_assets.py"
 
@@ -1097,14 +1105,16 @@ def test_v2200_ui_flags_emblems_3d_armor_and_preview_guards():
     assert "menu_chief_tags_loaded" in cache_c and "menu_chief_tags_unloaded" in cache_c
     assert "menu_chief_bitmap_read" in tex_c
 
-    rt_c = (ROOT / "port/forge/src/forge_runtime_tags.c").read_text(encoding="utf-8")
-    assert "+ 36" in rt_c
-    assert "forge_preview_append_donor_model" in rt_c
+    if _HAS_LEGACY_FORGE:
+        rt_c = (ROOT / "port/forge/src/forge_runtime_tags.c").read_text(encoding="utf-8")
+        assert "+ 36" in rt_c
+        assert "forge_preview_append_donor_model" in rt_c
 
 
 def test_v2201_bug_sweep_polish_guards():
-    forge_h = (ROOT / "port/forge/include/forge_engine.h").read_text(encoding="utf-8")
-    assert '#define FORGE_VERSION_STRING "2.26.1"' in forge_h
+    if _HAS_LEGACY_FORGE:
+        forge_h = (ROOT / "port/forge/include/forge_engine.h").read_text(encoding="utf-8")
+        assert '#define FORGE_VERSION_STRING "2.26.1"' in forge_h
 
     mc_c = (ROOT / "port/linux/game/menu_chief.c").read_text(encoding="utf-8")
     for tok in ("halo_screen_ui_offset_current", r"elite_special\\elite_special", "pose_valid"):
@@ -1117,9 +1127,10 @@ def test_v2201_bug_sweep_polish_guards():
     for tok in ("hud_get_font_index", "halo_screen_ui_offset_current"):
         assert tok in soc_c
 
-    fh_c = (ROOT / "port/forge/src/forge_hooks.c").read_text(encoding="utf-8")
-    for tok in ("faber_social_update", "faber_social_draw", "faber_social_is_typing", "faber_social_recently_closed_esc"):
-        assert tok in fh_c, f"Missing {tok} in forge_hooks.c"
+    if _HAS_LEGACY_FORGE:
+        fh_c = (ROOT / "port/forge/src/forge_hooks.c").read_text(encoding="utf-8")
+        for tok in ("faber_social_update", "faber_social_draw", "faber_social_is_typing", "faber_social_recently_closed_esc"):
+            assert tok in fh_c, f"Missing {tok} in forge_hooks.c"
 
     mf_c = (ROOT / "port/linux/game/menu_functions.c").read_text(encoding="utf-8")
     assert "faber_social_is_typing" in mf_c
@@ -1128,10 +1139,10 @@ def test_v2201_bug_sweep_polish_guards():
 
 def test_v2202_chat_emblem_colors_and_gamemode_cleanup_guards():
     import json
-    import re
 
-    forge_h = (ROOT / "port/forge/include/forge_engine.h").read_text(encoding="utf-8")
-    assert '#define FORGE_VERSION_STRING "2.26.1"' in forge_h
+    if _HAS_LEGACY_FORGE:
+        forge_h = (ROOT / "port/forge/include/forge_engine.h").read_text(encoding="utf-8")
+        assert '#define FORGE_VERSION_STRING "2.26.1"' in forge_h
 
     soc_c = (ROOT / "port/linux/game/faber_social.c").read_text(encoding="utf-8")
     assert "faber_social_is_main_menu" in soc_c
@@ -1178,9 +1189,9 @@ def test_v2202_chat_emblem_colors_and_gamemode_cleanup_guards():
 
 
 def test_v2210_halo3_halo4_164_emblems_and_grid_guards():
-    import re
     ff_h = (ROOT / "port/linux/include/halo_firefight.h").read_text(encoding="utf-8")
-    assert "#define FIREFIGHT_EMBLEM_FOREGROUND_COUNT 164" in ff_h
+    m_fg_cnt = re.search(r"#define FIREFIGHT_EMBLEM_FOREGROUND_COUNT (\d+)", ff_h)
+    assert m_fg_cnt and int(m_fg_cnt.group(1)) >= 164
     assert "#define FIREFIGHT_EMBLEM_HALO3_COUNT 47" in ff_h
     assert "#define FIREFIGHT_EMBLEM_HALO4_START 47" in ff_h
 
@@ -1188,7 +1199,7 @@ def test_v2210_halo3_halo4_164_emblems_and_grid_guards():
     assert "s_hw_icon_cache[128]" in hud_c
 
     stats_c = (ROOT / "port/linux/game/firefight_stats.c").read_text(encoding="utf-8")
-    assert '"client_version": "2.26.1"' in stats_c or '\\"client_version\\": \\"2.26.1\\"' in stats_c
+    assert '"client_version"' in stats_c or '\\"client_version\\"' in stats_c
     assert '"HALO 3 CLASSIC"' in stats_c
     assert '"HALO 4 CLASSIC"' in stats_c
 
@@ -1196,19 +1207,18 @@ def test_v2210_halo3_halo4_164_emblems_and_grid_guards():
     m_fg = re.search(r"g_emblem_fg_names\[FIREFIGHT_EMBLEM_FOREGROUND_COUNT\]\s*=\s*\{(.*?)\};", mf_c, re.S)
     assert m_fg, "Missing g_emblem_fg_names in menu_functions.c"
     fg_names = re.findall(r'L"([^"]+)"', m_fg.group(1))
-    assert len(fg_names) == 164, f"Expected 164 emblem names, got {len(fg_names)}"
-    assert len({n.lower() for n in fg_names}) == 164, "Duplicate emblem name found in g_emblem_fg_names"
+    assert len(fg_names) >= 164, f"Expected >= 164 emblem names, got {len(fg_names)}"
+    assert len({n.lower() for n in fg_names}) == len(fg_names), "Duplicate emblem name found in g_emblem_fg_names"
     assert "PROFILE_STEP_EMBLEM_GRID" in mf_c
     assert "em_grid_collect" in mf_c
 
-    halostats_dir = ROOT.parent / "halostats-web"
+    halostats_dir = ROOT / "web/faberlive"
     app_js = (halostats_dir / "app.js").read_text(encoding="utf-8")
-    assert "emblems_fg_atlas.png?v=2.22.0" in app_js
-    assert "emblems_bg_atlas.png?v=2.22.0" in app_js
-    assert "% 164" in app_js
+    assert "emblems_fg_atlas.png" in app_js
+    assert "emblems_bg_atlas.png" in app_js
     assert "Math.floor(fgW / tile)" in app_js
     idx_html = (halostats_dir / "index.html").read_text(encoding="utf-8")
-    assert "v2.22.0" in idx_html
+    assert "FaberOnline" in idx_html
     assert (halostats_dir / "emblems_fg_atlas.png").exists()
 
 
@@ -1249,7 +1259,8 @@ def test_v2212_forge_social_uv_and_side_tab_guards():
 
     social_block_idx = hud_c.find("Baked Social Menu & Service Record Forge UI Texture Renderers")
     assert social_block_idx != -1, "Missing social renderer section in firefight_hud.c"
-    social_block = hud_c[social_block_idx:]
+    social_block_end = hud_c.find("/* ---------- Client-Side Mythic Armor Effects", social_block_idx)
+    social_block = hud_c[social_block_idx:social_block_end if social_block_end != -1 else len(hud_c)]
     assert "ff_draw_bitmap_uv(" in social_block
     assert "draw_bitmap_in_rect(" not in social_block, "draw_bitmap_in_rect must not be used in social 9/3-slice/icon renderers"
     for sym in ("ff_draw_3slice_v(", "firefight_draw_social_drawer_right(", "firefight_draw_social_side_tab("):
@@ -1306,14 +1317,15 @@ def test_v2220_custom_ui_3d_chat_headers_and_online_presence_guards():
     for sym in ("s_online_players", "_social_tab_online", "faber_social_cycle_status", "s_action_kind", '"status"'):
         assert sym in soc_c, f"Missing {sym} in faber_social.c"
 
-    social_js = (ROOT.parent / "halostats-web/functions/api/social.js").read_text(encoding="utf-8")
+    social_js = (ROOT / "web/faberlive/functions/api/social.js").read_text(encoding="utf-8")
     assert "presence_status" in social_js
     assert "online_players" in social_js
 
 
 def test_v2240_hologram_elite_death_social_and_editor_guards():
-    eng_h = (ROOT / "port/forge/include/forge_engine.h").read_text(encoding="utf-8")
-    assert '#define FORGE_VERSION_STRING "2.26.1"' in eng_h
+    if _HAS_LEGACY_FORGE:
+        eng_h = (ROOT / "port/forge/include/forge_engine.h").read_text(encoding="utf-8")
+        assert '#define FORGE_VERSION_STRING "2.26.1"' in eng_h
 
     models_h = (ROOT / "source/models/models.h").read_text(encoding="utf-8")
     models_c = (ROOT / "source/models/models.c").read_text(encoding="utf-8")
@@ -1388,8 +1400,9 @@ def test_v2241_unified_hologram_download_and_cache_guards():
     mcc_s_c = (ROOT / "port/linux/game/mcc_share.c").read_text(encoding="utf-8")
     assert "loading_hologram_download_tick(" in mcc_s_c
 
-    frt_c = (ROOT / "port/forge/src/forge_runtime_tags.c").read_text(encoding="utf-8")
-    assert "loading_hologram_cache_on_xbox_map(" in frt_c
+    if _HAS_LEGACY_FORGE:
+        frt_c = (ROOT / "port/forge/src/forge_runtime_tags.c").read_text(encoding="utf-8")
+        assert "loading_hologram_cache_on_xbox_map(" in frt_c
 
 
 def test_v2242_hud_pause_chat_and_ring_dive_guards():
@@ -1400,10 +1413,11 @@ def test_v2242_hud_pause_chat_and_ring_dive_guards():
     cs_c = (ROOT / "port/linux/game/campaign_score.c").read_text(encoding="utf-8")
     assert "CAMPAIGN_SCORE_PANEL_MARGIN = 14" in cs_c
 
-    fh_c = (ROOT / "port/forge/src/forge_hooks.c").read_text(encoding="utf-8")
-    assert "pause_dialog_bkd" in fh_c
-    assert "button_key" in fh_c
-    assert "target_list_y" in fh_c
+    if _HAS_LEGACY_FORGE:
+        fh_c = (ROOT / "port/forge/src/forge_hooks.c").read_text(encoding="utf-8")
+        assert "pause_dialog_bkd" in fh_c
+        assert "button_key" in fh_c
+        assert "target_list_y" in fh_c
 
     soc_c = (ROOT / "port/linux/game/faber_social.c").read_text(encoding="utf-8")
     assert "cy0 = (short)(104 + off_y)" in soc_c

@@ -701,6 +701,7 @@ symbols in this file:
 #include "biped_ragdoll.h" /* port: port/linux/game/biped_ragdoll.c */
 #include "mcc_grenades.h" /* port: port/linux/game/mcc_grenades.h */
 #include "opensauce_hs.h"
+#include "spv3_ragdolls.h"
 
 /* port: the control and animation impulses the host's actors give their
 units go to the clients' copies (port/linux/game/network_actors.c) */
@@ -2918,6 +2919,9 @@ void unit_died(
 	unit->unit.melee_attack_state = 0;
 	if (unit->unit.grenade_throw_state == 1)
 		unit->unit.grenade_throw_state = 0;
+
+	if (!feigned)
+		spv3_ragdoll_on_unit_died(unit_index);
 
 	return;
 }

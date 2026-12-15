@@ -350,6 +350,15 @@ static void game_allegiance_remove(short t1, short t2)
 	}
 }
 
+static boolean game_team_is_enemy(short t1, short t2)
+{
+	if (t1 == t2 || t1 < 0 || t1 >= 8 || t2 < 0 || t2 >= 8)
+		return FALSE;
+	if (t1 == _game_team_default || t2 == _game_team_default)
+		return FALSE;
+	return !allegiance_matrix[t1][t2];
+}
+
 struct data_iterator
 {
 	struct data_array *data;

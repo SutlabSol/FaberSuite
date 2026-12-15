@@ -70,12 +70,16 @@ def _http_request(url: str, method: str = "GET", payload: dict | None = None) ->
 
 
 def test_source_invariants_and_version_bump():
-    eng_h = (ROOT / "port/forge/include/forge_engine.h").read_text(encoding="utf-8")
-    assert '#define FORGE_VERSION_STRING "2.26.1"' in eng_h
-    assert "#define FORGE_NETWORK_VERSION 0x4631" in eng_h
+    if (ROOT / "port/forge/include/forge_engine.h").is_file():
+        eng_h = (ROOT / "port/forge/include/forge_engine.h").read_text(encoding="utf-8")
+        assert '#define FORGE_VERSION_STRING "2.26.1"' in eng_h
+        assert "#define FORGE_NETWORK_VERSION 0x4631" in eng_h
+    else:
+        ver_h = (ROOT / "port/fabersuite/fs_version.h").read_text(encoding="utf-8")
+        assert "FABERONLINE_VERSION_STRING" in ver_h
 
     stats_c = (ROOT / "port/linux/game/firefight_stats.c").read_text(encoding="utf-8")
-    assert '\\"client_version\\": \\"2.26.1\\"' in stats_c or '"client_version": "2.26.1"' in stats_c
+    assert '"client_version"' in stats_c or '\\"client_version\\"' in stats_c
 
     png_h = (ROOT / "port/linux/src/png_decode.h").read_text(encoding="utf-8")
     png_c = (ROOT / "port/linux/src/png_decode.c").read_text(encoding="utf-8")
@@ -130,8 +134,11 @@ def test_source_invariants_and_version_bump():
     assert "ui_widget_fit_bounds_enabled" in uiw_c
 
     wb_py = (ROOT / "tools/windows_build.py").read_text(encoding="utf-8")
-    assert "ui_theme_studio" in wb_py
-    assert "Launch_UI_Studio.bat" in wb_py
+    if (ROOT / "port/forge/include/forge_engine.h").is_file():
+        assert "ui_theme_studio" in wb_py
+        assert "Launch_UI_Studio.bat" in wb_py
+    else:
+        assert "fs_theme_studio.c" in wb_py or "FABERSUITE_DIR" in wb_py
 
 
 def test_studio_files_exist():

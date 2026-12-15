@@ -104,6 +104,7 @@ GAME_FLAGS = list(GAME_BASE_FLAGS)
 PLATFORM_FLAGS = [
     "-std=gnu11",
     "-DHALO_LINUX_PLATFORM_LAYER",
+    "-DXML_STATIC",
     *PLATFORM_WARNING_FLAGS,
     "-Wno-microsoft-enum-forward-reference",
     "-Wno-language-extension-token",
@@ -852,7 +853,7 @@ def stage_suite_fonts_and_faberce(root: Path = Path(".")) -> None:
     import shutil
     build = root / BUILD
     work = root / WORK
-    map_subs = ("maps", "custom_maps", "mcc_maps", "stubbs_maps", "yelo_maps", "spv3_maps")
+    map_subs = ("maps", "custom_maps", "mcc_maps", "stubbs_maps", "yelo_maps", "spv34_maps", "spv3_maps")
 
     # 0. Keep build/windows/ root & Suite/ spotless (remove retired embedded FaberCE/OpenForge dirs)
     allowed_root = {"FaberOnline.exe", "FaberOnlineLite.dll", "Documentation", "External", "GAME MAPS", "Suite"}

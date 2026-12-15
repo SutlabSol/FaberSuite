@@ -43,7 +43,7 @@ long forge_resolve_engine_tag(unsigned long group_tag, char const *tag_path, cha
 
 void platform_log(char const *format, ...);
 
-/* ---------- constants */
+/* Constants and tag paths. */
 
 #define FABER_ELITE_EXTRACTED_FLAG "Faber_data/cosmetics/elites/extracted_v1.flag"
 #define FABER_ELITE_TAG_PATH "characters\\elite\\elite"
@@ -76,7 +76,7 @@ static short s_elite_to_cyborg_bone[MAXIMUM_NODES_PER_MODEL];
 static short s_specops_to_cyborg_bone[MAXIMUM_NODES_PER_MODEL];
 static boolean s_bone_map_built[2] = { FALSE, FALSE };
 
-/* ---------- presets & metadata tables */
+/* Preset and metadata tables. */
 
 void faber_armor_apply_elite_preset(struct faber_armor_loadout *loadout, short preset)
 {
@@ -209,7 +209,7 @@ static void ensure_dirs(void)
 #endif
 }
 
-/* ---------- Automatic First-Load Xbox Elite Extraction */
+/* First-load Xbox Elite tag extraction. */
 
 boolean faber_armor_xbox_elites_ready(void)
 {
@@ -434,7 +434,7 @@ void faber_armor_on_map_load(void)
 		resolve_elite_model_outside_render(TRUE);
 }
 
-/* ---------- Getters/Setters & Unlocks */
+/* Loadout getters, setters, and unlock rules. */
 
 void faber_armor_get_loadout(long profile_index, struct faber_armor_loadout *out_loadout)
 {
@@ -536,7 +536,7 @@ boolean faber_armor_elite_preset_unlocked(long profile_index, short preset_idx, 
 	return ok;
 }
 
-/* ---------- Serialization */
+/* Profile and JSON serialization. */
 
 void faber_armor_reset_profile_state(void)
 {
@@ -549,6 +549,11 @@ void faber_armor_load_profile_line(char const *line)
 	int rp[8] = { 0 };
 	if (!line || strncmp(line, "ARMOR:", 6) != 0)
 		return;
+	if (!s_armor_initialized)
+	{
+		reset_loadout_defaults(&s_profile_loadout);
+		s_armor_initialized = TRUE;
+	}
 	if (sscanf(line + 6, "%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d",
 			&sp, &ep, &spp, &pc, &sc, &vc,
 			&rp[0], &rp[1], &rp[2], &rp[3], &rp[4], &rp[5], &rp[6], &rp[7]) >= 6)
@@ -571,9 +576,21 @@ void faber_armor_load_profile_line(char const *line)
 	}
 }
 
+static size_t append_clamped(size_t pos, size_t cap, int written)
+{
+	if (written <= 0 || pos >= cap)
+		return (pos < cap) ? pos : (cap > 0 ? cap - 1 : 0);
+	if ((size_t)written >= cap - pos)
+		return cap - 1;
+	return pos + (size_t)written;
+}
+
 size_t faber_armor_append_profile_line(char *buf, size_t pos, size_t cap)
 {
-	return pos + (size_t)snprintf(
+	int n;
+	if (!buf || pos >= cap)
+		return pos;
+	n = snprintf(
 		buf + pos,
 		cap - pos,
 		"ARMOR:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d\n",
@@ -591,12 +608,16 @@ size_t faber_armor_append_profile_line(char *buf, size_t pos, size_t cap)
 		(int)s_profile_loadout.region_perms[5],
 		(int)s_profile_loadout.region_perms[6],
 		(int)s_profile_loadout.region_perms[7]);
+	return append_clamped(pos, cap, n);
 }
 
 size_t faber_armor_append_json(struct faber_armor_loadout const *lo, char *buf, size_t pos, size_t cap)
 {
 	struct faber_armor_loadout const *a = lo ? lo : &s_profile_loadout;
-	return pos + (size_t)snprintf(
+	int n;
+	if (!buf || pos >= cap)
+		return pos;
+	n = snprintf(
 		buf + pos,
 		cap - pos,
 		"  \"armor_loadout\": {\n"
@@ -614,9 +635,10 @@ size_t faber_armor_append_json(struct faber_armor_loadout const *lo, char *buf, 
 		(int)a->region_perms[2], (int)a->region_perms[3],
 		(int)a->region_perms[4], (int)a->region_perms[5],
 		(int)a->region_perms[6], (int)a->region_perms[7]);
+	return append_clamped(pos, cap, n);
 }
 
-/* ---------- Remote peer cosmetics cache */
+/* Remote peer cosmetics cache. */
 
 void faber_armor_set_peer_cosmetics(char const *player_name, struct faber_armor_loadout const *loadout)
 {
@@ -695,7 +717,7 @@ static boolean resolve_unit_loadout(long object_index, struct faber_armor_loadou
 	return FALSE;
 }
 
-/* ---------- Biped spawn + OpenCE-safe render-time model & bone-remap substitution */
+/* Render-time biped model and bone-remap substitution. */
 
 long faber_armor_resolve_spawn_biped_tag(long player_index, long default_biped_tag)
 {
@@ -909,7 +931,7 @@ void faber_armor_render_override(
 	*in_out_region_perms = out_region_scratch;
 }
 
-/* ---------- UI metadata helpers */
+/* UI metadata helpers. */
 
 char const *faber_armor_slot_name(short species, short slot_idx)
 {

@@ -27,6 +27,7 @@ CORE_FUNCTIONS = (
     "firefight_recalculate_skulls_and_multiplier",
     "firefight_score_multiplier_get",
     "firefight_set_vitality_scale_get",
+    "firefight_team_is_hostile_to_players",
     "firefight_enemy_vitality_scale",
     "firefight_announce_banner",
     "firefight_elite_mode_active",

@@ -189,41 +189,46 @@ int fs_map_vault_scan_dir(struct fs_map_vault_state *mv, const char *dir_path, c
 {
 	int added = 0;
 #ifdef _WIN32
-	char pattern[680];
-	WIN32_FIND_DATAA fd;
-	HANDLE hFind;
+	static const char *const k_exts[2] = { "*.map", "*.yelo" };
+	int ei;
 	if (!mv || !dir_path || !dir_path[0]) return 0;
-	snprintf(pattern, sizeof(pattern), "%s\\*.map", dir_path);
-	hFind = FindFirstFileA(pattern, &fd);
-	if (hFind == INVALID_HANDLE_VALUE) return 0;
-	do
+	for (ei = 0; ei < 2; ei++)
 	{
-		char full[700];
-		struct fs_map_entry ent;
-		int k, dup = 0;
-		if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-		if (mv->count >= FS_MAP_VAULT_MAX) break;
-		snprintf(full, sizeof(full), "%s\\%s", dir_path, fd.cFileName);
-		if (fs_map_vault_parse_header(full, fd.cFileName, folder_tag, &ent))
+		char pattern[680];
+		WIN32_FIND_DATAA fd;
+		HANDLE hFind;
+		snprintf(pattern, sizeof(pattern), "%s\\%s", dir_path, k_exts[ei]);
+		hFind = FindFirstFileA(pattern, &fd);
+		if (hFind == INVALID_HANDLE_VALUE) continue;
+		do
 		{
-			for (k = 0; k < mv->count; k++)
+			char full[700];
+			struct fs_map_entry ent;
+			int k, dup = 0;
+			if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+			if (mv->count >= FS_MAP_VAULT_MAX) break;
+			snprintf(full, sizeof(full), "%s\\%s", dir_path, fd.cFileName);
+			if (fs_map_vault_parse_header(full, fd.cFileName, folder_tag, &ent))
 			{
-				if (_stricmp(mv->items[k].file_name, ent.file_name) == 0 &&
-					_stricmp(mv->items[k].folder_tag, ent.folder_tag) == 0)
+				for (k = 0; k < mv->count; k++)
 				{
-					dup = 1;
-					break;
+					if (_stricmp(mv->items[k].file_name, ent.file_name) == 0 &&
+						_stricmp(mv->items[k].folder_tag, ent.folder_tag) == 0)
+					{
+						dup = 1;
+						break;
+					}
+				}
+				if (!dup)
+				{
+					mv->items[mv->count++] = ent;
+					added++;
 				}
 			}
-			if (!dup)
-			{
-				mv->items[mv->count++] = ent;
-				added++;
-			}
 		}
+		while (FindNextFileA(hFind, &fd));
+		FindClose(hFind);
 	}
-	while (FindNextFileA(hFind, &fd));
-	FindClose(hFind);
 #else
 	(void)mv; (void)dir_path; (void)folder_tag;
 #endif
@@ -233,10 +238,11 @@ int fs_map_vault_scan_dir(struct fs_map_vault_state *mv, const char *dir_path, c
 static void mv_resolve_maps_root(const char *suite_root, const struct fs_config *cfg, char *out, size_t out_sz)
 {
 	const char *raw = (cfg && cfg->maps_dir[0]) ? cfg->maps_dir : "GAME MAPS";
+	const char *base = (suite_root && suite_root[0]) ? suite_root : ".";
 	if ((raw[0] && raw[1] == ':') || raw[0] == '\\' || raw[0] == '/')
 		snprintf(out, out_sz, "%s", raw);
 	else
-		snprintf(out, out_sz, "%s\\%s", suite_root, raw);
+		snprintf(out, out_sz, "%s\\%s", base, raw);
 }
 
 void fs_map_vault_init(struct fs_map_vault_state *mv, const char *suite_root)
@@ -249,7 +255,7 @@ void fs_map_vault_init(struct fs_map_vault_state *mv, const char *suite_root)
 
 void fs_map_vault_scan(struct fs_map_vault_state *mv, const char *suite_root, const struct fs_config *cfg)
 {
-	static const char *const k_dirs[4] = { "maps", "custom_maps", "mcc_maps", "yelo_maps" };
+	static const char *const k_dirs[6] = { "maps", "custom_maps", "mcc_maps", "yelo_maps", "spv34_maps", "spv3_maps" };
 	char favs[64][96];
 	int fav_cnt = 0;
 	int i, j;
@@ -265,7 +271,7 @@ void fs_map_vault_scan(struct fs_map_vault_state *mv, const char *suite_root, co
 
 	mv_load_favorites_file(mv, favs, &fav_cnt, 64);
 
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < 6; i++)
 	{
 		char sub[680];
 		snprintf(sub, sizeof(sub), "%s\\%s", mv->maps_root, k_dirs[i]);

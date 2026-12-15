@@ -564,7 +564,10 @@ static void overlay_show(struct fs_app *app, int open_guide)
 static void overlay_hide(struct fs_app *app)
 {
 #ifdef _WIN32
-	app->last_overlay_toggle_ms = GetTickCount();
+	DWORD now = GetTickCount();
+	if (app->overlay_visible && (now - app->last_overlay_toggle_ms) < 180UL)
+		return;
+	app->last_overlay_toggle_ms = now;
 #endif
 	if (fs_faberlive_guide_is_open())
 		fs_faberlive_guide_close(&app->live);
@@ -783,7 +786,7 @@ static void launch_edition_full(struct fs_app *app, int ed_idx, const char *args
 	{
 		if (ed_idx == FS_ED_SPV3)
 		{
-			show_toast(app, "Missing SPV3.3 maps - acquire or import in Downloads Drawer.");
+			show_toast(app, "Missing SPV3.4 maps - acquire or import in Downloads Drawer.");
 			app->active_drawer = 1;
 		}
 		else if (ed_idx == FS_ED_STUBBS)
@@ -1977,7 +1980,7 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 	for (i = 0; i < total_packs; i++)
 	{
 		const struct shared_forge_pack_info *pk = shared_forge_packs_get(i);
-		if (pk && pk->active) active_packs++;
+		if (pk && pk->active && pk->enabled) active_packs++;
 	}
 	if (active_packs > 0)
 		snprintf(mod_pill, sizeof(mod_pill), "MODS: %d ACTIVE", active_packs);
@@ -2097,7 +2100,7 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 		{
 			const char *pri_lbl = ready ? "PLAY"
 				: (!r->exe_present && ed->github_repo ? "INSTALL EDITION"
-				: (ed_idx == FS_ED_SPV3 ? "SETUP SPV3.3"
+				: (ed_idx == FS_ED_SPV3 ? "SETUP SPV3.4"
 				: (ed_idx == FS_ED_STUBBS ? "IMPORT STUBBS .ISO" : "SETUP IN SETTINGS")));
 			const char *sec_lbl = (!r->exe_present && ed->github_repo) ? "LINK .EXE..."
 				: (r->update_available ? "UPDATE IN DL"
@@ -2641,11 +2644,16 @@ static void render_frame(struct fs_app *app)
 	if (app->art.bg_tex)
 		fs_art_draw_cover_texture(&app->art, app->art.bg_tex, 0.0f, 0.0f, w, h, 0.0f, 255, 255, 255, 240);
 
-	if (app->hub_panel == FS_PANEL_PLAY && app->selected_list_idx < app->vis_count)
+	if (app->hub_panel == FS_PANEL_PLAY && app->selected_list_idx >= 0)
 	{
-		int sel_ed = app->vis_indices[app->selected_list_idx];
-		if (app->art.card_art[sel_ed])
-			fs_art_draw_cover_texture(&app->art, app->art.card_art[sel_ed], 0.0f, 0.0f, w, h, 0.0f, 255, 255, 255, 26);
+		struct fs_play_row rows[FS_EDITION_COUNT + 64 + 4];
+		int tot = build_play_rows(app, rows, (int)(sizeof(rows) / sizeof(rows[0])));
+		if (app->selected_list_idx < tot && rows[app->selected_list_idx].kind == 0)
+		{
+			int sel_ed = rows[app->selected_list_idx].idx;
+			if (sel_ed >= 0 && sel_ed < FS_EDITION_COUNT && app->art.card_art[sel_ed])
+				fs_art_draw_cover_texture(&app->art, app->art.card_art[sel_ed], 0.0f, 0.0f, w, h, 0.0f, 255, 255, 255, 26);
+		}
 	}
 	fs_art_fill_rect(app->renderer, 0.0f, 0.0f, w, h, T->bg_r, T->bg_g, T->bg_b, 118);
 	fs_art_draw_vgrad(&app->art, 0.0f, 0.0f, w, h * 0.48f, T->bg_r, T->bg_g, T->bg_b, T->wash_top_a, 35);
@@ -4785,6 +4793,8 @@ int main(int argc, char **argv)
 		fs_pack_workshop_shutdown(&app->packs);
 		fs_custom_games_shutdown(&app->custom_games);
 		fs_overlay_theme_shutdown(&app->ov_themes);
+		fs_setup_shutdown(&app->setup);
+		fs_faberlive_shutdown(&app->live);
 		fs_cosmetics_shutdown(&app->cosmetics);
 		fs_art_shutdown(&app->art);
 		SDL_DestroyRenderer(app->renderer);
@@ -4996,7 +5006,12 @@ int main(int argc, char **argv)
 					char *clip = SDL_GetClipboardText();
 					if (clip)
 					{
-						if (onb_txt) fs_onboarding_handle_text(&app->onboarding, clip);
+						if (app->palette.open)
+						{
+							fs_palette_handle_text(&app->palette, clip);
+							fs_palette_rebuild(&app->palette, app->rt, &app->social_v4, &app->loadouts, &app->live, &app->map_vault);
+						}
+						else if (onb_txt) fs_onboarding_handle_text(&app->onboarding, clip);
 						else if (v4_txt) fs_social_v4_handle_text_input(&app->social_v4, clip);
 						else if (app->cg_modal_open) cg_handle_text_input(app, clip);
 						else if (pack_txt) fs_pack_workshop_handle_paste(&app->packs, clip);

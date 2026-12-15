@@ -284,7 +284,7 @@ static int report_custom_edition_cache(
 		{
 			uint32_t loaded_bytes = report.tag_data_bytes + report.resource_tag_bytes;
 			struct custom_edition_conversion_report conversion;
-			enum cache_file_status conversion_status = custom_edition_cache_convert(tag_cache, loaded_bytes, report.identity.name, &conversion);
+			enum cache_file_status conversion_status = custom_edition_cache_convert(tag_cache, loaded_bytes, report.identity.name, &conversion, NULL);
 			int behaviour;
 
 			printf("convert: %s\n", cache_file_status_describe(conversion_status));
@@ -363,7 +363,7 @@ static int report_file(
 	printf("identify: %s\n", cache_file_status_describe(status));
 	print_identity(&identity);
 	succeeded = status == _cache_file_status_ok && identity.format != _cache_file_format_unrecognized;
-	if (succeeded && identity.format == _cache_file_format_custom_edition_cache)
+	if (succeeded && cache_file_format_is_custom_edition_family(identity.format))
 	{
 		if (maps_directory_option)
 		{

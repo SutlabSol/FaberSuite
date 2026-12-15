@@ -344,6 +344,18 @@ boolean pc_menu_custom_reticle_size(char *value, char *label, unsigned int capac
 	return TRUE;
 }
 
+/* Both Draw Distance spinners offer 1024, 2048 and 4096. Keep a distance from
+config.toml that is none of them selectable as a choice of its own, shown by its
+number (shown as one of them, Defaults then OK could leave it in place). */
+boolean pc_menu_custom_draw_distance(char *value, unsigned int capacity)
+{
+	double distance;
+
+	if (!config_text("display.draw_distance", value, capacity) || !text_is_number(value, &distance))
+		return FALSE;
+	return distance != 1024.0 && distance != 2048.0 && distance != 4096.0;
+}
+
 /* whether the widget is one of a spinner's items, which the game makes of
 its strings from its own definition, handlers and all (ui_widget.c,
 ui_widget_load_children_recursive) */
@@ -5936,6 +5948,9 @@ boolean playlist_profile_get_options(long index, struct game_variant_options *op
 boolean input_get_key(struct key_stroke *key);
 boolean game_engine_running(void);
 void game_engine_end_game(void);
+boolean game_engine_get_current_stage(struct game_variant *variant, char *map_name);
+void game_engine_override_map_name(char const *map_name);
+void game_engine_override_game_variant(struct game_variant const *variant);
 /* the platform layer's */
 int p2p_join_invite(char const *text);
 int p2p_join_listing(struct p2p_listing const *listing);
@@ -6732,6 +6747,20 @@ void spv3_menu_reset_for_mode_switch(void)
 	multiplayer.lobby_first = 0;
 	multiplayer.cooperative_maximum_players_set = FALSE;
 	spv3_pending_mp_mode = 0;
+	if (!launchpad_spv3_full_ui_active())
+	{
+		struct game_variant stage_variant;
+		char stage_map[128];
+
+		if (spv3_coop_is_spv3_map(main_get_multiplayer_map_name()))
+			main_set_multiplayer_map_name("levels\\test\\carousel\\carousel");
+		stage_map[0] = '\0';
+		if (game_engine_get_current_stage(&stage_variant, stage_map) &&
+			spv3_coop_is_spv3_map(stage_map))
+		{
+			game_engine_override_map_name("levels\\test\\carousel\\carousel");
+		}
+	}
 	lobby_browser_reset_for_mode_switch();
 	halo_menus_art_invalidate_themed();
 }
@@ -9274,10 +9303,20 @@ enum
 levels and the server browser's ping and status rows */
 boolean pc_menu_text_color(struct widget_instance *widget, real_argb_color *color)
 {
+	extern boolean pc_menu_widget_is_spv3_pill_button(long definition_index);
 	short row = widget->parent ? browser_row_index(widget->parent) : NONE;
 	short campaign_row, level;
 	short ping;
 	unsigned long rgba;
+
+	if (widget->animation.current_frame_index == 1 &&
+		pc_menu_widget_is_spv3_pill_button(widget->definition_tag_index))
+	{
+		color->red = 0.19f;
+		color->green = 0.27f;
+		color->blue = 0.30f;
+		return TRUE;
+	}
 
 	if (widget->parent && widget->parent->parent && !strcmp(widget->name, "list_item_text") &&
 		!strcmp(widget->parent->parent->name, "solo_level_select_list") &&
@@ -11342,7 +11381,16 @@ static boolean coop_friendly_fire_change(void)
 /* "port coop friendly fire text": the button's text, ON or OFF */
 static void coop_friendly_fire_text(struct widget_instance *button)
 {
-	button->parameters.text_box.string_list_index = config_boolean("network.coop_own_friendly_fire") ? 0 : 1;
+	boolean friendly_fire = config_boolean("network.coop_own_friendly_fire");
+
+	button->parameters.text_box.string_list_index = friendly_fire ? 0 : 1;
+	if (button->animation.number_of_sprite_frames >= 4)
+	{
+		boolean focused = button->parent ?
+			(button->parent->focused_child == button) :
+			((button->animation.current_frame_index & 1) != 0);
+		button->animation.current_frame_index = (short)((friendly_fire ? 0 : 2) + (focused ? 1 : 0));
+	}
 }
 
 /* ---- the lobby: the game's players (up to the port's 128), its map and
@@ -15590,6 +15638,7 @@ static struct
 	struct spv3_extract_plan plan;
 	boolean found;
 	boolean need_rescan_on_done;
+	boolean need_xbox_rescan_on_done;
 	boolean spv3_only;
 	boolean open_as_spv3_only;
 	int confirm_delete; /* 0 = none, 1 = spv3, 2 = xbox */
@@ -15711,6 +15760,7 @@ static boolean lp_setup_open(void)
 	memset(&lp_setup_ui.plan, 0, sizeof(lp_setup_ui.plan));
 	lp_setup_ui.found = FALSE;
 	lp_setup_ui.need_rescan_on_done = FALSE;
+	lp_setup_ui.need_xbox_rescan_on_done = FALSE;
 	lp_setup_ui.spv3_only = lp_setup_ui.open_as_spv3_only;
 	lp_setup_ui.open_as_spv3_only = FALSE;
 	lp_setup_ui.confirm_delete = 0;
@@ -15732,7 +15782,10 @@ static boolean lp_setup_pick_xiso(void)
 		return TRUE;
 	platform_extract_xbox_iso_reset();
 	if (platform_extract_xbox_iso_start(picked, root))
+	{
+		lp_setup_ui.need_xbox_rescan_on_done = TRUE;
 		snprintf(lp_setup_ui.status_note, sizeof(lp_setup_ui.status_note), "Extracting Xbox .ISO...");
+	}
 	else
 		snprintf(lp_setup_ui.status_note, sizeof(lp_setup_ui.status_note), "Could not start Xbox .ISO extraction.");
 	return TRUE;
@@ -15748,7 +15801,7 @@ static boolean lp_setup_pick_spv3_zip(void)
 	spv3_extract_poll(&p);
 	if (p.state == SPV3_EXTRACT_RUNNING)
 		return TRUE;
-	if (!platform_pick_file("SPV3 Archive", "zip", platform_data_root(), picked, sizeof(picked)))
+	if (!platform_pick_file("SPV3.4 Archive", "zip", platform_data_root(), picked, sizeof(picked)))
 		return TRUE;
 	spv3_extract_set_source_dir(picked);
 	spv3_extract_default_dest_dir(dst, sizeof(dst));
@@ -15817,7 +15870,7 @@ static boolean lp_setup_delete_spv3(void)
 	{
 		lp_setup_ui.confirm_delete = 1;
 		snprintf(lp_setup_ui.status_note, sizeof(lp_setup_ui.status_note),
-			"Click CONFIRM DELETE again to remove/unlink SPV3.");
+			"Click CONFIRM DELETE again to remove/unlink SPV3.4.");
 		return TRUE;
 	}
 	lp_setup_ui.confirm_delete = 0;
@@ -15852,7 +15905,11 @@ static boolean lp_setup_delete_xbox(void)
 	}
 	lp_setup_ui.confirm_delete = 0;
 	if (platform_delete_xbox_maps(root, lp_setup_ui.status_note, (int)sizeof(lp_setup_ui.status_note)))
+	{
+		launchpad_art_clear_cached_sources();
+		launchpad_art_clear_xbox_sources();
 		halo_menus_art_invalidate_launchpad();
+	}
 	return TRUE;
 }
 
@@ -15901,15 +15958,16 @@ static void lp_setup_update(struct widget_instance *screen)
 		lp_setup_ui.need_rescan_on_done = FALSE;
 		halo_menus_art_invalidate_launchpad();
 		snprintf(lp_setup_ui.status_note, sizeof(lp_setup_ui.status_note),
-			lp_setup_ui.plan.source_is_existing ? "Existing SPV3 folder linked!" : "SPV3 extracted cleanly!");
+			lp_setup_ui.plan.source_is_existing ? "Existing SPV3.4 folder linked!" : "SPV3.4 extracted cleanly!");
 	}
-	if (xp.state == 2)
+	if (xp.state == 2 && lp_setup_ui.need_xbox_rescan_on_done)
 	{
+		lp_setup_ui.need_xbox_rescan_on_done = FALSE;
 		halo_menus_art_invalidate_launchpad();
 		snprintf(lp_setup_ui.status_note, sizeof(lp_setup_ui.status_note), "Xbox maps extracted cleanly!");
 	}
 	if (title)
-		text_set(title, lp_setup_ui.spv3_only ? L"SPV3 INSTALLER" : L"CONTENT SETUP");
+		text_set(title, lp_setup_ui.spv3_only ? L"SPV3.4 INSTALLER" : L"CONTENT SETUP");
 	if (action)
 	{
 		boolean action_ok = FALSE;
@@ -15925,7 +15983,7 @@ static void lp_setup_update(struct widget_instance *screen)
 		}
 		else if (lp_setup_ui.plan.valid && lp_setup_ui.plan.source_is_existing)
 		{
-			text_set(action, L"LINK SPV3");
+			text_set(action, L"LINK SPV3.4");
 			action_ok = TRUE;
 		}
 		else if (lp_setup_ui.plan.valid && !lp_setup_ui.plan.insufficient_space &&
@@ -15953,7 +16011,7 @@ static void lp_setup_update(struct widget_instance *screen)
 		del_spv3->visible = !busy && !lp_setup_ui.spv3_only;
 		del_spv3->disabled = !del_spv3->visible || !spv3_ok;
 		del_spv3->alpha_modifier = !del_spv3->disabled ? 1.0f : 0.42f;
-		text_set(del_spv3, lp_setup_ui.confirm_delete == 1 ? L"CONFIRM DEL" : L"DELETE SPV3");
+		text_set(del_spv3, lp_setup_ui.confirm_delete == 1 ? L"CONFIRM DEL" : L"DELETE SPV3.4");
 	}
 	if (pick_zip)
 	{
@@ -16049,7 +16107,7 @@ static void lp_setup_text(struct widget_instance *widget)
 		lp_shorten_path(sp.source_data_dir, src_short, sizeof(src_short), 52);
 		lp_shorten_path(sp.dest_spv3_dir, dst_short, sizeof(dst_short), 52);
 		snprintf(buf, sizeof(buf),
-			"SPV3 IMPORTER\n"
+			"SPV3.4 IMPORTER\n"
 			"  Source:   %s\n"
 			"  Target:   %s\n"
 			"  Progress: %s %d%% (%d/%d files, %.2f / %.2f GB)\n"
@@ -16065,11 +16123,11 @@ static void lp_setup_text(struct widget_instance *widget)
 		{
 			lp_shorten_path(lp_setup_ui.plan.source_data_dir, src_short, sizeof(src_short), 48);
 			snprintf(buf, sizeof(buf),
-				"HALO SPV3: %s\n\n"
-				"SELECTED EXISTING SPV3 INSTALL:\n"
+				"HALO SPV3.4: %s\n\n"
+				"SELECTED EXISTING SPV3.4 INSTALL:\n"
 				"  Folder: %s\n"
 				"  Maps:   %d .yelo + bitmaps/sounds/loc\n\n"
-				"Click LINK SPV3 to save paths.spv3 without copying files.\n%s",
+				"Click LINK SPV3.4 to save paths.spv34 without copying files.\n%s",
 				spv3_ok ? "INSTALLED" : "READY TO LINK",
 				src_short, lp_setup_ui.plan.maps_count,
 				lp_setup_ui.status_note);
@@ -16078,8 +16136,8 @@ static void lp_setup_text(struct widget_instance *widget)
 		{
 			lp_shorten_path(lp_setup_ui.plan.source_data_dir, src_short, sizeof(src_short), 48);
 			snprintf(buf, sizeof(buf),
-				"HALO SPV3: %s\n\n"
-				"SPV3 INSTALLER PLAN:\n"
+				"HALO SPV3.4: %s\n\n"
+				"SPV3.4 INSTALLER PLAN:\n"
 				"  Source:    %s\n"
 				"  Contents:  %d maps + %d shared + %d Bink + %d Lua\n"
 				"  Remaining: %d files (%.2f GB / %.1f GB free)\n\n%s",
@@ -16095,10 +16153,10 @@ static void lp_setup_text(struct widget_instance *widget)
 		{
 			lp_shorten_path(spv3_ok ? spv3_dir : "-", src_short, sizeof(src_short), 48);
 			snprintf(buf, sizeof(buf),
-				"HALO SPV3: %s (%s)\n\n"
-				"Pick your SPV3 .ZIP archive, unpacked SPV3 installer folder,\n"
-				"or an already-installed SPV3 directory.\n\n"
-				"EXTRACT unlocks once a valid SPV3 source is selected.\n%s",
+				"HALO SPV3.4: %s (%s)\n\n"
+				"Pick your SPV3.4 .ZIP archive or an unpacked SPV3.4 folder.\n"
+				"(SPV3.3 builds are rejected.)\n\n"
+				"EXTRACT unlocks once a valid SPV3.4 source is selected.\n%s",
 				spv3_ok ? "INSTALLED" : "NOT INSTALLED", src_short,
 				lp_setup_ui.plan.error_message[0] ? lp_setup_ui.plan.error_message : lp_setup_ui.status_note);
 		}
@@ -16110,8 +16168,8 @@ static void lp_setup_text(struct widget_instance *widget)
 		snprintf(buf, sizeof(buf),
 			"DATA ROOT: %s\n"
 			"ORIGINAL XBOX: %s   |   OPENCE: %s\n"
-			"HALO SPV3: %s (%s)\n\n"
-			"Use DELETE XBOX / DELETE SPV3 below to remove or unlink installs,\n"
+			"HALO SPV3.4: %s (%s)\n\n"
+			"Use DELETE XBOX / DELETE SPV3.4 below to remove or unlink installs,\n"
 			"or click BACK to return to the Launchpad.\n%s",
 			dst_short,
 			xbox_ok ? "READY" : "NOT INSTALLED",

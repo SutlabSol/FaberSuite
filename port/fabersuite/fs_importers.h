@@ -24,7 +24,7 @@ typedef void (*fs_import_progress_fn)(const struct fs_import_progress *prog, voi
 int fs_pick_file_dialog(const char *filter, const char *title, char *out_path, size_t cap);
 int fs_pick_folder_dialog(const char *title, char *out_path, size_t cap);
 
-/* Zero-copy NTFS migration of legacy maps/, custom_maps/, mcc_maps/, stubbs_maps/, yelo_maps/, spv3_maps/ (and legacy MAPS/) -> GAME MAPS/ */
+/* Zero-copy NTFS migration of legacy maps/, custom_maps/, mcc_maps/, stubbs_maps/, yelo_maps/, spv34_maps/, spv3_maps/ (and legacy MAPS/) -> GAME MAPS/ */
 int fs_migrate_legacy_maps_to_root(
 	const char *suite_root,
 	const struct fs_config *cfg,
@@ -67,7 +67,7 @@ int fs_import_xbox_maps_folder_ex(
 	char *msg_buf,
 	size_t msg_sz);
 
-/* Import SPV3 (.zip or extracted SPV3 folder) into <GAME MAPS>/spv3_maps using spv3_extractor.c */
+/* Import SPV3.4 (.zip or extracted SPV3.4 folder) into <GAME MAPS>/spv34_maps using spv3_extractor.c */
 int fs_import_spv3(
 	const char *source_path,
 	const char *suite_root,
@@ -76,6 +76,17 @@ int fs_import_spv3(
 	size_t msg_sz);
 int fs_import_spv3_ex(
 	const char *source_path,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	volatile long *cancel_flag,
+	char *msg_buf,
+	size_t msg_sz);
+
+/* Delta-sync only new or updated SPV3.4 files from a full or partial folder into <GAME MAPS>/spv34_maps */
+int fs_sync_spv34_delta_folder_ex(
+	const char *source_dir,
 	const char *suite_root,
 	const struct fs_config *cfg,
 	fs_import_progress_fn progress_cb,

@@ -17,6 +17,11 @@ static unsigned long config_changes(void)
 	return changes;
 }
 
+static boolean spv3_photo_mode_active(void)
+{
+	return FALSE;
+}
+
 #include "under_test.inc"
 
 /* a setting changed, as "port setting save" writes it */

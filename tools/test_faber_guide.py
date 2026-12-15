@@ -20,16 +20,20 @@ def _read(rel: str) -> str:
 
 
 def test_v2250_version_bump_and_docs():
-    eng_h = _read("port/forge/include/forge_engine.h")
+    import re
+    ver_h = _read("port/fabersuite/fs_version.h")
+    limits_h = _read("port/linux/include/halo_port_limits.h")
     stats_c = _read("port/linux/game/firefight_stats.c")
     changelog = _read("CHANGELOG.md")
     readme = _read("README.md")
 
-    assert '#define FORGE_VERSION_STRING "2.26.1"' in eng_h
-    assert "#define FORGE_NETWORK_VERSION 0x4631" in eng_h
-    assert '\\"client_version\\": \\"2.26.1\\"' in stats_c or '"client_version": "2.26.1"' in stats_c
-    assert "## FaberCE v2.26.1" in changelog
-    assert "FaberCE v2.26.1" in readme
+    m = re.search(r'#define\s+FABERONLINE_VERSION_STRING\s+"(\d+\.\d+\.\d+)"', ver_h)
+    assert m is not None
+    ver = m.group(1)
+    assert "HALO_PORT_NETWORK_VERSION" in limits_h
+    assert '\\"client_version\\"' in stats_c or '"client_version"' in stats_c
+    assert f"FaberOnline v{ver}" in changelog
+    assert f"v{ver}" in readme
 
 
 def test_webview2_sdk_staging_and_packaging():

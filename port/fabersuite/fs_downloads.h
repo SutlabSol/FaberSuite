@@ -107,6 +107,8 @@ struct fs_downloads_state
 	int hub_restart_pending;
 	char hub_helper_exe[600];
 	char hub_payload_dir[600];
+	char spv3_download_url[512];
+	char check_spv3_url[512];
 	int last_job_kind;
 	int last_job_ok;
 	int last_pack_failed;

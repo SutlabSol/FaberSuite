@@ -1,5 +1,5 @@
-"""Regression invariants for FaberCE v2.26.1 integrated 3-card Launchpad,
-OpenSauce (.yelo), Lua 5.4.9, and SPV3 co-op/settings integration.
+"""Regression invariants for FaberSuite / FaberCore integrated Launchpad,
+OpenSauce (.yelo), Lua 5.4.9, and SPV3.4 co-op/settings integration.
 
 Run:
     python -m pytest -v tools/test_faber_launcher.py
@@ -22,7 +22,7 @@ def test_launchpad_card_order_and_faberce_branding():
     assert "LP_CARD_OPENCE = 1" in art_c
     assert "LP_CARD_SPV3 = 2" in art_c
     assert '"ORIGINAL XBOX"' in art_c
-    assert '(card == LP_CARD_OPENCE ? "FABERCE" : "HALO SPV3")' in art_c
+    assert '(card == LP_CARD_OPENCE ? "FABERCE" : "HALO SPV3.4")' in art_c
     assert 'lp_build_chrome_wordmark(font_disp, "FABERCE"' in art_c
     assert 'const char *title = "FABERCE";' in art_c
     assert '(card == LP_CARD_OPENCE ? "OPEN COMMUNITY EDITION" :' not in art_c
@@ -48,23 +48,26 @@ def test_startup_screen_config_supports_faberce_and_legacy_alias():
     mode_c = _read("port/linux/game/launchpad_mode.c")
     cfg_c = _read("port/linux/src/port_config.c")
 
-    assert '"faberce"' in mode_c
-    assert '"opence"' in mode_c
+    assert "HALO_SUITE_MODE" in mode_c
     assert '"xbox"' in mode_c
     assert '"spv3"' in mode_c
-    assert "lp_at_screen = TRUE" in mode_c
+    assert '"spv34"' in mode_c
+    assert "HALO_EXTERNAL_LAUNCHPAD" in mode_c
     assert "display.startup_screen" in cfg_c
     assert '\\"launchpad\\"' in cfg_c
 
 
 def test_launcher_modules_and_version_isolation_present():
-    eng_h = _read("port/forge/include/forge_engine.h")
+    fs_ver_h = _read("port/fabersuite/fs_version.h")
     net_h = _read("port/linux/game/network_distributed.h")
+    cfg_c = _read("port/linux/src/port_config.c")
 
-    assert '#define FORGE_VERSION_STRING "2.26.1"' in eng_h
-    assert "#define FORGE_NETWORK_VERSION 0x4631" in eng_h
+    assert '#define FABERONLINE_VERSION_STRING "' in fs_ver_h
+    assert "HALO_FORGE_SHARED_ROOT" in _read("port/shared_forge/shared_forge_paths.c")
 
     for rel in (
+        "port/linux/game/cache_subengine.c",
+        "port/linux/game/opensauce_cache.c",
         "port/linux/game/yelo_maps.c",
         "port/linux/game/opensauce_hs.c",
         "port/linux/game/ce_lua.c",
@@ -72,6 +75,8 @@ def test_launcher_modules_and_version_isolation_present():
         "port/third_party/lua54/LICENSE",
         "port/linux/game/spv3_coop.c",
         "port/linux/game/spv3_maps.c",
+        "port/linux/game/spv3_ragdolls.c",
+        "port/linux/game/spv3_viewmodels.c",
         "port/linux/include/xgpu_spv3_post.h",
     ):
         assert (ROOT / rel).is_file(), f"Missing integrated launcher file: {rel}"
@@ -80,6 +85,7 @@ def test_launcher_modules_and_version_isolation_present():
     assert "_distributed_message_skulls_state" in net_h
     assert "_distributed_message_spv3_coop" in net_h
     assert "_distributed_message_spv3_coop_request" in net_h
+    assert '"paths.spv34"' in cfg_c
 
 
 def test_spv3_pickup_icon_vertical_centering():

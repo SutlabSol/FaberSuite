@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS social_presence (
   game_detail TEXT DEFAULT '',
   emblem_json TEXT DEFAULT '{}',
   armor_json TEXT DEFAULT '{}',
+  cosmetics_rev INTEGER DEFAULT 0,
   last_seen_ts INTEGER DEFAULT 0
 );
 
@@ -297,7 +298,9 @@ CREATE TABLE IF NOT EXISTS fireteam_parties (
   leader_player_id TEXT NOT NULL,
   target_edition TEXT DEFAULT 'faberce',
   launch_nonce INTEGER DEFAULT 0,
+  launch_ts INTEGER DEFAULT 0,
   join_token TEXT DEFAULT '',
+  required_packs_json TEXT DEFAULT '[]',
   updated_at INTEGER NOT NULL
 );
 
@@ -335,3 +338,32 @@ CREATE TABLE IF NOT EXISTS fileshare_items (
 CREATE INDEX IF NOT EXISTS idx_live_lobbies_exp ON live_lobbies(expires_at DESC, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_lfg_beacons_exp ON lfg_beacons(expires_at DESC, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_fileshare_created ON fileshare_items(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS overlay_themes (
+  theme_id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  author_name TEXT NOT NULL,
+  author_user_id TEXT NOT NULL,
+  description TEXT DEFAULT '',
+  version TEXT DEFAULT '1.0.0',
+  download_url TEXT NOT NULL,
+  sha256 TEXT NOT NULL,
+  size_bytes INTEGER DEFAULT 0,
+  primary_color TEXT DEFAULT '#5EC8FA',
+  accent_color TEXT DEFAULT '#F5A623',
+  status TEXT DEFAULT 'pending',
+  review_notes TEXT DEFAULT '',
+  reviewer_user_id TEXT DEFAULT '',
+  install_count INTEGER DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS overlay_theme_installs (
+  user_id TEXT NOT NULL,
+  theme_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, theme_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_overlay_themes_status ON overlay_themes(status, install_count DESC, updated_at DESC);

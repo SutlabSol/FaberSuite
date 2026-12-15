@@ -36,6 +36,20 @@ static int config_text(char const *key, char *out, unsigned int capacity)
 {
 	return setting_text(key, out, capacity, FALSE);
 }
+#define V_SPV3_GAMMA (-1)
+static int video_spv3_preset_aniso = -1;
+static void opensauce_hs_sync_spv3_config(void) {}
+static char *spinner_alloc_bytes(long n) { return (char *)calloc(1, (size_t)n); }
+static long ui_maps_spinner_populate(boolean values, char const **out, long max_count, char *(*alloc_fn)(long))
+{
+	(void)values; (void)out; (void)max_count; (void)alloc_fn;
+	return 0;
+}
+static void ui_theme_scan(void) {}
+static short ui_theme_count(void) { return 0; }
+static char const *ui_theme_id(short i) { (void)i; return ""; }
+static char const *ui_theme_name(short i) { (void)i; return ""; }
+static boolean pc_menu_custom_draw_distance(char const *value, size_t size) { (void)value; (void)size; return FALSE; }
 #include "menu.inc"
 
 static void check_size(char const *value, wchar_t const *label, short count)

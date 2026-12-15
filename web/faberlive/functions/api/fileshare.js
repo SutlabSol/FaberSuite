@@ -66,7 +66,8 @@ export async function onRequestGet(context) {
 
     return jsonResponse({ ok: true, items });
   } catch (err) {
-    return jsonResponse({ ok: false, error: err.message }, 500);
+    console.error("GET /api/fileshare failed:", err);
+    return jsonResponse({ ok: false, error: "Failed to load file share items." }, 500);
   }
 }
 
@@ -87,8 +88,14 @@ export async function onRequestPost(context) {
 
     if (!acc) {
       const verify = await verifyGameClientRequest(request, env, "/api/fileshare", rawBody, pid);
-      if (!verify.ok) {
-        return jsonResponse({ ok: false, error: verify.error || "Authentication required." }, verify.status || 401);
+      if (!verify.ok || verify.mode === "legacy") {
+        return jsonResponse({ ok: false, error: verify.error || "Signed identity or Bearer account required." }, verify.status || 401);
+      }
+    } else if (pid) {
+      const owns = pid === String(acc.user_id || "").toUpperCase() ||
+        (acc.linked_devices || []).some((d) => String(d.device_id || "").toUpperCase() === pid);
+      if (!owns) {
+        return jsonResponse({ ok: false, error: "Session token does not own target player_id." }, 403);
       }
     }
 
@@ -113,7 +120,9 @@ export async function onRequestPost(context) {
       const title = String(body.title || "F10 Capture").trim().slice(0, 64);
       const edition = normalizeGameId(body.edition || "faberce");
       const b64 = String(body.image_b64 || "").trim();
-      if (!b64 || b64.length > 520000 || (!b64.startsWith("iVBORw0K") && !b64.startsWith("/9j/"))) {
+      if (!b64 || b64.length > 520000 || b64.length % 4 !== 0 ||
+          !/^[A-Za-z0-9+/]+={0,2}$/.test(b64) ||
+          (!b64.startsWith("iVBORw0K") && !b64.startsWith("/9j/"))) {
         return jsonResponse({ ok: false, error: "Image must be a valid <= 520 KB PNG or JPEG base64 payload." }, 400);
       }
       const itemId = `fs_${randomTokenHex(6)}`;
@@ -133,6 +142,7 @@ export async function onRequestPost(context) {
 
     return jsonResponse({ ok: false, error: "Unsupported fileshare action." }, 400);
   } catch (err) {
-    return jsonResponse({ ok: false, error: err.message }, 400);
+    console.error("POST /api/fileshare failed:", err);
+    return jsonResponse({ ok: false, error: "Invalid fileshare request." }, 400);
   }
 }

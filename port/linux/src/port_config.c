@@ -267,6 +267,15 @@ static const struct config_setting config_settings[] =
 		"Remembered automatic PlayStation style: ps_classic, ps_gems, ps_dark_gems, ps_modern." },
 	{ "display.hud_button_style_switch", _config_string, "\"switch_classic\"", "HALO_HUD_BUTTON_STYLE_SWITCH", _environment_value, _platform_all,
 		"Remembered automatic Switch style: switch_classic, switch_gems, switch_modern." },
+	/* port: Halo PC's countdown of a time limit's end, which the Xbox game
+	had not (it had no time limit): game_engine.c's
+	game_engine_update_time_remaining. On by default: the project's choice */
+	{ "display.time_remaining", _config_boolean, "true", "HALO_TIME_REMAINING", _environment_value, _platform_all,
+		"In a multiplayer game with a time limit, count down its end in the HUD's\n"
+		"messages, as Halo PC does: \"20:00 Remaining\", \"15:00\", \"10:00\", each\n"
+		"minute from \"5:00\" to \"1:00\", \" :30\", then \" :05 Remaining\" to \" :01\n"
+		"Remaining\", a line each second. Each player's own, in a network game\n"
+		"too." },
 	{ "display.high_res_text", _config_boolean, "true", "HALO_HIGH_RES_TEXT", _environment_value, _platform_all,
 		"Draw the menus' and HUD's text with the fonts in port/assets/fonts\n"
 		"(Overpass) at the resolution the game draws at, and the menus' titles\n"
@@ -316,7 +325,7 @@ static const struct config_setting config_settings[] =
 		"sets \"pc\"; the menus switch at the main menu." },
 	{ "display.startup_screen", _config_string, "\"launchpad\"", "HALO_STARTUP_SCREEN", _environment_value, _platform_all,
 		"Initial frontend: \"launchpad\" (title selector), \"xbox\" (Original Xbox\n"
-		"menus), \"opence\" (OpenCE PC menus), or \"spv3\" (SPV3 UI)." },
+		"menus), \"faberce\" / \"opence\" (FaberCE / OpenCE menus), or \"spv3\" / \"spv34\" (SPV3.4 UI)." },
 	{ "display.menu_language", _config_string, "\"maps\"", "HALO_MENU_LANGUAGE", _environment_value, _platform_all,
 		"The PC menus' language: \"maps\" for the language of the Custom Edition\n"
 		"whose loc.map is in custom_maps (as that edition shows them; English\n"
@@ -433,12 +442,20 @@ static const struct config_setting config_settings[] =
 		"size on the display's, so that more detail is kept at a distance at high\n"
 		"resolutions; \"highest\" draws the models \"native\" does, each at its most\n"
 		"detailed level." },
+	{ "display.draw_distance", _config_integer, "1024", "HALO_DRAW_DISTANCE", _environment_value, _platform_all,
+		"How far the camera draws the level, objects and effects, in world units\n"
+		"(one is ten feet), from 256 to 4096: 1024 as the Xbox; 2048 or 4096 to\n"
+		"see across the largest Custom Edition maps. A map's fog that turns\n"
+		"opaque nearer still ends the view there. The console's and a map's\n"
+		"scripts' rasterizer_far_clip_distance change it until the next map." },
 	{ "display.reversed_depth", _config_boolean, "true", "HALO_REVERSED_DEPTH", _environment_value, _platform_desktop,
 		"Keep depth in 32-bit floats, reversed (1 near, 0 far), as precise far\n"
 		"away as near: surfaces a few millimetres apart (the lights on Blood\n"
 		"Gulch's base) stay apart at any distance in place of flickering\n"
 		"through each other. false: 24 bits, as the Xbox's. Taken up when the\n"
 		"game starts." },
+	{ "display.bloom", _config_string, "\"off\"", "HALO_BLOOM", _environment_value, _platform_all,
+		"Glow around bright highlights in SDR and HDR: off, default, strong or stronger." },
 	{ "display.hdr", _config_boolean, "false", "HALO_HDR", _environment_value, _platform_all,
 		"Draw the 3D view into a floating-point back buffer, which keeps what\n"
 		"the game's additive effects (explosions, plasma, lights, the sun's\n"
@@ -1090,15 +1107,20 @@ static const struct config_setting config_settings[] =
 		"Your own legs in first person, seen looking down: your body as others\n"
 		"see it, drawn from the waist down, moving as it moves." },
 	{ "display.environment_fixtures", _config_boolean, "false", "HALO_ENVIRONMENT_FIXTURES", _environment_value, _platform_desktop,
-		"Independent Modern shadows from up to two nearby baked indoor emitters." },
+		"Fixture Shadows enables nearby fixtures and the flashlight beam." },
+	{ "display.emissive_shader_shadows", _config_boolean, "false", "HALO_EMISSIVE_SHADER_SHADOWS", _environment_value, _platform_desktop,
+		"With Modern Fixture Shadows, use the expanded set of emissive map surfaces and models.\n"
+		"False keeps the original limited map-surface projectors. Applies on the next map load." },
 	{ "display.flashlight_shadows", _config_boolean, "false", "HALO_FLASHLIGHT_SHADOWS", _environment_value, _platform_desktop,
-		"Shadow the direct beam of the active flashlight with its own depth map." },
+		"Earlier flashlight preference. Either this or environment_fixtures enables Fixture Shadows." },
 	{ "display.flashlight_extra_slot", _config_boolean, "false", "HALO_FLASHLIGHT_EXTRA_SLOT", _environment_value, _platform_desktop,
 		"Give an active shadowed flashlight an extra slot alongside all eight other local lights." },
 	{ "display.environment_sun", _config_boolean, "false", "HALO_ENVIRONMENT_SUN", _environment_value, _platform_desktop,
 		"Directional sun shadows on eligible nearby map geometry and objects in Modern Hard and Soft." },
 	{ "display.environment_distant_sun", _config_boolean, "false", "HALO_ENVIRONMENT_DISTANT_SUN", _environment_value, _platform_desktop,
 		"Extend Sun Shadows into the distance and toward scoped targets. Applies on the next map load." },
+	{ "display.sun_colour_tint", _config_boolean, "true", "HALO_SUN_COLOUR_TINT", _environment_value, _platform_desktop,
+		"Add the sky's sunlight colour with Modern Sun Shadows. Turn off to preserve exposed lightmaps." },
 	{ "display.near_shadow_filter", _config_string, "\"default\"", "HALO_NEAR_SHADOW_FILTER", _environment_value, _platform_desktop,
 		"Nearby sun shadows: default blends detail gradually. Cheaper skips the intermediate shadow map. Applies on the next map load." },
 	{ "display.sun_shadow_detail_range", _config_integer, "12", "HALO_SUN_SHADOW_DETAIL_RANGE", _environment_value, _platform_desktop,
@@ -1106,6 +1128,8 @@ static const struct config_setting config_settings[] =
 	{ "display.modern_shadows", _config_string, "\"off\"", "HALO_MODERN_SHADOWS", _environment_value, _platform_desktop,
 		"Rendered shadows for up to eight enabled dynamic lights: \"off\",\n"
 		"\"hard\" or \"soft\". Changes apply on the next map load. Desktop only." },
+	{ "display.soft_shadow_filter", _config_string, "\"pcss\"", "HALO_SOFT_SHADOW_FILTER", _environment_value, _platform_desktop,
+		"Soft shadows use a full blocker search (\"pcss\") or fewer samples (\"fast\"). Applies on map load." },
 	{ "display.plasma_occlusion", _config_boolean, "false", "HALO_PLASMA_OCCLUSION", _environment_value, _platform_desktop,
 		"Collision-filtered projectile, Covenant emitter and Shield Glow visibility.\n"
 		"Off preserves unoccluded plasma lighting. At most eight occluded lights." },
@@ -1212,10 +1236,13 @@ static const struct config_setting config_settings[] =
 		"Workshop items. Empty uses automatic discovery: Windows registry, Linux\n"
 		"Steam/XDG hints, usual folders and their libraries. Windows paths use single\n"
 		"quotes: 'D:\\Steam'." },
+	{ "paths.spv34", _config_string, "\"\"", "HALO_SPV34_PATH", _environment_value, _platform_all,
+		"Folder holding SPV3.4 .yelo maps and bitmaps.map/sounds.map/loc.map\n"
+		"(an extracted spv34_maps/ library or an existing SPV3.4 install); empty\n"
+		"looks in spv34_maps next to the data root." },
 	{ "paths.spv3", _config_string, "\"\"", "HALO_SPV3_PATH", _environment_value, _platform_all,
-		"Folder holding SPV3 .yelo maps and bitmaps.map/sounds.map/loc.map\n"
-		"(an extracted spv3_maps/ library or an existing SPV3 install); empty\n"
-		"looks in spv3_maps next to the data root." },
+		"Legacy folder holding SPV3 .yelo maps and bitmaps.map/sounds.map/loc.map\n"
+		"(an extracted spv3_maps/ library or existing SPV3 install); used when paths.spv34 is empty." },
 	{ "spv3.firefight_lives", _config_integer, "10", "HALO_SPV3_FIREFIGHT_LIVES", _environment_value, _platform_all,
 		"Shared team lives pool in SPV3 Firefight co-op (0 = unlimited)." },
 	{ "paths.lua_scripts", _config_string, "\"\"", "HALO_LUA_SCRIPTS_PATH", _environment_value, _platform_desktop,
@@ -1292,11 +1319,9 @@ static const struct config_setting config_settings[] =
 		"game of this machine's and shows none." },
 	{ "network.advertise_version", _config_integer, "0", "HALO_NET_ADVERTISE_VERSION", _environment_value,
 		_platform_all,
-		"When you host: the network version your game says it is of. 0: this\n"
-		"build's. Builds from before this setting join only a host of their own\n"
-		"version: an older one this build plays with (43) lets that version's\n"
-		"players join, and turns away those of this version; this build and\n"
-		"later ones join either. An MCC map's game says 44 at least." },
+		"Advertise this build's network version (0), or choose 43 or 44 for\n"
+		"older browsers that require a matching version. Version 45 players\n"
+		"can join either. MCC maps require at least 44." },
 	{ "network.host_public", _config_boolean, "true", "HALO_NET_HOST_PUBLIC", _environment_value, _platform_all,
 		"Whether a new game of Create Game > Internet starts as PUBLIC (listed\n"
 		"in everyone's server browser: anyone can see and join it) or, false,\n"
@@ -2376,7 +2401,7 @@ static const struct config_setting config_settings[] =
 	{ "spv3.dof", _config_string, "\"off\"", "HALO_SPV3_DOF", _environment_value, _platform_all,
 		"SPV3 depth of field blur: \"off\", \"low\" or \"high\"." },
 	{ "spv3.motion_blur", _config_string, "\"off\"", "HALO_SPV3_MOTION_BLUR", _environment_value, _platform_all,
-		"SPV3 camera motion blur: \"off\", \"low\", \"mid\" or \"high\"." },
+		"SPV3 camera motion blur: \"off\", \"builtin\" (\"mid\"), \"low\" or \"high\"." },
 	{ "spv3.lens_flare", _config_boolean, "true", "HALO_SPV3_LENS_FLARE", _environment_value, _platform_all,
 		"SPV3 procedural anamorphic/ghost lens flare from bright highlights." },
 	{ "spv3.lens_dirt", _config_boolean, "true", "HALO_SPV3_LENS_DIRT", _environment_value, _platform_all,
@@ -2401,6 +2426,51 @@ static const struct config_setting config_settings[] =
 		"Persisted SPV3 Customization menu selections bitfield." },
 	{ "spv3.skulls_mask", _config_integer, "0", "HALO_SPV3_SKULLS_MASK", _environment_value, _platform_all,
 		"Persisted SPV3 Skulls selection bitmask." },
+	{ "spv3.preset", _config_string, "\"custom\"", "HALO_SPV3_PRESET", _environment_value, _platform_all,
+		"SPV3 graphics preset: \"very_low\", \"low\", \"medium\", \"high\",\n"
+		"\"very_high\", \"ultra\" or \"custom\"." },
+	{ "spv3.adaptive_hdr", _config_boolean, "true", "HALO_SPV3_ADAPTIVE_HDR", _environment_value, _platform_all,
+		"SPV3 adaptive ACES filmic HDR tone-mapping pass." },
+	{ "spv3.deband", _config_boolean, "true", "HALO_SPV3_DEBAND", _environment_value, _platform_all,
+		"SPV3 triangular IGN color debanding pass." },
+	{ "spv3.visr_thermal", _config_boolean, "true", "HALO_SPV3_VISR_THERMAL", _environment_value, _platform_all,
+		"Enable SPV3 VISR night-vision and thermal-vision ability shaders." },
+	{ "spv3.cinematic_bars", _config_boolean, "true", "HALO_SPV3_CINEMATIC_BARS", _environment_value, _platform_all,
+		"Draw black letterbox bars during SPV3 cutscenes." },
+	{ "spv3.doom_mode", _config_boolean, "false", "HALO_SPV3_DOOM_MODE", _environment_value, _platform_all,
+		"Center SPV3 first-person weapon viewmodels using doom.bin offsets." },
+	{ "spv3.photo_mode", _config_boolean, "false", "HALO_SPV3_PHOTO_MODE", _environment_value, _platform_all,
+		"Hide weapon viewmodels, HUD and visor overlay in SPV3 for clean screenshots." },
+	{ "spv3.volumetric", _config_boolean, "true", "HALO_SPV3_VOLUMETRIC", _environment_value, _platform_all,
+		"SPV3 depth-aware screen-space volumetric light shafts." },
+	{ "spv3.ssr", _config_boolean, "true", "HALO_SPV3_SSR", _environment_value, _platform_all,
+		"SPV3 depth-aware screen-space reflections." },
+	{ "spv3.anisotropic", _config_boolean, "true", "HALO_SPV3_ANISOTROPIC", _environment_value, _platform_all,
+		"Use 16x anisotropic texture filtering on SPV3 maps when display.anisotropic_filtering is off (0)." },
+	{ "spv3.ragdolls", _config_boolean, "true", "HALO_SPV3_RAGDOLLS", _environment_value, _platform_all,
+		"Client-side articulated ragdoll physics for dead SPV3 bipeds." },
+	{ "spv3.world_physics", _config_boolean, "true", "HALO_SPV3_WORLD_PHYSICS", _environment_value, _platform_all,
+		"Client-side SPV3 loose scenery, swaying plants, and loose item physics on explosions." },
+	{ "spv3.ragdoll_death_anim", _config_boolean, "false", "HALO_SPV3_RAGDOLL_DEATH_ANIM", _environment_value, _platform_all,
+		"Play 70% of enemy death animations before SPV3 ragdoll takeover (false = immediate limp)." },
+	{ "spv3.bw_flood", _config_integer, "60", "HALO_SPV3_BW_FLOOD", _environment_value, _platform_all,
+		"SPV3 Flood ragdoll body weight percentage (10-200, default 60)." },
+	{ "spv3.bw_marines", _config_integer, "90", "HALO_SPV3_BW_MARINES", _environment_value, _platform_all,
+		"SPV3 Marine/ODST ragdoll body weight percentage (10-200, default 90)." },
+	{ "spv3.bw_crewmen", _config_integer, "90", "HALO_SPV3_BW_CREWMEN", _environment_value, _platform_all,
+		"SPV3 Crewman/Scientist ragdoll body weight percentage (10-200, default 90)." },
+	{ "spv3.bw_elites", _config_integer, "42", "HALO_SPV3_BW_ELITES", _environment_value, _platform_all,
+		"SPV3 Elite ragdoll body weight percentage (10-200, default 42)." },
+	{ "spv3.bw_brutes", _config_integer, "42", "HALO_SPV3_BW_BRUTES", _environment_value, _platform_all,
+		"SPV3 Brute ragdoll body weight percentage (10-200, default 42)." },
+	{ "spv3.bw_jackals", _config_integer, "42", "HALO_SPV3_BW_JACKALS", _environment_value, _platform_all,
+		"SPV3 Jackal/Skirmisher ragdoll body weight percentage (10-200, default 42)." },
+	{ "spv3.bw_grunts", _config_integer, "60", "HALO_SPV3_BW_GRUNTS", _environment_value, _platform_all,
+		"SPV3 Grunt ragdoll body weight percentage (10-200, default 60)." },
+	{ "spv3.bw_hunters", _config_integer, "60", "HALO_SPV3_BW_HUNTERS", _environment_value, _platform_all,
+		"SPV3 Hunter ragdoll body weight percentage (10-200, default 60)." },
+	{ "spv3.bw_other", _config_integer, "60", "HALO_SPV3_BW_OTHER", _environment_value, _platform_all,
+		"SPV3 fallback ragdoll body weight percentage for other bipeds (10-200, default 60)." },
 };
 
 #define NUMBER_OF_CONFIG_SETTINGS (sizeof(config_settings) / sizeof(config_settings[0]))
@@ -3021,7 +3091,13 @@ static void config_set_from_file(struct config_value *value, const struct config
 			wrong_type = 1;
 		break;
 	case _config_string:
-		if (datum.type == TOML_STRING)
+		if (datum.type == TOML_BOOLEAN && !strcmp(setting->name, "display.bloom"))
+		{
+			/* Older playtests stored Bloom as an on/off switch. */
+			free(value->string);
+			value->string = strdup(datum.u.boolean ? "default" : "off");
+		}
+		else if (datum.type == TOML_STRING)
 		{
 			free(value->string);
 			value->string = strdup(datum.u.s);
@@ -3261,6 +3337,8 @@ static const struct
 {
 	{ "display.mode", { "", "fullscreen", "borderless", "windowed", NULL }, "display.fullscreen's" },
 	{ "display.resolution_scaling", { "native", "original", NULL }, NULL },
+	{ "display.soft_shadow_filter", { "pcss", "fast", NULL }, NULL },
+	{ "display.bloom", { "off", "default", "strong", "stronger", NULL }, NULL },
 	{ "display.anti_aliasing", { "off", "fxaa", "smaa", "ssaa2x", "msaa2x", "msaa4x", "msaa8x", NULL }, NULL },
 	{ "display.hud_button_style", { "classic", "gems", "menu_gems", "dark_gems", "xbox_modern",
 		"ps_classic", "ps_gems", "ps_dark_gems", "ps_modern", "switch_classic", "switch_gems", "switch_modern", "keyboard", NULL }, NULL },
@@ -3270,7 +3348,7 @@ static const struct
 	{ "display.hud_button_style_switch", { "switch_classic", "switch_gems", "switch_modern", NULL }, NULL },
 	{ "display.menus", { "pc", "xbox", NULL }, NULL },
 	{ "display.nameplate_corner", { "top_right", "top_left", "bottom_left", "bottom_right", NULL }, NULL },
-	{ "display.startup_screen", { "launchpad", "xbox", "faberce", "opence", "spv3", NULL }, NULL },
+	{ "display.startup_screen", { "launchpad", "xbox", "faberce", "opence", "spv3", "spv34", NULL }, NULL },
 	{ "display.player_names", { "all", "allies", "enemies", "none", NULL }, NULL },
 	{ "display.scoreboard_team_layout", { "teams", "score", NULL }, NULL },
 	{ "display.chat_style", { "colors", "white", NULL }, NULL },
@@ -3436,6 +3514,13 @@ static const char *config_environment(const struct config_setting *setting)
 	}
 	if (!environment)
 		environment = config_environment_file(setting);
+	if (environment && !strcmp(setting->name, "display.bloom"))
+	{
+		if (!strcmp(environment, "strong") || !strcmp(environment, "stronger"))
+			return environment;
+		/* HALO_BLOOM also accepts the previous boolean spellings. */
+		return config_text_is_false(environment) ? "off" : "default";
+	}
 	return environment;
 }
 

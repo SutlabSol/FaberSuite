@@ -3,6 +3,10 @@ import { onRequestPost as statsPost, onRequestGet as statsGet } from "../web/fab
 import { onRequestPost as socialPost, onRequestGet as socialGet } from "../web/faberlive/functions/api/social.js";
 import { onRequestPost as seasonsPost, onRequestGet as seasonsGet } from "../web/faberlive/functions/api/seasons.js";
 import { onRequestPost as savesPost, onRequestGet as savesGet } from "../web/faberlive/functions/api/saves.js";
+import { onRequestPost as filesharePost } from "../web/faberlive/functions/api/fileshare.js";
+import { onRequestPost as lobbiesPost } from "../web/faberlive/functions/api/lobbies.js";
+import { onRequestPost as partyPost, onRequestGet as partyGet } from "../web/faberlive/functions/api/party.js";
+import { onRequestPost as challengesPost } from "../web/faberlive/functions/api/challenges.js";
 
 function makeReq(url, method = "GET", bodyObj = null, headers = {}) {
   const opts = { method, headers: { ...headers } };
@@ -302,6 +306,166 @@ async function runTests() {
   });
   assert.equal(badScope.status, 400);
   console.log("[PASS] /api/saves cloud sync (401 auth, 3-chunk push/pull, cross-PC portability, account isolation, stale chunk cleanup)");
+
+  // 6. v5.2.1 Security & Hardening Regressions
+  // 6a. Weak <8 char password rejected
+  const shortPwRes = await statsPost({
+    request: makeReq("https://halostats.cc/api/stats", "POST", { action: "register", username: "weak_pw_user", password: "1234567" }),
+    env
+  });
+  assert.equal(shortPwRes.status, 400);
+
+  // 6b. No global accounts dump in GET /api/stats + unlink_device works
+  const statsListRes = await statsGet({ request: makeReq("https://halostats.cc/api/stats", "GET", null, authHdrA), env });
+  const statsListJson = await statsListRes.json();
+  assert.equal(statsListJson.accounts.length, 1);
+  assert.equal(statsListJson.accounts[0].username, "season_tester");
+
+  // 6c. Ed25519 key bind hijack without HMAC proof onto HMAC-enrolled profile -> 403
+  const kp = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const rawPub = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey));
+  const edPubHex = Array.from(rawPub).map((b) => b.toString(16).padStart(2, "0")).join("");
+  const edRaw = JSON.stringify({ action: "generate_device_code", device_id: pid });
+  const edTs = Math.floor(Date.now() / 1000);
+  const enc = new TextEncoder();
+  const edBodyHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(edRaw))))
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+  const edCanon = `POST\n/api/stats\n${edTs}\n${pid}\n${edBodyHash}`;
+  const edSig = Array.from(new Uint8Array(await crypto.subtle.sign("Ed25519", kp.privateKey, enc.encode(edCanon))))
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+  const hijackRes = await statsPost({
+    request: new Request("https://halostats.cc/api/stats", {
+      method: "POST",
+      body: edRaw,
+      headers: {
+        "Content-Type": "application/json",
+        "X-Faber-Player": pid,
+        "X-Faber-Ts": String(edTs),
+        "X-Faber-PubKey": `ed25519:${edPubHex}`,
+        "X-Faber-EdSig": edSig
+      }
+    }),
+    env
+  });
+  assert.equal(hijackRes.status, 403);
+
+  // 6d. Unsigned legacy POST rejection across endpoints + strict fileshare base64 XSS check
+  const legFs = await filesharePost({
+    request: makeReq("https://halostats.cc/api/fileshare", "POST", { action: "upload", player_id: "NEWDEV01", image_b64: "iVBORw0KAAAA" }),
+    env
+  });
+  assert.equal(legFs.status, 401);
+  const xssFs = await filesharePost({
+    request: makeReq("https://halostats.cc/api/fileshare", "POST", {
+      action: "upload", title: "XSS", image_b64: "iVBORw0K\" onerror=\"alert(1)"
+    }, authHdrA),
+    env
+  });
+  assert.equal(xssFs.status, 400);
+  const legChal = await challengesPost({
+    request: makeReq("https://halostats.cc/api/challenges", "POST", { action: "claim", player_id: "NEWDEV02", challenge_id: "community_map_tester" }),
+    env
+  });
+  assert.equal(legChal.status, 401);
+
+  // 6e. Lobbies BOLA protection + Party join_token redaction unauth
+  const lbyHost = await lobbiesPost({
+    request: makeReq("https://halostats.cc/api/lobbies", "POST", {
+      action: "host_heartbeat", lobby_id: "lby_owner_a", player_id: pid, title: "Host A Game"
+    }, authHdrA),
+    env
+  });
+  assert.equal(lbyHost.status, 200);
+  const lbyBola = await lobbiesPost({
+    request: makeReq("https://halostats.cc/api/lobbies", "POST", {
+      action: "host_close", lobby_id: "lby_owner_a", player_id: "OTHER999"
+    }, authHdrB),
+    env
+  });
+  assert.equal(lbyBola.status, 403);
+
+  await partyPost({
+    request: makeReq("https://halostats.cc/api/party", "POST", { action: "create", player_id: pid, gamertag: "Mota-Lev" }, authHdrA),
+    env
+  });
+  await partyPost({
+    request: makeReq("https://halostats.cc/api/party", "POST", { action: "launch", player_id: pid, join_token: "SECRET-JOIN-999" }, authHdrA),
+    env
+  });
+  const unauthParty = await (await partyGet({ request: makeReq(`https://halostats.cc/api/party?player_id=${pid}`), env })).json();
+  assert.equal(unauthParty.party.join_token, "");
+  const authParty = await (await partyGet({ request: makeReq(`https://halostats.cc/api/party?player_id=${pid}`, "GET", null, authHdrA), env })).json();
+  assert.equal(authParty.party.join_token, "SECRET-JOIN-999");
+
+  // 6f. Social GET poll DM/invites redaction unauth + signed GET poll access + friend self-accept blocked
+  const pidB = "B1B2C3D4E5F60708";
+  await signedSocialPost({ action: "heartbeat", player_id: pid, gamertag: "Mota-Lev" });
+  const linkPostB = await statsPost({
+    request: makeReq("https://halostats.cc/api/stats", "POST", {
+      action: "link_device", code: (await (async () => {
+        const sc = await statsPost({ request: makeReq("https://halostats.cc/api/stats", "POST", { action: "generate_device_code", device_id: pid }), env });
+        return sc.status;
+      })())
+    }),
+    env
+  });
+  assert.equal(linkPostB.status, 401);
+  await socialPost({
+    request: makeReq("https://halostats.cc/api/social", "POST", { action: "chat_send", player_id: pid, channel: 2, target_id: pidB, body: "Secret DM" }, authHdrA),
+    env
+  });
+  await socialPost({
+    request: makeReq("https://halostats.cc/api/social", "POST", { action: "invite_send", player_id: pid, to_id: pid, map_mode: "Lockout", join_address: "10.0.0.1" }, authHdrA),
+    env
+  });
+  const pollUnauth = await (await socialGet({ request: makeReq(`https://halostats.cc/api/social?action=poll&player_id=${pid}`), env })).json();
+  assert.equal(pollUnauth.invites.length, 0);
+  assert.ok(!pollUnauth.messages.some((m) => m.body === "Secret DM"));
+
+  // Signed GET poll receives DMs & invites
+  const getTs = Math.floor(Date.now() / 1000);
+  const emptyHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(""))))
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+  const getCanon = `GET\n/api/social\n${getTs}\n${pid}\n${emptyHash}`;
+  const getKey = await crypto.subtle.importKey("raw", enc.encode(secretHex), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const getSig = Array.from(new Uint8Array(await crypto.subtle.sign("HMAC", getKey, enc.encode(getCanon))))
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+  const pollSigned = await (await socialGet({
+    request: makeReq(`https://halostats.cc/api/social?action=poll&player_id=${pid}`, "GET", null, {
+      "X-Faber-Player": pid, "X-Faber-Ts": String(getTs), "X-Faber-Enroll": secretHex, "X-Faber-Sig": getSig
+    }),
+    env
+  })).json();
+  assert.equal(pollSigned.invites.length, 1);
+  assert.ok(pollSigned.messages.some((m) => m.body === "Secret DM"));
+
+  // Friend self-accept blocked (sender cannot accept own pending request)
+  await socialPost({
+    request: makeReq("https://halostats.cc/api/social", "POST", { action: "friend_request", player_id: pid, target_id: pidB }, authHdrA),
+    env
+  });
+  const selfAcc = await socialPost({
+    request: makeReq("https://halostats.cc/api/social", "POST", { action: "friend_respond", player_id: pid, from_id: pidB, accept: true }, authHdrA),
+    env
+  });
+  assert.equal(selfAcc.status, 403);
+
+  // 6g. Account B cannot inflate seasons wallet using Account A's player_id fallback
+  const bSeasons = await (await seasonsGet({
+    request: makeReq(`https://halostats.cc/api/seasons?player_id=${pid}`, "GET", null, authHdrB),
+    env
+  })).json();
+  assert.equal(bSeasons.wallet.credits_balance, 100, "Account B must only get starter 100 cR, never Account A device credits");
+
+  // 6h. Unlink device removes linked_devices entry from Account A
+  const unlinkRes = await statsPost({
+    request: makeReq("https://halostats.cc/api/stats", "POST", { action: "unlink_device", device_id: pid }, authHdrA),
+    env
+  });
+  assert.equal(unlinkRes.status, 200);
+  const unlinkJson = await unlinkRes.json();
+  assert.equal(unlinkJson.account.linked_devices.length, 0);
+  console.log("[PASS] v5.2.1 security & functional regression suite (10 checks passed)");
 }
 
 runTests().catch((err) => {

@@ -623,18 +623,42 @@ static void save_account_session(const struct fs_faberlive_state *st)
 	}
 }
 
+static int url_is_safe_http(const char *url)
+{
+	if (!url || !url[0]) return 0;
+	if (_strnicmp(url, "https://", 8) == 0) return 1;
+	if (_strnicmp(url, "http://127.0.0.1/", 17) == 0 ||
+		_strnicmp(url, "http://127.0.0.1:", 17) == 0 ||
+		_strnicmp(url, "http://localhost/", 17) == 0 ||
+		_strnicmp(url, "http://localhost:", 17) == 0)
+		return 1;
+	return 0;
+}
+
 static void load_account_session(struct fs_faberlive_state *st)
 {
-	char sess_path[600], shared_dir[600], line[256];
+	char suite_path[600], shared_dir[600], shared_path[600] = "", line[256];
+	const char *use_path = NULL;
 	FILE *fp;
 	if (!st || !st->suite_root[0]) return;
-	snprintf(sess_path, sizeof(sess_path), "%s\\Suite\\FaberLive_data\\account_session.txt", st->suite_root);
-	fp = fopen(sess_path, "r");
-	if (!fp && resolve_shared_user_dir(shared_dir, sizeof(shared_dir)))
+	snprintf(suite_path, sizeof(suite_path), "%s\\Suite\\FaberLive_data\\account_session.txt", st->suite_root);
+	if (resolve_shared_user_dir(shared_dir, sizeof(shared_dir)))
+		snprintf(shared_path, sizeof(shared_path), "%s\\account_session.txt", shared_dir);
+#ifdef _WIN32
 	{
-		snprintf(sess_path, sizeof(sess_path), "%s\\account_session.txt", shared_dir);
-		fp = fopen(sess_path, "r");
+		WIN32_FILE_ATTRIBUTE_DATA fa_suite, fa_shared;
+		int has_suite = GetFileAttributesExA(suite_path, GetFileExInfoStandard, &fa_suite) ? 1 : 0;
+		int has_shared = (shared_path[0] && GetFileAttributesExA(shared_path, GetFileExInfoStandard, &fa_shared)) ? 1 : 0;
+		if (has_shared && (!has_suite || CompareFileTime(&fa_shared.ftLastWriteTime, &fa_suite.ftLastWriteTime) > 0))
+			use_path = shared_path;
+		else if (has_suite)
+			use_path = suite_path;
 	}
+#else
+	use_path = suite_path;
+#endif
+	if (!use_path) return;
+	fp = fopen(use_path, "r");
 	if (!fp) return;
 	while (fgets(line, sizeof(line), fp))
 	{
@@ -798,6 +822,7 @@ static int parse_base_url(const char *url, wchar_t *host, size_t host_cap, INTER
 	base_path[0] = '\0';
 	if (strncmp(p, "https://", 8) == 0) { p += 8; }
 	else if (strncmp(p, "http://", 7) == 0) { p += 7; *is_https = 0; *port = INTERNET_DEFAULT_HTTP_PORT; }
+	else return 0;
 	slash = strchr(p, '/');
 	hlen = slash ? (size_t)(slash - p) : strlen(p);
 	if (hlen >= sizeof(host_a)) hlen = sizeof(host_a) - 1;
@@ -810,6 +835,8 @@ static int parse_base_url(const char *url, wchar_t *host, size_t host_cap, INTER
 		if (pt > 0 && pt < 65535) *port = (INTERNET_PORT)pt;
 		*(char *)colon = '\0';
 	}
+	if (!*is_https && _stricmp(host_a, "127.0.0.1") != 0 && _stricmp(host_a, "localhost") != 0)
+		return 0;
 	if (slash) snprintf(base_path, bp_cap, "%s", slash);
 	if (!host_a[0]) return 0;
 	MultiByteToWideChar(CP_UTF8, 0, host_a, -1, host, (int)host_cap);
@@ -895,8 +922,9 @@ static int faberlive_http_request(
 		base_url, method, path_and_query, extra_headers, body, out_buf, out_cap, 8000);
 }
 
-static void build_signed_api_headers(
+static void build_signed_api_headers_ex(
 	const struct fs_faberlive_state *st,
+	const char *method,
 	const char *api_path,
 	const char *body,
 	char *out_hdrs,
@@ -906,13 +934,14 @@ static void build_signed_api_headers(
 	char enroll_hex[65], body_hash_hex[65], sig_hex[65], pub_str[80], ed_sig_hex[129], canonical[512];
 	long ts = (long)time(NULL);
 	const char *b = body ? body : "";
+	const char *m = (method && method[0]) ? method : "POST";
 
 	derive_wire_auth_secret(st->stats_key, enroll_hex);
 	derive_ed25519_keypair(st->stats_key, sk, pk, pub_str);
 	sha256_bytes(b, strlen(b), body_dig);
 	bytes_to_hex(body_dig, 32, body_hash_hex, 0);
-	snprintf(canonical, sizeof(canonical), "POST\n%s\n%ld\n%s\n%s",
-		api_path ? api_path : "/api/social", ts, st->player_id, body_hash_hex);
+	snprintf(canonical, sizeof(canonical), "%s\n%s\n%ld\n%s\n%s",
+		m, api_path ? api_path : "/api/social", ts, st->player_id, body_hash_hex);
 	hmac_sha256_hex(enroll_hex, strlen(enroll_hex), (const unsigned char *)canonical, strlen(canonical), sig_hex);
 	crypto_ed25519_sign(ed_sig, sk, (const unsigned char *)canonical, strlen(canonical));
 	memset(sk, 0, sizeof(sk));
@@ -927,6 +956,16 @@ static void build_signed_api_headers(
 		"X-Faber-PubKey: %s\r\n"
 		"X-Faber-EdSig: %s\r\n",
 		st->player_id, ts, enroll_hex, sig_hex, pub_str, ed_sig_hex);
+}
+
+static void build_signed_api_headers(
+	const struct fs_faberlive_state *st,
+	const char *api_path,
+	const char *body,
+	char *out_hdrs,
+	size_t cap)
+{
+	build_signed_api_headers_ex(st, "POST", api_path, body, out_hdrs, cap);
 }
 
 static void build_social_auth_headers(const struct fs_faberlive_state *st, const char *body, char *out_hdrs, size_t cap)
@@ -3400,15 +3439,19 @@ static DWORD WINAPI worker_proc(LPVOID param)
 
 		if (InterlockedExchange(&st->req_poll, 0))
 		{
-			char q[256], room_slug[32], pid[24];
+			char q[256], room_slug[32], pid[24], hdrs[1024];
 			int rm;
 			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 			rm = st->selected_room;
 			snprintf(pid, sizeof(pid), "%s", fs_faberlive_active_profile_id(st));
+			if (st->account_signed_in && st->session_token[0])
+				build_bearer_headers(st, hdrs, sizeof(hdrs));
+			else
+				build_signed_api_headers_ex(st, "GET", "/api/social", "", hdrs, sizeof(hdrs));
 			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 			snprintf(room_slug, sizeof(room_slug), "%s", fs_faberlive_room_get(rm)->slug);
 			snprintf(q, sizeof(q), "/api/social?action=poll&player_id=%s&room=%s&since=0", pid, room_slug);
-			if (resp && faberlive_http_request(st->api_base_url, "GET", q, NULL, NULL, resp, 131072))
+			if (resp && faberlive_http_request(st->api_base_url, "GET", q, hdrs, NULL, resp, 131072))
 				apply_poll_json(st, resp);
 		}
 
@@ -3538,7 +3581,7 @@ int fs_faberlive_init(struct fs_faberlive_state *st, const char *suite_root, con
 	memset(st, 0, sizeof(*st));
 	snprintf(st->suite_root, sizeof(st->suite_root), "%s", suite_root ? suite_root : ".");
 	snprintf(st->api_base_url, sizeof(st->api_base_url), "%s",
-		(api_base_url && api_base_url[0]) ? api_base_url : "https://halostats.cc");
+		(api_base_url && api_base_url[0] && url_is_safe_http(api_base_url)) ? api_base_url : "https://halostats.cc");
 	snprintf(st->active_game, sizeof(st->active_game), "faberonline");
 	snprintf(st->game_detail, sizeof(st->game_detail), "In FaberOnline Hub");
 	snprintf(st->status_banner, sizeof(st->status_banner), "Offline Local Profile");
@@ -3601,6 +3644,19 @@ int fs_faberlive_restore_pc_hardware_identity(struct fs_faberlive_state *st)
 	{
 		fprintf(fp, "%s:%s\n", st->player_id, st->stats_key);
 		fclose(fp);
+	}
+	{
+		char shared_dir[600], shared_id[600];
+		if (resolve_shared_user_dir(shared_dir, sizeof(shared_dir)))
+		{
+			snprintf(shared_id, sizeof(shared_id), "%s\\device_identity.txt", shared_dir);
+			fp = fopen(shared_id, "w");
+			if (fp)
+			{
+				fprintf(fp, "%s:%s\n", st->player_id, st->stats_key);
+				fclose(fp);
+			}
+		}
 	}
 #ifdef _WIN32
 	if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
@@ -3753,24 +3809,28 @@ void fs_faberlive_shutdown(struct fs_faberlive_state *st)
 	if (!st) return;
 	fs_faberlive_guide_close(st);
 #ifdef _WIN32
+	DWORD wait_rc = WAIT_OBJECT_0;
 	InterlockedExchange(&st->stop_flag, 1);
 	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
 	if (st->worker_thread)
 	{
-		WaitForSingleObject((HANDLE)st->worker_thread, 2500);
+		wait_rc = WaitForSingleObject((HANDLE)st->worker_thread, 4000);
 		CloseHandle((HANDLE)st->worker_thread);
 		st->worker_thread = NULL;
 	}
-	if (st->worker_event)
+	if (wait_rc == WAIT_OBJECT_0)
 	{
-		CloseHandle((HANDLE)st->worker_event);
-		st->worker_event = NULL;
-	}
-	if (st->worker_lock)
-	{
-		DeleteCriticalSection((CRITICAL_SECTION *)st->worker_lock);
-		free(st->worker_lock);
-		st->worker_lock = NULL;
+		if (st->worker_event)
+		{
+			CloseHandle((HANDLE)st->worker_event);
+			st->worker_event = NULL;
+		}
+		if (st->worker_lock)
+		{
+			DeleteCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			free(st->worker_lock);
+			st->worker_lock = NULL;
+		}
 	}
 #endif
 }
@@ -4079,7 +4139,8 @@ int fs_faberlive_guide_open(struct fs_faberlive_state *st, SDL_Window *win, int 
 		return 1;
 	}
 #ifdef _WIN32
-	ShellExecuteA(NULL, "open", url, NULL, NULL, SW_SHOWNORMAL);
+	if (url_is_safe_http(url))
+		ShellExecuteA(NULL, "open", url, NULL, NULL, SW_SHOWNORMAL);
 #endif
 	st->guide_open = 0;
 	return 0;
@@ -4128,7 +4189,7 @@ void fs_faberlive_guide_open_external(const struct fs_faberlive_state *st)
 			st->api_base_url[0] ? st->api_base_url : "https://halostats.cc", pid);
 	}
 #ifdef _WIN32
-	if (url[0])
+	if (url[0] && url_is_safe_http(url))
 		ShellExecuteA(NULL, "open", url, NULL, NULL, SW_SHOWNORMAL);
 #else
 	(void)st;

@@ -243,7 +243,7 @@ int launchpad_pre_run(const char *destination, int *chosen_title_out)
 		(void)destination;
 		if (suite_mode && strcmp(suite_mode, "xbox") == 0)
 			lp_pre_initial_title = _launchpad_title_xbox;
-		else if (suite_mode && strcmp(suite_mode, "spv3") == 0)
+		else if (suite_mode && (strcmp(suite_mode, "spv3") == 0 || strcmp(suite_mode, "spv34") == 0))
 			lp_pre_initial_title = _launchpad_title_spv3;
 		else
 			lp_pre_initial_title = _launchpad_title_opence;

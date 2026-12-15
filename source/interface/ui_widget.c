@@ -658,6 +658,7 @@ struct widget_instance;
 #include "interface/progress_bar.h"
 #include "interface/ui_widget_game_data_input_functions.h"
 #include "custom_edition_maps.h" /* port: port/linux/game/custom_edition_maps.c */
+#include "launchpad_mode.h"
 #include "tag_preview.h" /* port: port/linux/game/tag_preview.c */
 #include "interface/ui_widget_event_handler_functions.h"
 #include "interface/ui_widget_text_search_and_replace_functions.h"
@@ -5260,6 +5261,8 @@ void network_game_server_start_now(struct network_game_server *server);
 void network_game_reset_to_pregame_ui(
 	void)
 {
+	boolean multiplayer_host;
+
 	ui_widgets_close_all();
 	/* port: An MCC restart retains this round's settings and returns directly to
 	 * the ready lobby. The ordinary host map picker pauses its countdown. */
@@ -5274,6 +5277,15 @@ void network_game_reset_to_pregame_ui(
 				error(_error_silent, "mcc: failed to load restart pregame screen");
 			return;
 		}
+	}
+	/* port: consume the host's confirmed pause-menu choice before either
+	the split-screen or the connected lobby opens its ordinary map picker. */
+	multiplayer_host = global_network_game_server_get() != NULL && !ui_network_server_hosting_cooperative();
+	if (multiplayer_host && pc_menu_new_game_apply())
+	{
+		network_game_server_pause_countdown(global_network_game_server_get(), FALSE);
+		network_game_server_start_now(global_network_game_server_get());
+		return;
 	}
 	if (network_game_is_splitscreen_local())
 	{
@@ -5298,26 +5310,15 @@ void network_game_reset_to_pregame_ui(
 	{
 		/* port: network_game_server_port_cooperative_won has already set up a co-op host's next level.
 		The host gets the same lobby as a client, and its START NOW starts that level. */
-		if (global_network_game_server_get() && !ui_network_server_hosting_cooperative())
+		if (multiplayer_host)
 		{
-			extern boolean pc_menu_new_game_apply(void);
-
-			if (pc_menu_new_game_apply())
+			network_game_server_pause_countdown(global_network_game_server_get(), TRUE);
+			/* port: with the PC version's menus, theirs (port/linux/game/menu_tags.c) */
+			if (!ui_widget_load_by_name_or_tag(
+				pc_menus_screen("ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_postgame_wrapper"),
+				NONE, NULL, NONE, NONE, NONE, NONE))
 			{
-				/* port: a game set up from the pause menu starts at once */
-				network_game_server_pause_countdown(global_network_game_server_get(), FALSE);
-				network_game_server_start_now(global_network_game_server_get());
-			}
-			else
-			{
-				network_game_server_pause_countdown(global_network_game_server_get(), TRUE);
-				/* port: with the PC version's menus, theirs (port/linux/game/menu_tags.c) */
-				if (!ui_widget_load_by_name_or_tag(
-					pc_menus_screen("ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_postgame_wrapper"),
-					NONE, NULL, NONE, NONE, NONE, NONE))
-				{
-					error(_error_silent, "failed to load map select postgame screen");
-				}
+				error(_error_silent, "failed to load map select postgame screen");
 			}
 		}
 		else
@@ -6994,7 +6995,7 @@ static void ui_mouse_note_target(
 		}
 		return;
 	}
-	if (custom_edition_cache_tags_loaded())
+	if (launchpad_is_spv3_theme_active())
 	{
 		if (bounds.x0 < 0 && bounds.x1 > 0)
 			bounds.x0 = 0;
@@ -7148,11 +7149,46 @@ static void ui_mouse_split_overlapping_list_items(
 				continue;
 			top = a->split_y < b->split_y ? a : b;
 			bot = a->split_y < b->split_y ? b : a;
-			if (top->bounds.y1 > bot->bounds.y0)
 			{
-				mid = (short)((top->split_y + bot->split_y) / 2);
-				top->bounds.y1 = mid;
-				bot->bounds.y0 = mid;
+				boolean has_above = FALSE, has_below = FALSE, has_between = FALSE;
+				long k;
+
+				for (k = 0; k < ui_mouse_target_count; k++)
+				{
+					struct ui_mouse_target *c = &ui_mouse_targets[k];
+					if (c == top || c == bot || c->kind != _ui_mouse_target_item ||
+						c->widget->parent != top->widget->parent)
+						continue;
+					if (c->split_y > top->split_y && c->split_y < bot->split_y &&
+						!(c->bounds.x0 >= top->bounds.x1 || top->bounds.x0 >= c->bounds.x1))
+					{
+						has_between = TRUE;
+						break;
+					}
+					if (c->split_y < top->split_y &&
+						!(c->bounds.x0 >= top->bounds.x1 || top->bounds.x0 >= c->bounds.x1))
+						has_above = TRUE;
+					if (c->split_y > bot->split_y &&
+						!(c->bounds.x0 >= bot->bounds.x1 || bot->bounds.x0 >= c->bounds.x1))
+						has_below = TRUE;
+				}
+				if (has_between)
+					continue;
+				if (top->bounds.y1 > bot->bounds.y0)
+				{
+					short half_stride = (short)((bot->split_y - top->split_y) / 2);
+
+					mid = (short)((top->split_y + bot->split_y) / 2);
+					top->bounds.y1 = mid;
+					bot->bounds.y0 = mid;
+					/* port: keep first/last overlapping column_list items the same
+					half-stride height above/below their split center instead of
+					letting tall bitmaps extend outside row 0 and row N-1. */
+					if (!has_above && half_stride > 0 && top->bounds.y0 < top->split_y - half_stride)
+						top->bounds.y0 = (short)(top->split_y - half_stride);
+					if (!has_below && half_stride > 0 && bot->bounds.y1 > bot->split_y + half_stride)
+						bot->bounds.y1 = (short)(bot->split_y + half_stride);
+				}
 			}
 		}
 	}

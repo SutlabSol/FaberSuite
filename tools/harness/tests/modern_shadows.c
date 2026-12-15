@@ -42,6 +42,7 @@ static int plasma_lighting_count=2;
 static int unshadowed_object(long owner,long object) { return owner!=NONE && (owner==object || (owner==0x10002 && object==0x10003)); }
 static const char *config_string(const char *s) { return mode; }
 static struct structure_bsp *global_structure_bsp_get(void) { return map; }
+static short global_structure_bsp_index_get(void) { return map == &map_a ? 0 : (map == &map_b ? 1 : NONE); }
 static float distance_squared3d(const real_point3d *a,const real_point3d *b) {
  float x=a->x-b->x,y=a->y-b->y,z=a->z-b->z; return x*x+y*y+z*z;
 }

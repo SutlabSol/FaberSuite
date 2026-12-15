@@ -109,6 +109,7 @@ struct fs_social_v4_state
 	char party_target_edition[24];
 	int party_launch_nonce;
 	int last_seen_launch_nonce;
+	int launch_nonce_initialized;
 	char party_join_token[240];
 	char party_required_packs[8][48];
 	int party_required_pack_count;

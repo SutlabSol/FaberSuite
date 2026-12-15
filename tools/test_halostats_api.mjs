@@ -334,16 +334,31 @@ function createMockD1() {
         return { success: true };
       }
       if (s.startsWith("INSERT INTO social_invites")) {
-        tables.social_invites.push({
-          id: tables.social_invites.length + 1,
-          from_id: bound[0],
-          from_name: bound[1],
-          to_id: bound[2],
-          map_mode: bound[3],
-          join_address: bound[4],
-          acked: 0,
-          created_at: bound[5]
-        });
+        if (bound.length >= 7) {
+          tables.social_invites.push({
+            id: tables.social_invites.length + 1,
+            from_id: bound[0],
+            from_name: bound[1],
+            to_id: bound[2],
+            game_id: bound[3],
+            map_mode: bound[4],
+            join_address: bound[5],
+            acked: 0,
+            created_at: bound[6]
+          });
+        } else {
+          tables.social_invites.push({
+            id: tables.social_invites.length + 1,
+            from_id: bound[0],
+            from_name: bound[1],
+            to_id: bound[2],
+            game_id: "faberce",
+            map_mode: bound[3],
+            join_address: bound[4],
+            acked: 0,
+            created_at: bound[5]
+          });
+        }
         return { success: true };
       }
       if (s.startsWith("UPDATE social_invites SET acked = 1")) {
@@ -441,8 +456,9 @@ function createMockD1() {
             reward_cr: Number(bound[2]),
             claimed_at: Number(bound[3])
           });
+          return { success: true, meta: { changes: 1 } };
         }
-        return { success: true };
+        return { success: true, meta: { changes: 0 } };
       }
       if (s.startsWith("INSERT INTO user_wallets (owner_id, credits_balance, lifetime_earned, lifetime_spent)")) {
         const w = tables.user_wallets.get(bound[0]);
@@ -548,6 +564,9 @@ function createMockD1() {
           }
         }
         return null;
+      }
+      if (s.includes("FROM social_friends WHERE user_a = ?1 AND user_b = ?2")) {
+        return tables.social_friends.get(`${bound[0]}|${bound[1]}`) || null;
       }
       if (s.includes("SELECT user_id FROM user_linked_devices WHERE device_id = ?1")) {
         return tables.user_linked_devices.get(String(bound[0]).toUpperCase()) || null;
@@ -698,6 +717,21 @@ async function makeSignedRequest(apiPath, bodyObj, playerId, statsKey, enrollOve
     "X-Faber-Sig": sig
   });
   return { rawBody, wireSecret, headers };
+}
+
+async function makeSignedGetRequest(apiPath, playerId, statsKey, enrollOverride, tsOverride) {
+  const ts = tsOverride !== undefined ? tsOverride : security.nowSec();
+  const wireSecret = await security.sha256Hex(`faber_auth_v1:${statsKey}`);
+  const bodyHash = await security.sha256Hex("");
+  const canonical = `GET\n${apiPath}\n${ts}\n${playerId}\n${bodyHash}`;
+  const sig = await security.hmacSha256Hex(enrollOverride || wireSecret, canonical);
+  const headers = new Headers({
+    "X-Faber-Player": playerId,
+    "X-Faber-Ts": String(ts),
+    "X-Faber-Enroll": enrollOverride || wireSecret,
+    "X-Faber-Sig": sig
+  });
+  return { wireSecret, headers };
 }
 
 const DB = createMockD1();
@@ -1301,32 +1335,102 @@ const env = { DB };
     env
   })).status, 200);
 
-  // Bravo (different clan ODST, not a friend of Alpha) must NOT see either message
-  const pollB = await socialApi.onRequestGet({
-    request: new Request(`https://halostats.cc/api/social?action=poll&player_id=${pClanB}&since=0&clan_tag=ODST`),
+  const sendDm = await makeSignedRequest("/api/social", {
+    action: "chat_send", player_id: pClanA, gamertag: "Alpha", channel: 2, target_id: pFrnd, body: "Private DM secret"
+  }, pClanA, keyClanA);
+  assert.equal((await socialApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/social", { method: "POST", headers: sendDm.headers, body: sendDm.rawBody }),
     env
-  });
-  const msgsB = (await pollB.json()).messages.map((m) => m.body);
-  assert.equal(msgsB.includes("Clan UNSC secret"), false);
-  assert.equal(msgsB.includes("Friends broadcast"), false);
+  })).status, 200);
 
-  // FriendOne (friend of Alpha, no clan) MUST see Friends broadcast, MUST NOT see Clan UNSC secret
-  const pollF = await socialApi.onRequestGet({
+  const sendReqPending = await makeSignedRequest("/api/social", {
+    action: "friend_request", player_id: pClanB, gamertag: "Bravo", target: pClanA
+  }, pClanB, keyClanB);
+  assert.equal((await socialApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/social", { method: "POST", headers: sendReqPending.headers, body: sendReqPending.rawBody }),
+    env
+  })).status, 200);
+
+  const sendInv = await makeSignedRequest("/api/social", {
+    action: "invite_send", player_id: pClanA, gamertag: "Alpha", to_id: pFrnd, map_mode: "Blood Gulch", join_address: "10.0.0.2:2302"
+  }, pClanA, keyClanA);
+  assert.equal((await socialApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/social", { method: "POST", headers: sendInv.headers, body: sendInv.rawBody }),
+    env
+  })).status, 200);
+
+  // Negative test: unsigned GET /api/social?action=poll must NOT leak private friends, requests, invites, or private messages
+  const unauthPollF = await socialApi.onRequestGet({
     request: new Request(`https://halostats.cc/api/social?action=poll&player_id=${pFrnd}&since=0`),
     env
   });
-  const msgsF = (await pollF.json()).messages.map((m) => m.body);
-  assert.equal(msgsF.includes("Friends broadcast"), true);
-  assert.equal(msgsF.includes("Clan UNSC secret"), false);
+  assert.equal(unauthPollF.status, 200);
+  const unauthFJson = await unauthPollF.json();
+  assert.equal(unauthFJson.ok, true);
+  assert.equal(unauthFJson.friends.length, 0);
+  assert.equal(unauthFJson.requests.length, 0);
+  assert.equal(unauthFJson.invites.length, 0);
+  assert.equal(unauthFJson.messages.some((m) => ["Friends broadcast", "Clan UNSC secret", "Private DM secret"].includes(m.body)), false);
 
-  // Alpha MUST see both
-  const pollA = await socialApi.onRequestGet({
+  const unauthPollA = await socialApi.onRequestGet({
     request: new Request(`https://halostats.cc/api/social?action=poll&player_id=${pClanA}&since=0&clan_tag=UNSC`),
     env
   });
-  const msgsA = (await pollA.json()).messages.map((m) => m.body);
+  assert.equal(unauthPollA.status, 200);
+  const unauthAJson = await unauthPollA.json();
+  assert.equal(unauthAJson.ok, true);
+  assert.equal(unauthAJson.friends.length, 0);
+  assert.equal(unauthAJson.requests.length, 0);
+  assert.equal(unauthAJson.invites.length, 0);
+  assert.equal(unauthAJson.messages.some((m) => ["Friends broadcast", "Clan UNSC secret", "Private DM secret"].includes(m.body)), false);
+
+  // Bravo (different clan ODST, not a friend of Alpha) must NOT see any private message even when signed
+  const getSigB = await makeSignedGetRequest("/api/social", pClanB, keyClanB);
+  const pollB = await socialApi.onRequestGet({
+    request: new Request(`https://halostats.cc/api/social?action=poll&player_id=${pClanB}&since=0&clan_tag=ODST`, {
+      headers: getSigB.headers
+    }),
+    env
+  });
+  assert.equal(pollB.status, 200);
+  const msgsB = (await pollB.json()).messages.map((m) => m.body);
+  assert.equal(msgsB.includes("Clan UNSC secret"), false);
+  assert.equal(msgsB.includes("Friends broadcast"), false);
+  assert.equal(msgsB.includes("Private DM secret"), false);
+
+  // FriendOne (signed GET) MUST see Friends broadcast, DM, friends, and invite; MUST NOT see Clan UNSC secret
+  const getSigF = await makeSignedGetRequest("/api/social", pFrnd, keyFrnd);
+  const pollF = await socialApi.onRequestGet({
+    request: new Request(`https://halostats.cc/api/social?action=poll&player_id=${pFrnd}&since=0`, {
+      headers: getSigF.headers
+    }),
+    env
+  });
+  assert.equal(pollF.status, 200);
+  const pollFJson = await pollF.json();
+  const msgsF = pollFJson.messages.map((m) => m.body);
+  assert.equal(msgsF.includes("Friends broadcast"), true);
+  assert.equal(msgsF.includes("Private DM secret"), true);
+  assert.equal(msgsF.includes("Clan UNSC secret"), false);
+  assert.equal(pollFJson.friends.length, 1);
+  assert.equal(pollFJson.invites.length, 1);
+
+  // Alpha (signed GET) MUST see Clan UNSC secret, Friends broadcast, DM, friends, and pending request
+  const getSigA = await makeSignedGetRequest("/api/social", pClanA, keyClanA);
+  const pollA = await socialApi.onRequestGet({
+    request: new Request(`https://halostats.cc/api/social?action=poll&player_id=${pClanA}&since=0&clan_tag=UNSC`, {
+      headers: getSigA.headers
+    }),
+    env
+  });
+  assert.equal(pollA.status, 200);
+  const pollAJson = await pollA.json();
+  const msgsA = pollAJson.messages.map((m) => m.body);
   assert.equal(msgsA.includes("Clan UNSC secret"), true);
   assert.equal(msgsA.includes("Friends broadcast"), true);
+  assert.equal(msgsA.includes("Private DM secret"), true);
+  assert.equal(pollAJson.friends.length, 1);
+  assert.equal(pollAJson.requests.length, 1);
 }
 
 // 10. Global Online Players Board & Online / Away / Appear Offline presence status
@@ -1807,9 +1911,6 @@ console.log("15. Testing /api/lite-manifest (stable & testing channels)...");
 // --- SUITE 16: /api/party Enhanced Fireteam Actions & Leader Succession ---
 console.log("16. Testing /api/party set_edition, required_packs launch, kick, promote & leave succession...");
 {
-  const pLead = "FTLEAD0000000001";
-  const pMem1 = "FTMEM10000000002";
-  const pMem2 = "FTMEM20000000003";
   const memEnv = {};
 
   // Register three accounts for Bearer authentication
@@ -1819,21 +1920,27 @@ console.log("16. Testing /api/party set_edition, required_packs launch, kick, pr
       body: JSON.stringify({ action: "register", username: "ft_leader_16", profile_name: "FTLeader", password: "StrongPassword123!" })
     }), env
   });
-  const tokL = (await accLRes.json()).token;
+  const accLJson = await accLRes.json();
+  const tokL = accLJson.token;
+  const pLead = String(accLJson.account.user_id).toUpperCase();
   const accM1Res = await statsApi.onRequestPost({
     request: new Request("https://halostats.cc/api/stats", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "register", username: "ft_mem1_16", profile_name: "FTMem1", password: "StrongPassword123!" })
     }), env
   });
-  const tokM1 = (await accM1Res.json()).token;
+  const accM1Json = await accM1Res.json();
+  const tokM1 = accM1Json.token;
+  const pMem1 = String(accM1Json.account.user_id).toUpperCase();
   const accM2Res = await statsApi.onRequestPost({
     request: new Request("https://halostats.cc/api/stats", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "register", username: "ft_mem2_16", profile_name: "FTMem2", password: "StrongPassword123!" })
     }), env
   });
-  const tokM2 = (await accM2Res.json()).token;
+  const accM2Json = await accM2Res.json();
+  const tokM2 = accM2Json.token;
+  const pMem2 = String(accM2Json.account.user_id).toUpperCase();
   assert.ok(tokL && tokM1 && tokM2);
 
   const crRes = await partyApi.onRequestPost({
@@ -2030,8 +2137,10 @@ console.log("18. Testing /api/lobbies host_heartbeat, edition filter, required_p
       body: JSON.stringify({ action: "register", username: "lobby_host_18", profile_name: "LobbyHost", password: "StrongPassword123!" })
     }), env
   });
-  const hostTok = (await accRes.json()).token;
-  assert.ok(hostTok);
+  const accJson = await accRes.json();
+  const hostTok = accJson.token;
+  const hostPid = String(accJson.account.user_id).toUpperCase();
+  assert.ok(hostTok && hostPid);
 
   const privRes = await statsApi.onRequestPost({
     request: new Request("https://halostats.cc/api/stats", {
@@ -2039,8 +2148,10 @@ console.log("18. Testing /api/lobbies host_heartbeat, edition filter, required_p
       body: JSON.stringify({ action: "register", username: "priv_host_18", profile_name: "PrivHost", password: "StrongPassword123!" })
     }), env
   });
-  const privTok = (await privRes.json()).token;
-  assert.ok(privTok);
+  const privJson = await privRes.json();
+  const privTok = privJson.token;
+  const privPid = String(privJson.account.user_id).toUpperCase();
+  assert.ok(privTok && privPid);
 
   // Public lobby with required_packs
   const hbRes = await lobbiesApi.onRequestPost({
@@ -2048,7 +2159,7 @@ console.log("18. Testing /api/lobbies host_heartbeat, edition filter, required_p
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${hostTok}` },
       body: JSON.stringify({
         action: "host_heartbeat",
-        player_id: "HOST18A",
+        player_id: hostPid,
         gamertag: "LobbyHost",
         edition: "faberce",
         title: "Forged Blood Gulch",
@@ -2070,7 +2181,7 @@ console.log("18. Testing /api/lobbies host_heartbeat, edition filter, required_p
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${privTok}` },
       body: JSON.stringify({
         action: "host_heartbeat",
-        player_id: "PRIV18B",
+        player_id: privPid,
         gamertag: "PrivHost",
         edition: "faberce",
         title: "Secret Scrim",
@@ -2096,7 +2207,7 @@ console.log("18. Testing /api/lobbies host_heartbeat, edition filter, required_p
   const lfgRes = await lobbiesApi.onRequestPost({
     request: new Request("https://halostats.cc/api/lobbies", {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${hostTok}` },
-      body: JSON.stringify({ action: "lfg_post", player_id: "HOST18A", gamertag: "LobbyHost", edition: "faberce", message: "Need 3 for CTF", slots_needed: 3 })
+      body: JSON.stringify({ action: "lfg_post", player_id: hostPid, gamertag: "LobbyHost", edition: "faberce", message: "Need 3 for CTF", slots_needed: 3 })
     }), env: memEnv
   });
   assert.equal(lfgRes.status, 200);
@@ -2110,7 +2221,7 @@ console.log("18. Testing /api/lobbies host_heartbeat, edition filter, required_p
   const closeRes = await lobbiesApi.onRequestPost({
     request: new Request("https://halostats.cc/api/lobbies", {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${hostTok}` },
-      body: JSON.stringify({ action: "host_close", player_id: "HOST18A" })
+      body: JSON.stringify({ action: "host_close", player_id: hostPid })
     }), env: memEnv
   });
   assert.equal(closeRes.status, 200);

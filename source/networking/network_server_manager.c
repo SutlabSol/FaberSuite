@@ -486,10 +486,12 @@ symbols in this file:
 #include "map_share.h" /* port: port/linux/game/map_share.c */
 #include "server_director.h" /* port: port/linux/game/server_director.c */
 #include "bots.h" /* port: port/linux/game/bots.c */
+#include "mcc_cache.h" /* port: identify the map before publishing its title */
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
 #include "spv3_coop.h" /* port: port/linux/game/spv3_coop.h */
 #include "launchpad_mode.h" /* port: port/linux/game/launchpad_mode.h */
 #include "spv3_maps.h" /* port: port/linux/game/spv3_maps.h */
+#include "custom_edition_menu.h" /* port: pc_menu_restart_game_pending */
 
 boolean multiplayer_gamemode_is_ranked(void);
 boolean network_game_server_has_joinable_slot(struct network_game_server *server);
@@ -498,9 +500,10 @@ unsigned long network_client_timeout_milliseconds(void);
 
 /* port: internet play's Discord presence (port/linux/src/p2p.c), and the
 server browser's listing of a public game (p2p_lobby.c) */
+unsigned int network_version_advertised(int mcc);
 void p2p_set_game_player_counts(int count, int maximum);
 void p2p_set_game_listing(const char *name, const char *map, const char *gametype, int engine_type, int kind,
-	int open, int in_progress, int has_teams, int randomized, int modded);
+	int open, int in_progress, int has_teams, int randomized, int modded, unsigned int version);
 
 /* ---------- constants */
 
@@ -830,6 +833,8 @@ static struct network_player network_game_server_start_players[MAXIMUM_NETWORK_P
 a datagram is matched to without asking every connection for its address
 (network_game_server_get_client_machine_at_address) */
 static unsigned long network_game_server_client_machine_addresses[MAXIMUM_NETWORK_MACHINE_COUNT];
+/* port: negotiated on admission, cleared when the machine leaves */
+static word network_game_server_features[MAXIMUM_NETWORK_MACHINE_COUNT];
 
 /* port: the update number up to which a machine that has loaded (at the
 start, or joining the game in progress) gets the host's game update every
@@ -1314,6 +1319,19 @@ char const *network_game_server_machine_hardware_id(
 		network_game_server_hardware_ids[machine_index] : "";
 }
 
+/* port: optional features of a connected machine */
+void network_game_server_set_features(long index, word features)
+{
+	if (index >= 0 && index < MAXIMUM_NETWORK_MACHINE_COUNT)
+		network_game_server_features[index] = features & HALO_PORT_JOIN_MASK;
+}
+
+boolean network_game_server_supports(long index, word feature)
+{
+	return index >= 0 && index < MAXIMUM_NETWORK_MACHINE_COUNT &&
+		(network_game_server_features[index] & feature) != 0;
+}
+
 /* port: a joined client machine's IPv4 address (host byte order; 0 if
 none), for the distributed netcode's log of cheaters */
 unsigned long network_game_server_machine_address(
@@ -1418,6 +1436,7 @@ struct network_game_server *network_game_server_create(
 				server->client_machines[i].flags = 0;
 				network_game_server_mod_versions[i] = 0;
 				network_game_server_client_machine_addresses[i] = 0;
+				network_game_server_features[i] = 0;
 				network_game_invalidate_machine(&server->game, i);
 			}
 
@@ -1614,6 +1633,13 @@ static void listing_text(char *text, int size, wchar_t const *wide, int length)
 	text[index] = 0;
 }
 
+/* port: use the level path for both system link and internet discovery. */
+unsigned int network_game_server_advertised_version(
+	struct network_game_server *server)
+{
+	return network_version_advertised(mcc_level_name(server->game.map.name));
+}
+
 /* port: the server browser's listing of the game (shown only if hosted
 for the internet and public: p2p_lobby.c), as its advertisement has it
 (network_server_message_handler.c) */
@@ -1666,7 +1692,8 @@ static void network_game_server_list(
 		p2p_set_game_listing(name, map_label, gametype, game->variant.game_engine_index,
 			game_modes_kind(&game->variant, &game->variant_options), open, in_progress,
 			game->variant.universal_variant.teams, randomizer_show_prefix(),
-			randomizer_show_prefix() || skulls_hosted() || tag_multiplayer_hosted());
+			randomizer_show_prefix() || skulls_hosted() || tag_multiplayer_hosted(),
+			network_game_server_advertised_version(server));
 	}
 }
 
@@ -4521,6 +4548,7 @@ boolean network_game_server_remove_client_machine_from_game(
 			server->client_machines[i].flags = 0;
 			network_game_server_mod_versions[i] = 0;
 			network_game_server_client_machine_addresses[i] = 0;
+			network_game_server_features[i] = 0;
 			success = TRUE;
 			break;
 		}
@@ -5418,13 +5446,26 @@ static boolean network_game_server_setup_game_from_playlist(
 			}
 		}
 
+		/* port: never inherit an SPV3 staged map while in OpenCE or Xbox mode */
+		else if (!launchpad_is_spv3_theme_active() &&
+			spv3_coop_is_spv3_map(server->game.map.name))
+		{
+			csstrncpy(server->game.map.name, "levels\\test\\carousel\\carousel",
+				sizeof(server->game.map.name) - 1);
+			server->game.map.name[sizeof(server->game.map.name) - 1] = '\0';
+		}
+
 		network_game_generate_local_machine_name(machine_name);
 		ustrncpy(server->game.name, machine_name, NETWORK_GAME_NAME_LENGTH - 1);
 		server->game.name[NETWORK_GAME_NAME_LENGTH - 1] = L'\0';
-		/* port: by its own name, and its version (port/linux/game/map_share.c) */
-		if (!spv3_coop_is_spv3_map(server->game.map.name))
-			map_share_level_name_choose(server->game.map.name, sizeof(server->game.map.name));
-		server->game.map.version = (long)cache_files_map_version(server->game.map.name);
+		/* port: a CE restart already has the selected version. Looking up
+		the advertised name again can select a different file with that name. */
+		if (!pc_menu_restart_game_pending(server))
+		{
+			if (!spv3_coop_is_spv3_map(server->game.map.name))
+				map_share_level_name_choose(server->game.map.name, sizeof(server->game.map.name));
+			server->game.map.version = (long)cache_files_map_version(server->game.map.name);
+		}
 		server->game.minimum_players = 2;
 		server->game.maximum_players = MAXIMUM_NETWORK_PLAYER_COUNT;
 		network_game_server_port_settings_apply(server);

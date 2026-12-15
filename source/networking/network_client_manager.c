@@ -1114,6 +1114,8 @@ boolean network_game_client_port_advertised_modded(
 	short game_index)
 {
 	return game_index >= 0 && game_index < MAXIMUM_NETWORK_ADVERTISED_GAMES &&
+		((network_game_client_advertised_versions[game_index].version & HALO_PORT_MODDED_VERSION_MARK) ==
+			HALO_PORT_MODDED_VERSION_MARK) &&
 		(network_game_client_advertised_versions[game_index].flags &
 			(HALO_PORT_ADVERTISED_RANDOMIZER_FLAG | HALO_PORT_ADVERTISED_SKULLS_FLAG |
 			HALO_PORT_ADVERTISED_TAG_SHARE_FLAG)) != 0;
@@ -2194,17 +2196,36 @@ boolean network_game_client_initiate_join_game(
 		&client->join_parameters,
 		join_parameters,
 		sizeof(*join_parameters));
-	/* port: the version to say (a game not of the list, as a direct
-	join's, this build's) */
+	/* port: a Discord retry uses a temporary game and the version chosen
+	for the original join. A new direct join uses this build's version. */
+	if (!network_game_client_joining_with_link)
 	{
-		long game_index = game - client->available_games;
-		word advertised = game_index >= 0 && game_index < MAXIMUM_NETWORK_ADVERTISED_GAMES ?
-			network_game_client_advertised_versions[game_index].version : 0;
+		long game_index;
+		word advertised = 0;
+		/* port: our own local host has no advertisement. */
+		boolean extensions = global_network_game_server_get() != NULL;
 
-		if ((advertised & HALO_PORT_MODDED_VERSION_MARK) == HALO_PORT_MODDED_VERSION_MARK)
-			advertised = network_game_client_advertised_versions[game_index].base_version;
+		for (game_index = 0; game_index < MAXIMUM_NETWORK_ADVERTISED_GAMES; game_index++)
+		{
+			if (game == &client->available_games[game_index])
+			{
+				word raw = network_game_client_advertised_versions[game_index].version;
+				byte flags = network_game_client_advertised_versions[game_index].flags;
+				boolean is_modded = (raw & HALO_PORT_MODDED_VERSION_MARK) == HALO_PORT_MODDED_VERSION_MARK;
+
+				advertised = is_modded ?
+					network_game_client_advertised_versions[game_index].base_version : raw;
+				/* Stock OpenCE 1.0.9 sets bit 0x08 on non-modded v45 advertisements; FaberCore uses 0x80. */
+				extensions = (flags & HALO_PORT_ADVERTISED_CAPABILITIES_FLAG) != 0 ||
+					((flags & 0x08) != 0 && !is_modded && advertised >= 45);
+				break;
+			}
+		}
+
 		network_game_client_join_version = (word)(advertised && advertised < HALO_PORT_NETWORK_VERSION &&
 			HALO_PORT_NETWORK_VERSION_PLAYS(advertised, FALSE) ? advertised : HALO_PORT_NETWORK_VERSION);
+		if (extensions)
+			network_game_client_join_version = (word)(HALO_PORT_NETWORK_VERSION | HALO_PORT_JOIN_FEATURES);
 	}
 
 	success = network_connection_connect(client->connection, address, 0);
@@ -3149,7 +3170,7 @@ static boolean network_game_client_idle_joining(
 
 				csmemset(&join_game_request, 0, sizeof(join_game_request));
 				join_game_request.network_version = (network_game_client_join_version &&
-					HALO_PORT_NETWORK_VERSION_PLAYS(network_game_client_join_version, FALSE)) ?
+					HALO_PORT_NETWORK_VERSION_PLAYS(HALO_PORT_JOIN_VERSION(network_game_client_join_version), FALSE)) ?
 					network_game_client_join_version : (word)HALO_PORT_NETWORK_VERSION; /* port: explicit shared agreement */
 				network_game_generate_local_machine_name(join_game_request.machine_name);
 				csmemcpy(

@@ -16,7 +16,7 @@
 #include <shellapi.h>
 #endif
 
-#define FS_SPV3_MODDB_URL "https://www.moddb.com/mods/spv3-for-halo-ce/downloads/spv330-release"
+#define FS_SPV34_DOWNLOAD_URL "https://www.mediafire.com/folder/thwyn9vvbyakx/12-13-26"
 
 static int dl_pt_in(float mx, float my, float x, float y, float w, float h)
 {
@@ -178,12 +178,33 @@ static DWORD WINAPI dl_worker_proc(LPVOID param)
 	else if (a->item.kind == FS_DL_PACK)
 	{
 		char packs_dir[600], dst_file[600], err[128] = "";
+		int id_ok = 1;
+		size_t pk_i;
+		for (pk_i = 0; a->item.id[pk_i]; pk_i++)
+		{
+			char ch = a->item.id[pk_i];
+			if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+				(ch >= '0' && ch <= '9') || ch == '_' || ch == '-'))
+			{
+				id_ok = 0;
+				break;
+			}
+		}
+		if (pk_i < 3 || pk_i > 48) id_ok = 0;
 		snprintf(packs_dir, sizeof(packs_dir), "%s\\Suite\\SharedForge\\packs", a->suite_root);
 		CreateDirectoryA(packs_dir, NULL);
-		snprintf(dst_file, sizeof(dst_file), "%s\\%s.ofpack", packs_dir, a->item.id[0] ? a->item.id : "pack");
-		ok = fs_updater_download_to_file_resumable(
-			a->item.source, dst_file, dl_worker_progress_cb, dl,
-			&dl->pause_flag, &dl->cancel_flag, err, sizeof(err));
+		snprintf(dst_file, sizeof(dst_file), "%s\\%s.ofpack", packs_dir, id_ok ? a->item.id : "pack");
+		if (!id_ok || !fs_updater_url_is_trusted(a->item.source) || strlen(a->item.expected_sha256) != 64u)
+		{
+			ok = 0;
+			snprintf(err, sizeof(err), "Invalid pack ID, untrusted URL, or missing SHA-256");
+		}
+		else
+		{
+			ok = fs_updater_download_to_file_resumable(
+				a->item.source, dst_file, dl_worker_progress_cb, dl,
+				&dl->pause_flag, &dl->cancel_flag, err, sizeof(err));
+		}
 		if (ok && a->item.expected_sha256[0])
 		{
 			if (!fs_updater_verify_file_sha256(dst_file, a->item.expected_sha256, NULL, 0))
@@ -202,19 +223,32 @@ static DWORD WINAPI dl_worker_proc(LPVOID param)
 	{
 		static const char *const k_theme_exts[] = { ".toml", ".png", ".ttf", ".otf", ".txt", ".md", NULL };
 		char suite_dir[600], tmp_dir[600], zip_path[600], themes_dir[600], dest_dir[600], err[160] = "";
+		int th_ok = 1;
+		size_t th_i;
+		for (th_i = 0; a->item.id[th_i]; th_i++)
+		{
+			char ch = a->item.id[th_i];
+			if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+				(ch >= '0' && ch <= '9') || ch == '_' || ch == '-'))
+			{
+				th_ok = 0;
+				break;
+			}
+		}
+		if (th_i < 3 || th_i > 48) th_ok = 0;
 		snprintf(suite_dir, sizeof(suite_dir), "%s\\Suite", a->suite_root);
 		CreateDirectoryA(suite_dir, NULL);
 		snprintf(tmp_dir, sizeof(tmp_dir), "%s\\Suite\\_theme_dl", a->suite_root);
 		CreateDirectoryA(tmp_dir, NULL);
 		snprintf(themes_dir, sizeof(themes_dir), "%s\\Suite\\OverlayThemes", a->suite_root);
 		CreateDirectoryA(themes_dir, NULL);
-		snprintf(zip_path, sizeof(zip_path), "%s\\%s.zip", tmp_dir, a->item.id);
-		snprintf(dest_dir, sizeof(dest_dir), "%s\\%s", themes_dir, a->item.id);
+		snprintf(zip_path, sizeof(zip_path), "%s\\%s.zip", tmp_dir, th_ok ? a->item.id : "theme");
+		snprintf(dest_dir, sizeof(dest_dir), "%s\\%s", themes_dir, th_ok ? a->item.id : "theme");
 		remove(zip_path);
-		if (!fs_updater_url_is_trusted(a->item.source) || strlen(a->item.expected_sha256) != 64u)
+		if (!th_ok || !fs_updater_url_is_trusted(a->item.source) || strlen(a->item.expected_sha256) != 64u)
 		{
 			ok = 0;
-			snprintf(err, sizeof(err), "Untrusted URL or missing SHA-256 on Overlay Theme");
+			snprintf(err, sizeof(err), "Invalid theme ID, untrusted URL, or missing SHA-256");
 		}
 		else if (fs_updater_download_to_file_resumable(
 			a->item.source, zip_path, dl_worker_progress_cb, dl,
@@ -421,6 +455,7 @@ static DWORD WINAPI dl_check_proc(LPVOID param)
 	snprintf(dl->check_hub_tag, sizeof(dl->check_hub_tag), "%s", hub_info.release_tag);
 	snprintf(dl->check_hub_url, sizeof(dl->check_hub_url), "%s", hub_info.zip_url);
 	snprintf(dl->check_hub_sha, sizeof(dl->check_hub_sha), "%s", hub_info.zip_sha256);
+	snprintf(dl->check_spv3_url, sizeof(dl->check_spv3_url), "%s", hub_info.spv3_download_url);
 	snprintf(dl->last_check_summary, sizeof(dl->last_check_summary),
 		found_upd > 0 ? "%d update(s) ready (%d checked)." : "Hub & %d installed app(s) are up to date.",
 		found_upd > 0 ? found_upd : (checked_n > 0 ? checked_n - 1 : 0), checked_n);
@@ -444,6 +479,7 @@ void fs_downloads_init(
 	memset(dl, 0, sizeof(*dl));
 	if (suite_root) snprintf(dl->suite_root, sizeof(dl->suite_root), "%s", suite_root);
 	if (cfg) dl->cfg_copy = *cfg;
+	snprintf(dl->spv3_download_url, sizeof(dl->spv3_download_url), "%s", FS_SPV34_DOWNLOAD_URL);
 #ifdef _WIN32
 	{
 		CRITICAL_SECTION *cs = (CRITICAL_SECTION *)malloc(sizeof(CRITICAL_SECTION));
@@ -461,21 +497,22 @@ void fs_downloads_shutdown(struct fs_downloads_state *dl)
 {
 	if (!dl) return;
 #ifdef _WIN32
+	DWORD w1 = WAIT_OBJECT_0, w2 = WAIT_OBJECT_0;
 	InterlockedExchange(&dl->pause_flag, 0);
 	InterlockedExchange(&dl->cancel_flag, 1);
 	if (dl->worker_thread)
 	{
-		WaitForSingleObject((HANDLE)dl->worker_thread, 4000);
+		w1 = WaitForSingleObject((HANDLE)dl->worker_thread, 4000);
 		CloseHandle((HANDLE)dl->worker_thread);
 		dl->worker_thread = NULL;
 	}
 	if (dl->check_thread)
 	{
-		WaitForSingleObject((HANDLE)dl->check_thread, 3000);
+		w2 = WaitForSingleObject((HANDLE)dl->check_thread, 3000);
 		CloseHandle((HANDLE)dl->check_thread);
 		dl->check_thread = NULL;
 	}
-	if (dl->lock)
+	if (w1 == WAIT_OBJECT_0 && w2 == WAIT_OBJECT_0 && dl->lock)
 	{
 		DeleteCriticalSection((CRITICAL_SECTION *)dl->lock);
 		free(dl->lock);
@@ -588,7 +625,7 @@ int fs_downloads_queue_spv3_import(struct fs_downloads_state *dl, const char *so
 	item.kind = FS_DL_SPV3_IMPORT;
 	item.edition_idx = FS_ED_SPV3;
 	snprintf(item.id, sizeof(item.id), "spv3");
-	snprintf(item.title, sizeof(item.title), "HALO SPV3.3 IMPORT");
+	snprintf(item.title, sizeof(item.title), "HALO SPV3.4 IMPORT / SYNC");
 	snprintf(item.source, sizeof(item.source), "%s", source_path);
 	return dl_enqueue(dl, &item);
 }
@@ -682,6 +719,7 @@ int fs_downloads_tick(
 		char chk_hub_tag[32] = "";
 		char chk_hub_url[512] = "";
 		char chk_hub_sha[68] = "";
+		char chk_spv3_url[512] = "";
 		int i;
 
 		if (dl->lock) EnterCriticalSection((CRITICAL_SECTION *)dl->lock);
@@ -703,6 +741,7 @@ int fs_downloads_tick(
 			snprintf(chk_hub_tag, sizeof(chk_hub_tag), "%s", dl->check_hub_tag);
 			snprintf(chk_hub_url, sizeof(chk_hub_url), "%s", dl->check_hub_url);
 			snprintf(chk_hub_sha, sizeof(chk_hub_sha), "%s", dl->check_hub_sha);
+			snprintf(chk_spv3_url, sizeof(chk_spv3_url), "%s", dl->check_spv3_url);
 		}
 		if (dl->job_finished)
 		{
@@ -757,6 +796,8 @@ int fs_downloads_tick(
 			snprintf(dl->hub_release_tag, sizeof(dl->hub_release_tag), "%s", chk_hub_tag);
 			snprintf(dl->hub_zip_url, sizeof(dl->hub_zip_url), "%s", chk_hub_url);
 			snprintf(dl->hub_zip_sha256, sizeof(dl->hub_zip_sha256), "%s", chk_hub_sha);
+			if (chk_spv3_url[0])
+				snprintf(dl->spv3_download_url, sizeof(dl->spv3_download_url), "%s", chk_spv3_url);
 			if (dl->hub_update_available) count_u++;
 			for (i = 0; i < FS_EDITION_COUNT; i++)
 			{
@@ -1140,12 +1181,12 @@ void fs_downloads_render(
 		}
 	}
 
-	/* 4. Bottom Right: HALO SPV3.3 Acquisition & Local Importer Card */
+	/* 4. Bottom Right: HALO SPV3.4 Acquisition & Delta Sync Importer Card */
 	fs_art_draw_ce_panel(art, L.spv_x, L.spv_y, L.spv_w, L.spv_h, 11.0f * L.s, 238, 1, 1);
-	fs_art_draw_text(art, FS_FONT_HALO, "HALO SPV3.3",
+	fs_art_draw_text(art, FS_FONT_HALO, "HALO SPV3.4",
 		L.spv_x + 14.0f * L.s, L.spv_y + 12.0f * L.s, dl_px(18.0f, L.s), T->txt_r, T->txt_g, T->txt_b, 255, L.spv_w - 140.0f * L.s);
 	fs_art_draw_pill(art, L.spv_x + L.spv_w - 122.0f * L.s, L.spv_y + 12.0f * L.s, 108.0f * L.s, 22.0f * L.s,
-		spv3_ready ? "MAPS READY" : "NEEDS SPV3.3",
+		spv3_ready ? "MAPS READY" : "NEEDS SPV3.4",
 		T->panel_r, T->panel_g, T->panel_b, 235,
 		spv3_ready ? 34 : 245, spv3_ready ? 197 : 166, spv3_ready ? 94 : 35, 220,
 		spv3_ready ? 52 : 245, spv3_ready ? 211 : 166, spv3_ready ? 153 : 35, 1, dl_px(10.0f, L.s));
@@ -1153,18 +1194,18 @@ void fs_downloads_render(
 		"Runs inside lean FaberCore.exe (--mode spv3).",
 		L.spv_x + 14.0f * L.s, L.spv_y + 44.0f * L.s, dl_px(11.0f, L.s), T->txt_r, T->txt_g, T->txt_b, 255, L.spv_w - 28.0f * L.s);
 	fs_art_draw_text(art, FS_FONT_REGULAR,
-		"Download from ModDB or import .zip/.exe/folder:",
+		"Download from MediaFire or import/sync updates:",
 		L.spv_x + 14.0f * L.s, L.spv_y + 62.0f * L.s, dl_px(11.0f, L.s), T->mut_r, T->mut_g, T->mut_b, 255, L.spv_w - 28.0f * L.s);
 
-	fs_art_button(art, L.spv_b1_x, L.spv_b1_y, L.spv_b_w, L.spv_b_h, "GET SPV3.3.0 (MODDB)",
+	fs_art_button(art, L.spv_b1_x, L.spv_b1_y, L.spv_b_w, L.spv_b_h, "GET SPV3.4 (MEDIAFIRE)",
 		dl_pt_in(mx, my, L.spv_b1_x, L.spv_b1_y, L.spv_b_w, L.spv_b_h), 1,
 		56, 189, 248, dl_px(11.5f, L.s));
-	fs_art_pill_button(art, L.spv_b2_x, L.spv_b2_y, L.spv_b_w, L.spv_b_h, "IMPORT SPV3.3 (.ZIP / .EXE)",
+	fs_art_pill_button(art, L.spv_b2_x, L.spv_b2_y, L.spv_b_w, L.spv_b_h, "IMPORT SPV3.4 (.ZIP / .EXE)",
 		dl_pt_in(mx, my, L.spv_b2_x, L.spv_b2_y, L.spv_b_w, L.spv_b_h), 0,
 		52, 211, 153, dl_px(11.0f, L.s));
-	fs_art_pill_button(art, L.spv_b3_x, L.spv_b3_y, L.spv_b_w, L.spv_b_h, "IMPORT SPV3 FOLDER",
+	fs_art_pill_button(art, L.spv_b3_x, L.spv_b3_y, L.spv_b_w, L.spv_b_h, "SYNC / IMPORT SPV3.4 FOLDER",
 		dl_pt_in(mx, my, L.spv_b3_x, L.spv_b3_y, L.spv_b_w, L.spv_b_h), 0,
-		245, 166, 35, dl_px(11.0f, L.s));
+		245, 166, 35, dl_px(10.5f, L.s));
 }
 
 int fs_downloads_handle_click(
@@ -1195,6 +1236,8 @@ int fs_downloads_handle_click(
 	{
 		int queued = 0;
 		int is_beta = (cfg && _stricmp(cfg->mantlecs_channel, "beta") == 0);
+		if (dl->hub_update_available && fs_downloads_queue_self_update(dl))
+			queued++;
 		for (i = 0; i < FS_EDITION_COUNT; i++)
 		{
 			if (rt && rt[i].installed && rt[i].update_available)
@@ -1227,20 +1270,22 @@ int fs_downloads_handle_click(
 		return 1;
 	}
 
-	/* SPV3.3 card buttons */
+	/* SPV3.4 card buttons */
 	if (dl_pt_in(mx, my, L.spv_b1_x, L.spv_b1_y, L.spv_b_w, L.spv_b_h))
 	{
 #ifdef _WIN32
-		ShellExecuteA(NULL, "open", FS_SPV3_MODDB_URL, NULL, NULL, SW_SHOWNORMAL);
+		const char *open_url = dl->spv3_download_url[0] ? dl->spv3_download_url : FS_SPV34_DOWNLOAD_URL;
+		if (_strnicmp(open_url, "https://", 8) == 0)
+			ShellExecuteA(NULL, "open", open_url, NULL, NULL, SW_SHOWNORMAL);
 #endif
-		if (out_toast && toast_sz > 0) snprintf(out_toast, toast_sz, "Opened ModDB SPV3.3.0 download page.");
+		if (out_toast && toast_sz > 0) snprintf(out_toast, toast_sz, "Opened SPV3.4 MediaFire download folder.");
 		return 1;
 	}
 	if (dl_pt_in(mx, my, L.spv_b2_x, L.spv_b2_y, L.spv_b_w, L.spv_b_h))
 	{
 		char picked[600];
-		if (fs_pick_file_dialog("SPV3.3 Archive or Installer (*.zip;*.exe)\0*.zip;*.exe\0All Files (*.*)\0*.*\0",
-			"Select Halo SPV3.3 .ZIP or Installer .EXE", picked, sizeof(picked)))
+		if (fs_pick_file_dialog("SPV3.4 Archive or Installer (*.zip;*.exe)\0*.zip;*.exe\0All Files (*.*)\0*.*\0",
+			"Select Halo SPV3.4 .ZIP or Installer .EXE", picked, sizeof(picked)))
 		{
 			size_t ln = strlen(picked);
 			if (ln >= 4 && _stricmp(picked + ln - 4, ".exe") == 0)
@@ -1249,12 +1294,12 @@ int fs_downloads_handle_click(
 				ShellExecuteA(NULL, "open", picked, NULL, NULL, SW_SHOWNORMAL);
 #endif
 				if (out_toast && toast_sz > 0)
-					snprintf(out_toast, toast_sz, "Launched SPV3 installer — once extracted, click IMPORT SPV3 FOLDER.");
+					snprintf(out_toast, toast_sz, "Launched SPV3 installer — once extracted, click SYNC / IMPORT SPV3.4 FOLDER.");
 			}
 			else
 			{
 				fs_downloads_queue_spv3_import(dl, picked);
-				if (out_toast && toast_sz > 0) snprintf(out_toast, toast_sz, "Queued SPV3 .ZIP extraction to GAME MAPS\\spv3_maps\\.");
+				if (out_toast && toast_sz > 0) snprintf(out_toast, toast_sz, "Queued SPV3.4 .ZIP extraction to GAME MAPS\\spv34_maps\\.");
 			}
 		}
 		return 1;
@@ -1262,10 +1307,10 @@ int fs_downloads_handle_click(
 	if (dl_pt_in(mx, my, L.spv_b3_x, L.spv_b3_y, L.spv_b_w, L.spv_b_h))
 	{
 		char picked[600];
-		if (fs_pick_folder_dialog("Select SPV3 Folder (installer data/ or installed maps/)", picked, sizeof(picked)))
+		if (fs_pick_folder_dialog("Select SPV3.4 Folder (full install, maps/, or downloaded update files)", picked, sizeof(picked)))
 		{
 			fs_downloads_queue_spv3_import(dl, picked);
-			if (out_toast && toast_sz > 0) snprintf(out_toast, toast_sz, "Queued SPV3 folder import into GAME MAPS\\spv3_maps\\.");
+			if (out_toast && toast_sz > 0) snprintf(out_toast, toast_sz, "Queued SPV3.4 folder delta sync into GAME MAPS\\spv34_maps\\.");
 		}
 		return 1;
 	}

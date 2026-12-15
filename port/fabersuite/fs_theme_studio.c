@@ -26,11 +26,31 @@ static int ts_is_stock_folder(const char *f)
 {
 	if (!f || !f[0]) return 1;
 	if (_stricmp(f, "Halo_CE_Classic") == 0) return 1;
+	if (_stricmp(f, "Forerunner_Abyss") == 0) return 1;
 	if (_stricmp(f, "Forerunner_Silver") == 0) return 1;
+	if (_stricmp(f, "UNSC_Autumn") == 0) return 1;
 	if (_stricmp(f, "UNSC_Tactical") == 0) return 1;
 	if (_stricmp(f, "Covenant_Plasma") == 0) return 1;
+	if (_stricmp(f, "Silent_Cartographer") == 0) return 1;
 	if (_stricmp(f, "Cartographer_Gold") == 0) return 1;
 	return 0;
+}
+
+static void ts_write_toml_str(FILE *f, const char *s)
+{
+	const unsigned char *p = (const unsigned char *)(s ? s : "");
+	fputc('"', f);
+	while (*p)
+	{
+		unsigned char c = *p++;
+		if (c == '\\') fputs("\\\\", f);
+		else if (c == '"') fputs("\\\"", f);
+		else if (c == '\n') fputs("\\n", f);
+		else if (c == '\r') fputs("\\r", f);
+		else if (c == '\t') fputs("\\t", f);
+		else fputc(c, f);
+	}
+	fputc('"', f);
 }
 
 struct ts_halo_swatch
@@ -134,11 +154,11 @@ static int ts_save_draft_toml(
 
 	fprintf(f, "schema_version = 1\n\n");
 	fprintf(f, "[meta]\n");
-	fprintf(f, "name = \"%s\"\n", d->name[0] ? d->name : "Custom Studio Theme");
-	fprintf(f, "short_name = \"%s\"\n", d->short_name[0] ? d->short_name : "CUSTOM");
-	fprintf(f, "author = \"%s\"\n", d->author[0] ? d->author : "FaberOnline User");
-	fprintf(f, "version = \"%s\"\n", d->version[0] ? d->version : "1.0.0");
-	fprintf(f, "description = \"%s\"\n\n", d->description[0] ? d->description : "Crafted in FaberOnline Live Theme Studio.");
+	fprintf(f, "name = "); ts_write_toml_str(f, d->name[0] ? d->name : "Custom Studio Theme"); fprintf(f, "\n");
+	fprintf(f, "short_name = "); ts_write_toml_str(f, d->short_name[0] ? d->short_name : "CUSTOM"); fprintf(f, "\n");
+	fprintf(f, "author = "); ts_write_toml_str(f, d->author[0] ? d->author : "FaberOnline User"); fprintf(f, "\n");
+	fprintf(f, "version = "); ts_write_toml_str(f, d->version[0] ? d->version : "1.0.0"); fprintf(f, "\n");
+	fprintf(f, "description = "); ts_write_toml_str(f, d->description[0] ? d->description : "Crafted in FaberOnline Live Theme Studio."); fprintf(f, "\n\n");
 
 	fprintf(f, "[layout]\n");
 	fprintf(f, "corner_radius = %.1f\n", d->corner_radius);
@@ -163,16 +183,16 @@ static int ts_save_draft_toml(
 	fprintf(f, "accent_err = \"#%02X%02X%02X\"\n\n", d->accent_err.r, d->accent_err.g, d->accent_err.b);
 
 	fprintf(f, "[strings]\n");
-	fprintf(f, "title = \"%s\"\n", d->strings.title[0] ? d->strings.title : "FABERLIVE OVERLAY");
-	fprintf(f, "tab_profile = \"%s\"\n", d->strings.tab_profile[0] ? d->strings.tab_profile : "PROFILE");
-	fprintf(f, "tab_customize = \"%s\"\n", d->strings.tab_customize[0] ? d->strings.tab_customize : "CUSTOMIZE");
-	fprintf(f, "tab_friends = \"%s\"\n", d->strings.tab_friends[0] ? d->strings.tab_friends : "FRIENDS");
-	fprintf(f, "tab_packs = \"%s\"\n", d->strings.tab_packs[0] ? d->strings.tab_packs : "ASSET PACKS");
-	fprintf(f, "tab_stats = \"%s\"\n", d->strings.tab_stats[0] ? d->strings.tab_stats : "STATS");
-	fprintf(f, "tab_chat = \"%s\"\n", d->strings.tab_chat[0] ? d->strings.tab_chat : "CHAT");
-	fprintf(f, "tab_themes = \"%s\"\n", d->strings.tab_themes[0] ? d->strings.tab_themes : "THEMES");
-	fprintf(f, "close_btn = \"%s\"\n", d->strings.close_btn[0] ? d->strings.close_btn : "CLOSE");
-	fprintf(f, "guide_btn = \"%s\"\n", d->strings.guide_btn[0] ? d->strings.guide_btn : "WEB GUIDE [F1]");
+	fprintf(f, "title = "); ts_write_toml_str(f, d->strings.title[0] ? d->strings.title : "FABERLIVE OVERLAY"); fprintf(f, "\n");
+	fprintf(f, "tab_profile = "); ts_write_toml_str(f, d->strings.tab_profile[0] ? d->strings.tab_profile : "PROFILE"); fprintf(f, "\n");
+	fprintf(f, "tab_customize = "); ts_write_toml_str(f, d->strings.tab_customize[0] ? d->strings.tab_customize : "CUSTOMIZE"); fprintf(f, "\n");
+	fprintf(f, "tab_friends = "); ts_write_toml_str(f, d->strings.tab_friends[0] ? d->strings.tab_friends : "FRIENDS"); fprintf(f, "\n");
+	fprintf(f, "tab_packs = "); ts_write_toml_str(f, d->strings.tab_packs[0] ? d->strings.tab_packs : "ASSET PACKS"); fprintf(f, "\n");
+	fprintf(f, "tab_stats = "); ts_write_toml_str(f, d->strings.tab_stats[0] ? d->strings.tab_stats : "STATS"); fprintf(f, "\n");
+	fprintf(f, "tab_chat = "); ts_write_toml_str(f, d->strings.tab_chat[0] ? d->strings.tab_chat : "CHAT"); fprintf(f, "\n");
+	fprintf(f, "tab_themes = "); ts_write_toml_str(f, d->strings.tab_themes[0] ? d->strings.tab_themes : "THEMES"); fprintf(f, "\n");
+	fprintf(f, "close_btn = "); ts_write_toml_str(f, d->strings.close_btn[0] ? d->strings.close_btn : "CLOSE"); fprintf(f, "\n");
+	fprintf(f, "guide_btn = "); ts_write_toml_str(f, d->strings.guide_btn[0] ? d->strings.guide_btn : "WEB GUIDE [F1]"); fprintf(f, "\n");
 
 	fclose(f);
 	return 1;
@@ -218,6 +238,8 @@ void fs_theme_studio_sync_from_active(struct fs_theme_studio_state *st, const st
 		st->draft.accent_err = (struct fs_ov_rgba){ 239, 68, 68, 255 };
 		snprintf(st->draft.strings.title, sizeof(st->draft.strings.title), "FABERLIVE OVERLAY");
 	}
+	st->draft.palette.name = st->draft.name;
+	st->draft.palette.short_name = st->draft.short_name;
 	st->initialized = 1;
 }
 
@@ -423,7 +445,7 @@ void fs_theme_studio_render(
 		/* Overlay Sample Roster Rows */
 		{
 			float fy = ov_y + 176.0f * s;
-			const char *k_fr[3] = { "Chief_117  |  FaberCE (Blood Gulch)", "NobleSix  |  OpenForge (Hang Em High)", "Cortana_AI  |  SPV3.3 (Truth & Rec)" };
+			const char *k_fr[3] = { "Chief_117  |  FaberCE (Blood Gulch)", "NobleSix  |  OpenForge (Hang Em High)", "Cortana_AI  |  SPV3.4 (Truth & Rec)" };
 			for (i = 0; i < 3; i++)
 			{
 				float ry = fy + (float)i * 36.0f * s;

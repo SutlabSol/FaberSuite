@@ -582,10 +582,30 @@ static DWORD WINAPI pw_worker_proc(LPVOID param)
 		char packs_dir[512], part_path[600], final_path[600], err[160] = "";
 		char calc_sha[68], ofpk_id[64];
 		uint64_t fsz = 0ULL;
-		int ftags = 0;
+		int ftags = 0, id_ok = 1;
+		size_t pk_i;
+		for (pk_i = 0; a->target.pack_id[pk_i]; pk_i++)
+		{
+			char ch = a->target.pack_id[pk_i];
+			if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+				(ch >= '0' && ch <= '9') || ch == '_' || ch == '-'))
+			{
+				id_ok = 0;
+				break;
+			}
+		}
+		if (pk_i < 3 || pk_i > 48) id_ok = 0;
 
 		shared_forge_ensure_dirs();
-		if (!shared_forge_packs_dir(packs_dir, sizeof(packs_dir)))
+		if (!id_ok)
+		{
+			snprintf(msg, sizeof(msg), "Invalid pack_id (blocked path traversal).");
+		}
+		else if (!fs_updater_url_is_trusted(a->target.download_url) || strlen(a->target.sha256) != 64u)
+		{
+			snprintf(msg, sizeof(msg), "Untrusted download URL or missing SHA-256 digest.");
+		}
+		else if (!shared_forge_packs_dir(packs_dir, sizeof(packs_dir)))
 		{
 			snprintf(msg, sizeof(msg), "SharedForge packs directory unavailable.");
 		}
@@ -799,13 +819,14 @@ void fs_pack_workshop_shutdown(struct fs_pack_workshop_state *st)
 	if (!st) return;
 #ifdef _WIN32
 	InterlockedExchange(&st->job_cancel, 1);
+	DWORD wait_rc = WAIT_OBJECT_0;
 	if (st->job_thread)
 	{
-		WaitForSingleObject((HANDLE)st->job_thread, 4000);
+		wait_rc = WaitForSingleObject((HANDLE)st->job_thread, 4000);
 		CloseHandle((HANDLE)st->job_thread);
 		st->job_thread = NULL;
 	}
-	if (st->job_lock)
+	if (wait_rc == WAIT_OBJECT_0 && st->job_lock)
 	{
 		DeleteCriticalSection((CRITICAL_SECTION *)st->job_lock);
 		free(st->job_lock);
@@ -846,7 +867,7 @@ void fs_pack_workshop_refresh_async(struct fs_pack_workshop_state *st, const str
 {
 #ifdef _WIN32
 	struct pw_worker_args *a;
-	if (!st) return;
+	if (!st || fs_pack_workshop_is_busy(st)) return;
 	a = (struct pw_worker_args *)calloc(1, sizeof(*a));
 	if (!a) return;
 	a->st = st;

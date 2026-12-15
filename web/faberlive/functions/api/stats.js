@@ -19,6 +19,7 @@ import {
   ensureSecuritySchema,
   loadAccountWithDevicesFromD1,
   resolveAccountByToken,
+  revokeAccountSessionToken,
   verifyGameClientRequest,
   normalizeEd25519Pubkey,
   verifyEd25519Hex,
@@ -520,7 +521,7 @@ export async function onRequestGet(context) {
     if (env.DB) await ensureSecuritySchema(env.DB);
 
     const auth = request.headers.get("Authorization") || "";
-    const bearerToken = auth.replace(/^Bearer\s+/i, "").trim() || url.searchParams.get("token") || "";
+    const bearerToken = auth.replace(/^Bearer\s+/i, "").trim();
     const callerAcc = bearerToken ? await resolveAccountByToken(env, bearerToken) : null;
 
     if (action === "me") {
@@ -583,15 +584,7 @@ export async function onRequestGet(context) {
         if (r.reset_epoch !== undefined && p.reset_epoch === undefined) p.reset_epoch = Number(r.reset_epoch || 0);
         players.push(attachMultiGameMetadata(stripPublicCombatStats(p, isOwner), gameProfilesByPlayer.get(pidUpper)));
       }
-      const d1Accounts = await loadAllPublicAccountsFromD1(env.DB);
-      const memAccounts = Array.from(MEM_STORE.accountsByUser.values()).map(sanitizeAccountPublic);
-      const mergedAccounts = [...d1Accounts];
-      for (const ma of memAccounts) {
-        if (!mergedAccounts.some((x) => x.username.toLowerCase() === ma.username.toLowerCase())) {
-          mergedAccounts.push(ma);
-        }
-      }
-      return jsonResponse({ players, accounts: mergedAccounts, presence, active_game_filter: activeGameFilter });
+      return jsonResponse({ players, accounts: callerAcc ? [sanitizeAccountPublic(callerAcc)] : [], presence, active_game_filter: activeGameFilter });
     }
 
     if (playerId) {
@@ -622,10 +615,10 @@ export async function onRequestGet(context) {
         stripPublicCombatStats(p, ownedIds.has(String(p.player_id || "").toUpperCase())),
         gameProfilesByPlayer.get(String(p.player_id || "").toUpperCase())
       ));
-    const accounts = Array.from(MEM_STORE.accountsByUser.values()).map(sanitizeAccountPublic);
-    return jsonResponse({ players, accounts, presence, active_game_filter: activeGameFilter });
+    return jsonResponse({ players, accounts: callerAcc ? [sanitizeAccountPublic(callerAcc)] : [], presence, active_game_filter: activeGameFilter });
   } catch (err) {
-    return jsonResponse({ error: err.message, players: [] }, 500);
+    console.error("GET /api/stats failed:", err);
+    return jsonResponse({ error: "Failed to load stats.", players: [] }, 500);
   }
 }
 
@@ -646,14 +639,14 @@ export async function onRequestPost(context) {
     const authHdr = request.headers.get("Authorization") || "";
     const bearerToken = authHdr.replace(/^Bearer\s+/i, "").trim() || String(body.token || "").trim();
 
-    // --- Account Action 1: Create Account (PBKDF2-SHA256) ---
+    // Create account (PBKDF2-SHA256)
     if (action === "register") {
       const username = String(body.username || "").trim().slice(0, 32);
       const profileName = String(body.profile_name || username).trim().slice(0, 32);
       const password = String(body.password || "");
-      if (username.length < 3 || password.length < 4) {
+      if (username.length < 3 || password.length < 8) {
         return jsonResponse(
-          { ok: false, error: "Username (3+ chars) and password (4+ chars) are required." },
+          { ok: false, error: "Username (3+ chars) and password (8+ chars) are required." },
           400
         );
       }
@@ -705,7 +698,7 @@ export async function onRequestPost(context) {
       return jsonResponse({ ok: true, token, account: sanitizeAccountPublic(acc) });
     }
 
-    // --- Account Action 2: Login (PBKDF2 + Transparent Legacy SHA-256 Upgrade) ---
+    // Login (PBKDF2 with transparent legacy SHA-256 upgrade)
     if (action === "login") {
       const username = String(body.username || "").trim();
       const password = String(body.password || "");
@@ -721,6 +714,7 @@ export async function onRequestPost(context) {
         if (uRow) {
           const v = await verifyPassword(key, password, uRow.password_hash);
           if (v.ok) {
+            const prevToken = uRow.session_token;
             const token = randomTokenHex(24);
             const nextHash = v.needsUpgrade ? await hashPasswordPBKDF2(password) : uRow.password_hash;
             await env.DB.prepare(
@@ -731,6 +725,7 @@ export async function onRequestPost(context) {
             uRow.session_token = token;
             uRow.password_hash = nextHash;
             acc = await loadAccountWithDevicesFromD1(env.DB, uRow);
+            revokeAccountSessionToken(prevToken, acc);
           }
         }
       }
@@ -740,6 +735,7 @@ export async function onRequestPost(context) {
         if (memAcc) {
           const v = await verifyPassword(key, password, memAcc.password_hash);
           if (v.ok) {
+            revokeAccountSessionToken(memAcc.session_token, memAcc);
             const token = randomTokenHex(24);
             if (v.needsUpgrade) {
               memAcc.password_hash = await hashPasswordPBKDF2(password);
@@ -759,7 +755,7 @@ export async function onRequestPost(context) {
       return jsonResponse({ ok: true, token: acc.session_token, account: sanitizeAccountPublic(acc) });
     }
 
-    // --- Account Action 2B: Passwordless 6-Digit In-Game Code Login (Zero PII) ---
+    // Passwordless 6-digit in-game code login
     if (action === "login_with_code" || action === "login_by_code") {
       const consumed = await consumeSixDigitCode(env, body.code);
       if (!consumed || !consumed.device_id) {
@@ -789,12 +785,14 @@ export async function onRequestPost(context) {
           .first();
 
         if (linkedRow) {
+          const prevToken = linkedRow.session_token;
           const token = randomTokenHex(24);
           await env.DB.prepare("UPDATE user_accounts SET session_token = ?1 WHERE user_id = ?2")
             .bind(token, linkedRow.user_id)
             .run();
           linkedRow.session_token = token;
           acc = await loadAccountWithDevicesFromD1(env.DB, linkedRow);
+          revokeAccountSessionToken(prevToken, acc);
         } else {
           const userId = `USR-${randomTokenHex(6).toUpperCase()}`;
           let uname = `spartan_${devId.toLowerCase().slice(0, 8)}`;
@@ -833,6 +831,7 @@ export async function onRequestPost(context) {
       } else {
         for (const candidate of MEM_STORE.accountsByUser.values()) {
           if ((candidate.linked_devices || []).some((d) => d.device_id.toUpperCase() === devId)) {
+            revokeAccountSessionToken(candidate.session_token, candidate);
             const token = randomTokenHex(24);
             candidate.session_token = token;
             acc = candidate;
@@ -871,7 +870,7 @@ export async function onRequestPost(context) {
       });
     }
 
-    // --- Account Action 3: Update Profile Name (+ propagate to social_presence) ---
+    // Update profile name and propagate to social_presence
     if (action === "update_profile") {
       const newName = String(body.profile_name || "").trim().slice(0, 32);
       if (newName.length < 2) {
@@ -902,7 +901,7 @@ export async function onRequestPost(context) {
       return jsonResponse({ ok: true, account: sanitizeAccountPublic(acc) });
     }
 
-    // --- Account Action 4: Hardened 6-Digit Code Device Linking (No Unauthenticated Bypass) ---
+    // Link device with 6-digit confirmation code
     if (action === "link_device") {
       const label = String(body.device_label || "FaberCE PC").trim().slice(0, 40);
       const acc = await resolveAccountByToken(env, bearerToken);
@@ -958,15 +957,33 @@ export async function onRequestPost(context) {
       });
     }
 
-    // --- Account Action 4B: Signed 6-Digit Hardware-ID Code Generation ---
+    if (action === "unlink_device") {
+      const acc = await resolveAccountByToken(env, bearerToken);
+      if (!acc) {
+        return jsonResponse({ ok: false, error: "Valid account session token is required to unlink a device." }, 401);
+      }
+      const targetDev = String(body.device_id || "").trim().toUpperCase().slice(0, 64);
+      if (!targetDev) {
+        return jsonResponse({ ok: false, error: "Missing device_id." }, 400);
+      }
+      if (env.DB) {
+        await env.DB.prepare("DELETE FROM user_linked_devices WHERE upper(device_id) = ?1 AND user_id = ?2")
+          .bind(targetDev, acc.user_id)
+          .run();
+      }
+      acc.linked_devices = (acc.linked_devices || []).filter((d) => String(d.device_id || "").toUpperCase() !== targetDev);
+      return jsonResponse({ ok: true, unlinked_device_id: targetDev, account: sanitizeAccountPublic(acc) });
+    }
+
+    // Signed 6-digit hardware-ID code generation
     if (action === "generate_device_code") {
       const pid = String(body.device_id || body.player_id || "").trim().toUpperCase().slice(0, 64);
       if (!pid) {
         return jsonResponse({ ok: false, error: "Missing device_id / player_id." }, 400);
       }
       const verifyRes = await verifyGameClientRequest(request, env, "/api/stats", rawBody, pid);
-      if (!verifyRes.ok) {
-        return jsonResponse({ ok: false, error: verifyRes.error }, verifyRes.status || 401);
+      if (!verifyRes.ok || verifyRes.mode === "legacy") {
+        return jsonResponse({ ok: false, error: verifyRes.error || "Signed device request required." }, verifyRes.status || 401);
       }
       const randArr = new Uint32Array(1);
       crypto.getRandomValues(randArr);
@@ -1022,14 +1039,14 @@ export async function onRequestPost(context) {
       });
     }
 
-    // --- Account Action 4C: Linked-Device 6-Digit Code Password Reset ---
+    // Linked-device 6-digit code password reset
     if (action === "reset_password_by_code") {
       const username = String(body.username || "").trim();
       const newPassword = String(body.new_password || "");
       const codeStr = String(body.code || "").trim();
-      if (!username || !/^\d{6}$/.test(codeStr) || newPassword.length < 4) {
+      if (!username || !/^\d{6}$/.test(codeStr) || newPassword.length < 8) {
         return jsonResponse(
-          { ok: false, error: "Username, 6-digit device code, and new password (4+ chars) are required." },
+          { ok: false, error: "Username, 6-digit device code, and new password (8+ chars) are required." },
           400
         );
       }
@@ -1057,6 +1074,7 @@ export async function onRequestPost(context) {
 
       const nextHash = await hashPasswordPBKDF2(newPassword);
       const token = randomTokenHex(24);
+      revokeAccountSessionToken(acc.session_token, acc);
       if (env.DB) {
         await env.DB.prepare(
           "UPDATE user_accounts SET password_hash = ?1, session_token = ?2 WHERE user_id = ?3"
@@ -1075,7 +1093,7 @@ export async function onRequestPost(context) {
       });
     }
 
-    // --- Account Action 5: Passwordless Ed25519 Challenge-Response Login (Zero PII) ---
+    // Passwordless Ed25519 challenge-response login
     if (action === "ed25519_challenge") {
       const nonce = randomTokenHex(24);
       const expiresAt = nowSec() + 300;
@@ -1174,11 +1192,13 @@ export async function onRequestPost(context) {
            WHERE upper(d.device_id) = ?1 LIMIT 1`
         ).bind(devId).first();
         if (linkedRow) {
+          const prevToken = linkedRow.session_token;
           const token = randomTokenHex(24);
           await env.DB.prepare("UPDATE user_accounts SET session_token = ?1 WHERE user_id = ?2")
             .bind(token, linkedRow.user_id).run();
           linkedRow.session_token = token;
           acc = await loadAccountWithDevicesFromD1(env.DB, linkedRow);
+          revokeAccountSessionToken(prevToken, acc);
         } else {
           const userId = `USR-${randomTokenHex(6).toUpperCase()}`;
           let uname = `spartan_${devId.toLowerCase().slice(0, 8)}`;
@@ -1210,6 +1230,7 @@ export async function onRequestPost(context) {
       } else {
         for (const candidate of MEM_STORE.accountsByUser.values()) {
           if ((candidate.linked_devices || []).some((d) => d.device_id.toUpperCase() === devId)) {
+            revokeAccountSessionToken(candidate.session_token, candidate);
             candidate.session_token = randomTokenHex(24);
             acc = candidate;
             break;
@@ -1238,7 +1259,7 @@ export async function onRequestPost(context) {
       return jsonResponse({ ok: true, token: acc.session_token, device_id: devId, account: sanitizeAccountPublic(acc) });
     }
 
-    // --- Owner Privacy, Reset & Opt-Out Actions ---
+    // Owner privacy, reset, and opt-out actions
     if (action === "reset_stats") {
       const pid = String(body.player_id || body.device_id || "").trim().toUpperCase().slice(0, 64);
       if (!pid) return jsonResponse({ ok: false, error: "player_id required" }, 400);
@@ -1330,7 +1351,7 @@ export async function onRequestPost(context) {
       return jsonResponse({ ok: true, deleted: pid });
     }
 
-    // --- Standard Telemetry / Link-Code POST from FaberSuite First-Party Game Clients ---
+    // Telemetry and link-code submission from first-party game clients
     const rawGameId = normalizeGameId(body.game_id || body.game || "faberce");
     if (isExternalGameId(rawGameId)) {
       return jsonResponse(
@@ -1800,6 +1821,7 @@ export async function onRequestPost(context) {
       trust_tier: enriched.trust_tier
     });
   } catch (err) {
-    return jsonResponse({ error: err.message }, 400);
+    console.error("POST /api/stats failed:", err);
+    return jsonResponse({ error: "Invalid stats request." }, 400);
   }
 }

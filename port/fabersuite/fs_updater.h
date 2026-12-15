@@ -124,6 +124,7 @@ struct fs_hub_update_info
 	char lite_dll_version[32];
 	char lite_dll_url[512];
 	char lite_dll_sha256[68];
+	char spv3_download_url[512];
 };
 
 int fs_updater_verify_file_sha256(const char *path, const char *expected_hex, char *actual_hex_out, size_t actual_cap);

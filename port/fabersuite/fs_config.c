@@ -269,6 +269,23 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 	return 1;
 }
 
+static void write_toml_escaped(FILE *f, const char *s)
+{
+	const unsigned char *p = (const unsigned char *)(s ? s : "");
+	fputc('"', f);
+	while (*p)
+	{
+		unsigned char c = *p++;
+		if (c == '\\') fputs("\\\\", f);
+		else if (c == '"') fputs("\\\"", f);
+		else if (c == '\n') fputs("\\n", f);
+		else if (c == '\r') fputs("\\r", f);
+		else if (c == '\t') fputs("\\t", f);
+		else fputc(c, f);
+	}
+	fputc('"', f);
+}
+
 int fs_config_save(const struct fs_config *cfg, const char *toml_path)
 {
 	char tmp_path[540];
@@ -280,9 +297,9 @@ int fs_config_save(const struct fs_config *cfg, const char *toml_path)
 	f = fopen(tmp_path, "wb");
 	if (!f)
 		return 0;
-	fprintf(f, "# FaberOnline Hub Configuration\n\n");
-	fprintf(f, "[ui]\noverlay_theme = \"%s\"\nsound_enabled = %s\nsound_muted = %s\nsound_volume = %d\nsmooth_motion = %s\nfirst_run_done = %s\n\n",
-		cfg->overlay_theme[0] ? cfg->overlay_theme : "Halo_CE_Classic",
+	fprintf(f, "# FaberOnline Hub Configuration\n\n[ui]\noverlay_theme = ");
+	write_toml_escaped(f, cfg->overlay_theme[0] ? cfg->overlay_theme : "Halo_CE_Classic");
+	fprintf(f, "\nsound_enabled = %s\nsound_muted = %s\nsound_volume = %d\nsmooth_motion = %s\nfirst_run_done = %s\n\n",
 		cfg->ui_sound_enabled ? "true" : "false",
 		cfg->ui_sound_muted ? "true" : "false",
 		cfg->ui_sound_volume,
@@ -299,15 +316,19 @@ int fs_config_save(const struct fs_config *cfg, const char *toml_path)
 	fprintf(f, "chupathingy = %s\n\n", cfg->show_chupathingy ? "true" : "false");
 	fprintf(f, "[tools]\nmantlecs_channel = \"%s\"\n\n",
 		(_stricmp(cfg->mantlecs_channel, "beta") == 0) ? "beta" : "stable");
-	fprintf(f, "[paths]\nmaps_dir = \"%s\"\nshared_forge_dir = \"%s\"\n\n", cfg->maps_dir, cfg->shared_forge_dir);
-	fprintf(f, "[updates]\nauto_check = %s\nchannel = \"%s\"\n\n",
+	fprintf(f, "[paths]\nmaps_dir = ");
+	write_toml_escaped(f, cfg->maps_dir);
+	fprintf(f, "\nshared_forge_dir = ");
+	write_toml_escaped(f, cfg->shared_forge_dir);
+	fprintf(f, "\n\n[updates]\nauto_check = %s\nchannel = \"%s\"\n\n",
 		cfg->auto_check_updates ? "true" : "false",
 		(_stricmp(cfg->update_channel, "testing") == 0) ? "testing" : "stable");
-	fprintf(f, "[social]\nshow_presence = %s\ndiscord_rpc = %s\nfireteam_rail_open = %s\napi_base_url = \"%s\"\n\n",
+	fprintf(f, "[social]\nshow_presence = %s\ndiscord_rpc = %s\nfireteam_rail_open = %s\napi_base_url = ",
 		cfg->show_presence ? "true" : "false",
 		cfg->discord_rpc ? "true" : "false",
-		cfg->fireteam_rail_open ? "true" : "false",
-		cfg->api_base_url);
+		cfg->fireteam_rail_open ? "true" : "false");
+	write_toml_escaped(f, cfg->api_base_url);
+	fprintf(f, "\n\n");
 	fprintf(f, "[cosmetics]\nshow_visors = %s\nshow_armor_fx = %s\nshow_weapon_skins = %s\nshow_armor_skins = %s\n\n",
 		cfg->show_custom_visors ? "true" : "false",
 		cfg->show_armor_fx ? "true" : "false",

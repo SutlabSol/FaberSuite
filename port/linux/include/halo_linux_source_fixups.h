@@ -185,6 +185,10 @@ unsigned char halo_screen_fast_blur(void);
 /* display.hdr's tone mapping of a window's 3D view, before its
 anti-aliasing (source/render/render.c) */
 void halo_screen_tone_map(short x0, short y0, short x1, short y1);
+/* display.bloom: bloom on the world's highlights before tone mapping and the
+HUD (source/render/render.c) */
+int halo_screen_bloom_active(void);
+void halo_screen_bloom(short x0, short y0, short x1, short y1);
 /* network.client_timeout_seconds, in milliseconds (port/linux/src/port_config.c) */
 unsigned long network_client_timeout_milliseconds(void);
 /* a dedicated server (halo --server: port/linux/src/server_mode.c,

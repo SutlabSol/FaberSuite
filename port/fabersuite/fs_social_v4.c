@@ -47,7 +47,7 @@ static void v4_json_esc(const char *src, char *dst, size_t cap)
 	dst[o] = '\0';
 }
 
-/* ---------- Crypto & WinHTTP Helpers ---------- */
+/* Crypto and WinHTTP helpers. */
 
 static void v4_bytes_to_hex(const unsigned char *in, size_t n, char *out)
 {
@@ -125,7 +125,7 @@ static int v4_parse_base_url(const char *url, wchar_t *host, size_t host_cap, IN
 	return 1;
 }
 
-static void v4_build_signed_headers(const struct fs_faberlive_state *live, const char *path_and_query, const char *body, char *out_hdrs, size_t cap)
+static void v4_build_signed_headers(const struct fs_faberlive_state *live, const char *method, const char *path_and_query, const char *body, char *out_hdrs, size_t cap)
 {
 	if (live && live->account_signed_in && live->session_token[0])
 	{
@@ -145,6 +145,7 @@ static void v4_build_signed_headers(const struct fs_faberlive_state *live, const
 		unsigned char dig[32], seed[32], seed_cp[32], sk[64], pk[32], ed_sig[64];
 		const char *q;
 		const char *b = body ? body : "";
+		const char *m = (method && method[0]) ? method : "POST";
 		long ts = (long)time(NULL);
 		const char *skey = live->stats_key[0] ? live->stats_key : "0";
 
@@ -166,7 +167,7 @@ static void v4_build_signed_headers(const struct fs_faberlive_state *live, const
 
 		v4_sha256(b, strlen(b), dig);
 		v4_bytes_to_hex(dig, 32, body_hash_hex);
-		snprintf(canonical, sizeof(canonical), "POST\n%s\n%ld\n%s\n%s", api_path, ts, live->player_id, body_hash_hex);
+		snprintf(canonical, sizeof(canonical), "%s\n%s\n%ld\n%s\n%s", m, api_path, ts, live->player_id, body_hash_hex);
 		v4_hmac_sha256_hex(enroll_hex, strlen(enroll_hex), (const unsigned char *)canonical, strlen(canonical), sig_hex);
 		crypto_ed25519_sign(ed_sig, sk, (const unsigned char *)canonical, strlen(canonical));
 		memset(sk, 0, sizeof(sk));
@@ -209,8 +210,12 @@ int fs_v4_http_req(
 	MultiByteToWideChar(CP_UTF8, 0, method ? method : "GET", -1, wmethod, 16);
 	MultiByteToWideChar(CP_UTF8, 0, full_path, -1, wpath, 512);
 
-	if (method && strcmp(method, "POST") == 0)
-		v4_build_signed_headers(live, path, body, hdrs, sizeof(hdrs));
+	if (live && live->session_token[0] && live->account_signed_in)
+		snprintf(hdrs, sizeof(hdrs), "Authorization: Bearer %s\r\n", live->session_token);
+	else if (method && strcmp(method, "POST") == 0)
+		v4_build_signed_headers(live, "POST", path, body, hdrs, sizeof(hdrs));
+	else if (live && live->player_id[0] && path && strncmp(path, "/api/party", 10) == 0)
+		v4_build_signed_headers(live, "GET", "/api/party", "", hdrs, sizeof(hdrs));
 	else if (live && live->session_token[0])
 		snprintf(hdrs, sizeof(hdrs), "Authorization: Bearer %s\r\n", live->session_token);
 	else
@@ -314,7 +319,7 @@ int fs_v4_json_find_int(const char *src, const char *end, const char *key, int *
 	return 0;
 }
 
-/* ---------- JSMN JSON Response Parsing ---------- */
+/* JSON response parsing helpers. */
 
 static int v4_jsmn_eq(const char *js, const jsmntok_t *tok, const char *s)
 {
@@ -547,8 +552,12 @@ static void v4_parse_party_json(struct fs_social_v4_state *v4, const char *js, c
 	if (req_pack_n > 0) memcpy(v4->party_required_packs, req_packs_out, (size_t)req_pack_n * sizeof(req_packs_out[0]));
 	v4->party_member_count = mem_n;
 	if (mem_n > 0) memcpy(v4->party_members, mems, (size_t)mem_n * sizeof(mems[0]));
-	if (v4->last_seen_launch_nonce == 0) v4->last_seen_launch_nonce = nonce_out;
-	if (nonce_out > v4->last_seen_launch_nonce && self_pid && strcmp(lead_out, self_pid) != 0 && tok_out[0])
+	if (!v4->launch_nonce_initialized)
+	{
+		v4->launch_nonce_initialized = 1;
+		v4->last_seen_launch_nonce = nonce_out;
+	}
+	else if (nonce_out > v4->last_seen_launch_nonce && self_pid && strcmp(lead_out, self_pid) != 0 && tok_out[0])
 	{
 		v4->last_seen_launch_nonce = nonce_out;
 		snprintf(v4->pending_join_slug, sizeof(v4->pending_join_slug), "%s", ed_out[0] ? ed_out : "faberce");
@@ -646,7 +655,7 @@ static void v4_parse_events_json(struct fs_social_v4_state *v4, const char *js)
 	}
 }
 
-/* ---------- Worker Thread ---------- */
+/* Background worker thread. */
 
 struct v4_worker_ctx
 {
@@ -876,7 +885,7 @@ void fs_social_v4_seed_preview(struct fs_social_v4_state *v4)
 	snprintf(v4->lobbies[2].lobby_id, 64, "lby_spv3_coop");
 	snprintf(v4->lobbies[2].host_gamertag, 40, "Cortana_AI");
 	snprintf(v4->lobbies[2].edition, 24, "spv3");
-	snprintf(v4->lobbies[2].title, 76, "SPV3.3 Legendary Heroic Campaign Run");
+	snprintf(v4->lobbies[2].title, 76, "SPV3.4 Legendary Heroic Campaign Run");
 	snprintf(v4->lobbies[2].map_name, 44, "Truth & Rec");
 	snprintf(v4->lobbies[2].gametype, 32, "Co-op");
 	v4->lobbies[2].players = 2; v4->lobbies[2].max_players = 4; v4->lobbies[2].ping_ms = 52;
@@ -1017,16 +1026,20 @@ void fs_social_v4_shutdown(struct fs_social_v4_state *v4)
 {
 	if (!v4) return;
 #ifdef _WIN32
+	DWORD wait_rc = WAIT_OBJECT_0;
 	InterlockedExchange(&v4->stop_flag, 1);
 	if (v4->ev) SetEvent((HANDLE)v4->ev);
 	if (v4->thread)
 	{
-		WaitForSingleObject((HANDLE)v4->thread, 2500);
+		wait_rc = WaitForSingleObject((HANDLE)v4->thread, 4000);
 		CloseHandle((HANDLE)v4->thread);
 		v4->thread = NULL;
 	}
-	if (v4->ev) { CloseHandle((HANDLE)v4->ev); v4->ev = NULL; }
-	if (v4->lock) { DeleteCriticalSection((CRITICAL_SECTION *)v4->lock); free(v4->lock); v4->lock = NULL; }
+	if (wait_rc == WAIT_OBJECT_0)
+	{
+		if (v4->ev) { CloseHandle((HANDLE)v4->ev); v4->ev = NULL; }
+		if (v4->lock) { DeleteCriticalSection((CRITICAL_SECTION *)v4->lock); free(v4->lock); v4->lock = NULL; }
+	}
 #endif
 }
 
@@ -1059,7 +1072,7 @@ void fs_social_v4_tick(struct fs_social_v4_state *v4, struct fs_faberlive_state 
 #endif
 }
 
-/* ---------- 01 COMMUNITY Render & Click ---------- */
+/* 01 Community render and click handling. */
 
 static const char *v4_pretty_edition(const char *slug)
 {
@@ -1506,7 +1519,7 @@ int fs_social_v4_click_community(
 	return 0;
 }
 
-/* ---------- 03 LOBBIES Render & Click ---------- */
+/* 03 Lobbies render and click handling. */
 
 static const char *const k_lobby_filters[5] = { "ALL", "FABERCE", "OPENFORGE", "SPV3", "OPENCE" };
 static const char *const k_lobby_slugs[5] = { "", "faberce", "openforge", "spv3", "opence" };
@@ -1976,7 +1989,7 @@ int fs_social_v4_click_lobbies(
 		{
 			if (live && v4->chat_draft[0])
 			{
-				fs_faberlive_send_chat(live, 0, v4->chat_draft);
+				fs_faberlive_send_chat(live, live->selected_room, v4->chat_draft);
 				v4->chat_draft[0] = '\0';
 			}
 			return 1;
@@ -1986,7 +1999,7 @@ int fs_social_v4_click_lobbies(
 	return 0;
 }
 
-/* ---------- Persistent Right-Side Fireteam Rail ---------- */
+/* Collapsible right-side fireteam dock. */
 
 void fs_social_v4_render_fireteam_rail(
 	struct fs_art_ctx *art,
@@ -2161,8 +2174,17 @@ int fs_social_v4_click_fireteam_rail(
 #ifdef _WIN32
 		if (!v4->preview_mode)
 		{
+			static const char *const k_dock_ed[4] = { "faberce", "openforge", "spv3", "opence" };
+			static const char *const k_host_ed[4] = { "faberce", "openforge", "spv3", "stubbs" };
+			const char *ed = "faberce";
+			if (v4->party_target_edition[0])
+				ed = v4->party_target_edition;
+			else if (v4->lobby_filter_idx >= 1 && v4->lobby_filter_idx <= 4)
+				ed = k_dock_ed[v4->lobby_filter_idx - 1];
+			else if (v4->host_ed_idx >= 0 && v4->host_ed_idx < 4)
+				ed = k_host_ed[v4->host_ed_idx];
 			if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
-			snprintf(v4->post_p1, sizeof(v4->post_p1), "faberce");
+			snprintf(v4->post_p1, sizeof(v4->post_p1), "%s", ed);
 			if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
 			InterlockedExchange(&v4->req_post_kind, 3);
 			if (v4->ev) SetEvent((HANDLE)v4->ev);
@@ -2354,13 +2376,13 @@ int fs_social_v4_handle_return(struct fs_social_v4_state *v4, struct fs_faberliv
 	if (!v4) return 0;
 	if (v4->chat_focused && v4->chat_draft[0])
 	{
-		if (live) fs_faberlive_send_chat(live, 0, v4->chat_draft);
+		if (live) fs_faberlive_send_chat(live, live->selected_room, v4->chat_draft);
 		v4->chat_draft[0] = '\0';
 		return 1;
 	}
 	if (v4->rail_chat_focused && v4->rail_chat_draft[0])
 	{
-		if (live) fs_faberlive_send_chat(live, 0, v4->rail_chat_draft);
+		if (live) fs_faberlive_send_chat(live, live->selected_room, v4->rail_chat_draft);
 		v4->rail_chat_draft[0] = '\0';
 		return 1;
 	}
@@ -2474,8 +2496,17 @@ int fs_social_v4_click_fireteam_dock(
 #ifdef _WIN32
 		if (!v4->preview_mode)
 		{
+			static const char *const k_dock_ed[4] = { "faberce", "openforge", "spv3", "opence" };
+			static const char *const k_host_ed[4] = { "faberce", "openforge", "spv3", "stubbs" };
+			const char *ed = "faberce";
+			if (v4->party_target_edition[0])
+				ed = v4->party_target_edition;
+			else if (v4->lobby_filter_idx >= 1 && v4->lobby_filter_idx <= 4)
+				ed = k_dock_ed[v4->lobby_filter_idx - 1];
+			else if (v4->host_ed_idx >= 0 && v4->host_ed_idx < 4)
+				ed = k_host_ed[v4->host_ed_idx];
 			if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
-			snprintf(v4->post_p1, sizeof(v4->post_p1), "faberce");
+			snprintf(v4->post_p1, sizeof(v4->post_p1), "%s", ed);
 			if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
 			InterlockedExchange(&v4->req_post_kind, 3);
 			if (v4->ev) SetEvent((HANDLE)v4->ev);

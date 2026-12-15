@@ -184,7 +184,8 @@ export async function onRequestGet(context) {
       receipt
     });
   } catch (err) {
-    return jsonResponse({ ok: false, error: err.message }, 500);
+    console.error("GET /api/seasons failed:", err);
+    return jsonResponse({ ok: false, error: "Failed to load seasons data." }, 500);
   }
 }
 
@@ -205,11 +206,14 @@ export async function onRequestPost(context) {
 
     if (!acc) {
       const verify = await verifyGameClientRequest(request, env, "/api/seasons", rawBody, reqPlayer);
-      if (!verify.ok) {
-        return jsonResponse({ ok: false, error: verify.error || "Authentication required." }, verify.status || 401);
+      if (!verify.ok || verify.mode === "legacy" || !reqPlayer) {
+        return jsonResponse({ ok: false, error: verify.error || "Bearer account token or signed player headers required." }, verify.status || 401);
       }
-      if (verify.mode === "legacy" && !reqPlayer) {
-        return jsonResponse({ ok: false, error: "Bearer account token or signed player headers required." }, 401);
+    } else if (reqPlayer) {
+      const owns = reqPlayer === String(acc.user_id || "").toUpperCase() ||
+        (acc.linked_devices || []).some((d) => String(d.device_id || "").toUpperCase() === reqPlayer);
+      if (!owns) {
+        return jsonResponse({ ok: false, error: "Session token does not own target player_id." }, 403);
       }
     }
 
@@ -287,6 +291,7 @@ export async function onRequestPost(context) {
       receipt
     });
   } catch (err) {
-    return jsonResponse({ ok: false, error: err.message }, 400);
+    console.error("POST /api/seasons failed:", err);
+    return jsonResponse({ ok: false, error: "Season action failed." }, 400);
   }
 }

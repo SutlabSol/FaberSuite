@@ -9,7 +9,7 @@
 
 #include "../faberlite_sdk/faber_lite_loader.h"
 
-#define FL_VERSION_STR "5.1.0"
+#define FL_VERSION_STR "5.2.1"
 #define FL_HOST_W      L"halostats.cc"
 #define FL_HOST_A      "halostats.cc"
 
@@ -76,6 +76,12 @@ int fl_core_http_req(
 	char *out_buf,
 	size_t out_cap);
 void fl_core_build_signed_headers(
+	const char *api_path,
+	const char *body,
+	char *out_hdrs,
+	size_t cap);
+void fl_core_build_signed_headers_ex(
+	const char *method,
 	const char *api_path,
 	const char *body,
 	char *out_hdrs,

@@ -61,6 +61,7 @@ enum cache_file_format
 	/* a cache header with a version this module does not know */
 	_cache_file_format_other_cache,
 	_cache_file_format_custom_edition_cache,
+	_cache_file_format_opensauce_cache,
 	_cache_file_format_resource_map,
 
 	NUMBER_OF_CACHE_FILE_FORMATS
@@ -357,6 +358,9 @@ char const *cache_file_status_describe(
 	enum cache_file_status status);
 char const *cache_file_format_describe(
 	enum cache_file_format format);
+/* Nonzero for Halo Custom Edition and OpenSauce caches (both version 609). */
+int cache_file_format_is_custom_edition_family(
+	enum cache_file_format format);
 char const *resource_map_type_describe(
 	enum resource_map_type type);
 
@@ -426,7 +430,8 @@ enum cache_file_status custom_edition_cache_convert(
 	uint8_t *tag_cache,
 	uint32_t loaded_bytes,
 	char const *map_name,
-	struct custom_edition_conversion_report *report);
+	struct custom_edition_conversion_report *report,
+	void (*progress)(int32_t done, int32_t total));
 
 /* A walk of the placements of a HUD definition (custom_edition_hud_placements_walk):
 `block_elements` gives the first of the `element_bytes`-byte elements of the

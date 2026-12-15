@@ -277,7 +277,8 @@ export async function onRequestGet(context) {
 
     return jsonResponse({ ok: false, error: "Unsupported action." }, 400);
   } catch (err) {
-    return jsonResponse({ ok: false, error: err.message }, 500);
+    console.error("GET /api/saves failed:", err);
+    return jsonResponse({ ok: false, error: "Failed to load cloud saves." }, 500);
   }
 }
 
@@ -414,6 +415,7 @@ export async function onRequestPost(context) {
 
     return jsonResponse({ ok: false, error: "Unsupported action." }, 400);
   } catch (err) {
-    return jsonResponse({ ok: false, error: err.message }, 500);
+    console.error("POST /api/saves failed:", err);
+    return jsonResponse({ ok: false, error: "Cloud save request failed." }, 500);
   }
 }

@@ -30,6 +30,9 @@ static struct dynamic_screen_vertex drawn[4];
 #define _shader_framebuffer_blend_function_alpha_multiply_add 0
 #define halo_custom_edition_hud_meter(enabled) ((void)0)
 #define match_assert_stack_frame(file,line) ((void)0)
+static pixel32 hud_theme_apply_tint(pixel32 color) { return color; }
+static void hud_theme_record_quad(real x0, real y0, real x1, real y1) { (void)x0; (void)y0; (void)x1; (void)y1; }
+static boolean hud_theme_current_hidden(void) { return FALSE; }
 
 static void rasterizer_psuedo_dynamic_screen_quad_draw(
 	struct rasterizer_dynamic_screen_geometry_parameters *parameters, struct dynamic_screen_vertex *vertices)

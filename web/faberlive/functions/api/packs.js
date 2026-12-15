@@ -160,7 +160,8 @@ export async function onRequestGet(context) {
       pending_packs
     });
   } catch (err) {
-    return jsonResponse({ ok: false, error: err.message, packs: [], subscribed_ids: [] }, 500);
+    console.error("GET /api/packs failed:", err);
+    return jsonResponse({ ok: false, error: "Failed to load Asset Packs.", packs: [], subscribed_ids: [] }, 500);
   }
 }
 
@@ -238,6 +239,10 @@ export async function onRequestPost(context) {
             sha256, Math.floor(sizeBytes), tagCount, entryCount, nowSec).run();
         }
       } else {
+        const existing = MEM_PACKS.get(packId);
+        if (existing && existing.author_user_id !== acc.user_id && Number(acc.is_admin || 0) !== 1) {
+          return jsonResponse({ ok: false, error: "A pack with this pack_id already belongs to another author." }, 409);
+        }
         MEM_PACKS.set(packId, {
           pack_id: packId,
           title,
@@ -338,6 +343,7 @@ export async function onRequestPost(context) {
 
     return jsonResponse({ ok: false, error: "Unknown action." }, 400);
   } catch (err) {
-    return jsonResponse({ ok: false, error: err.message }, 500);
+    console.error("POST /api/packs failed:", err);
+    return jsonResponse({ ok: false, error: "Asset Pack request failed." }, 500);
   }
 }

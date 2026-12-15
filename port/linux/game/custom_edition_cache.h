@@ -33,7 +33,7 @@ platform's h:\ drive, when paths.custom_edition names one). */
 #define CUSTOM_EDITION_MAP_DIRECTORY "d:\\custom_maps\\"
 #define YELO_MAP_DIRECTORY "d:\\yelo_maps\\"
 #define CUSTOM_EDITION_INSTALL_MAP_DIRECTORY "h:\\maps\\"
-#define SPV3_MAP_DIRECTORY "d:\\spv3_maps\\"
+#define SPV3_MAP_DIRECTORY "d:\\spv34_maps\\"
 
 /* A Custom Edition map's level name is this and its file's name
 (custom_maps\a30 for custom_maps\a30.map), which the game's own levels'
@@ -42,7 +42,7 @@ in the menus, the loader and network games. The game engine keeps 63
 characters of a level name (game_engine.c, struct game_engine_stage). */
 #define CUSTOM_EDITION_LEVEL_NAME_PREFIX "custom_maps\\"
 #define YELO_LEVEL_NAME_PREFIX "yelo_maps\\"
-#define SPV3_LEVEL_NAME_PREFIX "spv3_maps\\"
+#define SPV3_LEVEL_NAME_PREFIX "spv34\\"
 #define CUSTOM_EDITION_MAXIMUM_LEVEL_NAME_LENGTH 63
 
 /* ---------- structures */
@@ -134,6 +134,9 @@ unsigned long custom_edition_map_resource_maps_needed(
 /* the file of the Custom Edition map loaded, or NULL */
 char const *custom_edition_cache_loaded_path(
 	void);
+/* last failure reason recorded by custom_edition_cache_tags_load, or "" */
+char const *custom_edition_cache_last_error(
+	void);
 /* Whether the map `map_name` names (a map's script's map_name: a file name,
 without its .map) is in the folder of the Custom Edition map loaded: then its
 level name (custom_maps\<name>, `level_name_size` characters) is in
@@ -210,7 +213,8 @@ struct custom_edition_string_list *custom_edition_locale_strings(
 	char const *name);
 boolean custom_edition_cache_tags_loaded(
 	void);
-/* TRUE when the currently loaded map is an OpenSauce / SPV3 (.yelo) cache. */
+/* TRUE only when the currently loaded map is an SPV3 cache (d:\spv34_maps\);
+for generic OpenSauce (.yelo) capabilities use opensauce_cache_loaded(). */
 boolean custom_edition_cache_spv3_loaded(
 	void);
 /* Reads `size` raw bytes at combined `offset` directly into `buffer` without

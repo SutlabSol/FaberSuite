@@ -64,6 +64,7 @@ OBJECTS.C
 void object_bounds_cache_update(long object_index, short type, real_point3d const *center, real radius);
 /* port: port/linux/game/first_person_legs.c's */
 void first_person_legs_reset(void);
+#include "spv3_ragdolls.h" /* port: port/linux/game/spv3_ragdolls.c */
 
 /* ---------- constants */
 
@@ -1151,6 +1152,7 @@ void objects_initialize_for_new_map(
 	/* port: the last map's waist and mesh forgotten
 	(port/linux/game/first_person_legs.c) */
 	first_person_legs_reset();
+	spv3_ragdoll_reset();
 	
 	data_make_valid(object_header_data);
 	/* port: (zeroed for a new map only: a revert or a load brings them back with the bipeds' snapshots) */
@@ -1262,6 +1264,8 @@ void object_activate(
 	struct object_header_datum *header = object_header_get(object_index);
 	struct object_datum *object = object_get(object_index);
 
+	spv3_ragdoll_object_deleted(object_index);
+
 	if (!TEST_FLAG(header->flags, _object_header_active_bit) &&
 		!TEST_FLAG(object->object.flags, _object_cannot_be_activated_bit) &&
 		object->object.parent_object_index==NONE)
@@ -1277,6 +1281,8 @@ void object_deactivate(
 {
 	struct object_header_datum *header = object_header_get(object_index);
 	struct object_datum *object = object_get(object_index);
+
+	spv3_ragdoll_object_deleted(object_index);
 
 	if (TEST_FLAG(header->flags, _object_header_active_bit))
 	{
@@ -1395,9 +1401,14 @@ short object_get_first_cluster(
 real_matrix4x3 *object_get_node_matrices(
 	long object_index)
 {
+	real_matrix4x3 *ragdoll = spv3_ragdoll_node_matrices(object_index);
 	/* while a frame is drawn, the pose between the last two ticks
 	(port/linux/game/render_interpolation.c) */
-	real_matrix4x3 *interpolated = render_interpolation_object_node_matrices(object_index);
+	real_matrix4x3 *interpolated;
+
+	if (ragdoll)
+		return ragdoll;
+	interpolated = render_interpolation_object_node_matrices(object_index);
 
 	if (interpolated)
 		return interpolated;
@@ -1461,6 +1472,8 @@ void object_set_automatic_deactivation(
 {
 	struct object_header_datum *header = object_header_get(object_index);
 	struct object_datum *object = object_get(object_index);
+
+	spv3_ragdoll_object_deleted(object_index);
 
 	SET_FLAG(header->flags, _object_header_automatically_deactivate_bit, automatic_deactivation);
 	
@@ -1924,6 +1937,8 @@ boolean object_visible_to_any_player(
 {
 	struct object_header_datum *header = object_header_get(object_index);
 	struct object_datum *object = object_get(object_index);
+
+	spv3_ragdoll_object_deleted(object_index);
 	boolean visible = FALSE;
 
 	if (TEST_FLAG(header->flags, _object_header_active_bit) &&
@@ -2021,6 +2036,8 @@ static void object_delete_initial_recursive(
 {
 	struct object_header_datum *header = object_header_get(object_index);
 	struct object_datum *object = object_get(object_index);
+
+	spv3_ragdoll_object_deleted(object_index);
 
 	/* (port: but on a client of the distributed netcode, which deletes the
 	host's objects on the host's word, a flag or ball among them: the game
@@ -4165,6 +4182,8 @@ static boolean object_update(
 	boolean elevator;
 	struct object_header_datum *header = object_header_get(object_index);
 	struct object_datum *object = object_get(object_index);
+
+	spv3_ragdoll_object_deleted(object_index);
 	struct object_definition *object_definition = object_definition_get(object->definition_index);
 
 	boolean result = TRUE;
@@ -5164,6 +5183,8 @@ static void object_add_to_dump(
 	struct object_datum *parent;
 	struct object_header_datum *header = object_header_get(object_index);
 	struct object_datum *object = object_get(object_index);
+
+	spv3_ragdoll_object_deleted(object_index);
 
 
 	if (header->data_size>dump->maximum_size)

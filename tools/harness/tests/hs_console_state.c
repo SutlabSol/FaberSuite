@@ -90,7 +90,7 @@ static void *game_state_malloc(char const *name,char const *type,long size) {
     void *p=image+used;(void)name;(void)type;used+=(unsigned long)size;
     if(used>capacity)abort();return p;
 }
-static boolean hs_scenario_downloaded,hs_scenario_campaign;
+static boolean hs_scenario_downloaded,hs_scenario_campaign,hs_scenario_spv3_mainmenu,hs_scenario_opensauce;
 static boolean hs_function_allowed_in_maps[1]={FALSE};
 static char const *const hs_functions_denied_to_downloaded_maps[]={NULL};
 static char const *const hs_globals_denied_to_downloaded_maps[]={NULL};
@@ -98,6 +98,8 @@ static boolean hs_name_listed(char const *name,char const *const *list) {(void)n
 static struct {short minimum,maximum;} hs_special_form_argument_counts[1];
 #include "mcc_calls.inc"
 static int mcc_parameter_set_valid(struct hs_syntax_node const *node,struct hs_syntax_node const *value) {(void)node;(void)value;return -1;}
+static void main_set_map_name_evaluate(short f,long e,boolean init) {(void)f;(void)e;(void)init;}
+static boolean custom_edition_cache_tags_loaded(void) {return FALSE;}
 static boolean hs_external_global_settable_by_maps(short i) {(void)i;return FALSE;}
 static struct {char const *name;} unused_global;
 #define hs_global_external_get(i) (&unused_global)

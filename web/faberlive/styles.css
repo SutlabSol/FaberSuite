@@ -88,7 +88,8 @@ html, body {
   color: var(--text-dim); font-family: var(--font-display); font-weight: 700;
   font-size: 1rem; letter-spacing: 0.05em; text-transform: uppercase;
   padding: 7px 13px; border-radius: var(--radius-sm); cursor: pointer;
-  transition: all 0.15s ease; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
 }
 .nav-link:hover { color: #fff; background: rgba(54, 163, 255, 0.09); }
 .nav-link.active {
@@ -577,7 +578,13 @@ tr:hover .row-hover-cue { opacity: 1; }
   background: rgba(18, 44, 82, 0.55);
 }
 .modal-top h3 { font-family: var(--font-display); font-size: 1.2rem; letter-spacing: 0.06em; text-transform: uppercase; }
-.modal-x { background: transparent; border: none; color: var(--text-dim); font-size: 1.5rem; cursor: pointer; line-height: 1; }
+.modal-x {
+  background: transparent; border: none; color: var(--text-dim); font-size: 1.5rem;
+  cursor: pointer; line-height: 1; min-width: 36px; min-height: 36px;
+  display: inline-flex; align-items: center; justify-content: center; border-radius: 6px;
+  transition: color 0.14s ease, background-color 0.14s ease;
+}
+.modal-x:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
 .modal-content { padding: 20px; display: flex; flex-direction: column; gap: 14px; max-height: 82vh; overflow-y: auto; }
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 0.82rem; color: var(--text-dim); }
 .field input, .field select {
@@ -614,7 +621,8 @@ tr:hover .row-hover-cue { opacity: 1; }
 .game-pill {
   background: rgba(16, 30, 52, 0.9); color: var(--text-dim); border: 1px solid var(--border);
   border-radius: 6px; padding: 6px 12px; font-family: var(--font-display); font-weight: 700;
-  font-size: 0.84rem; letter-spacing: 0.04em; cursor: pointer; transition: all 0.15s ease;
+  font-size: 0.84rem; letter-spacing: 0.04em; cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
 }
 .game-pill:hover { color: #fff; border-color: var(--cyan-bright); }
 .game-pill.active {
@@ -760,4 +768,25 @@ tr:hover .row-hover-cue { opacity: 1; }
   .sr-kpis { grid-template-columns: repeat(2, 1fr); }
   .header-inner { height: auto; padding: 10px 0; flex-wrap: wrap; }
   .search-wrap input { width: 140px; }
+}
+
+/* Targeted UI polish (focus visibility, tabular numbers, balanced wrapping, tactile press & reduced motion) */
+h1, h2, h3 { text-wrap: balance; }
+.callout-banner, .dir-hero p, .ach-desc { text-wrap: pretty; }
+.spartan-table td, .sr-kpi-val, .medal-count, .ach-points-badge, .rank-num {
+  font-variant-numeric: tabular-nums;
+}
+button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible {
+  outline: 2px solid var(--cyan-bright);
+  outline-offset: 2px;
+}
+.btn-connect:active, .btn-ghost:active, .btn-danger:active,
+.mode-btn:active, .pill:active, .game-pill:active, .sr-tab:active {
+  transform: scale(0.98);
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }

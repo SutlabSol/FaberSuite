@@ -313,7 +313,13 @@ function getTrustBadgeMeta(tier) {
 }
 
 function escapeHtml(s) {
-  return String(s || "").replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c]));
+  return String(s || "").replace(/[<>&"']/g, (c) => ({
+    "<": "&lt;",
+    ">": "&gt;",
+    "&": "&amp;",
+    '"': "&quot;",
+    "'": "&#39;"
+  }[c]));
 }
 
 function computeAchievementStats(achMap, lo = 0, hi = 0) {
@@ -522,7 +528,7 @@ const MCC_NAMEPLATE_THEMES = [
   { name: "[ANIM] Inheritor", bg: "linear-gradient(90deg, rgba(16,38,68,0.95), rgba(52,18,62,0.95))", border: "#88ecff" }
 ];
 
-const COSMETICS_CACHE_VER = "5.1.0";
+const COSMETICS_CACHE_VER = "5.2.1";
 
 const EMBLEM_BASE_24 = [
   "Wolf", "Falcon", "Anvil", "Orbital Compass", "Crossed Sabers", "Sentinel Eye",
@@ -1940,7 +1946,7 @@ function renderDirectory() {
     tbody.innerHTML = players.map((p, idx) => {
       const rankCls = idx === 0 ? "top-1" : idx === 1 ? "top-2" : idx === 2 ? "top-3" : "";
       const tourPal = MCC_TOUR_PALETTES[(Number(p.mcc_tour || 1) - 1) % MCC_TOUR_PALETTES.length];
-      const tourBadge = `<div style="display:flex;align-items:center;gap:8px;">${renderMccRankIconSvg(p.mcc_tour, p.mcc_rank_in_tour, 28)}<span class="mcc-tour-chip" style="border-color:${tourPal.border};color:${tourPal.text};">${escapeHtml(p.mcc_rank_name)}</span></div>`;
+      const tourBadge = `<div style="display:flex;align-items:center;gap:8px;">${renderMccRankIconSvg(p.mcc_tour, p.mcc_rank_in_tour, 28)}<span class="mcc-tour-chip" style="border-color:${tourPal.border};color:${tourPal.fg};">${escapeHtml(p.mcc_rank_name)}</span></div>`;
       const trustMeta = getTrustBadgeMeta(p.trust_tier);
       let cols = "";
 
@@ -2211,12 +2217,12 @@ function renderServiceRecord() {
 
 function renderSrOverviewTab(p, isOwner) {
   const pinnedHtml = (p.pinned_achievements || [0, 1, 2, 3]).slice(0, 4).map((id) => {
-    const def = ACHIEVEMENT_DEFINITIONS.find((a) => a.id === Number(id)) || ACHIEVEMENT_DEFINITIONS[0];
+    const def = ACHIEVEMENT_DEFINITIONS.find((a) => a.idx === Number(id)) || ACHIEVEMENT_DEFINITIONS[0];
     const unlocked = Boolean(p.achievements?.[def.key]);
     return `
       <div class="sub-card ${unlocked ? "gold-border" : ""}">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-          <strong style="font-size:0.9rem;">${escapeHtml(def.name)}</strong>
+          <strong style="font-size:0.9rem;">${escapeHtml(def.title)}</strong>
           <span class="chal-xp-pill">${def.points}G</span>
         </div>
         <div style="font-size:0.76rem;color:var(--text-dim);margin-top:4px;">${unlocked ? "Unlocked Showcase" : escapeHtml(def.desc)}</div>
@@ -2425,10 +2431,10 @@ function renderSrMedalsTab(p) {
       </div>
       <div class="medal-cabinet-grid">
         ${filteredMedals.map((m) => {
-          const count = Number(arr[m.id] || 0);
+          const count = Number(arr[m.idx] || 0);
           return `
-            <div class="medal-tile ${count > 0 ? "earned" : ""}" title="${escapeHtml(m.desc)}">
-              <div class="medal-icon">${escapeHtml(m.name.slice(0, 2).toUpperCase())}</div>
+            <div class="medal-tile ${count > 0 ? "earned" : ""}" title="${escapeHtml(m.name)}">
+              <div class="medal-icon">${escapeHtml(m.abbr || m.name.slice(0, 2).toUpperCase())}</div>
               <div class="medal-info">
                 <div class="medal-name">${escapeHtml(m.name)}</div>
                 <div class="medal-count">${formatNumber(count)}</div>
@@ -2542,7 +2548,7 @@ function renderSrAchievementsTab(p) {
               <div class="ach-points-badge">${a.points}G</div>
               <div class="ach-info">
                 <div class="ach-title-row">
-                  <span class="ach-title">${escapeHtml(a.name)}</span>
+                  <span class="ach-title">${escapeHtml(a.title)}</span>
                   <span class="ach-status-tag">${unlocked ? "UNLOCKED" : "LOCKED"}</span>
                 </div>
                 <div class="ach-desc">${escapeHtml(a.desc)}</div>
@@ -3429,9 +3435,12 @@ function renderFileshareView() {
 
   grid.innerHTML = list.length
     ? list.map((it) => {
-        const b64 = String(it.image_b64 || "");
+        const b64 = String(it.image_b64 || "").trim();
+        const isSafeB64 = b64.length > 0 && b64.length % 4 === 0 &&
+          /^[A-Za-z0-9+/]+={0,2}$/.test(b64) &&
+          (b64.startsWith("iVBORw0K") || b64.startsWith("/9j/"));
         const mime = b64.startsWith("/9j/") ? "image/jpeg" : "image/png";
-        const src = b64 ? `data:${mime};base64,${b64}` : "";
+        const src = isSafeB64 ? `data:${mime};base64,${b64}` : "";
         return `
           <div class="fs-card">
             ${src ? `<img class="fs-thumb" src="${src}" alt="${escapeHtml(it.title || "Capture")}" loading="lazy" />` : `<div class="fs-thumb"></div>`}
@@ -3854,6 +3863,18 @@ function bindEvents() {
   });
   document.getElementById("closeAdminBtn")?.addEventListener("click", () => {
     document.getElementById("adminModal")?.classList.add("hidden");
+  });
+  ["pairModal", "adminModal"].forEach((mid) => {
+    const bd = document.getElementById(mid);
+    bd?.addEventListener("click", (e) => {
+      if (e.target === bd) bd.classList.add("hidden");
+    });
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      closePairModal();
+      document.getElementById("adminModal")?.classList.add("hidden");
+    }
   });
   document.getElementById("adminEventForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();

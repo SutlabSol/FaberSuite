@@ -459,6 +459,10 @@ int fs_overlay_theme_rescan(struct fs_overlay_theme_mgr *mgr, const char *prefer
 			struct fs_overlay_theme_entry tmp = mgr->items[0];
 			mgr->items[0] = mgr->items[i];
 			mgr->items[i] = tmp;
+			mgr->items[0].palette.name = mgr->items[0].name;
+			mgr->items[0].palette.short_name = mgr->items[0].short_name;
+			mgr->items[i].palette.name = mgr->items[i].name;
+			mgr->items[i].palette.short_name = mgr->items[i].short_name;
 			break;
 		}
 	}

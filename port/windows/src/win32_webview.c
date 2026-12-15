@@ -9,7 +9,9 @@ degrades cleanly to external browser launch if the runtime is unavailable.
 */
 
 #define COBJMACROS
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
 #include <windows.h>
 #include <objbase.h>
 #include <WebView2.h>
@@ -219,6 +221,8 @@ static void to_wide(const char *utf8, wchar_t *out, int cap)
 	}
 	if (MultiByteToWideChar(CP_UTF8, 0, utf8, -1, out, cap) <= 0)
 		out[0] = 0;
+	else
+		out[cap - 1] = 0;
 }
 
 static void build_guide_script(wchar_t *out, size_t wcap)
@@ -353,7 +357,9 @@ static HRESULT STDMETHODCALLTYPE wv_accel_invoke(
 	{
 		if ((kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN ||
 			 kind == COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN) &&
-			(vk == VK_ESCAPE || vk == VK_F9 || vk == VK_F1))
+			(vk == VK_ESCAPE || vk == VK_F9 ||
+			 (vk == VK_F1 && (GetKeyState(VK_MENU) & 0x8000)) ||
+			 (vk == VK_TAB && (GetKeyState(VK_SHIFT) & 0x8000))))
 		{
 			ICoreWebView2AcceleratorKeyPressedEventArgs_put_Handled(args, TRUE);
 			s_close_requested = 1;
@@ -376,7 +382,9 @@ static HRESULT STDMETHODCALLTYPE wv_msg_invoke(
 	if (args && SUCCEEDED(ICoreWebView2WebMessageReceivedEventArgs_TryGetWebMessageAsString(args, &wmsg)) && wmsg)
 	{
 		char msg[1024];
-		WideCharToMultiByte(CP_UTF8, 0, wmsg, -1, msg, sizeof(msg), NULL, NULL);
+		if (WideCharToMultiByte(CP_UTF8, 0, wmsg, -1, msg, sizeof(msg), NULL, NULL) <= 0)
+			msg[0] = '\0';
+		msg[sizeof(msg) - 1] = '\0';
 		CoTaskMemFree(wmsg);
 		if (!strcmp(msg, "close"))
 		{
@@ -408,7 +416,9 @@ static HRESULT STDMETHODCALLTYPE wv_nav_start_invoke(
 	s_loading = 1;
 	if (args && SUCCEEDED(ICoreWebView2NavigationStartingEventArgs_get_Uri(args, &wuri)) && wuri)
 	{
-		WideCharToMultiByte(CP_UTF8, 0, wuri, -1, s_current_url, sizeof(s_current_url), NULL, NULL);
+		if (WideCharToMultiByte(CP_UTF8, 0, wuri, -1, s_current_url, sizeof(s_current_url), NULL, NULL) <= 0)
+			s_current_url[0] = '\0';
+		s_current_url[sizeof(s_current_url) - 1] = '\0';
 		CoTaskMemFree(wuri);
 	}
 	return S_OK;
@@ -427,7 +437,9 @@ static HRESULT STDMETHODCALLTYPE wv_nav_done_invoke(
 	s_loading = 0;
 	if (sender && SUCCEEDED(ICoreWebView2_get_Source(sender, &wuri)) && wuri)
 	{
-		WideCharToMultiByte(CP_UTF8, 0, wuri, -1, s_current_url, sizeof(s_current_url), NULL, NULL);
+		if (WideCharToMultiByte(CP_UTF8, 0, wuri, -1, s_current_url, sizeof(s_current_url), NULL, NULL) <= 0)
+			s_current_url[0] = '\0';
+		s_current_url[sizeof(s_current_url) - 1] = '\0';
 		CoTaskMemFree(wuri);
 	}
 	if (sender)

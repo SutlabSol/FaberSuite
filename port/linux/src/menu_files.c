@@ -1492,6 +1492,7 @@ static unsigned long art_serial = 1;
 bit is clear is no menu's, found without searching the bitmaps, as the
 renderer asks for each texture it binds */
 static unsigned char art_filter[512];
+static int menu_art_last_spv3_theme = -1;
 
 static unsigned long art_filter_bit(unsigned long data)
 {
@@ -1503,6 +1504,7 @@ void halo_menus_art_register(void const *texture, char const *png)
 	unsigned long data = ((const unsigned long *)texture)[1];
 	long index;
 
+	menu_art_last_spv3_theme = launchpad_is_spv3_theme_active() ? 1 : 0;
 	for (index = 0; index < art_count; index++)
 	{
 		if (art[index].data == data)
@@ -1712,6 +1714,7 @@ unsigned int menu_art_texture(unsigned long data, unsigned long *levels)
 
 	if (!(art_filter[bit >> 3] & 1 << (bit & 7)))
 		return 0;
+	menu_art_last_spv3_theme = launchpad_is_spv3_theme_active() ? 1 : 0;
 	for (index = 0; index < art_count; index++)
 	{
 		if (art[index].data == data)
@@ -1720,6 +1723,13 @@ unsigned int menu_art_texture(unsigned long data, unsigned long *levels)
 	/* (no png: out of memory registering it) */
 	if (index == art_count || art[index].failed || !art[index].png)
 		return 0;
+	{
+		int spv3_theme_now = launchpad_is_spv3_theme_active() ? 1 : 0;
+
+		if (menu_art_last_spv3_theme != -1 && menu_art_last_spv3_theme != spv3_theme_now)
+			halo_menus_art_invalidate_themed();
+		menu_art_last_spv3_theme = spv3_theme_now;
+	}
 	if (!art[index].texture)
 	{
 		if (strncmp(art[index].png, "launchpad:", 10) == 0)
@@ -1739,8 +1749,18 @@ unsigned int menu_art_texture(unsigned long data, unsigned long *levels)
 
 				if (rgba)
 				{
-					menu_art_apply_spv3_theme(rgba, w, h);
-					art[index].texture = hud_hires_rgba_texture(rgba, w, h, &art[index].levels);
+					unsigned char *spv3_rgba = launchpad_art_render_spv3_menu_art_rgba(
+						art[index].png, rgba, w, h, platform_data_root());
+					if (spv3_rgba)
+					{
+						free(rgba);
+						art[index].texture = hud_hires_rgba_texture(spv3_rgba, w, h, &art[index].levels);
+					}
+					else
+					{
+						menu_art_apply_spv3_theme(rgba, w, h);
+						art[index].texture = hud_hires_rgba_texture(rgba, w, h, &art[index].levels);
+					}
 				}
 			}
 			if (!art[index].texture)
@@ -1767,6 +1787,7 @@ const char *menu_art_name(unsigned long data)
 {
 	long index;
 
+	menu_art_last_spv3_theme = launchpad_is_spv3_theme_active() ? 1 : 0;
 	for (index = 0; index < art_count; index++)
 	{
 		if (art[index].data == data)

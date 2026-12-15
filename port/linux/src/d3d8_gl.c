@@ -52,6 +52,8 @@ Conventions carried over from the Xbox:
 #include <string.h>
 #include <time.h>
 
+extern int launchpad_is_spv3_theme_active(void);
+
 /* whether two copies of a state are the same, compared a word at a time: the
 guest's C library (musl) compares a byte at a time, and every draw compares
 hundreds of bytes of state and shader keys against what GL has (as
@@ -912,7 +914,7 @@ written over it. */
 #define PROGRAM_CACHE_MAGIC 0x31435048 /* "HPC1" */
 #define PROGRAM_CACHE_BUCKETS 1024
 /* a file grown past this starts again empty (each binary is 10-60 KB) */
-#define PROGRAM_CACHE_MAXIMUM_SIZE (64UL * 1024 * 1024)
+#define PROGRAM_CACHE_MAXIMUM_SIZE (256UL * 1024 * 1024)
 
 struct program_cache_header
 {
@@ -1065,9 +1067,13 @@ static void program_cache_initialize(void)
 	program_cache.file = fopen(path, "r+b");
 	if (program_cache.file)
 	{
+		unsigned long file_size;
+
 		fseek(program_cache.file, 0, SEEK_END);
-		if ((unsigned long)ftell(program_cache.file) > PROGRAM_CACHE_MAXIMUM_SIZE)
+		file_size = (unsigned long)ftell(program_cache.file);
+		if (file_size >= PROGRAM_CACHE_MAXIMUM_SIZE - (4UL * 1024 * 1024))
 		{
+			platform_log("shader cache: %s full (%lu KB), resetting", path, file_size / 1024);
 			fclose(program_cache.file);
 			program_cache.file = NULL;
 		}
@@ -1288,8 +1294,12 @@ void program_cache_map_loaded(const char *map_name)
 		pairs[kept][0] = pairs[index][0];
 		pairs[kept][1] = pairs[index][1];
 		kept++;
-		if (!entry->live && !entry->map_program && (entry->map_program = program_cache_read(entry)) != 0)
-			loaded++;
+		if (!entry->live && !entry->map_program)
+		{
+			platform_keep_responsive();
+			if ((entry->map_program = program_cache_read(entry)) != 0)
+				loaded++;
+		}
 	}
 	/* (the last map's not on this one's list) */
 	for (bucket = 0; bucket < PROGRAM_CACHE_BUCKETS; bucket++)
@@ -1348,11 +1358,22 @@ static void program_cache_store(GLuint program, unsigned long long vertex_hash, 
 	if (!program_cache.enabled || !vertex_hash || !fragment_hash)
 		return;
 	glGetProgramiv(program, GL_PROGRAM_BINARY_LENGTH, &length);
-	if (length <= 0 || program_cache.end + sizeof(header) + (unsigned long)length > PROGRAM_CACHE_MAXIMUM_SIZE ||
-		!(binary = malloc((size_t)length)))
+	if (length <= 0)
+		return;
+	if (program_cache.end + sizeof(header) + (unsigned long)length > PROGRAM_CACHE_MAXIMUM_SIZE)
 	{
+		static BOOL logged_full;
+
+		if (!logged_full)
+		{
+			logged_full = TRUE;
+			platform_log("shader cache: full at %lu KB (limit %lu KB); will reset on next launch",
+				program_cache.end / 1024, (unsigned long)(PROGRAM_CACHE_MAXIMUM_SIZE / 1024));
+		}
 		return;
 	}
+	if (!(binary = malloc((size_t)length)))
+		return;
 	glGetProgramBinary(program, length, &length, &format, binary);
 	memset(&header, 0, sizeof(header));
 	header.magic = PROGRAM_CACHE_MAGIC;
@@ -2535,12 +2556,12 @@ static struct render_target_entry *render_target_get(const D3DSurface *surface)
 	BOOL depth;
 	GLint previous_texture;
 	struct render_target_entry **table_link = NULL;
-
-	if (!surface || !surface->Data)
-		return NULL;
 	float scale[2] = { 1.0f, 1.0f };
 	enum render_target_kind kind = _render_target_plain;
 	long shadow_slot = 0;
+
+	if (!surface || !surface->Data)
+		return NULL;
 
 	/* (an entry lives until its scale no longer fits: render_targets_evict) */
 	screen = halo_screen_width();
@@ -3154,12 +3175,16 @@ static void hdr_calibration_draw(const struct render_target_entry *back_buffer, 
 	}
 }
 
-/* display.hdr's settings, if they have changed: the back buffer's entries
+static BOOL bloom_active;
+
+/* update the scene's post-processing settings together. With display.hdr
+the back buffer's entries
 are made again in the format it takes (what they held is lost, and a frame
 clears them before it draws) */
 static void hdr_read(void)
 {
-	const char *curve;
+	const char *curve, *bloom;
+	float bloom_strength;
 	double exposure;
 	BOOL wanted, supported = TRUE, active;
 	struct render_target_entry *entry;
@@ -3200,6 +3225,19 @@ static void hdr_read(void)
 	supported = xgpu_capabilities.color_buffer_half_float;
 #endif
 	active = wanted && supported && xgpu_post_prepare_hdr();
+	bloom_active = FALSE;
+	bloom = config_string("display.bloom");
+	if (!strcmp(bloom, "stronger"))
+		bloom_strength = 1.50f;
+	else if (!strcmp(bloom, "strong"))
+		bloom_strength = 1.25f;
+	else
+		bloom_strength = !strcmp(bloom, "default") ? 1.0f : 0.0f;
+	if (bloom_strength > 0.0f)
+	{
+		bloom_active = xgpu_post_prepare_bloom(active, bloom_strength);
+		xgpu_gl_state_invalidate();
+	}
 	/* (logged as it changes) */
 	if (active != hdr.active || wanted != hdr.wanted ||
 		(active && (value != hdr.tone_mapping.curve || (float)exposure != hdr.tone_mapping.exposure)))
@@ -4963,8 +5001,10 @@ static struct program_entry *program_get(GLuint vertex_shader, GLuint fragment_s
 		glAttachShader(entry->program, compiled_fragment);
 		if (program_cache.enabled)
 			glProgramParameteri(entry->program, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
+		platform_keep_responsive();
 		glLinkProgram(entry->program);
 		glGetProgramiv(entry->program, GL_LINK_STATUS, &status);
+		platform_keep_responsive();
 		if (!status)
 		{
 			char log[4096];
@@ -4982,6 +5022,7 @@ static struct program_entry *program_get(GLuint vertex_shader, GLuint fragment_s
 	if (!shader_compiled(vertex_shader) || !shader_compiled(fragment_shader))
 		return NULL;
 	entry->program = xgpu_link_program(shader_compiled(vertex_shader), shader_compiled(fragment_shader), "shader");
+	platform_keep_responsive();
 	if (!entry->program)
 		return NULL;
 #endif
@@ -5118,35 +5159,38 @@ static struct program_entry *draw_program_get(struct vertex_shader_object *progr
 	key->per_pixel_lighting = 0;
 	key->modern_shadow = 0;
 #ifndef HALO_GLES
-	key->modern_shadow = (unsigned char)modern_shadows_world_stage();
-	if (program->shadow_model &&
-		(modern_shadows_model_mask() || modern_environment_model_active())) key->modern_shadow = 3;
-	/* A driver can reject one combined material. Retry its established
-	   shadow variant without disabling the local lights or the sun. */
-	unsigned char fallback_shadow = key->modern_shadow == 4 ? 0 : key->modern_shadow;
-	if (program->shadow_model && modern_spot_model_active()) key->modern_shadow = 5;
+	{
+		unsigned char fallback_shadow;
+		key->modern_shadow = (unsigned char)modern_shadows_world_stage();
+		if (program->shadow_model &&
+			(modern_shadows_model_mask() || modern_environment_model_active())) key->modern_shadow = 3;
+		/* A driver can reject one combined material. Retry its established
+		   shadow variant without disabling the local lights or the sun. */
+		fallback_shadow = key->modern_shadow == 4 ? 0 : key->modern_shadow;
+		if (program->shadow_model && modern_spot_model_active()) key->modern_shadow = 5;
 try_shadow_program:
-	if (key->modern_shadow && !(program->modern_shadow_failed & (1U << key->modern_shadow)))
-	{
-		BOOL model_shadow = key->modern_shadow == 3 || key->modern_shadow == 5;
-		int lights = model_shadow ? program->plasma_lighting.lights : program->lighting.lights;
-		BOOL lit = lights && !*failed && (per_pixel_lighting() || model_shadow);
-		key->per_pixel_lighting = lit ? (unsigned char)lights : 0;
-		key->plasma_model = lit ? (unsigned char)plasma_model : 0;
-		entry = program_get(vertex_shader_get(program, immediate, lit, plasma_model), fragment_shader_get(key), plasma_model, TRUE);
-		if (entry) return entry;
-		/* A failed shadow variant must not disable established lighting or
-		   drop the draw. Retry it only when this shader object is recreated. */
-		program->modern_shadow_failed |= 1U << key->modern_shadow;
-		platform_log("GPU: modern shadow variant %u failed for vertex shader %lu; retaining existing lighting",
-			key->modern_shadow, program->id);
+		if (key->modern_shadow && !(program->modern_shadow_failed & (1U << key->modern_shadow)))
+		{
+			BOOL model_shadow = key->modern_shadow == 3 || key->modern_shadow == 5;
+			int lights = model_shadow ? program->plasma_lighting.lights : program->lighting.lights;
+			BOOL lit = lights && !*failed && (per_pixel_lighting() || model_shadow);
+			key->per_pixel_lighting = lit ? (unsigned char)lights : 0;
+			key->plasma_model = lit ? (unsigned char)plasma_model : 0;
+			entry = program_get(vertex_shader_get(program, immediate, lit, plasma_model), fragment_shader_get(key), plasma_model, TRUE);
+			if (entry) return entry;
+			/* A failed shadow variant must not disable established lighting or
+			   drop the draw. Retry it only when this shader object is recreated. */
+			program->modern_shadow_failed |= 1U << key->modern_shadow;
+			platform_log("GPU: modern shadow variant %u failed for vertex shader %lu; retaining existing lighting",
+				key->modern_shadow, program->id);
+		}
+		if (key->modern_shadow == 4 || key->modern_shadow == 5)
+		{
+			key->modern_shadow = fallback_shadow;
+			goto try_shadow_program;
+		}
+		if (key->modern_shadow) modern_shadows_cancel();
 	}
-	if (key->modern_shadow == 4 || key->modern_shadow == 5)
-	{
-		key->modern_shadow = fallback_shadow;
-		goto try_shadow_program;
-	}
-	if (key->modern_shadow) modern_shadows_cancel();
 	key->modern_shadow = 0;
 	key->per_pixel_lighting = 0;
 	key->plasma_model = 0;
@@ -5292,15 +5336,22 @@ levels. At most the GPU's most (16 on the desktop's), and none on GLES
 without GL_EXT_texture_filter_anisotropic. Not for a bump map (configure_sampler). */
 static long anisotropic_level = -1;
 static unsigned long anisotropic_level_read_at;
+static int anisotropic_spv3_last = -1;
 
 static DWORD anisotropic_filtering(void)
 {
-	if (anisotropic_level < 0 || anisotropic_level_read_at != config_changes())
+	int spv3_active = launchpad_is_spv3_theme_active() ? 1 : 0;
+
+	if (anisotropic_level < 0 || anisotropic_level_read_at != config_changes() ||
+		anisotropic_spv3_last != spv3_active)
 	{
 		long level = config_integer("display.anisotropic_filtering");
 		GLint maximum = 1;
 
 		anisotropic_level_read_at = config_changes();
+		anisotropic_spv3_last = spv3_active;
+		if (level == 0 && spv3_active && config_boolean("spv3.anisotropic"))
+			level = 16;
 #ifdef HALO_GLES
 		if (xgpu_capabilities.anisotropy)
 			glGetIntegerv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &maximum);
@@ -9124,7 +9175,39 @@ unsigned char halo_screen_fast_blur(void)
 	return 0;
 }
 
-/* ---------- the anti-aliasing passes */
+/* ---------- the scene's post-processing passes */
+
+int halo_screen_bloom_active(void)
+{
+	return bloom_active && device.gl_ready && !launchpad_is_spv3_theme_active();
+}
+
+void halo_screen_bloom(short x0, short y0, short x1, short y1)
+{
+	struct render_target_entry *entry;
+	struct xgpu_render_target *target;
+	GLuint destination;
+	GLint corners[4];
+
+	if (!bloom_active || !device.gl_ready || launchpad_is_spv3_theme_active())
+		return;
+	entry = render_target_get(&device.back_buffer);
+	if (!entry)
+		return;
+	target = &entry->target;
+	corners[0] = scaled_pixel(x0, target->scale[0]);
+	corners[1] = scaled_pixel(y0, target->scale[1]);
+	corners[2] = scaled_pixel(x1, target->scale[0]);
+	corners[3] = scaled_pixel(y1, target->scale[1]);
+	render_target_resolve(target);
+	destination = target->samples ? multisample_framebuffer(target->multisample, NULL) : framebuffer_get(target->texture, 0);
+	if (!xgpu_post_bloom(target->texture, destination, target->gl_width, target->gl_height, corners, hdr.active))
+		bloom_active = FALSE;
+	else if (target->samples && !hdr.active)
+		target->unresolved = TRUE;
+	glBindVertexArray(device.vertex_array);
+	xgpu_gl_state_invalidate();
+}
 
 /* display.anti_aliasing's pass over a window's 3D view, before the HUD and
 menus are drawn over it (source/render/render.c); the window's bounds in the
@@ -9177,12 +9260,20 @@ void halo_screen_tone_map(short x0, short y0, short x1, short y1)
 	source = framebuffer_get(target->target.texture, 0);
 	destination = target->target.samples ? multisample_framebuffer(target->target.multisample, NULL) : source;
 	if (xgpu_post_tone_map(source, target->target.texture, destination, target->target.gl_width,
-		target->target.gl_height, corners, &hdr.tone_mapping) && target->target.samples)
+		target->target.gl_height, corners, &hdr.tone_mapping,
+		bloom_active && !launchpad_is_spv3_theme_active()) && target->target.samples)
 	{
 		target->target.unresolved = TRUE;
 	}
 	glBindVertexArray(device.vertex_array);
 	xgpu_gl_state_invalidate();
+}
+
+void halo_screen_spv3_postprocess_reset(void)
+{
+	if (!device.gl_ready)
+		return;
+	xgpu_post_spv3_reset();
 }
 
 void halo_screen_spv3_postprocess(short x0, short y0, short x1, short y1,
@@ -9192,18 +9283,27 @@ void halo_screen_spv3_postprocess(short x0, short y0, short x1, short y1,
 	struct render_target_entry *depth;
 	struct xgpu_spv3_post_params local;
 	GLuint source, destination, depth_tex = 0;
+	GLuint visor_gl[XGPU_SPV3_VISOR_LAYERS];
+	GLuint aa_icon_gl = 0;
+	GLuint ctn_gl[2] = { 0, 0 };
+	GLuint dirt_gl = 0, noise_gl = 0;
 	GLint corners[4];
 	BOOL active;
+	int slot;
 
 	if (!device.gl_ready || !params)
 		return;
 	local = *params;
-	local.time_sec = (float)(SDL_GetTicks() % 60000UL) * 0.001f;
+	local.time_sec = (float)((double)(SDL_GetTicks() % 3600000UL) * 0.001);
 	local.reversed_depth = xgpu_reversed_depth ? 1 : 0;
 	active = (local.visr > 0.001f || local.visr_flare > 0.001f ||
 		local.thermal > 0.001f || local.reflex > 0.001f || local.sprint > 0.001f ||
 		local.bloom > 0.001f || local.lens_flare > 0.001f || local.lens_dirt > 0.001f ||
 		local.visor > 0.001f || local.film_grain > 0.001f || local.sharpening > 0.001f ||
+		local.adaptive_hdr > 0.001f || local.deband > 0.001f ||
+		local.volumetric > 0.001f || local.ssr > 0.001f ||
+		local.aa_icon_alpha > 0.001f || local.ctn_alpha > 0.001f ||
+		local.rain > 0.001f || local.vignette > 0.001f ||
 		local.mxao_level > 0 || local.dof_level > 0 || local.motion_blur_level > 0 ||
 		local.colorblind_mode > 0 || fabsf(local.gamma - 1.0f) > 0.005f);
 	if (!active)
@@ -9216,7 +9316,8 @@ void halo_screen_spv3_postprocess(short x0, short y0, short x1, short y1,
 	corners[2] = scaled_pixel(x1, target->target.scale[0]);
 	corners[3] = scaled_pixel(y1, target->target.scale[1]);
 	if (local.gbuffer_enabled &&
-		(local.mxao_level > 0 || local.dof_level > 0 || local.motion_blur_level > 0))
+		(local.mxao_level > 0 || local.dof_level > 0 || local.motion_blur_level > 0 ||
+		local.volumetric > 0.001f || local.ssr > 0.001f || local.visr > 0.001f))
 	{
 		depth = render_target_get(&device.depth_buffer);
 		if (depth && depth->target.depth && depth->target.texture &&
@@ -9228,11 +9329,68 @@ void halo_screen_spv3_postprocess(short x0, short y0, short x1, short y1,
 			depth_tex = depth->target.texture;
 		}
 	}
+	memset(visor_gl, 0, sizeof(visor_gl));
+	if (local.visor > 0.001f)
+	{
+		for (slot = 0; slot < XGPU_SPV3_VISOR_LAYERS; slot++)
+		{
+			if (local.visor_textures[slot])
+			{
+				struct xgpu_texture_description vdesc;
+				GLenum vtarget;
+
+				visor_gl[slot] = xgpu_texture_get(
+					(const DWORD *)local.visor_textures[slot], NULL, &vtarget, &vdesc);
+				if (vtarget != GL_TEXTURE_2D)
+					visor_gl[slot] = 0;
+			}
+		}
+	}
+	if (local.aa_icon_alpha > 0.001f && local.aa_icon_texture)
+	{
+		struct xgpu_texture_description adesc;
+		GLenum atarget;
+
+		aa_icon_gl = xgpu_texture_get((const DWORD *)local.aa_icon_texture, NULL, &atarget, &adesc);
+		if (atarget != GL_TEXTURE_2D)
+			aa_icon_gl = 0;
+	}
+	if (local.ctn_alpha > 0.001f && local.ctn_textures[0] && local.ctn_textures[1])
+	{
+		for (slot = 0; slot < 2; slot++)
+		{
+			struct xgpu_texture_description cdesc;
+			GLenum ctarget;
+
+			ctn_gl[slot] = xgpu_texture_get((const DWORD *)local.ctn_textures[slot], NULL, &ctarget, &cdesc);
+			if (ctarget != GL_TEXTURE_2D)
+				ctn_gl[slot] = 0;
+		}
+	}
+	if (local.lens_dirt > 0.001f && local.lens_dirt_texture)
+	{
+		struct xgpu_texture_description ddesc;
+		GLenum dtarget;
+
+		dirt_gl = xgpu_texture_get((const DWORD *)local.lens_dirt_texture, NULL, &dtarget, &ddesc);
+		if (dtarget != GL_TEXTURE_2D)
+			dirt_gl = 0;
+	}
+	if ((local.rain > 0.001f || local.film_grain > 0.001f) && local.noise_texture)
+	{
+		struct xgpu_texture_description ndesc;
+		GLenum ntarget;
+
+		noise_gl = xgpu_texture_get((const DWORD *)local.noise_texture, NULL, &ntarget, &ndesc);
+		if (ntarget != GL_TEXTURE_2D)
+			noise_gl = 0;
+	}
 	render_target_resolve(&target->target);
 	source = framebuffer_get(target->target.texture, 0);
 	destination = target->target.samples ? multisample_framebuffer(target->target.multisample, NULL) : source;
 	if (xgpu_post_spv3(source, target->target.texture, destination, target->target.format,
-		target->target.gl_width, target->target.gl_height, corners, depth_tex, &local) &&
+		target->target.gl_width, target->target.gl_height, corners, depth_tex, visor_gl,
+		aa_icon_gl, ctn_gl, dirt_gl, noise_gl, &local) &&
 		target->target.samples)
 	{
 		target->target.unresolved = TRUE;

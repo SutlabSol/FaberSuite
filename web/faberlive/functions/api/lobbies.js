@@ -131,7 +131,8 @@ export async function onRequestGet(context) {
 
     return jsonResponse({ ok: true, lobbies, lfg, server_time: now });
   } catch (err) {
-    return jsonResponse({ ok: false, error: err.message }, 500);
+    console.error("GET /api/lobbies failed:", err);
+    return jsonResponse({ ok: false, error: "Failed to load live lobbies." }, 500);
   }
 }
 
@@ -152,13 +153,26 @@ export async function onRequestPost(context) {
 
     if (!acc) {
       const verify = await verifyGameClientRequest(request, env, "/api/lobbies", rawBody, pid);
-      if (!verify.ok) {
-        return jsonResponse({ ok: false, error: verify.error || "Authentication required." }, verify.status || 401);
+      if (!verify.ok || verify.mode === "legacy") {
+        return jsonResponse({ ok: false, error: verify.error || "Signed identity or Bearer account required." }, verify.status || 401);
+      }
+    } else if (pid) {
+      const owns = pid === String(acc.user_id || "").toUpperCase() ||
+        (acc.linked_devices || []).some((d) => String(d.device_id || "").toUpperCase() === pid);
+      if (!owns) {
+        return jsonResponse({ ok: false, error: "Session token does not own target player_id." }, 403);
       }
     }
 
     const actorId = (acc && acc.user_id) ? acc.user_id : pid;
     if (!actorId) return jsonResponse({ ok: false, error: "Missing player identity." }, 400);
+    const allowedOwners = new Set([String(actorId).toUpperCase()]);
+    if (pid) allowedOwners.add(pid);
+    if (acc && Array.isArray(acc.linked_devices)) {
+      for (const d of acc.linked_devices) {
+        if (d && d.device_id) allowedOwners.add(String(d.device_id).toUpperCase());
+      }
+    }
 
     const action = String(body.action || "host_heartbeat").trim().toLowerCase();
     const now = nowSec();
@@ -181,6 +195,10 @@ export async function onRequestPost(context) {
       const exp = now + 120;
 
       if (db) {
+        const existingLobby = await db.prepare("SELECT host_player_id FROM live_lobbies WHERE lobby_id = ?1").bind(lobbyId).first();
+        if (existingLobby && !allowedOwners.has(String(existingLobby.host_player_id || "").toUpperCase())) {
+          return jsonResponse({ ok: false, error: "Cannot overwrite another host's lobby." }, 403);
+        }
         await db
           .prepare(
             `INSERT INTO live_lobbies (lobby_id, host_player_id, host_gamertag, edition, title, map_name, gametype,
@@ -207,6 +225,10 @@ export async function onRequestPost(context) {
           )
           .run();
       } else {
+        const existingLobby = MEM_LOBBIES.get(lobbyId);
+        if (existingLobby && !allowedOwners.has(String(existingLobby.host_player_id || "").toUpperCase())) {
+          return jsonResponse({ ok: false, error: "Cannot overwrite another host's lobby." }, 403);
+        }
         MEM_LOBBIES.set(lobbyId, {
           lobby_id: lobbyId, host_player_id: pid || actorId, host_gamertag: gamertag,
           edition, title, map_name: mapName, gametype, players, max_players: maxPlayers,
@@ -220,8 +242,16 @@ export async function onRequestPost(context) {
     if (action === "host_close") {
       const lobbyId = String(body.lobby_id || `lby_${actorId}`).trim().slice(0, 64);
       if (db) {
+        const existingLobby = await db.prepare("SELECT host_player_id FROM live_lobbies WHERE lobby_id = ?1").bind(lobbyId).first();
+        if (existingLobby && !allowedOwners.has(String(existingLobby.host_player_id || "").toUpperCase())) {
+          return jsonResponse({ ok: false, error: "Cannot close another host's lobby." }, 403);
+        }
         await db.prepare("DELETE FROM live_lobbies WHERE lobby_id = ?1").bind(lobbyId).run();
       } else {
+        const existingLobby = MEM_LOBBIES.get(lobbyId);
+        if (existingLobby && !allowedOwners.has(String(existingLobby.host_player_id || "").toUpperCase())) {
+          return jsonResponse({ ok: false, error: "Cannot close another host's lobby." }, 403);
+        }
         MEM_LOBBIES.delete(lobbyId);
       }
       return jsonResponse({ ok: true, closed: lobbyId });
@@ -270,6 +300,7 @@ export async function onRequestPost(context) {
 
     return jsonResponse({ ok: false, error: "Unsupported lobbies action." }, 400);
   } catch (err) {
-    return jsonResponse({ ok: false, error: err.message }, 400);
+    console.error("POST /api/lobbies failed:", err);
+    return jsonResponse({ ok: false, error: "Invalid lobby request." }, 400);
   }
 }

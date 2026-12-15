@@ -17,10 +17,14 @@
 #define SF_MKDIR(p) _mkdir(p)
 #define SF_SEP '\\'
 #else
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #define SF_MKDIR(p) mkdir((p), 0777)
 #define SF_SEP '/'
+#ifndef _stricmp
+#define _stricmp strcasecmp
+#endif
 #endif
 
 static char s_sf_root[512] = "";

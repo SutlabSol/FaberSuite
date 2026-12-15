@@ -131,6 +131,8 @@ void platform_mouse_capture(BOOL capture);
 elsewhere; on Android this is where finger events reach touch_input.c, which
 is why that module's state is only touched from the main thread */
 void platform_pump_events(void);
+/* pump window/event queue during slow foreground work */
+void platform_keep_responsive(void);
 /* request a capture from the bound Screenshot action */
 void platform_screenshot_request(void);
 /* request a one-shot capture (also writing an uncompressed 24-bit BMP if non-NULL) */

@@ -63,7 +63,6 @@ struct network_game_server *global_network_game_server_get(void);
 struct network_game *network_game_client_get_game(void *client);
 struct network_game *network_game_server_get_game(void *server);
 
-/* ---------- constants */
 
 #define SOCIAL_HEARTBEAT_INTERVAL_MS 15000UL
 #define SOCIAL_POLL_OPEN_MS          3000UL
@@ -72,7 +71,6 @@ struct network_game *network_game_server_get_game(void *server);
 #define SOCIAL_POST_BUF_MAX          4096
 #define SOCIAL_ANS_BUF_MAX           32768
 
-/* ---------- state */
 
 static boolean s_initialized = FALSE;
 static boolean s_drawer_open = FALSE;
@@ -217,7 +215,7 @@ static void faber_social_push_message(struct faber_social_message const *msg)
 	s_message_count++;
 }
 
-/* ---------- small drawing helpers */
+/* Drawing helpers. */
 
 static void soc_quad(short x0, short y0, short x1, short y1, pixel32 col)
 {
@@ -358,7 +356,7 @@ static void soc_set_toast(char const *msg)
 	s_status_toast_until_ms = system_milliseconds() + 4000UL;
 }
 
-/* ---------- JSON escape & minimal scanner helpers */
+/* JSON escape and minimal scanner helpers. */
 
 static void json_escape(char const *src, char *dst, size_t cap)
 {
@@ -382,6 +380,32 @@ static void json_escape(char const *src, char *dst, size_t cap)
 	dst[i] = '\0';
 }
 
+static void url_encode_param(char const *src, char *dst, size_t cap)
+{
+	static char const hex[] = "0123456789ABCDEF";
+	size_t i = 0;
+	if (!dst || cap == 0)
+		return;
+	if (!src) { dst[0] = '\0'; return; }
+	while (*src)
+	{
+		unsigned char c = (unsigned char)*src++;
+		if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~' || c == ',')
+		{
+			if (i + 1 >= cap) break;
+			dst[i++] = (char)c;
+		}
+		else
+		{
+			if (i + 3 >= cap) break;
+			dst[i++] = '%';
+			dst[i++] = hex[(c >> 4) & 0xF];
+			dst[i++] = hex[c & 0xF];
+		}
+	}
+	dst[i] = '\0';
+}
+
 static char const *find_matching_brace(char const *open_p, char open_ch, char close_ch)
 {
 	int depth = 0;
@@ -391,8 +415,18 @@ static char const *find_matching_brace(char const *open_p, char open_ch, char cl
 		return NULL;
 	while (*p)
 	{
-		if (*p == '"' && (p == open_p || p[-1] != '\\'))
-			in_str = !in_str;
+		if (*p == '"')
+		{
+			size_t bs = 0;
+			char const *q = p;
+			while (q > open_p && q[-1] == '\\')
+			{
+				bs++;
+				q--;
+			}
+			if ((bs & 1u) == 0u)
+				in_str = !in_str;
+		}
 		else if (!in_str)
 		{
 			if (*p == open_ch) depth++;
@@ -505,7 +539,7 @@ static void parse_armor_obj(char const *obj_s, char const *obj_e, struct faber_a
 	}
 }
 
-/* ---------- Identity & activity gatherers */
+/* Identity and activity gatherers. */
 
 static void get_local_identity(char *out_id, size_t id_sz, char *out_gt, size_t gt_sz, char *out_fc, size_t fc_sz)
 {
@@ -635,7 +669,7 @@ static void get_lobby_player_csv(char *out_csv, size_t csv_sz)
 	}
 }
 
-/* ---------- Network sync dispatch & parsing */
+/* Network sync dispatch and JSON parsing. */
 
 static void parse_presence_entry(char const *os, char const *oe, struct faber_social_friend *f)
 {
@@ -665,10 +699,18 @@ static void parse_presence_entry(char const *os, char const *oe, struct faber_so
 	if (j_long(os, oe, "country_idx", &lv)) f->country_idx = (short)PIN(lv, 0, FIREFIGHT_NAMEPLATE_FLAG_COUNT - 1);
 	if (j_long(os, oe, "players_cur", &lv)) f->players_cur = (short)lv;
 	if (j_long(os, oe, "players_max", &lv)) f->players_max = (short)lv;
-	if ((sub = strstr(os, "\"emblem\"")) != NULL && sub < oe && (sub = strchr(sub, '{')) != NULL)
-		parse_emblem_obj(sub, find_matching_brace(sub, '{', '}'), &f->emblem);
-	if ((sub = strstr(os, "\"armor_loadout\"")) != NULL && sub < oe && (sub = strchr(sub, '{')) != NULL)
-		parse_armor_obj(sub, find_matching_brace(sub, '{', '}'), &f->armor);
+	if ((sub = strstr(os, "\"emblem\"")) != NULL && sub < oe && (sub = strchr(sub, '{')) != NULL && sub < oe)
+	{
+		char const *se = find_matching_brace(sub, '{', '}');
+		if (se && se <= oe)
+			parse_emblem_obj(sub, se, &f->emblem);
+	}
+	if ((sub = strstr(os, "\"armor_loadout\"")) != NULL && sub < oe && (sub = strchr(sub, '{')) != NULL && sub < oe)
+	{
+		char const *se = find_matching_brace(sub, '{', '}');
+		if (se && se <= oe)
+			parse_armor_obj(sub, se, &f->armor);
+	}
 }
 
 static void parse_poll_json(char const *json)
@@ -898,10 +940,18 @@ static void parse_remote_profile_json(char const *json)
 	if (j_long(prof_s, prof_e, "ranked_rank_index", &v)) s_remote_profile.h3_ranked.rank_index = (short)PIN(v, 0L, 41L);
 	if (j_long(prof_s, prof_e, "ranked_points", &v)) s_remote_profile.h3_ranked.points = v;
 
-	if ((sub = strstr(prof_s, "\"emblem\"")) != NULL && sub < prof_e && (sub = strchr(sub, '{')) != NULL)
-		parse_emblem_obj(sub, find_matching_brace(sub, '{', '}'), &s_remote_profile.emblem);
-	if ((sub = strstr(prof_s, "\"armor_loadout\"")) != NULL && sub < prof_e && (sub = strchr(sub, '{')) != NULL)
-		parse_armor_obj(sub, find_matching_brace(sub, '{', '}'), &s_remote_profile.armor);
+	if ((sub = strstr(prof_s, "\"emblem\"")) != NULL && sub < prof_e && (sub = strchr(sub, '{')) != NULL && sub < prof_e)
+	{
+		char const *se = find_matching_brace(sub, '{', '}');
+		if (se && se <= prof_e)
+			parse_emblem_obj(sub, se, &s_remote_profile.emblem);
+	}
+	if ((sub = strstr(prof_s, "\"armor_loadout\"")) != NULL && sub < prof_e && (sub = strchr(sub, '{')) != NULL && sub < prof_e)
+	{
+		char const *se = find_matching_brace(sub, '{', '}');
+		if (se && se <= prof_e)
+			parse_armor_obj(sub, se, &s_remote_profile.armor);
+	}
 
 	if ((sub = strstr(prof_s, "\"weapon_kills\"")) != NULL && sub < prof_e)
 	{
@@ -1207,7 +1257,6 @@ static void send_chat_message(short channel, char const *raw_text)
 	dispatch_social_post(body, 1);
 }
 
-/* ---------- public API */
 
 void faber_social_initialize(void)
 {
@@ -1374,7 +1423,8 @@ void faber_social_send_invite(char const *player_id)
 
 void faber_social_inspect_profile(char const *player_id, char const *gamertag)
 {
-	char api_base[256], url[384], e_tgt[48];
+	char api_base[256], url[384], e_tgt[96], hdrs[768];
+	boolean has_hdrs;
 	if ((!player_id || !player_id[0]) && (!gamertag || !gamertag[0]))
 		return;
 	if (s_drawer_open)
@@ -1393,11 +1443,13 @@ void faber_social_inspect_profile(char const *player_id, char const *gamertag)
 	if (!config_boolean("stats.web_sync"))
 		return;
 	firefight_stats_get_api_base_url(api_base, sizeof(api_base));
-	json_escape((player_id && player_id[0]) ? player_id : gamertag, e_tgt, sizeof(e_tgt));
+	url_encode_param((player_id && player_id[0]) ? player_id : gamertag, e_tgt, sizeof(e_tgt));
 	snprintf(url, sizeof(url), "%s/api/social?action=profile&target_id=%s", api_base, e_tgt);
 	if (s_inspect_ticket > 0)
 		community_net_forget(s_inspect_ticket);
-	s_inspect_ticket = community_net_get(url, NULL, 16384);
+	hdrs[0] = '\0';
+	has_hdrs = firefight_stats_build_signed_headers_ex("GET", "/api/social", "", hdrs, sizeof(hdrs));
+	s_inspect_ticket = community_net_get(url, has_hdrs ? hdrs : NULL, 16384);
 }
 
 boolean faber_social_consume_pending_inspect(struct faber_remote_profile *out_prof)
@@ -1665,16 +1717,25 @@ void faber_social_update(void)
 			unsigned long poll_iv = (s_drawer_open || s_chat_open) ? SOCIAL_POLL_OPEN_MS : SOCIAL_POLL_IDLE_MS;
 			if (s_poll_ticket == 0 && (s_last_poll_ms == 0 || (now_ms - s_last_poll_ms) >= poll_iv))
 			{
-				char pid[24], gt[32], fc[16], ctag[8], lobby_csv[320], api_base[256], url[700];
+				char pid[24], gt[32], fc[16], ctag[8], lobby_csv[320], api_base[256];
+				char e_pid[64], e_ctag[24], e_lobby[512], e_room[64];
+				char url[1100], hdrs[768];
+				boolean has_hdrs;
 				s_last_poll_ms = now_ms ? now_ms : 1UL;
 				get_local_identity(pid, sizeof(pid), gt, sizeof(gt), fc, sizeof(fc));
 				get_lobby_player_csv(lobby_csv, sizeof(lobby_csv));
 				firefight_stats_get_clan_tag(NONE, ctag, sizeof(ctag));
 				firefight_stats_get_api_base_url(api_base, sizeof(api_base));
+				url_encode_param(pid, e_pid, sizeof(e_pid));
+				url_encode_param(ctag, e_ctag, sizeof(e_ctag));
+				url_encode_param(lobby_csv, e_lobby, sizeof(e_lobby));
+				url_encode_param(faber_social_current_room(), e_room, sizeof(e_room));
 				snprintf(url, sizeof(url),
 					"%s/api/social?action=poll&player_id=%s&since=%ld&clan_tag=%s&lobby_names=%s&room=%s",
-					api_base, pid, s_last_msg_id, ctag, lobby_csv, faber_social_current_room());
-				s_poll_ticket = community_net_get(url, NULL, SOCIAL_ANS_BUF_MAX);
+					api_base, e_pid, s_last_msg_id, e_ctag, e_lobby, e_room);
+				hdrs[0] = '\0';
+				has_hdrs = firefight_stats_build_signed_headers_ex("GET", "/api/social", "", hdrs, sizeof(hdrs));
+				s_poll_ticket = community_net_get(url, has_hdrs ? hdrs : NULL, SOCIAL_ANS_BUF_MAX);
 			}
 		}
 	}
@@ -1796,9 +1857,6 @@ void faber_social_update(void)
 void faber_social_draw(boolean in_main_menu)
 {
 	long prev_ui_off;
-	if (launchpad_active_title() == _launchpad_title_xbox || faber_overlay_host_active())
-		return;
-	prev_ui_off = halo_screen_ui_offset_current();
 	short screen_left = 0;
 	short screen_right = (short)halo_screen_width();
 	boolean is_menu = (in_main_menu || faber_social_is_main_menu());
@@ -1822,6 +1880,10 @@ void faber_social_draw(boolean in_main_menu)
 	real_argb_color team_col = { 1.0f, 0.46f, 0.96f, 0.68f };
 	short online_friends = 0, i;
 	unsigned long now_ms = system_milliseconds();
+
+	if (launchpad_active_title() == _launchpad_title_xbox || faber_overlay_host_active())
+		return;
+	prev_ui_off = halo_screen_ui_offset_current();
 
 	if (large_font == NONE) large_font = tag_loaded('font', "ui\\large_ui");
 	if (large_font == NONE) large_font = hud_get_font_index();
@@ -1872,9 +1934,11 @@ void faber_social_draw(boolean in_main_menu)
 				if (config_boolean("social.profanity_filter"))
 					text_filter_utf8(body_clean);
 				tag_lbl = (m->is_dm) ? "DM" :
+					(m->channel == _faber_chat_room) ? (m->room[0] ? m->room : "ROOM") :
 					(m->channel == _faber_chat_clan) ? "CLAN" :
 					(m->channel == _faber_chat_friends) ? "FRND" : "GLOBAL";
 				ch_col = (m->is_dm || m->channel == _faber_chat_friends) ? gold :
+					(m->channel == _faber_chat_room) ? ice_cyan :
 					(m->channel == _faber_chat_clan) ? clan_col : white;
 				if (age > 8500UL)
 				{
@@ -2396,20 +2460,24 @@ boolean faber_social_handle_pointer(struct halo_ui_pointer const *pointer)
 	/* Right-click on Chat channel tab toggles its filter bit */
 	if (pointer->right_clicks > 0 && s_chat_open)
 	{
+		static short const s_menu_tabs[4] = { _faber_chat_global, _faber_chat_room, _faber_chat_clan, _faber_chat_friends };
+		static short const s_game_tabs[6] = { _faber_chat_global, _faber_chat_room, _faber_chat_clan, _faber_chat_friends, _faber_chat_ingame, _faber_chat_team };
+		short const *tab_ids = in_main_menu ? s_menu_tabs : s_game_tabs;
 		short cx0 = 8, cy0 = 256, cx1 = (short)(cx0 + 416);
-		short tab_cnt = in_main_menu ? 3 : 5;
-		short tw = (tab_cnt == 5) ? 76 : 128;
-		short tpitch = (tab_cnt == 5) ? 79 : 132;
+		short tab_cnt = in_main_menu ? 4 : 6;
+		short tw = (tab_cnt == 6) ? 63 : 95;
+		short tpitch = (tab_cnt == 6) ? 66 : 99;
 		if (mx >= cx0 && mx <= cx1 && my >= (short)(cy0 + 30) && my <= (short)(cy0 + 54))
 		{
 			for (i = 0; i < tab_cnt; i++)
 			{
+				short ch_id = tab_ids[i];
 				short tx0 = (short)(cx0 + 12 + i * tpitch);
 				if (mx >= tx0 && mx <= (short)(tx0 + tw))
 				{
-					s_channel_filter_mask ^= (unsigned char)(1u << i);
-					if ((s_channel_filter_mask & 0x1F) == 0)
-						s_channel_filter_mask = (unsigned char)(1u << i);
+					s_channel_filter_mask ^= (unsigned char)(1u << ch_id);
+					if ((s_channel_filter_mask & 0x3F) == 0)
+						s_channel_filter_mask = (unsigned char)(1u << ch_id);
 					return TRUE;
 				}
 			}
@@ -2431,9 +2499,14 @@ boolean faber_social_handle_pointer(struct halo_ui_pointer const *pointer)
 	}
 
 	/* Collapsed bottom-left [T] CHAT button (menus) / in-game [U] CHAT pill click */
-	if (!s_chat_open && in_main_menu && cy >= 446 && cy <= 469)
+	if (!s_chat_open && in_main_menu)
 	{
-		if (cx >= 8 && cx <= 114)
+		struct ui_theme_overlay_override const *ov_chat = ui_theme_overlay_get("social_chat");
+		short off_x = (ov_chat && ov_chat->has_x) ? ov_chat->x : 0;
+		short off_y = (ov_chat && ov_chat->has_y) ? ov_chat->y : 0;
+		if (!(ov_chat && ov_chat->hidden) &&
+			cx >= (short)(8 + off_x) && cx <= (short)(114 + off_x) &&
+			cy >= (short)(446 + off_y) && cy <= (short)(469 + off_y))
 		{
 			struct key_stroke drain_ks;
 			int g = 0;
@@ -2637,13 +2710,17 @@ boolean faber_social_handle_pointer(struct halo_ui_pointer const *pointer)
 				boolean is_on_tab = (s_drawer_tab == _social_tab_online);
 				struct faber_social_friend const *list = is_on_tab ? s_online_players : s_friends;
 				short list_cnt = is_on_tab ? s_online_player_count : s_friend_count;
+				short max_cards = (short)((dy1 - dy0 - 102) / 54);
 				char self_pid[24], self_gt[32], self_fc[16];
+				if (max_cards < 4) max_cards = 4;
 				get_local_identity(self_pid, sizeof(self_pid), self_gt, sizeof(self_gt), self_fc, sizeof(self_fc));
-				for (i = 0; i < 6 && (s_drawer_scroll + i) < list_cnt; i++)
+				for (i = 0; i < max_cards && (s_drawer_scroll + i) < list_cnt; i++)
 				{
 					short ry0 = (short)(dy0 + 82 + i * 54);
 					short ry1 = (short)(ry0 + 49);
 					struct faber_social_friend const *f = &list[s_drawer_scroll + i];
+					if (ry1 > (short)(dy1 - 24))
+						break;
 					if (cy >= ry0 && cy <= ry1)
 					{
 						if (cy >= (short)(ry1 - 16))

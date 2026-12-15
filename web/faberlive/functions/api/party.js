@@ -117,9 +117,28 @@ export async function onRequestGet(context) {
     const url = new URL(request.url);
     const pid = String(url.searchParams.get("player_id") || "").trim().toUpperCase();
     const party = await fetchPartyForPlayer(db, pid);
+    if (party) {
+      let authorized = false;
+      const auth = request.headers.get("Authorization") || "";
+      const bearer = auth.replace(/^Bearer\s+/i, "").trim();
+      if (bearer) {
+        const acc = await resolveAccountByToken(env, bearer);
+        if (acc) {
+          authorized = pid === String(acc.user_id || "").toUpperCase() ||
+            (acc.linked_devices || []).some((d) => String(d.device_id || "").toUpperCase() === pid);
+        }
+      } else if (request.headers.get("X-Faber-Sig") || request.headers.get("X-Faber-EdSig")) {
+        const verify = await verifyGameClientRequest(request, env, "/api/party", "", pid);
+        authorized = Boolean(verify.ok && verify.mode !== "legacy");
+      }
+      if (!authorized) {
+        return jsonResponse({ ok: true, party: { ...party, join_token: "" } });
+      }
+    }
     return jsonResponse({ ok: true, party });
   } catch (err) {
-    return jsonResponse({ ok: false, error: err.message }, 500);
+    console.error("GET /api/party failed:", err);
+    return jsonResponse({ ok: false, error: "Failed to load Fireteam state." }, 500);
   }
 }
 
@@ -140,8 +159,14 @@ export async function onRequestPost(context) {
 
     if (!acc) {
       const verify = await verifyGameClientRequest(request, env, "/api/party", rawBody, pid);
-      if (!verify.ok) {
-        return jsonResponse({ ok: false, error: verify.error || "Authentication required." }, verify.status || 401);
+      if (!verify.ok || verify.mode === "legacy") {
+        return jsonResponse({ ok: false, error: verify.error || "Signed identity or Bearer account required." }, verify.status || 401);
+      }
+    } else if (pid) {
+      const owns = pid === String(acc.user_id || "").toUpperCase() ||
+        (acc.linked_devices || []).some((d) => String(d.device_id || "").toUpperCase() === pid);
+      if (!owns) {
+        return jsonResponse({ ok: false, error: "Session token does not own target player_id." }, 403);
       }
     }
 
@@ -351,6 +376,7 @@ export async function onRequestPost(context) {
 
     return jsonResponse({ ok: false, error: "Unsupported party action." }, 400);
   } catch (err) {
-    return jsonResponse({ ok: false, error: err.message }, 400);
+    console.error("POST /api/party failed:", err);
+    return jsonResponse({ ok: false, error: "Fireteam request failed." }, 400);
   }
 }

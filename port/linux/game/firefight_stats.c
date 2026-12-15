@@ -6115,7 +6115,8 @@ void firefight_stats_get_api_base_url(char *out_base, size_t base_sz)
 		snprintf(out_base, base_sz, "https://halostats.cc");
 }
 
-boolean firefight_stats_build_signed_headers(
+boolean firefight_stats_build_signed_headers_ex(
+	char const *method,
 	char const *path,
 	char const *body,
 	char *out_headers,
@@ -6130,8 +6131,10 @@ boolean firefight_stats_build_signed_headers(
 	char ed_sig_hex[129];
 	char canonical[512];
 	long ts;
+	char const *req_method = (method && method[0]) ? method : "POST";
 	char const *req_path = (path && path[0]) ? path : "/api/stats";
 	char const *req_body = body ? body : "";
+	boolean include_ct = (strcmp(req_method, "GET") != 0 && strcmp(req_method, "HEAD") != 0) ? TRUE : FALSE;
 
 	if (!out_headers || headers_sz == 0)
 		return FALSE;
@@ -6147,8 +6150,8 @@ boolean firefight_stats_build_signed_headers(
 	faber_sha256((uint8_t const *)req_body, strlen(req_body), body_digest);
 	faber_bytes_to_hex(body_digest, 32, body_hash_hex);
 
-	snprintf(canonical, sizeof(canonical), "POST\n%s\n%ld\n%s\n%s",
-		req_path, ts, g_player_id, body_hash_hex);
+	snprintf(canonical, sizeof(canonical), "%s\n%s\n%ld\n%s\n%s",
+		req_method, req_path, ts, g_player_id, body_hash_hex);
 	faber_hmac_sha256_hex(
 		enroll_hex,
 		strlen(enroll_hex),
@@ -6162,13 +6165,14 @@ boolean firefight_stats_build_signed_headers(
 	snprintf(
 		out_headers,
 		headers_sz,
-		"Content-Type: application/json; charset=utf-8\r\n"
+		"%s"
 		"X-Faber-Player: %s\r\n"
 		"X-Faber-Ts: %ld\r\n"
 		"X-Faber-Enroll: %s\r\n"
 		"X-Faber-Sig: %s\r\n"
 		"X-Faber-PubKey: %s\r\n"
 		"X-Faber-EdSig: %s\r\n",
+		include_ct ? "Content-Type: application/json; charset=utf-8\r\n" : "",
 		g_player_id,
 		ts,
 		enroll_hex,
@@ -6176,6 +6180,15 @@ boolean firefight_stats_build_signed_headers(
 		ed_pubkey_hex,
 		ed_sig_hex);
 	return TRUE;
+}
+
+boolean firefight_stats_build_signed_headers(
+	char const *path,
+	char const *body,
+	char *out_headers,
+	size_t headers_sz)
+{
+	return firefight_stats_build_signed_headers_ex("POST", path, body, out_headers, headers_sz);
 }
 
 boolean firefight_stats_get_ed25519_pubkey(long profile_index, char *out_buf, size_t out_sz)

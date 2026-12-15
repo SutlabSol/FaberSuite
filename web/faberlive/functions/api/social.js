@@ -368,6 +368,37 @@ function buildRemoteProfile(playerId, spartanPayload, presRow) {
   };
 }
 
+async function authorizeSocialRead(request, env, playerId) {
+  const authHdr = request.headers.get("Authorization") || "";
+  const bearerToken = authHdr.replace(/^Bearer\s+/i, "").trim();
+  const pidUpper = String(playerId || "").trim().toUpperCase();
+
+  if (bearerToken) {
+    const acc = await resolveAccountByToken(env, bearerToken);
+    if (!acc) {
+      return { ok: false, status: 401, error: "Invalid session token.", privateAuthed: false };
+    }
+    const ownsPid =
+      !pidUpper ||
+      pidUpper === String(acc.user_id || "").toUpperCase() ||
+      (acc.linked_devices || []).some((d) => String(d.device_id || "").toUpperCase() === pidUpper);
+    if (!ownsPid) {
+      return { ok: false, status: 401, error: "Session token does not own target player_id.", privateAuthed: false };
+    }
+    return { ok: true, privateAuthed: Boolean(pidUpper) };
+  }
+
+  if (request.headers.get("X-Faber-Player") || request.headers.get("X-Faber-Sig") || request.headers.get("X-Faber-EdSig")) {
+    const sigCheck = await verifyGameClientRequest(request, env, "/api/social", "", pidUpper);
+    if (!sigCheck.ok || sigCheck.mode === "legacy") {
+      return { ok: false, status: 401, error: sigCheck.error || "Invalid signature.", privateAuthed: false };
+    }
+    return { ok: true, privateAuthed: Boolean(pidUpper) };
+  }
+
+  return { ok: true, privateAuthed: false };
+}
+
 async function authorizeSocialPost(request, env, rawBody, playerId) {
   const authHdr = request.headers.get("Authorization") || "";
   let bearerToken = authHdr.replace(/^Bearer\s+/i, "").trim();
@@ -450,6 +481,13 @@ export async function onRequestGet(context) {
     const reqRoom = (reqRoomRaw === "all" || !reqRoomRaw) ? "all" : normalizeChatRoom(reqRoomRaw);
     const since = Math.max(0, Number(url.searchParams.get("since") || 0));
     const lobbyCsv = String(url.searchParams.get("lobby_names") || "").trim();
+
+    const readAuth = await authorizeSocialRead(request, env, playerId);
+    if (!readAuth.ok) {
+      return jsonResponse({ ok: false, error: readAuth.error || "Unauthorized" }, readAuth.status || 401);
+    }
+    const canReadPrivate = Boolean(playerId && readAuth.privateAuthed);
+
     const t = nowSec();
     const onlineThreshold = t - 90;
 
@@ -509,7 +547,7 @@ export async function onRequestGet(context) {
       }
 
       let myJoinAddr = "";
-      if (playerId) {
+      if (canReadPrivate) {
         const me = await db.prepare("SELECT join_address, cosmetics_rev FROM social_presence WHERE player_id = ?1").bind(playerId).first();
         myJoinAddr = me ? String(me.join_address || "") : "";
         selfCosmeticsRev = me ? Number(me.cosmetics_rev || 0) : 0;
@@ -603,7 +641,7 @@ export async function onRequestGet(context) {
       for (const pr of visiblePres.slice(0, 48)) {
         onlinePlayers.push(formatFriendFromPres(String(pr.player_id || "").toUpperCase(), pr));
       }
-      if (playerId) {
+      if (canReadPrivate) {
         for (const r of MEM_SOCIAL.friends.values()) {
           if (r.user_a !== playerId && r.user_b !== playerId) continue;
           const peerId = r.user_a === playerId ? r.user_b : r.user_a;
@@ -620,16 +658,16 @@ export async function onRequestGet(context) {
         }
       }
       const friendIds = new Set(friends.map((f) => String(f.player_id || "").toUpperCase()));
-      const myPres = playerId ? (MEM_SOCIAL.presence.get(playerId) || null) : null;
+      const myPres = canReadPrivate ? (MEM_SOCIAL.presence.get(playerId) || null) : null;
       selfCosmeticsRev = myPres ? Number(myPres.cosmetics_rev || 0) : 0;
-      const effectiveClan = clanTag || String((myPres && myPres.clan_tag) || "").toUpperCase();
+      const effectiveClan = canReadPrivate ? (clanTag || String((myPres && myPres.clan_tag) || "").toUpperCase()) : "";
       messages = MEM_SOCIAL.messages
         .filter((m) =>
           m.id > since && (
             m.channel === 0 ||
-            (playerId && m.channel === 2 && (m.sender_id === playerId || m.target_id === playerId)) ||
-            (effectiveClan && m.channel === 3 && String(m.clan_tag || "").toUpperCase() === effectiveClan) ||
-            (playerId && m.channel === 4 && (m.sender_id === playerId || friendIds.has(String(m.sender_id || "").toUpperCase()))) ||
+            (canReadPrivate && m.channel === 2 && (m.sender_id === playerId || m.target_id === playerId)) ||
+            (canReadPrivate && effectiveClan && m.channel === 3 && String(m.clan_tag || "").toUpperCase() === effectiveClan) ||
+            (canReadPrivate && m.channel === 4 && (m.sender_id === playerId || friendIds.has(String(m.sender_id || "").toUpperCase()))) ||
             (m.channel === 5 && (reqRoom === "all" || normalizeChatRoom(m.room || "global") === reqRoom))
           )
         )
@@ -641,7 +679,7 @@ export async function onRequestGet(context) {
             sender_emblem: sanitizeEmblem(pr ? safeJsonParse(pr.emblem_json, {}) : {})
           };
         });
-      if (playerId) {
+      if (canReadPrivate) {
         invites = MEM_SOCIAL.invites.filter((iv) => iv.to_id === playerId && !iv.acked).slice(-5);
       }
       if (lobbyCsv) {
@@ -661,7 +699,8 @@ export async function onRequestGet(context) {
       self_cosmetics_rev: selfCosmeticsRev
     });
   } catch (err) {
-    return jsonResponse({ ok: false, error: err.message }, 500);
+    console.error("GET /api/social failed:", err);
+    return jsonResponse({ ok: false, error: "Failed to poll social state." }, 500);
   }
 }
 
@@ -762,7 +801,7 @@ export async function onRequestPost(context) {
               if (body.clan_tag !== undefined) spPayload.clan_tag = finalClan;
               spPayload.cosmetics_rev = effectiveRev;
               await db.prepare("UPDATE spartan_profiles SET payload_json = ?1, updated_at = ?2 WHERE player_id = ?3")
-                .bind(JSON.stringify(spPayload), t, playerId)
+                .bind(JSON.stringify(spPayload), new Date(t * 1000).toISOString(), playerId)
                 .run();
             }
           }
@@ -908,7 +947,7 @@ export async function onRequestPost(context) {
           spPayload.country_code_idx = cIdx;
           spPayload.cosmetics_rev = nextRev;
           await db.prepare("UPDATE spartan_profiles SET payload_json = ?1, updated_at = ?2 WHERE player_id = ?3")
-            .bind(JSON.stringify(spPayload), t, targetPid)
+            .bind(JSON.stringify(spPayload), new Date(t * 1000).toISOString(), targetPid)
             .run();
         }
       } else {
@@ -1033,18 +1072,26 @@ export async function onRequestPost(context) {
     if (action === "friend_respond") {
       const fromId = String(body.from_id || "").trim().toUpperCase();
       const accept = Boolean(body.accept);
-      if (!playerId || !fromId) return jsonResponse({ ok: false, error: "from_id required" }, 400);
+      if (!playerId || !fromId || playerId === fromId) return jsonResponse({ ok: false, error: "Valid from_id required" }, 400);
       const [a, b] = pairKey(playerId, fromId);
       if (db) {
         if (accept) {
-          await db.prepare("UPDATE social_friends SET status = 'accepted' WHERE user_a = ?1 AND user_b = ?2").bind(a, b).run();
+          const row = await db.prepare("SELECT status, requester_id FROM social_friends WHERE user_a = ?1 AND user_b = ?2").bind(a, b).first();
+          if (!row || row.requester_id === playerId) {
+            return jsonResponse({ ok: false, error: "No incoming pending friend request to accept." }, 403);
+          }
+          await db.prepare("UPDATE social_friends SET status = 'accepted' WHERE user_a = ?1 AND user_b = ?2 AND status = 'pending' AND requester_id != ?3")
+            .bind(a, b, playerId).run();
         } else {
           await db.prepare("DELETE FROM social_friends WHERE user_a = ?1 AND user_b = ?2").bind(a, b).run();
         }
       } else {
         if (accept) {
           const ex = MEM_SOCIAL.friends.get(`${a}|${b}`);
-          if (ex) ex.status = "accepted";
+          if (!ex || ex.status !== "pending" || ex.requester_id === playerId) {
+            return jsonResponse({ ok: false, error: "No incoming pending friend request to accept." }, 403);
+          }
+          ex.status = "accepted";
         } else {
           MEM_SOCIAL.friends.delete(`${a}|${b}`);
         }
@@ -1098,6 +1145,7 @@ export async function onRequestPost(context) {
 
     return jsonResponse({ ok: false, error: "Unknown action" }, 400);
   } catch (err) {
-    return jsonResponse({ ok: false, error: err.message }, 400);
+    console.error("POST /api/social failed:", err);
+    return jsonResponse({ ok: false, error: "Social action failed." }, 400);
   }
 }

@@ -46,7 +46,6 @@ extern boolean network_chat_typing(void);
 #define GUIDE_TOP_Y          14
 #define GUIDE_BOT_Y          466
 
-/* ---------- state */
 
 static boolean s_guide_open = FALSE;
 static real s_guide_slide = 0.0f;
@@ -57,7 +56,7 @@ static short s_hover_x = -32000;
 static short s_hover_y = -32000;
 static unsigned long s_esc_suppress_until_ms = 0;
 
-/* ---------- text & geometry helpers */
+/* Text and geometry helpers. */
 
 static void guide_widen(wchar_t *dst, size_t cap, char const *src)
 {
@@ -321,7 +320,6 @@ static void guide_sync_webview_bounds(void)
 	platform_webview_set_bounds(px, py, pw, ph, visible);
 }
 
-/* ---------- public API */
 
 int faber_overlay_host_active(void)
 {

@@ -3,9 +3,16 @@
 #ifndef _WIN32
 #include <strings.h>
 #define _stricmp strcasecmp
+#define _strnicmp strncasecmp
 #endif
 #define csstrncpy strncpy
 #define CUSTOM_EDITION_LEVEL_NAME_PREFIX "custom_maps\\"
+#define SPV3_LEVEL_NAME_PREFIX "spv34\\"
+struct { boolean main_menu_scenario_loaded; } main_globals;
+static boolean launchpad_spv3_full_ui_active(void) { return FALSE; }
+static boolean custom_edition_spv3_map_present(char const *name) { (void)name; return FALSE; }
+static boolean custom_edition_cache_playable(char const *name) { (void)name; return FALSE; }
+static boolean custom_edition_map_beside_loaded(char const *name, char *out, short cap) { (void)name; (void)out; (void)cap; return FALSE; }
 static int mcc_lookups, ce_lookups;
 static char const *catalog_level = "mcc_maps\\campaign\\next";
 static boolean catalog_campaign = TRUE;

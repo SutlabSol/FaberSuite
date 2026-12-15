@@ -266,7 +266,7 @@ static void compute_fs_live_layout(float x, float y, float w, float h, int activ
 	}
 }
 
-/* ---------- Profile Geometry ---------- */
+/* Profile geometry helpers. */
 
 struct profile_boxes
 {
@@ -372,7 +372,7 @@ static void compute_profile_boxes(const struct fs_live_layout *L, struct profile
 	}
 }
 
-/* ---------- Customize Tab Helpers ---------- */
+/* Customize tab helpers. */
 
 static int collect_emblem_ids(int filter, int out_ids[FS_EMBLEM_FG_COUNT])
 {
@@ -794,7 +794,7 @@ static void compute_custom_boxes(const struct fs_live_layout *L, struct custom_b
 	}
 }
 
-/* ---------- Proportional Chat Room Pills ---------- */
+/* Proportional chat room pills. */
 
 static void compute_chat_room_pills(const struct fs_live_layout *L, SDL_FRect out_rc[FS_ROOM_COUNT])
 {

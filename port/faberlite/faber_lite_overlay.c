@@ -122,7 +122,7 @@ static HWND h_btn_submit, h_btn_gen, h_btn_copy, h_btn_reset, h_btn_out, h_btn_o
 static HWND h_room_glob, h_room_gm, h_btn_soc_ref, h_ed_roster, h_ed_chat, h_ed_chat_in, h_btn_chat_send;
 static HWND h_ed_stats, h_btn_stat_ref;
 
-/* ---------- Helpers */
+/* Internal helpers. */
 
 struct fl_pid_hwnd_search
 {
@@ -198,7 +198,7 @@ static void fl_draw_brackets(HDC hdc, int x, int y, int w, int h, int arm, COLOR
 	DeleteObject(pen);
 }
 
-/* ---------- Async HTTP Worker */
+/* Async HTTP worker thread. */
 
 struct fl_async_req
 {
@@ -295,7 +295,7 @@ static void fl_launch_async(int kind, const char *a, const char *b, const char *
 	CloseHandle(th);
 }
 
-/* ---------- Layout & Visibility Sync */
+/* Window layout and visibility sync. */
 
 static void fl_sync_control_visibility(void)
 {
@@ -405,7 +405,7 @@ static void fl_sync_control_visibility(void)
 	RedrawWindow(s_hwnd, NULL, NULL, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
 }
 
-/* ---------- Owner-Drawn Halo CE Pill Buttons & Painting */
+/* Owner-drawn pill buttons and custom painting. */
 
 static void fl_paint_button(const DRAWITEMSTRUCT *dis)
 {
@@ -589,7 +589,7 @@ static void fl_paint_window(HWND hwnd, HDC hdc)
 	DrawTextA(hdc, "[Alt+F1] / [ESC] Close Overlay", -1, &r, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 }
 
-/* ---------- Overlay Window Proc & Controls */
+/* Overlay window procedure and controls. */
 
 static HWND fl_mk_ctrl(HWND parent, const char *cls, const char *txt, DWORD style, int x, int y, int w, int h, int id, HFONT fnt)
 {
@@ -694,7 +694,9 @@ static LRESULT CALLBACK fl_overlay_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPAR
 		int auth = (int)lp;
 		int sx = 0, sy = 0;
 		RECT hr;
-		if (tab >= 0 && tab <= 2) s_tab = tab;
+		if (tab == 0) s_tab = 0;
+		else if (tab == 4) s_tab = 1;
+		else if (tab >= 1 && tab <= 3) s_tab = 2;
 		if (auth >= 0 && auth <= 2) { s_tab = 0; s_auth_mode = auth; }
 		fl_core_reload_session();
 		if (g_fl.active_code[0])
@@ -967,7 +969,7 @@ static DWORD WINAPI fl_overlay_ui_thread(LPVOID param)
 	return 0;
 }
 
-/* ---------- Public Internal API */
+/* Internal overlay entrypoints. */
 
 void fl_overlay_init(void)
 {
@@ -1019,13 +1021,16 @@ int fl_overlay_open(int tab_index, int auth_mode)
 			s_host_hwnd = fl_find_host_hwnd();
 		PostMessageA(s_hwnd, FL_MSG_SHOW, (WPARAM)tab_index, (LPARAM)auth_mode);
 	}
-	else if (tab_index >= 0 && tab_index != s_tab)
-	{
-		PostMessageA(s_hwnd, FL_MSG_SHOW, (WPARAM)tab_index, (LPARAM)auth_mode);
-	}
 	else
 	{
-		PostMessageA(s_hwnd, FL_MSG_HIDE, 0, 0);
+		int mapped_tab = s_tab;
+		if (tab_index == 0) mapped_tab = 0;
+		else if (tab_index == 4) mapped_tab = 1;
+		else if (tab_index >= 1 && tab_index <= 3) mapped_tab = 2;
+		if (tab_index >= 0 && mapped_tab != s_tab)
+			PostMessageA(s_hwnd, FL_MSG_SHOW, (WPARAM)tab_index, (LPARAM)auth_mode);
+		else
+			PostMessageA(s_hwnd, FL_MSG_HIDE, 0, 0);
 	}
 	return 1;
 }

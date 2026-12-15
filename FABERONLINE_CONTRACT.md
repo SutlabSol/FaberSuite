@@ -26,6 +26,7 @@ Any external repo fixing game-specific bugs leaves `FaberOnlineLite.dll` and `ha
 | `HALO_FABER_GAMERTAG` / `_PROFILE_NAME` / `_PROFILE_FILE` | strings / path | Synchronized profile name & pointer. |
 | `HALO_FABER_COSMETICS_FILE` / `_DIR` | paths | Synchronized equipped cosmetics & `%LOCALAPPDATA%\FaberOnline\cosmetics_cache\`. |
 | `HALO_NAMEPLATE_ENABLED` | `"false"` | Disables child corner nameplate while keeping scoreboard nameplates enabled. |
+| `HALO_SPV34_PATH` | `<abs path>` | Canonical SPV3.4 maps folder passed by `FaberOnline.exe` (falls back to legacy `HALO_SPV3_PATH` if absent). |
 
 ---
 
@@ -67,8 +68,10 @@ Any external repo fixing game-specific bugs leaves `FaberOnlineLite.dll` and `ha
   - `login_with_code` / `login_by_code` (`{ code, device_label }`)
   - `link_device` *(Bearer token + 6-digit code)*
 - Social & Peer Cosmetics Endpoints:
-  - `GET /api/social?action=poll&lobby_names=...` and `GET /api/social?action=lobby_armor&lobby_names=...` — returns `lobby_cosmetics[]` (`gamertag`, `armor_loadout` with `species`, `elite_preset`, `spartan_preset`, `primary_color`, `secondary_color`, `visor_color`, `regions`, and Seasonal fields), falling back from `social_presence` to `spartan_profiles`.
-- Manifest Endpoint (`GET /api/lite-manifest`): publishes current `FaberOnlineLite.dll` version/URL, cosmetic atlas versions/URLs, nameplate URL template, and official SPV3.3 ModDB URL.
+  - `GET /api/social?action=poll&lobby_names=...` — returns public `online_count`, `online_players[]`, `lobby_cosmetics[]`, and public `#Global`/`#Room` chat unauthenticated; private `friends[]`, `requests[]`, `invites[]`, and private Clan/DM/Friends messages require either a valid `Authorization: Bearer <token>` or signed `GET` `X-Faber-*` headers (via `firefight_stats_build_signed_headers_ex("GET", "/api/social", "", ...)`).
+  - `GET /api/social?action=lobby_armor&lobby_names=...` — returns `lobby_cosmetics[]` (`gamertag`, `armor_loadout` with `species`, `elite_preset`, `spartan_preset`, `primary_color`, `secondary_color`, `visor_color`, `regions`, and Seasonal fields), falling back from `social_presence` to `spartan_profiles`.
+  - `GET /api/social?action=profile&target_id=...` — returns public profile / mastery / cosmetic state (accepting signed `GET` headers via `firefight_stats_build_signed_headers_ex`).
+- Manifest Endpoint (`GET /api/lite-manifest`): publishes current `FaberOnlineLite.dll` version/URL, cosmetic atlas versions/URLs, nameplate URL template, and remote-configurable `spv3_download_url` (SPV3.4 release/folder URL).
 
 ---
 

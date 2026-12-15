@@ -88,6 +88,7 @@ symbols in this file:
 #include "interface/hud.h"
 #include "mcc_hud_draw.h" /* port: port/linux/game/mcc_hud_draw.c */
 #include "custom_edition_hud_scale.h" /* port: port/linux/game/custom_edition_hud_scale.c */
+#include "spv3_viewmodels.h" /* port: port/linux/game/spv3_viewmodels.h */
 #include "hud_theme_bridge.h" /* port: port/linux/game/hud_theme_bridge.c */
 #include "interface/hud_definitions.h"
 #include "interface/hud_messaging.h"
@@ -1586,30 +1587,31 @@ void hud_draw_screen(
 	if (player_index != NONE)
 	{
 		struct player_datum *player = player_get(player_index);
+		boolean photo_mode = spv3_photo_mode_active();
 		/* port: related MCC HUD elements share this player's unit safe frame. */
 		mcc_hud_view_begin(player->unit_index);
 
-		if ((!game_engine_running() || game_engine_display_team_indicators()) &&
+		if (!photo_mode && (!game_engine_running() || game_engine_display_team_indicators()) &&
 			!cinematic_in_progress())
 		{
 			hud_draw_players();
 		}
 
 		/* port: players' names above their heads, in multiplayer and network co-op */
-		if ((game_engine_running() || network_coop_active()) && !cinematic_in_progress())
+		if (!photo_mode && (game_engine_running() || network_coop_active()) && !cinematic_in_progress())
 			hud_draw_player_names();
 		/* port: who a dead network co-op player is watching */
-		if (player->unit_index == NONE && coop_spectating() && !cinematic_in_progress())
+		if (!photo_mode && player->unit_index == NONE && coop_spectating() && !cinematic_in_progress())
 			coop_spectate_draw(render.local_player_index);
 		/* port: SPV3 Firefight shared lives HUD */
-		if (!cinematic_in_progress())
+		if (!photo_mode && !cinematic_in_progress())
 			spv3_coop_hud_draw(render.local_player_index);
 		/* port: the network co-op vote to skip a cinematic */
-		if (cinematic_in_progress())
+		if (!photo_mode && cinematic_in_progress())
 			coop_skip_vote_draw(render.local_player_index);
 
 		/* port: the match clock, in multiplayer */
-		if (game_engine_running() && !cinematic_in_progress() &&
+		if (!photo_mode && game_engine_running() && !cinematic_in_progress() &&
 			hud_scripted_globals->show_hud)
 		{
 			hud_draw_match_timer();
@@ -1626,7 +1628,7 @@ void hud_draw_screen(
 			hud_theme_frame_begin();
 
 		/* port: skull: Blind, no HUD (port/linux/game/skulls.c) */
-		if (hud_scripted_globals->show_hud && !skull_active(_skull_blind))
+		if (!photo_mode && hud_scripted_globals->show_hud && !skull_active(_skull_blind))
 		{
 			if (perspective != _director_perspective_neutral &&
 				perspective != _director_perspective_scripted &&
@@ -1671,17 +1673,26 @@ void hud_draw_screen(
 		}
 
 		/* port: suppress HUD notices in Clean Screenshot / No-HUD mode (keep Blind skull behavior) */
-		if (hud_scripted_globals->show_hud || skull_active(_skull_blind))
+		if (!photo_mode && (hud_scripted_globals->show_hud || skull_active(_skull_blind)))
+		{
 			hud_messaging_update(render.local_player_index);
-		/* port: network games' text chat, the lines this view's player hears */
-		network_chat_draw(render.local_player_index);
-		/* port: the players' vote running, its box (F1 yes, F2 no) */
-		network_votekick_draw(render.local_player_index);
+			/* port: network games' text chat, the lines this view's player hears */
+			network_chat_draw(render.local_player_index);
+			/* port: the players' vote running, its box (F1 yes, F2 no) */
+			network_votekick_draw(render.local_player_index);
+		}
+		else if (!photo_mode)
+		{
+			/* port: network games' text chat, the lines this view's player hears */
+			network_chat_draw(render.local_player_index);
+			/* port: the players' vote running, its box (F1 yes, F2 no) */
+			network_votekick_draw(render.local_player_index);
+		}
 		mcc_hud_view_end(); /* port: no frame choice leaks to another view */
 	}
 
 	rasterizer_hud_end();
-	if (temporary_hud)
+	if (temporary_hud && !spv3_photo_mode_active())
 	{
 		temporary_hud_draw();
 	}

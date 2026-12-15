@@ -4,6 +4,8 @@
  * FaberCE v2.17.0 (port/linux/game/faber_events.c).
  */
 
+import { constTimeEqualExact } from "../_lib/security.js";
+
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -135,7 +137,7 @@ async function ensureEventsTable(db) {
 async function isAdminAuthorized(request, body, env) {
   const headerKey = request.headers.get("X-Admin-Key") || "";
   const bodyKey = (body && body.admin_key) ? String(body.admin_key) : "";
-  if (env.ADMIN_KEY && (headerKey === env.ADMIN_KEY || bodyKey === env.ADMIN_KEY)) {
+  if (env.ADMIN_KEY && (constTimeEqualExact(headerKey, env.ADMIN_KEY) || constTimeEqualExact(bodyKey, env.ADMIN_KEY))) {
     return true;
   }
   const auth = request.headers.get("Authorization") || "";
@@ -186,7 +188,8 @@ export async function onRequestGet(context) {
     }));
     return jsonResponse({ ok: true, events, server_utc: now.toISOString() });
   } catch (err) {
-    return jsonResponse({ ok: false, error: err.message, events: [] }, 500);
+    console.error("GET /api/events failed:", err);
+    return jsonResponse({ ok: false, error: "Failed to load events.", events: [] }, 500);
   }
 }
 
@@ -262,6 +265,7 @@ export async function onRequestPost(context) {
       event: { ...ev, currently_active: evaluateWindowActive(ev) }
     });
   } catch (err) {
-    return jsonResponse({ ok: false, error: err.message }, 400);
+    console.error("POST /api/events failed:", err);
+    return jsonResponse({ ok: false, error: "Invalid event update request." }, 400);
   }
 }

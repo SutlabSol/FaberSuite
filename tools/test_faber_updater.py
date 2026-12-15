@@ -164,8 +164,8 @@ int main(void)
 
 def test_default_faber_build_number_semver():
     import re
-    header = (ROOT / "port/forge/include/forge_engine.h").read_text(encoding="utf-8")
-    m = re.search(r'#define\s+FORGE_VERSION_STRING\s+"(\d+)\.(\d+)\.(\d+)"', header)
+    header = (ROOT / "port/fabersuite/fs_version.h").read_text(encoding="utf-8")
+    m = re.search(r'#define\s+FABERONLINE_VERSION_STRING\s+"(\d+)\.(\d+)\.(\d+)"', header)
     assert m is not None
     expected = str(int(m.group(1)) * 10000 + int(m.group(2)) * 100 + int(m.group(3)))
     assert linux_build._default_faber_build_number() == expected

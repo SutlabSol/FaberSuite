@@ -1311,6 +1311,12 @@ char const *firefight_stats_country_name_str(short country_idx);
 void firefight_stats_force_save(long profile_index);
 void firefight_stats_get_friend_code(long profile_index, char *out_code, size_t code_sz);
 void firefight_stats_get_api_base_url(char *out_base, size_t base_sz);
+boolean firefight_stats_build_signed_headers_ex(
+	char const *method,
+	char const *api_path,
+	char const *body,
+	char *out_headers,
+	size_t out_size);
 boolean firefight_stats_build_signed_headers(
 	char const *api_path,
 	char const *body,

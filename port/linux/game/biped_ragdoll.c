@@ -55,6 +55,7 @@ The weapons it drops are the host's, as before.
 #include "units/unit_definitions.h"
 #include "units/units.h"
 #include "biped_ragdoll.h"
+#include "spv3_ragdolls.h"
 
 /* port/linux/src/port_config.c */
 const char *config_string(const char *name);
@@ -1660,6 +1661,9 @@ boolean biped_ragdoll_update(
 	struct ragdoll *ragdoll = ragdoll_find(biped_index);
 	boolean moved;
 
+	if (spv3_ragdolls_active())
+		return FALSE;
+
 	if (ragdoll && !ragdoll_body(ragdoll))
 	{
 		ragdoll_release(ragdoll);
@@ -1692,6 +1696,9 @@ boolean biped_ragdoll_active(
 {
 	struct ragdoll *ragdoll = ragdoll_find(object_index);
 
+	if (spv3_ragdolls_active())
+		return FALSE;
+
 	return ragdoll && ragdoll_body(ragdoll);
 }
 
@@ -1703,6 +1710,9 @@ boolean biped_ragdoll_accelerate(
 	struct ragdoll *ragdoll = ragdoll_find(biped_index);
 	struct biped_datum *biped;
 	real_vector3d push;
+
+	if (spv3_ragdolls_active())
+		return FALSE;
 
 	if (!ragdoll || (biped = ragdoll_body(ragdoll)) == NULL)
 		return FALSE;
@@ -1718,6 +1728,9 @@ real_matrix4x3 *biped_ragdoll_drawn_nodes(
 {
 	struct ragdoll *ragdoll;
 	struct object_datum *object = object_try_and_get_and_verify_type(object_index, _object_mask_biped);
+
+	if (spv3_ragdolls_active())
+		return NULL;
 
 	if (!object || !TEST_FLAG(object->object.damage_flags, _object_dead_bit))
 		return NULL;
@@ -1737,6 +1750,9 @@ void biped_ragdoll_note_killing_blow(
 	real instantaneous_acceleration)
 {
 	struct ragdoll_blow *blow;
+
+	if (spv3_ragdolls_active())
+		return;
 
 	if (ragdoll_style(unit_index) == _ragdoll_style_none)
 		return;
