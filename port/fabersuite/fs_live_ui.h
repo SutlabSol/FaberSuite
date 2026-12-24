@@ -91,16 +91,66 @@ struct fs_live_ui_state
 	char chat_input[180];
 	int chat_cursor;
 	int chat_scroll;
+	int chat_pinned_bottom;
+	int chat_unread[FS_ROOM_COUNT];
+	long chat_last_seen_id[FS_ROOM_COUNT];
+	int chat_selected_player;
 	int themes_scroll;
 
-	/* In-Game Guide Overlay context */
+	/* In-Game Guide Overlay context (100% uniform curved Halo CE Guide Blade) */
 	int overlay_active;
 	int overlay_ed_idx;
 	int overlay_is_external;
 	char overlay_game_title[64];
+	int guide_sub_open;     /* 0=compact curved Guide Blade only, 1=expanded secondary sub-blade */
+	int guide_sel_row;      /* 0..5 uniform rows */
+	int guide_focus_zone;   /* 0=primary Guide Blade rows, 1=open sub-blade */
+	int sub_focus_idx;
+	int sub_focus_col;
+	char quick_chat_input[160];
+	int quick_chat_cursor;
+	int quick_chat_focus;
+};
+
+enum fs_guide_nav_cmd
+{
+	FS_NAV_UP = 0,
+	FS_NAV_DOWN = 1,
+	FS_NAV_LEFT = 2,
+	FS_NAV_RIGHT = 3,
+	FS_NAV_ACCEPT = 4,
+	FS_NAV_BACK = 5,
+	FS_NAV_LB = 6,
+	FS_NAV_RB = 7,
+	FS_NAV_Y_HUB = 8,
+	FS_NAV_X_WEB = 9
+};
+
+enum fs_live_guide_act
+{
+	FS_GUIDE_ACT_NONE = 0,
+	FS_GUIDE_ACT_RESUME = 1,
+	FS_GUIDE_ACT_RETURN_HUB = 2,
+	FS_GUIDE_ACT_WEB_GUIDE = 3,
+	FS_GUIDE_ACT_TOGGLE_MUTE = 4,
+	FS_GUIDE_ACT_CYCLE_THEME = 5,
+	FS_GUIDE_ACT_SUB_TOGGLED = 6,
+	FS_GUIDE_ACT_TOAST = 7,
+	FS_GUIDE_ACT_THEME_CHANGED = 8
 };
 
 void fs_live_ui_init(struct fs_live_ui_state *ui);
+void fs_live_ui_tick(struct fs_live_ui_state *ui, const struct fs_faberlive_state *live);
+int fs_live_ui_handle_guide_nav(
+	struct fs_live_ui_state *ui,
+	struct fs_faberlive_state *live,
+	struct fs_overlay_theme_mgr *ov_themes,
+	struct fs_pack_workshop_state *packs,
+	struct fs_config *cfg,
+	const char *toml_path,
+	int cmd,
+	char *out_toast,
+	size_t toast_sz);
 
 void fs_live_ui_render(
 	struct fs_art_ctx *art,
@@ -136,6 +186,42 @@ void fs_live_ui_handle_tab(struct fs_live_ui_state *ui, struct fs_pack_workshop_
 void fs_live_ui_handle_paste(struct fs_live_ui_state *ui, struct fs_pack_workshop_state *packs, const char *clip);
 void fs_live_ui_handle_wheel(struct fs_live_ui_state *ui, struct fs_pack_workshop_state *packs, int wheel_y);
 int fs_live_ui_handle_return(struct fs_live_ui_state *ui, struct fs_faberlive_state *live);
+
+/* Uniform curved Halo CE [Alt+F1] Guide Blade API */
+void fs_live_ui_compute_guide_geom(
+	float win_w, float win_h, int sub_open,
+	float *out_s, float *out_guide_w,
+	float *out_sub_seam_x, float *out_sub_right_x,
+	float *out_bump_cy, float *out_bump_r, float *out_bow);
+int fs_live_ui_guide_row_to_tab(int row);
+void fs_live_ui_guide_select_row(struct fs_live_ui_state *ui, int row, int toggle_close);
+void fs_live_ui_render_guide_overlay(
+	struct fs_art_ctx *art,
+	struct fs_cosmetics_ctx *cos_ctx,
+	struct fs_overlay_theme_mgr *ov_themes,
+	struct fs_pack_workshop_state *packs,
+	const struct fs_live_ui_state *ui,
+	const struct fs_faberlive_state *live,
+	const struct fs_config *cfg,
+	const struct fs_edition_runtime rt[FS_EDITION_COUNT],
+	const struct fs_setup_state *setup,
+	float mon_w, float mon_h,
+	int is_preview,
+	int ui_muted,
+	float mx, float my);
+int fs_live_ui_handle_guide_overlay_click(
+	struct fs_live_ui_state *ui,
+	struct fs_faberlive_state *live,
+	struct fs_overlay_theme_mgr *ov_themes,
+	struct fs_pack_workshop_state *packs,
+	struct fs_config *cfg,
+	const char *toml_path,
+	const struct fs_edition_runtime rt[FS_EDITION_COUNT],
+	float mx, float my,
+	float mon_w, float mon_h,
+	int *out_edition_idx,
+	char *out_toast,
+	size_t toast_sz);
 
 #ifdef __cplusplus
 }

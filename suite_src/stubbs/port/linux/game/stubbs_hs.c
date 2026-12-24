@@ -24,6 +24,7 @@ after stubbs_cache.c HS type remapping.
 #include "interface/hud.h"
 #include "items/weapons.h"
 #include "main/main.h"
+#include "math/integer_math.h"
 #include "math/real_math.h"
 #include "memory/data.h"
 #include "objects/damage.h"
@@ -46,11 +47,17 @@ after stubbs_cache.c HS type remapping.
 #include <math.h>
 #include <string.h>
 
+extern long hs_players(void);
+extern real unit_scripting_get_health(long unit_index);
+extern void unit_scripting_set_current_vitality(long unit_index, real body_vitality, real shield_vitality);
+extern void units_scripting_set_current_vitality(long object_list_index, real body_vitality, real shield_vitality);
+extern void unit_scripting_set_maximum_vitality(long unit_index, real body_vitality, real shield_vitality);
+
 enum
 {
-	STUBBS_ACTION_LATCH_TICKS = 30,
 	STUBBS_MAX_DISGUISE_TRACK = 256,
-	STUBBS_MAX_ACTIVATION_CAMERAS = 8,
+	STUBBS_MAX_ACTIVATION_CAMERAS = 16,
+	STUBBS_MAX_ACTIVATION_OBJECTS = 16,
 	STUBBS_DISGUISE_POSSESSED = 1,
 	STUBBS_DISGUISE_ZOMBIE = 2,
 };
@@ -73,7 +80,7 @@ union stubbs_real_long
 
 static struct
 {
-	long action_latch_tick[NUMBER_OF_STUBBS_ACTIONS];
+	boolean action_latched[NUMBER_OF_STUBBS_ACTIONS];
 	boolean action_enabled[NUMBER_OF_STUBBS_ACTIONS];
 	boolean player_test_enabled[2];
 	boolean shove_enabled;
@@ -90,6 +97,8 @@ static struct
 	long resurrection_ai_ref;
 	short activation_cameras[STUBBS_MAX_ACTIVATION_CAMERAS];
 	short activation_camera_count;
+	long activation_objects[STUBBS_MAX_ACTIVATION_OBJECTS];
+	short activation_object_count;
 
 	/* Per-actor & per-encounter Stubbs disguise, unopposable, comm & vehicle movement state */
 	long actor_handle[MAXIMUM_ACTORS];
@@ -119,21 +128,15 @@ static boolean stubbs_action_triggered(
 	short action_id,
 	boolean key_held)
 {
-	long now = game_time_get();
-
 	if (action_id < 0 || action_id >= NUMBER_OF_STUBBS_ACTIONS)
 		return FALSE;
 	if (!stubbs_hs_state.action_enabled[action_id])
 		return FALSE;
-	if (key_held)
+	if (!stubbs_hs_state.player_test_enabled[0] && !stubbs_hs_state.player_test_enabled[1])
+		return FALSE;
+	if (key_held && stubbs_hs_state.player_test_enabled[0])
 		return TRUE;
-	if (stubbs_hs_state.action_latch_tick[action_id] >= 0 &&
-		now - stubbs_hs_state.action_latch_tick[action_id] <= STUBBS_ACTION_LATCH_TICKS)
-	{
-		stubbs_hs_state.action_latch_tick[action_id] = NONE;
-		return TRUE;
-	}
-	return FALSE;
+	return stubbs_hs_state.action_latched[action_id];
 }
 
 void stubbs_hs_initialize_for_new_map(
@@ -144,7 +147,7 @@ void stubbs_hs_initialize_for_new_map(
 	memset(&stubbs_hs_state, 0, sizeof(stubbs_hs_state));
 	for (i = 0; i < NUMBER_OF_STUBBS_ACTIONS; i++)
 	{
-		stubbs_hs_state.action_latch_tick[i] = NONE;
+		stubbs_hs_state.action_latched[i] = FALSE;
 		stubbs_hs_state.action_enabled[i] = TRUE;
 	}
 	for (i = 0; i < (short)MAXIMUM_ACTORS; i++)
@@ -163,6 +166,7 @@ void stubbs_hs_initialize_for_new_map(
 	stubbs_hs_state.camera_video_point = NONE;
 	stubbs_hs_state.resurrection_ai_ref = NONE;
 	stubbs_hs_state.activation_camera_count = 0;
+	stubbs_hs_state.activation_object_count = 0;
 }
 
 static long stubbs_unit_disguise_type(struct unit_datum const *unit)
@@ -340,13 +344,82 @@ void stubbs_hs_clear_activation_cameras(
 	void)
 {
 	stubbs_hs_state.activation_camera_count = 0;
+	stubbs_hs_state.activation_object_count = 0;
+}
+
+void stubbs_hs_merge_activation_pvs(
+	unsigned long *combined_pvs,
+	short cluster_count)
+{
+	struct scenario *scnr;
+	struct structure_bsp *bsp;
+	short i;
+
+	if (!combined_pvs || cluster_count <= 0)
+		return;
+	scnr = global_scenario_try_and_get();
+	bsp = global_structure_bsp_get();
+	if (!scnr || !bsp)
+		return;
+
+	for (i = 0; i < stubbs_hs_state.activation_camera_count; i++)
+	{
+		short cp_idx = stubbs_hs_state.activation_cameras[i];
+		if (cp_idx >= 0 && cp_idx < scnr->cutscene_camera_points.count)
+		{
+			struct scenario_cutscene_camera_point const *cp =
+				TAG_BLOCK_GET_ELEMENT(&scnr->cutscene_camera_points, cp_idx, struct scenario_cutscene_camera_point);
+			struct location loc;
+
+			scenario_location_from_point(&loc, &cp->position);
+			if (loc.cluster_index >= 0 && loc.cluster_index < cluster_count)
+				bit_vector_or(cluster_count, combined_pvs, structure_bsp_get_cluster_pvs(bsp, loc.cluster_index), combined_pvs);
+		}
+	}
+
+	if (stubbs_hs_state.camera_video_enabled &&
+		stubbs_hs_state.camera_video_point >= 0 &&
+		stubbs_hs_state.camera_video_point < scnr->cutscene_camera_points.count)
+	{
+		struct scenario_cutscene_camera_point const *cp =
+			TAG_BLOCK_GET_ELEMENT(&scnr->cutscene_camera_points, stubbs_hs_state.camera_video_point,
+				struct scenario_cutscene_camera_point);
+		struct location loc;
+
+		scenario_location_from_point(&loc, &cp->position);
+		if (loc.cluster_index >= 0 && loc.cluster_index < cluster_count)
+			bit_vector_or(cluster_count, combined_pvs, structure_bsp_get_cluster_pvs(bsp, loc.cluster_index), combined_pvs);
+	}
+
+	for (i = 0; i < stubbs_hs_state.activation_object_count; )
+	{
+		long obj_idx = stubbs_hs_state.activation_objects[i];
+		if (obj_idx == NONE || !object_try_and_get(obj_idx))
+		{
+			stubbs_hs_state.activation_objects[i] =
+				stubbs_hs_state.activation_objects[--stubbs_hs_state.activation_object_count];
+			continue;
+		}
+		{
+			struct object_datum const *root = object_get(object_get_ultimate_parent(obj_idx));
+			if (root &&
+				TEST_FLAG(root->object.flags, _object_connected_to_map_bit) &&
+				root->object.location.cluster_index >= 0 &&
+				root->object.location.cluster_index < cluster_count)
+			{
+				bit_vector_or(cluster_count, combined_pvs,
+					structure_bsp_get_cluster_pvs(bsp, root->object.location.cluster_index), combined_pvs);
+			}
+		}
+		i++;
+	}
 }
 
 void stubbs_hs_record_action(
 	short action_id)
 {
 	if (action_id >= 0 && action_id < NUMBER_OF_STUBBS_ACTIONS)
-		stubbs_hs_state.action_latch_tick[action_id] = game_time_get();
+		stubbs_hs_state.action_latched[action_id] = TRUE;
 }
 
 void stubbs_hs_reset_actions(
@@ -355,7 +428,7 @@ void stubbs_hs_reset_actions(
 	short i;
 
 	for (i = 0; i < NUMBER_OF_STUBBS_ACTIONS; i++)
-		stubbs_hs_state.action_latch_tick[i] = NONE;
+		stubbs_hs_state.action_latched[i] = FALSE;
 }
 
 word stubbs_hs_special_attack_hud_mask(
@@ -372,8 +445,7 @@ void stubbs_hs_object_get_health_evaluate(short function_index, long thread_inde
 		(union stubbs_hs_arg const *)hs_macro_function_evaluate(function_index, thread_index, initialize);
 	if (args)
 	{
-		struct object_datum const *obj = object_try_and_get(args[0].long_value);
-		real health = obj ? obj->object.body_vitality : 0.0f;
+		real health = unit_scripting_get_health(args[0].long_value);
 		hs_return(thread_index, stubbs_real_to_hs(health));
 	}
 }
@@ -384,12 +456,12 @@ void stubbs_hs_object_set_current_vitality_evaluate(short function_index, long t
 		(union stubbs_hs_arg const *)hs_macro_function_evaluate(function_index, thread_index, initialize);
 	if (args)
 	{
-		struct object_datum *obj = object_try_and_get(args[0].long_value);
-		if (obj)
+		if (args[0].long_value != NONE && object_try_and_get(args[0].long_value))
 		{
-			obj->object.body_vitality = MAX(0.0f, args[1].real_value);
-			obj->object.shield_vitality = MAX(0.0f, args[2].real_value);
-			obj->object.force_shield_update = TRUE;
+			unit_scripting_set_current_vitality(
+				args[0].long_value,
+				MAX(0.0f, args[1].real_value),
+				MAX(0.0f, args[2].real_value));
 		}
 		hs_return(thread_index, 0);
 	}
@@ -401,23 +473,12 @@ void stubbs_hs_objects_set_current_vitality_evaluate(short function_index, long 
 		(union stubbs_hs_arg const *)hs_macro_function_evaluate(function_index, thread_index, initialize);
 	if (args)
 	{
-		long list_index = args[0].long_value;
-		if (list_index != NONE)
+		if (args[0].long_value != NONE)
 		{
-			long ref = NONE;
-			long item_index;
-			for (item_index = object_list_get_first(list_index, &ref);
-				item_index != NONE;
-				item_index = object_list_get_next(list_index, &ref))
-			{
-				struct object_datum *obj = object_try_and_get(item_index);
-				if (obj)
-				{
-					obj->object.body_vitality = MAX(0.0f, args[1].real_value);
-					obj->object.shield_vitality = MAX(0.0f, args[2].real_value);
-					obj->object.force_shield_update = TRUE;
-				}
-			}
+			units_scripting_set_current_vitality(
+				args[0].long_value,
+				MAX(0.0f, args[1].real_value),
+				MAX(0.0f, args[2].real_value));
 		}
 		hs_return(thread_index, 0);
 	}
@@ -429,16 +490,12 @@ void stubbs_hs_object_set_maximum_vitality_evaluate(short function_index, long t
 		(union stubbs_hs_arg const *)hs_macro_function_evaluate(function_index, thread_index, initialize);
 	if (args)
 	{
-		struct object_datum *obj = object_try_and_get(args[0].long_value);
-		if (obj)
+		if (args[0].long_value != NONE && object_try_and_get(args[0].long_value))
 		{
-			real max_body = MAX(0.0f, args[1].real_value);
-			real max_shield = MAX(0.0f, args[2].real_value);
-			obj->object.maximum_body_vitality = max_body;
-			obj->object.maximum_shield_vitality = max_shield;
-			obj->object.body_vitality = max_body;
-			obj->object.shield_vitality = max_shield;
-			obj->object.force_shield_update = TRUE;
+			unit_scripting_set_maximum_vitality(
+				args[0].long_value,
+				MAX(0.0f, args[1].real_value),
+				MAX(0.0f, args[2].real_value));
 		}
 		hs_return(thread_index, 0);
 	}
@@ -673,8 +730,11 @@ void stubbs_hs_unit_enter_vehicle_now_evaluate(short function_index, long thread
 		(union stubbs_hs_arg const *)hs_macro_function_evaluate(function_index, thread_index, initialize);
 	if (args)
 	{
-		if (args[0].long_value != NONE && args[1].long_value != NONE)
+		if (object_try_and_get_and_verify_type(args[0].long_value, _object_mask_unit) &&
+			object_try_and_get_and_verify_type(args[1].long_value, _object_mask_unit))
+		{
 			unit_scripting_enter_vehicle(args[0].long_value, args[1].long_value, args[2].string_value ? args[2].string_value : "");
+		}
 		hs_return(thread_index, 0);
 	}
 }
@@ -697,9 +757,7 @@ void stubbs_hs_unit_special_attack_get_count_evaluate(short function_index, long
 		(union stubbs_hs_arg const *)hs_macro_function_evaluate(function_index, thread_index, initialize);
 	if (args)
 	{
-		struct unit_datum const *unit =
-			(struct unit_datum const *)object_try_and_get_and_verify_type(args[0].long_value, _object_mask_unit);
-		long player_index = unit ? unit->unit.player_index : NONE;
+		long player_index = stubbs_gameplay_player_index_for_unit(args[0].long_value);
 		short count = stubbs_gameplay_get_power_charge(player_index, args[1].short_value);
 		hs_return(thread_index, count);
 	}
@@ -711,9 +769,7 @@ void stubbs_hs_unit_special_attack_set_count_evaluate(short function_index, long
 		(union stubbs_hs_arg const *)hs_macro_function_evaluate(function_index, thread_index, initialize);
 	if (args)
 	{
-		struct unit_datum const *unit =
-			(struct unit_datum const *)object_try_and_get_and_verify_type(args[0].long_value, _object_mask_unit);
-		long player_index = unit ? unit->unit.player_index : NONE;
+		long player_index = stubbs_gameplay_player_index_for_unit(args[0].long_value);
 		stubbs_gameplay_set_power_charge(player_index, args[1].short_value, args[2].short_value);
 		hs_return(thread_index, 0);
 	}
@@ -1056,13 +1112,9 @@ void stubbs_hs_object_activation_add_camera_evaluate(short function_index, long 
 	{
 		short cp_idx = args[0].short_value;
 		struct scenario *scnr = global_scenario_try_and_get();
-		struct structure_bsp *bsp = global_structure_bsp_get();
 
 		if (scnr && cp_idx >= 0 && cp_idx < scnr->cutscene_camera_points.count)
 		{
-			struct scenario_cutscene_camera_point const *cp =
-				TAG_BLOCK_GET_ELEMENT(&scnr->cutscene_camera_points, cp_idx, struct scenario_cutscene_camera_point);
-			struct location loc;
 			short k;
 			boolean already = FALSE;
 
@@ -1076,34 +1128,7 @@ void stubbs_hs_object_activation_add_camera_evaluate(short function_index, long 
 			}
 			if (!already && stubbs_hs_state.activation_camera_count < STUBBS_MAX_ACTIVATION_CAMERAS)
 				stubbs_hs_state.activation_cameras[stubbs_hs_state.activation_camera_count++] = cp_idx;
-
-			scenario_location_from_point(&loc, &cp->position);
-			if (bsp && loc.cluster_index >= 0 && loc.cluster_index < bsp->clusters.count)
-			{
-				unsigned long *pvs = structure_bsp_get_cluster_pvs(bsp, loc.cluster_index);
-
-				object_pvs_set_camera_point(cp_idx);
-				if (object_header_data && pvs)
-				{
-					struct data_iterator it;
-					struct object_header_datum *hdr;
-
-					data_iterator_new(&it, object_header_data);
-					while ((hdr = (struct object_header_datum *)data_iterator_next(&it)) != NULL)
-					{
-						struct object_datum const *obj = (struct object_datum const *)hdr->datum;
-						if (obj &&
-							!TEST_FLAG(hdr->flags, _object_header_active_bit) &&
-							TEST_FLAG(hdr->flags, _object_header_connected_to_map_bit) &&
-							obj->object.location.cluster_index >= 0 &&
-							obj->object.location.cluster_index < bsp->clusters.count &&
-							BIT_VECTOR_TEST_FLAG(pvs, obj->object.location.cluster_index))
-						{
-							object_activate(it.datum_index);
-						}
-					}
-				}
-			}
+			object_pvs_set_camera_point(cp_idx);
 		}
 		hs_return(thread_index, 0);
 	}
@@ -1115,10 +1140,23 @@ void stubbs_hs_object_activation_add_object_evaluate(short function_index, long 
 		(union stubbs_hs_arg const *)hs_macro_function_evaluate(function_index, thread_index, initialize);
 	if (args)
 	{
-		if (args[0].long_value != NONE)
+		long obj_idx = args[0].long_value;
+		if (obj_idx != NONE && object_try_and_get(obj_idx))
 		{
-			object_pvs_set_object(args[0].long_value);
-			object_activate(args[0].long_value);
+			short k;
+			boolean already = FALSE;
+
+			for (k = 0; k < stubbs_hs_state.activation_object_count; k++)
+			{
+				if (stubbs_hs_state.activation_objects[k] == obj_idx)
+				{
+					already = TRUE;
+					break;
+				}
+			}
+			if (!already && stubbs_hs_state.activation_object_count < STUBBS_MAX_ACTIVATION_OBJECTS)
+				stubbs_hs_state.activation_objects[stubbs_hs_state.activation_object_count++] = obj_idx;
+			object_pvs_set_object(obj_idx);
 		}
 		hs_return(thread_index, 0);
 	}
@@ -1783,8 +1821,13 @@ void stubbs_hs_show_hud_help_text_for_player_evaluate(short function_index, long
 		long lp0 = local_player_get_player_index(0);
 		struct player_datum const *p0 = lp0 != NONE ? player_try_and_get(lp0) : NULL;
 		long player0_unit = p0 ? p0->unit_index : NONE;
-		if (args[1].long_value == NONE || args[1].long_value == player0_unit)
+		long player0_origin = stubbs_gameplay_get_origin_unit(lp0);
+		if (args[1].long_value == NONE ||
+			args[1].long_value == player0_unit ||
+			(player0_origin != NONE && args[1].long_value == player0_origin))
+		{
 			scripted_show_hud_help_text(args[0].boolean_value);
+		}
 		hs_return(thread_index, 0);
 	}
 }
@@ -1891,42 +1934,12 @@ void stubbs_hs_camera_video_enable_evaluate(short function_index, long thread_in
 		if (en && stubbs_hs_state.camera_video_point >= 0)
 		{
 			struct scenario *scnr = global_scenario_try_and_get();
-			struct structure_bsp *bsp = global_structure_bsp_get();
-			if (scnr && bsp && stubbs_hs_state.camera_video_point < scnr->cutscene_camera_points.count)
-			{
-				struct scenario_cutscene_camera_point const *cp =
-					TAG_BLOCK_GET_ELEMENT(&scnr->cutscene_camera_points, stubbs_hs_state.camera_video_point,
-						struct scenario_cutscene_camera_point);
-				struct location loc;
-
-				scenario_location_from_point(&loc, &cp->position);
-				if (loc.cluster_index >= 0 && loc.cluster_index < bsp->clusters.count)
-				{
-					unsigned long *pvs = structure_bsp_get_cluster_pvs(bsp, loc.cluster_index);
-					object_pvs_set_camera_point(stubbs_hs_state.camera_video_point);
-					if (object_header_data && pvs)
-					{
-						struct data_iterator it;
-						struct object_header_datum *hdr;
-						data_iterator_new(&it, object_header_data);
-						while ((hdr = (struct object_header_datum *)data_iterator_next(&it)) != NULL)
-						{
-							struct object_datum const *obj = (struct object_datum const *)hdr->datum;
-							if (obj &&
-								!TEST_FLAG(hdr->flags, _object_header_active_bit) &&
-								TEST_FLAG(hdr->flags, _object_header_connected_to_map_bit) &&
-								obj->object.location.cluster_index >= 0 &&
-								obj->object.location.cluster_index < bsp->clusters.count &&
-								BIT_VECTOR_TEST_FLAG(pvs, obj->object.location.cluster_index))
-							{
-								object_activate(it.datum_index);
-							}
-						}
-					}
-				}
-			}
+			if (scnr && stubbs_hs_state.camera_video_point < scnr->cutscene_camera_points.count)
+				object_pvs_set_camera_point(stubbs_hs_state.camera_video_point);
 		}
-		else if (!en && stubbs_hs_state.activation_camera_count == 0)
+		else if (!en &&
+			stubbs_hs_state.activation_camera_count == 0 &&
+			stubbs_hs_state.activation_object_count == 0)
 		{
 			object_pvs_clear();
 		}
@@ -1950,8 +1963,66 @@ void stubbs_hs_main_menu_show_evaluate(short function_index, long thread_index, 
 
 void stubbs_hs_ui_map_first_load_evaluate(short function_index, long thread_index, boolean initialize)
 {
+	boolean first;
 	(void)function_index;
 	(void)initialize;
+	first = !stubbs_hs_state.first_load_consumed;
 	stubbs_hs_state.first_load_consumed = TRUE;
-	hs_return(thread_index, FALSE);
+	hs_return(thread_index, first);
+}
+
+void stubbs_hs_players_current_evaluate(short function_index, long thread_index, boolean initialize)
+{
+	(void)function_index;
+	(void)initialize;
+	hs_return(thread_index, hs_players());
+}
+
+void stubbs_hs_players_origin_evaluate(short function_index, long thread_index, boolean initialize)
+{
+	long list_index;
+	long player_index;
+	(void)function_index;
+	(void)initialize;
+
+	list_index = object_list_new();
+	if (list_index != NONE && player_data)
+	{
+		for (player_index = data_next_index(player_data, NONE);
+			player_index != NONE;
+			player_index = data_next_index(player_data, player_index))
+		{
+			struct player_datum const *p = player_get(player_index);
+			long origin = stubbs_gameplay_get_origin_unit(player_index);
+			long unit = origin != NONE ? origin : p->unit_index;
+			if (unit != NONE)
+				object_list_add(list_index, unit);
+		}
+		object_list_mark_players(list_index);
+	}
+	hs_return(thread_index, list_index);
+}
+
+void stubbs_hs_players_nonorigin_evaluate(short function_index, long thread_index, boolean initialize)
+{
+	long list_index;
+	long player_index;
+	(void)function_index;
+	(void)initialize;
+
+	list_index = object_list_new();
+	if (list_index != NONE && player_data)
+	{
+		for (player_index = data_next_index(player_data, NONE);
+			player_index != NONE;
+			player_index = data_next_index(player_data, player_index))
+		{
+			struct player_datum const *p = player_get(player_index);
+			long origin = stubbs_gameplay_get_origin_unit(player_index);
+			if (p->unit_index != NONE && origin != NONE && p->unit_index != origin)
+				object_list_add(list_index, p->unit_index);
+		}
+		object_list_mark_players(list_index);
+	}
+	hs_return(thread_index, list_index);
 }

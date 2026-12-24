@@ -416,6 +416,7 @@ symbols in this file:
 #include "halo_menus.h" /* port: port/linux/src/menu_files.c */
 #include "view_fov.h" /* port: display.fov, before the projection and culling */
 #include "launchpad_mode.h" /* port: port/linux/game/launchpad_mode.c */
+#include "spv3_coop.h" /* port: port/linux/game/spv3_coop.c */
 #include "draw_distance.h" /* port: port/linux/game/draw_distance.c */
 
 extern void text_hires_reload_theme(void); /* port: port/linux/src/text_hires.c */
@@ -1253,6 +1254,8 @@ void main_goto_main_menu(
 {
 	main_globals.switch_to_structure_bsp_index = NONE;
 	main_globals.saving_map = FALSE;
+	/* port: drop any deferred solo map load when returning to the main menu */
+	main_globals.defer_map_change = FALSE;
 	main_globals.want_to_be_at_main_menu = TRUE;
 	return;
 }
@@ -2650,8 +2653,13 @@ static void main_lost_map_private(
 			else
 				game_state_revert();
 		}
+		else if (spv3_coop_handle_lost_map())
+			; /* port: SPV3 Firefight ends at 0 lives or respawns from remaining lives */
 		else if ((players_are_all_dead() && !skull_active(_skull_iron) && !network_coop_wipe_reverts()) || !main_coop_host_revert())
+		{
+			spv3_coop_on_revert_or_wipe();
 			players_respawn_at_checkpoint();
+		}
 	}
 	return;
 }
@@ -3044,6 +3052,17 @@ extern void mantle_bridge_process(void);
 extern void mantle_bridge_dispose(void);
 extern void platform_webview_update(void);
 extern void platform_webview_close(void);
+
+/* port: reset the remembered solo map name on mode switches without deferring a map change */
+void main_reset_solo_map_name(
+	char const *map_name)
+{
+	if (!map_name || !map_name[0])
+		return;
+	csstrncpy(main_globals.soloplayer_map_name, map_name, NUMBEROF(main_globals.soloplayer_map_name) - 1);
+	main_globals.soloplayer_map_name[NUMBEROF(main_globals.soloplayer_map_name) - 1] = 0;
+	return;
+}
 
 static void main_exit(
 	void)

@@ -47,6 +47,7 @@ struct fs_edition_desc
 	const char *room_slug;      /* Chat room slug for FaberLive */
 	const char *install_subdir; /* Relative to SuiteRoot, e.g. "Suite\\FaberCore" or "External\\FaberCE" */
 	const char *exe_name;       /* e.g. "FaberCore.exe", "FaberCE.exe", "halo.exe" */
+	const char *fallback_exe_name; /* optional legacy executable, e.g. "halo.exe" */
 	const char *default_args;   /* e.g. "--mode xbox" */
 	const char *github_repo;    /* NULL for first-party exclusive EXEs (updated with FaberOnline) */
 	const char *release_asset;  /* Primary ZIP asset filename */
@@ -172,6 +173,13 @@ int fs_session_start_custom(
 	size_t err_sz);
 
 int fs_session_matches_pid(const struct fs_game_session *sess, unsigned long pid);
+
+int fs_session_attach_pid(
+	struct fs_game_session *sess,
+	unsigned long target_pid,
+	int edition_idx,
+	const char *custom_title_opt,
+	unsigned long overlay_host_pid);
 
 /* Non-blocking poll: returns 1 while still running (or switched to handoff target), 0 once exited. */
 int fs_session_poll(

@@ -29,7 +29,7 @@ static int v4_pt_in(float mx, float my, float x, float y, float w, float h)
 static int v4_px(float pt, float s)
 {
 	int v = (int)floorf(pt * s + 0.5f);
-	return v < 8 ? 8 : v;
+	return v < 11 ? 11 : v;
 }
 
 static void v4_json_esc(const char *src, char *dst, size_t cap)
@@ -1210,7 +1210,7 @@ void fs_social_v4_render_community(
 				hov ? ar : T->border_r, hov ? ag : T->border_g, hov ? ab : T->border_b, hov ? 250 : 180, hov);
 			if (art->card_art[ed_idx])
 				fs_art_draw_cover_texture(art, art->card_art[ed_idx], qx + 2.0f, cy0 + 2.0f, cw0 - 4.0f, ch0 - 4.0f, 8.0f * sc, 255, 255, 255, 165);
-			fs_art_draw_vgrad(art, qx + 2.0f, cy0 + ch0 * 0.40f, cw0 - 4.0f, ch0 * 0.58f, 6, 12, 22, 20, 235);
+			fs_art_draw_rounded_bottom_vignette(art, qx + 1.0f, cy0 + 1.0f, cw0 - 2.0f, ch0 - 2.0f, 8.0f * sc, 0.58f, 6, 12, 22, 20, 235);
 			fs_art_draw_text(art, FS_FONT_BOLD, ed ? ed->title : "Edition",
 				qx + 10.0f * sc, cy0 + ch0 - 40.0f * sc, v4_px(12.5f, sc), 255, 255, 255, 255, cw0 - 20.0f * sc);
 			fs_art_draw_text(art, FS_FONT_BOLD, ready ? "PLAY NOW" : "SETUP / GET",
@@ -2115,12 +2115,12 @@ void fs_social_v4_render_fireteam_rail(
 			const struct fs_party_member *pm = &v4->party_members[i];
 			float ry = row_y + (float)i * 37.0f * sc;
 			int is_m_leader = (v4->party_leader_id[0] && strcmp(pm->player_id, v4->party_leader_id) == 0);
-			int can_kick = (is_leader && self_pid && strcmp(pm->player_id, self_pid) != 0);
+			int can_kick = (is_leader && self_pid && strcmp(pm->player_id, self_pid) != 0 && strcmp(pm->player_id, "SELF") != 0);
 			char tag_disp[48];
 			snprintf(tag_disp, sizeof(tag_disp), "%s%s", is_m_leader ? "[L] " : "", pm->gamertag);
 			fs_art_draw_rounded_box(art, x + 10.0f * sc, ry, w - 20.0f * sc, 33.0f * sc, 7.0f * sc, T->surf_r, T->surf_g, T->surf_b, 226);
 			if (cos_ctx)
-				fs_cosmetics_draw_nameplate(cos_ctx, pm->nameplate, x + 12.0f * sc, ry + 2.0f * sc, w - 24.0f * sc, 29.0f * sc, 88);
+				fs_cosmetics_draw_nameplate_rounded(cos_ctx, art, pm->nameplate, x + 12.0f * sc, ry + 2.0f * sc, w - 24.0f * sc, 29.0f * sc, 5.5f * sc, 0, 88);
 			fs_art_draw_text(art, FS_FONT_BOLD, tag_disp, x + 18.0f * sc, ry + 5.0f * sc, v4_px(10.0f, sc), 255, 255, 255, 255, w - (can_kick ? 92.0f : 72.0f) * sc);
 			fs_art_draw_text(art, FS_FONT_BOLD, pm->ready ? "READY" : "WAIT", x + w - (can_kick ? 72.0f : 52.0f) * sc, ry + 9.0f * sc,
 				v4_px(8.8f, sc), pm->ready ? 52 : 245, pm->ready ? 211 : 166, pm->ready ? 153 : 35, 255, 42.0f * sc);
@@ -2133,7 +2133,7 @@ void fs_social_v4_render_fireteam_rail(
 	{
 		fs_art_draw_rounded_box(art, x + 10.0f * sc, row_y, w - 20.0f * sc, 37.0f * sc, 7.0f * sc, T->surf_r, T->surf_g, T->surf_b, 226);
 		if (cos_ctx)
-			fs_cosmetics_draw_nameplate(cos_ctx, live->cosmetics.nameplate, x + 12.0f * sc, row_y + 2.0f * sc, w - 24.0f * sc, 33.0f * sc, 96);
+			fs_cosmetics_draw_nameplate_rounded(cos_ctx, art, live->cosmetics.nameplate, x + 12.0f * sc, row_y + 2.0f * sc, w - 24.0f * sc, 33.0f * sc, 5.5f * sc, 0, 96);
 		fs_art_draw_text(art, FS_FONT_BOLD, live->gamertag[0] ? live->gamertag : "Spartan",
 			x + 18.0f * sc, row_y + 10.0f * sc, v4_px(11.0f, sc), 255, 255, 255, 255, w - 36.0f * sc);
 	}
@@ -2437,6 +2437,479 @@ int fs_social_v4_handle_return(struct fs_social_v4_state *v4, struct fs_faberliv
 		v4->rail_chat_draft[0] = '\0';
 		return 1;
 	}
+	return 0;
+}
+
+void fs_social_v4_render_fireteam_blade(
+	struct fs_art_ctx *art,
+	struct fs_cosmetics_ctx *cos_ctx,
+	struct fs_social_v4_state *v4,
+	const struct fs_faberlive_state *live,
+	float x, float y, float w, float h,
+	float mx, float my)
+{
+	const struct fs_theme_palette *T = fs_art_get_theme(art);
+	float s = w / 920.0f;
+	float sc = s < 0.80f ? 0.80f : (s > 1.15f ? 1.15f : s);
+	float gap = floorf(12.0f * sc);
+	float lw = floorf((w - gap) * 0.54f);
+	float rx = x + lw + gap;
+	float rw = w - lw - gap;
+	float fr_h = floorf((h - gap) * 0.52f);
+	float chat_y = y + fr_h + gap;
+	float chat_h = h - fr_h - gap;
+	float pad = floorf(14.0f * sc);
+	float ctrl_y = y + floorf(44.0f * sc);
+	float slot_y0 = y + floorf(86.0f * sc);
+	float slot_area_h = (y + h - pad) - slot_y0;
+	float slot_gap = floorf(5.0f * sc);
+	float slot_h = floorf((slot_area_h - slot_gap * 7.0f) / 8.0f);
+	const char *self_pid_raw = live ? fs_faberlive_active_profile_id(live) : "";
+	const char *self_pid = (self_pid_raw && self_pid_raw[0]) ? self_pid_raw : (live ? live->player_id : "");
+	int in_party, is_leader, i, mem_n;
+	char hdr[64], line[160];
+
+	if (!art || !v4) return;
+	if (slot_h > floorf(52.0f * sc)) slot_h = floorf(52.0f * sc);
+	if (slot_h < floorf(34.0f * sc)) slot_h = floorf(34.0f * sc);
+
+#ifdef _WIN32
+	if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
+#endif
+	in_party = (v4->party_id[0] != '\0');
+	mem_n = in_party ? v4->party_member_count : 1;
+	is_leader = (!in_party || !live || !v4->party_leader_id[0] ||
+		strcmp(v4->party_leader_id, self_pid) == 0 ||
+		strcmp(v4->party_leader_id, "SELF") == 0);
+
+	/* Left Column: Squad Roster & Fireteam Controls */
+	fs_art_draw_glass_panel(art, x, y, lw, h, 12.0f * sc,
+		T->panel_r, T->panel_g, T->panel_b, 236, 52, 211, 153, 195, 0);
+	snprintf(hdr, sizeof(hdr), "FIRETEAM (%d / 8)", mem_n);
+	fs_art_draw_text(art, FS_FONT_HALO, hdr, x + pad, y + 12.0f * sc, v4_px(16.0f, sc), 52, 211, 153, 255, lw * 0.55f);
+	fs_art_draw_text_right(art, FS_FONT_BOLD, in_party ? (is_leader ? "SQUAD LEADER" : "SQUAD MEMBER") : "SOLO LOBBY",
+		x + lw - pad, y + 16.0f * sc, v4_px(10.0f, sc), T->mut_r, T->mut_g, T->mut_b, 255, lw * 0.40f);
+
+	if (!in_party)
+	{
+		fs_art_button(art, x + pad, ctrl_y, lw - pad * 2.0f, floorf(32.0f * sc), "+ CREATE FIRETEAM",
+			v4_pt_in(mx, my, x + pad, ctrl_y, lw - pad * 2.0f, floorf(32.0f * sc)), 1, 34, 197, 94, v4_px(11.5f, sc));
+	}
+	else
+	{
+		float bgap = floorf(8.0f * sc);
+		float bw = floorf((lw - pad * 2.0f - bgap * 3.0f) * 0.25f);
+		float bx = x + pad;
+		float bh = floorf(30.0f * sc);
+		char ed_lbl[36], code_lbl[36];
+		fs_art_button(art, bx, ctrl_y, bw, bh, is_leader ? "LAUNCH" : "READY",
+			v4_pt_in(mx, my, bx, ctrl_y, bw, bh), 1, 34, 197, 94, v4_px(10.5f, sc));
+		bx += bw + bgap;
+		fs_art_pill_button(art, bx, ctrl_y, bw, bh, "LEAVE",
+			v4_pt_in(mx, my, bx, ctrl_y, bw, bh), 0, 239, 68, 68, v4_px(10.0f, sc));
+		bx += bw + bgap;
+		snprintf(ed_lbl, sizeof(ed_lbl), "ED: %s", v4_pretty_edition(v4->party_target_edition));
+		fs_art_pill_button(art, bx, ctrl_y, bw, bh, ed_lbl,
+			v4_pt_in(mx, my, bx, ctrl_y, bw, bh), 0, 56, 189, 248, v4_px(9.5f, sc));
+		bx += bw + bgap;
+		snprintf(code_lbl, sizeof(code_lbl), "%s", v4->party_id);
+		fs_art_pill_button(art, bx, ctrl_y, bw, bh, code_lbl,
+			v4_pt_in(mx, my, bx, ctrl_y, bw, bh), 0, T->sec_r, T->sec_g, T->sec_b, v4_px(9.5f, sc));
+	}
+
+	/* All 8 Squad Member Slots */
+	for (i = 0; i < FS_MAX_PARTY; i++)
+	{
+		float ry = slot_y0 + (float)i * (slot_h + slot_gap);
+		float rw_in = lw - pad * 2.0f;
+		float av_sz = slot_h - floorf(8.0f * sc);
+		int filled = (in_party && i < v4->party_member_count) || (!in_party && i == 0 && live != NULL);
+		if (filled && in_party)
+		{
+			const struct fs_party_member *pm = &v4->party_members[i];
+			int is_m_leader = (v4->party_leader_id[0] && strcmp(pm->player_id, v4->party_leader_id) == 0);
+			int can_kick = (is_leader && self_pid && strcmp(pm->player_id, self_pid) != 0 && strcmp(pm->player_id, "SELF") != 0);
+			char tag_disp[52];
+			snprintf(tag_disp, sizeof(tag_disp), "%s%s", is_m_leader ? "[L] " : "", pm->gamertag);
+			fs_art_draw_rounded_box(art, x + pad, ry, rw_in, slot_h, 8.0f * sc, T->surf_r, T->surf_g, T->surf_b, 232);
+			if (cos_ctx)
+			{
+				fs_cosmetics_draw_nameplate_rounded(cos_ctx, art, pm->nameplate, x + pad + 1.5f, ry + 1.5f, rw_in - 3.0f, slot_h - 3.0f, 6.5f * sc, 0, 108);
+				fs_cosmetics_draw_emblem(cos_ctx, pm->emblem_fg, pm->emblem_bg, 1, 7, 11, 0,
+					x + pad + 6.0f * sc, ry + 4.0f * sc, av_sz, 255);
+			}
+			fs_art_draw_rounded_outline(art, x + pad, ry, rw_in, slot_h, 8.0f * sc,
+				pm->ready ? 52 : 245, pm->ready ? 211 : 166, pm->ready ? 153 : 35, 195);
+			fs_art_draw_text(art, FS_FONT_BOLD, tag_disp,
+				x + pad + av_sz + 14.0f * sc, ry + (slot_h - 14.0f * sc) * 0.5f,
+				v4_px(12.0f, sc), 255, 255, 255, 255, rw_in - av_sz - 142.0f * sc);
+			fs_art_draw_pill(art, x + pad + rw_in - (can_kick ? 98.0f : 68.0f) * sc, ry + (slot_h - 22.0f * sc) * 0.5f,
+				58.0f * sc, 22.0f * sc, pm->ready ? "READY" : "WAIT",
+				pm->ready ? 10 : 54, pm->ready ? 48 : 34, pm->ready ? 36 : 10, 230,
+				pm->ready ? 52 : 245, pm->ready ? 211 : 166, pm->ready ? 153 : 35, 220,
+				pm->ready ? 52 : 245, pm->ready ? 211 : 153, pm->ready ? 153 : 35, 1, v4_px(9.0f, sc));
+			if (can_kick)
+				fs_art_pill_button(art, x + pad + rw_in - 32.0f * sc, ry + (slot_h - 22.0f * sc) * 0.5f,
+					24.0f * sc, 22.0f * sc, "X",
+					v4_pt_in(mx, my, x + pad + rw_in - 32.0f * sc, ry + (slot_h - 22.0f * sc) * 0.5f, 24.0f * sc, 22.0f * sc),
+					0, 239, 68, 68, v4_px(9.5f, sc));
+		}
+		else if (filled && live)
+		{
+			char tag_disp[52];
+			snprintf(tag_disp, sizeof(tag_disp), "[L] %s", live->gamertag[0] ? live->gamertag : "Spartan");
+			fs_art_draw_rounded_box(art, x + pad, ry, rw_in, slot_h, 8.0f * sc, T->surf_r, T->surf_g, T->surf_b, 236);
+			if (cos_ctx)
+			{
+				fs_cosmetics_draw_nameplate_rounded(cos_ctx, art, live->cosmetics.nameplate, x + pad + 1.5f, ry + 1.5f, rw_in - 3.0f, slot_h - 3.0f, 6.5f * sc, 0, 118);
+				fs_cosmetics_draw_emblem(cos_ctx, live->cosmetics.fg, live->cosmetics.bg,
+					live->cosmetics.secondary_layer, live->cosmetics.primary_color,
+					live->cosmetics.secondary_color, live->cosmetics.background_color,
+					x + pad + 6.0f * sc, ry + 4.0f * sc, av_sz, 255);
+			}
+			fs_art_draw_rounded_outline(art, x + pad, ry, rw_in, slot_h, 8.0f * sc, 52, 211, 153, 215);
+			fs_art_draw_text(art, FS_FONT_BOLD, tag_disp,
+				x + pad + av_sz + 14.0f * sc, ry + (slot_h - 14.0f * sc) * 0.5f,
+				v4_px(12.5f, sc), 255, 255, 255, 255, rw_in - av_sz - 110.0f * sc);
+			fs_art_draw_pill(art, x + pad + rw_in - 68.0f * sc, ry + (slot_h - 22.0f * sc) * 0.5f,
+				58.0f * sc, 22.0f * sc, "READY", 10, 48, 36, 230, 52, 211, 153, 220, 52, 211, 153, 1, v4_px(9.0f, sc));
+		}
+		else
+		{
+			fs_art_draw_rounded_box(art, x + pad, ry, rw_in, slot_h, 8.0f * sc, T->surf_r, T->surf_g, T->surf_b, 108);
+			fs_art_draw_rounded_outline(art, x + pad, ry, rw_in, slot_h, 8.0f * sc, T->border_r, T->border_g, T->border_b, 92);
+			snprintf(line, sizeof(line), "Slot %d  -  Open Fireteam Spot", i + 1);
+			fs_art_draw_text(art, FS_FONT_REGULAR, line,
+				x + pad + 14.0f * sc, ry + (slot_h - 12.0f * sc) * 0.5f,
+				v4_px(10.5f, sc), T->mut_r, T->mut_g, T->mut_b, 165, rw_in - 28.0f * sc);
+		}
+	}
+
+	/* Right Top: Online Friends List */
+	fs_art_draw_glass_panel(art, rx, y, rw, fr_h, 12.0f * sc,
+		T->panel_r, T->panel_g, T->panel_b, 236, T->sec_r, T->sec_g, T->sec_b, 175, 0);
+	fs_art_draw_text(art, FS_FONT_BOLD, "ONLINE FRIENDS",
+		rx + pad, y + 12.0f * sc, v4_px(12.5f, sc), T->sec_r, T->sec_g, T->sec_b, 255, rw - pad * 2.0f);
+	if (live && live->friend_count > 0)
+	{
+		float fy0 = y + floorf(38.0f * sc);
+		float frow_h = floorf(42.0f * sc);
+		float fgap = floorf(6.0f * sc);
+		int max_f = (int)((fr_h - floorf(50.0f * sc)) / (frow_h + fgap));
+		for (i = 0; i < live->friend_count && i < max_f; i++)
+		{
+			const struct fs_friend_entry *fe = &live->friends[i];
+			float fy = fy0 + (float)i * (frow_h + fgap);
+			fs_art_draw_rounded_box(art, rx + pad, fy, rw - pad * 2.0f, frow_h, 7.0f * sc, T->surf_r, T->surf_g, T->surf_b, 218);
+			fs_art_draw_rounded_box(art, rx + pad + 10.0f * sc, fy + (frow_h - 8.0f * sc) * 0.5f,
+				8.0f * sc, 8.0f * sc, 4.0f * sc,
+				fe->online ? 52 : 120, fe->online ? 211 : 130, fe->online ? 153 : 145, 255);
+			fs_art_draw_text(art, FS_FONT_BOLD, fe->gamertag,
+				rx + pad + 26.0f * sc, fy + 6.0f * sc, v4_px(11.5f, sc), T->txt_r, T->txt_g, T->txt_b, 255, rw - pad * 2.0f - 102.0f * sc);
+			snprintf(line, sizeof(line), "%s", fe->active_game[0] ? v4_pretty_edition(fe->active_game) : (fe->online ? "In FaberOnline Hub" : "Offline"));
+			fs_art_draw_text(art, FS_FONT_REGULAR, line,
+				rx + pad + 26.0f * sc, fy + 22.0f * sc, v4_px(9.5f, sc), T->mut_r, T->mut_g, T->mut_b, 255, rw - pad * 2.0f - 102.0f * sc);
+			if (fe->online)
+				fs_art_pill_button(art, rx + rw - pad - 64.0f * sc, fy + (frow_h - 24.0f * sc) * 0.5f,
+					56.0f * sc, 24.0f * sc, "JOIN",
+					v4_pt_in(mx, my, rx + rw - pad - 64.0f * sc, fy + (frow_h - 24.0f * sc) * 0.5f, 56.0f * sc, 24.0f * sc),
+					0, 52, 211, 153, v4_px(9.5f, sc));
+		}
+	}
+	else
+	{
+		fs_art_draw_text(art, FS_FONT_REGULAR, "Add friends in 05 SPARTAN to join & invite!",
+			rx + pad, y + 44.0f * sc, v4_px(11.0f, sc), T->mut_r, T->mut_g, T->mut_b, 255, rw - pad * 2.0f);
+	}
+
+	/* Right Bottom: Fireteam Comms Log + Quick Chat Input */
+	fs_art_draw_glass_panel(art, rx, chat_y, rw, chat_h, 12.0f * sc,
+		T->panel_r, T->panel_g, T->panel_b, 236, 167, 139, 250, 175, 0);
+	fs_art_draw_text(art, FS_FONT_BOLD, "FIRETEAM COMMS  |  #GLOBAL",
+		rx + pad, chat_y + 12.0f * sc, v4_px(12.0f, sc), 167, 139, 250, 255, rw - pad * 2.0f);
+	{
+		float in_h = floorf(32.0f * sc);
+		float in_y = chat_y + chat_h - in_h - pad;
+		float msg_y = chat_y + floorf(38.0f * sc);
+		float msg_step = floorf(19.0f * sc);
+		int max_msgs = (int)((in_y - msg_y - 6.0f * sc) / msg_step);
+		int start;
+		if (max_msgs < 1) max_msgs = 1;
+		start = (live && live->message_count > max_msgs) ? (live->message_count - max_msgs) : 0;
+		for (i = start; live && i < live->message_count && msg_y < in_y - 16.0f * sc; i++)
+		{
+			snprintf(line, sizeof(line), "%s: %s", live->messages[i].sender_name, live->messages[i].body);
+			fs_art_draw_text(art, FS_FONT_REGULAR, line,
+				rx + pad, msg_y, v4_px(10.5f, sc), T->txt_r, T->txt_g, T->txt_b, 255, rw - pad * 2.0f);
+			msg_y += msg_step;
+		}
+		if (!live || live->message_count == 0)
+		{
+			fs_art_draw_text(art, FS_FONT_REGULAR, "No messages yet. Say hello to your squad.",
+				rx + pad, msg_y, v4_px(10.5f, sc), T->mut_r, T->mut_g, T->mut_b, 210, rw - pad * 2.0f);
+		}
+		fs_art_draw_glass_panel(art, rx + pad, in_y, rw - pad * 2.0f - 70.0f * sc, in_h, 7.0f * sc,
+			T->surf_r, T->surf_g, T->surf_b, 240,
+			v4->rail_chat_focused ? 52 : T->border_r,
+			v4->rail_chat_focused ? 211 : T->border_g,
+			v4->rail_chat_focused ? 153 : T->border_b, 215, v4->rail_chat_focused);
+		fs_art_draw_text(art, FS_FONT_REGULAR, v4->rail_chat_draft[0] ? v4->rail_chat_draft : "Quick Fireteam chat...",
+			rx + pad + 10.0f * sc, in_y + 8.0f * sc, v4_px(10.5f, sc),
+			v4->rail_chat_draft[0] ? T->txt_r : T->mut_r,
+			v4->rail_chat_draft[0] ? T->txt_g : T->mut_g,
+			v4->rail_chat_draft[0] ? T->txt_b : T->mut_b, 255, rw - pad * 2.0f - 90.0f * sc);
+		fs_art_button(art, rx + rw - pad - 62.0f * sc, in_y, 62.0f * sc, in_h, "SEND",
+			v4_pt_in(mx, my, rx + rw - pad - 62.0f * sc, in_y, 62.0f * sc, in_h), 1, 52, 211, 153, v4_px(10.5f, sc));
+	}
+#ifdef _WIN32
+	if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
+#endif
+}
+
+int fs_social_v4_click_fireteam_blade(
+	struct fs_social_v4_state *v4,
+	struct fs_faberlive_state *live,
+	float mx, float my,
+	float x, float y, float w, float h,
+	struct fs_v4_action *out_act)
+{
+	float s = w / 920.0f;
+	float sc = s < 0.80f ? 0.80f : (s > 1.15f ? 1.15f : s);
+	float gap = floorf(12.0f * sc);
+	float lw = floorf((w - gap) * 0.54f);
+	float rx = x + lw + gap;
+	float rw = w - lw - gap;
+	float fr_h = floorf((h - gap) * 0.52f);
+	float chat_y = y + fr_h + gap;
+	float chat_h = h - fr_h - gap;
+	float pad = floorf(14.0f * sc);
+	float ctrl_y = y + floorf(44.0f * sc);
+	float slot_y0 = y + floorf(86.0f * sc);
+	float slot_area_h = (y + h - pad) - slot_y0;
+	float slot_gap = floorf(5.0f * sc);
+	float slot_h = floorf((slot_area_h - slot_gap * 7.0f) / 8.0f);
+	float in_h = floorf(32.0f * sc);
+	float in_y = chat_y + chat_h - in_h - pad;
+	const char *self_pid_raw = live ? fs_faberlive_active_profile_id(live) : "";
+	const char *self_pid = (self_pid_raw && self_pid_raw[0]) ? self_pid_raw : (live ? live->player_id : "");
+	int in_party, is_leader, cur_ready = 0, i;
+	char target_ed[24] = "faberce";
+
+	if (!out_act || !v4) return 0;
+	memset(out_act, 0, sizeof(*out_act));
+	if (slot_h > floorf(52.0f * sc)) slot_h = floorf(52.0f * sc);
+	if (slot_h < floorf(34.0f * sc)) slot_h = floorf(34.0f * sc);
+
+#ifdef _WIN32
+	if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
+#endif
+	in_party = (v4->party_id[0] != '\0');
+	is_leader = (!in_party || !live || !v4->party_leader_id[0] ||
+		strcmp(v4->party_leader_id, self_pid) == 0 || strcmp(v4->party_leader_id, "SELF") == 0);
+	if (v4->party_target_edition[0])
+		snprintf(target_ed, sizeof(target_ed), "%s", v4->party_target_edition);
+	for (i = 0; i < v4->party_member_count && i < FS_MAX_PARTY; i++)
+	{
+		if (strcmp(v4->party_members[i].player_id, self_pid) == 0)
+		{
+			cur_ready = v4->party_members[i].ready ? 1 : 0;
+			break;
+		}
+	}
+#ifdef _WIN32
+	if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
+#endif
+
+	if (!in_party && v4_pt_in(mx, my, x + pad, ctrl_y, lw - pad * 2.0f, floorf(32.0f * sc)))
+	{
+#ifdef _WIN32
+		if (!v4->preview_mode)
+		{
+			static const char *const k_dock_ed[4] = { "faberce", "openforge", "spv3", "opence" };
+			static const char *const k_host_ed[4] = { "faberce", "openforge", "spv3", "stubbs" };
+			const char *ed = "faberce";
+			if (v4->party_target_edition[0]) ed = v4->party_target_edition;
+			else if (v4->lobby_filter_idx >= 1 && v4->lobby_filter_idx <= 4) ed = k_dock_ed[v4->lobby_filter_idx - 1];
+			else if (v4->host_ed_idx >= 0 && v4->host_ed_idx < 4) ed = k_host_ed[v4->host_ed_idx];
+			if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
+			snprintf(v4->post_p1, sizeof(v4->post_p1), "%s", ed);
+			if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
+			InterlockedExchange(&v4->req_post_kind, 3);
+			if (v4->ev) SetEvent((HANDLE)v4->ev);
+		}
+#endif
+		out_act->kind = FS_V4_ACT_TOAST;
+		snprintf(out_act->str_arg, sizeof(out_act->str_arg), "Created Fireteam party!");
+		return 1;
+	}
+
+	if (in_party)
+	{
+		float bgap = floorf(8.0f * sc);
+		float bw = floorf((lw - pad * 2.0f - bgap * 3.0f) * 0.25f);
+		float bh = floorf(30.0f * sc);
+		float bx0 = x + pad;
+		float bx1 = bx0 + bw + bgap;
+		float bx2 = bx1 + bw + bgap;
+		float bx3 = bx2 + bw + bgap;
+
+		if (v4_pt_in(mx, my, bx0, ctrl_y, bw, bh))
+		{
+			if (is_leader)
+			{
+#ifdef _WIN32
+				if (!v4->preview_mode)
+				{
+					if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
+					snprintf(v4->post_p1, sizeof(v4->post_p1), "%s", target_ed);
+					v4->post_p3[0] = '\0';
+					v4->post_p4[0] = '\0';
+					if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
+					InterlockedExchange(&v4->req_post_kind, 6);
+					if (v4->ev) SetEvent((HANDLE)v4->ev);
+				}
+#endif
+				out_act->kind = FS_V4_ACT_LAUNCH_FIRETEAM;
+				snprintf(out_act->slug, sizeof(out_act->slug), "%s", target_ed);
+				return 1;
+			}
+			else
+			{
+				int next_ready = cur_ready ? 0 : 1;
+#ifdef _WIN32
+				if (!v4->preview_mode)
+				{
+					if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
+					snprintf(v4->post_p1, sizeof(v4->post_p1), "%d", next_ready);
+					if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
+					InterlockedExchange(&v4->req_post_kind, 4);
+					if (v4->ev) SetEvent((HANDLE)v4->ev);
+				}
+#endif
+				out_act->kind = FS_V4_ACT_TOAST;
+				snprintf(out_act->str_arg, sizeof(out_act->str_arg),
+					next_ready ? "Marked Ready in Fireteam." : "Marked Not Ready in Fireteam.");
+				return 1;
+			}
+		}
+		if (v4_pt_in(mx, my, bx1, ctrl_y, bw, bh))
+		{
+#ifdef _WIN32
+			if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
+			v4->party_id[0] = '\0';
+			v4->party_member_count = 0;
+			if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
+			if (!v4->preview_mode) { InterlockedExchange(&v4->req_post_kind, 5); if (v4->ev) SetEvent((HANDLE)v4->ev); }
+#else
+			v4->party_id[0] = '\0';
+			v4->party_member_count = 0;
+#endif
+			out_act->kind = FS_V4_ACT_TOAST;
+			snprintf(out_act->str_arg, sizeof(out_act->str_arg), "Left Fireteam.");
+			return 1;
+		}
+		if (v4_pt_in(mx, my, bx2, ctrl_y, bw, bh) && is_leader)
+		{
+			static const char *const k_ft_eds[4] = { "faberce", "openforge", "spv3", "opence" };
+			int cur_ei = 0, ei;
+			for (ei = 0; ei < 4; ei++) { if (_stricmp(target_ed, k_ft_eds[ei]) == 0) { cur_ei = ei; break; } }
+			cur_ei = (cur_ei + 1) % 4;
+#ifdef _WIN32
+			if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
+			snprintf(v4->party_target_edition, sizeof(v4->party_target_edition), "%s", k_ft_eds[cur_ei]);
+			snprintf(v4->post_p1, sizeof(v4->post_p1), "%s", k_ft_eds[cur_ei]);
+			if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
+			if (!v4->preview_mode) { InterlockedExchange(&v4->req_post_kind, 9); if (v4->ev) SetEvent((HANDLE)v4->ev); }
+#else
+			snprintf(v4->party_target_edition, sizeof(v4->party_target_edition), "%s", k_ft_eds[cur_ei]);
+#endif
+			out_act->kind = FS_V4_ACT_TOAST;
+			snprintf(out_act->str_arg, sizeof(out_act->str_arg), "Fireteam target set to %s", v4_pretty_edition(k_ft_eds[cur_ei]));
+			return 1;
+		}
+		if (v4_pt_in(mx, my, bx3, ctrl_y, bw, bh))
+		{
+			SDL_SetClipboardText(v4->party_id);
+			out_act->kind = FS_V4_ACT_TOAST;
+			snprintf(out_act->str_arg, sizeof(out_act->str_arg), "Copied Fireteam code: %s", v4->party_id);
+			return 1;
+		}
+		if (is_leader)
+		{
+			float rw_in = lw - pad * 2.0f;
+			for (i = 0; i < v4->party_member_count && i < FS_MAX_PARTY; i++)
+			{
+				float ry = slot_y0 + (float)i * (slot_h + slot_gap);
+				const char *mpid = v4->party_members[i].player_id;
+				if (self_pid && strcmp(mpid, self_pid) != 0 && strcmp(mpid, "SELF") != 0 &&
+					v4_pt_in(mx, my, x + pad + rw_in - 32.0f * sc, ry + (slot_h - 22.0f * sc) * 0.5f, 24.0f * sc, 22.0f * sc))
+				{
+#ifdef _WIN32
+					if (!v4->preview_mode)
+					{
+						if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
+						snprintf(v4->post_p1, sizeof(v4->post_p1), "%s", mpid);
+						if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
+						InterlockedExchange(&v4->req_post_kind, 10);
+						if (v4->ev) SetEvent((HANDLE)v4->ev);
+					}
+#endif
+					out_act->kind = FS_V4_ACT_TOAST;
+					snprintf(out_act->str_arg, sizeof(out_act->str_arg), "Removed %s from Fireteam.", v4->party_members[i].gamertag);
+					return 1;
+				}
+			}
+		}
+	}
+
+	if (live && live->friend_count > 0)
+	{
+		float fy0 = y + floorf(38.0f * sc);
+		float frow_h = floorf(42.0f * sc);
+		float fgap = floorf(6.0f * sc);
+		int max_f = (int)((fr_h - floorf(50.0f * sc)) / (frow_h + fgap));
+		for (i = 0; i < live->friend_count && i < max_f; i++)
+		{
+			float fy = fy0 + (float)i * (frow_h + fgap);
+			if (live->friends[i].online &&
+				v4_pt_in(mx, my, rx + rw - pad - 64.0f * sc, fy + (frow_h - 24.0f * sc) * 0.5f, 56.0f * sc, 24.0f * sc))
+			{
+#ifdef _WIN32
+				if (!v4->preview_mode)
+				{
+					if (v4->lock) EnterCriticalSection((CRITICAL_SECTION *)v4->lock);
+					snprintf(v4->post_p1, sizeof(v4->post_p1), "%s", live->friends[i].player_id);
+					if (v4->lock) LeaveCriticalSection((CRITICAL_SECTION *)v4->lock);
+					InterlockedExchange(&v4->req_post_kind, 7);
+					if (v4->ev) SetEvent((HANDLE)v4->ev);
+				}
+#endif
+				out_act->kind = FS_V4_ACT_TOAST;
+				snprintf(out_act->str_arg, sizeof(out_act->str_arg), "Joining %s's Fireteam...", live->friends[i].gamertag);
+				return 1;
+			}
+		}
+	}
+
+	/* Quick Fireteam Chat Input & Send Button */
+	if (v4_pt_in(mx, my, rx + rw - pad - 62.0f * sc, in_y, 62.0f * sc, in_h))
+	{
+		if (live && v4->rail_chat_draft[0])
+		{
+			fs_faberlive_send_chat(live, live->selected_room, v4->rail_chat_draft);
+			v4->rail_chat_draft[0] = '\0';
+		}
+		v4->rail_chat_focused = 1;
+		v4->chat_focused = 0;
+		return 1;
+	}
+	if (v4_pt_in(mx, my, rx + pad, in_y, rw - pad * 2.0f - 70.0f * sc, in_h))
+	{
+		v4->rail_chat_focused = 1;
+		v4->chat_focused = 0;
+		return 1;
+	}
+	v4->rail_chat_focused = 0;
 	return 0;
 }
 

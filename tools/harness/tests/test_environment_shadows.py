@@ -1,10 +1,10 @@
 """Actual environmental owner/attachment and failure policy, independent of GL."""
-from tools.harness import build, enum_with, function, read, run
+from tools.harness import build, enum_with, function, read, run, structure
 
 
 def test_environmental_replacement_and_fallback():
     source=read('port/linux/game/modern_shadows.c')
-    code = ''.join(function(source, name) for name in ('object_model_caster', 'environmental_casters', 'modern_shadows_environment'))
+    code = ''.join(function(source, name) for name in ('caster_camouflage', 'object_model_caster', 'environmental_casters', 'modern_shadows_environment'))
     status,output=run(build('environment_shadows',(('under_test.inc',code),)),'all')
     assert status==0,output
 
@@ -81,10 +81,12 @@ def test_environmental_model_gpu_resource_lifecycle():
         'modern_environment_model_clear', 'modern_environment_model_active',
         'modern_environment_model_reuse', 'environment_model_resources', 'modern_environment_model_begin',
         'modern_environment_model_end', 'sun_fit_tile', 'sun_prepare_contact', 'modern_environment_sun_contact_extent', 'modern_environment_sun_begin',
-        'sun_draw_batch', 'modern_environment_sun_static',
-        'modern_environment_sun_finish', 'modern_environment_sun_model'))
+        'environment_order_casters', 'sun_detail_covers_near', 'sun_draw_batch', 'modern_environment_sun_static',
+        'sun_unchanged_object_tiles', 'modern_environment_sun_finish', 'modern_environment_sun_model'))
     spots = read('port/linux/src/modern_spots_gl.inl')
     code += function(spots, 'flush_spot_batch') + function(spots, 'modern_spot_end')
+    code += structure(read('port/linux/include/modern_shadows.h'), 'modern_shadow_uniforms')
+    code += function(spots, 'spot_bind')
     status, output = run(build('environment_model_maps', (('under_test.inc', code),)), 'all')
     assert status == 0, output
 
@@ -110,3 +112,23 @@ def test_world_stencil_state_and_stock_transitions():
     for platform in ('', '#define HALO_GLES 1\n'):
         status, output = run(build('environment_stencil', (('under_test.inc', platform + code),)), 'all')
         assert status == 0, output
+
+
+def test_bsp_shader_radiosity():
+    source = read('port/linux/game/modern_spots.inl')
+    code = structure(source, 'spot_source')
+    code += function(read('port/linux/game/shader_emission.h'), 'shader_emission')
+    code += source[source.index('enum { PATCH_TRIANGLES'):source.index('static void append_patch')]
+    code += ''.join(function(source, name) for name in
+                    ('append_patch', 'store_patch', 'split_patch', 'patch_connected', 'patch_triangle', 'material_patch_batch', 'material_patches', 'legacy_material_patches'))
+    status, output = run(build('emissive_surface', (('under_test.inc', code),)), 'all')
+    assert status == 0, output
+
+def test_empty_fixture_cannot_displace_a_contributing_source():
+    source = read('port/linux/game/modern_spots.inl')
+    code = structure(source, 'spot_source') + structure(source, 'fixture_family')
+    code += 'static struct fixture_family fixture_families[4];\n'
+    code += 'static int fixture_family_count, expanded_fixtures;\n'
+    code += function(source, 'fixture_casters') + function(source, 'admit_fixture')
+    status, output = run(build('fixture_selection', (('under_test.inc', code),)), 'all')
+    assert status == 0, output

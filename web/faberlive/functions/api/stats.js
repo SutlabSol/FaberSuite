@@ -20,6 +20,9 @@ import {
   loadAccountWithDevicesFromD1,
   resolveAccountByToken,
   revokeAccountSessionToken,
+  createAccountSession,
+  revokeSingleAccountSession,
+  revokeAllAccountSessions,
   verifyGameClientRequest,
   normalizeEd25519Pubkey,
   verifyEd25519Hex,
@@ -678,7 +681,7 @@ export async function onRequestPost(context) {
           `INSERT INTO user_accounts (user_id, username, profile_name, password_hash, session_token, created_at)
            VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
         )
-          .bind(userId, username, profileName || username, passHash, token, createdAt)
+          .bind(userId, username, profileName || username, passHash, "", createdAt)
           .run();
       }
 
@@ -693,7 +696,7 @@ export async function onRequestPost(context) {
         created_at: createdAt
       };
       MEM_STORE.accountsByUser.set(key, acc);
-      MEM_STORE.accountsByToken.set(token, acc);
+      await createAccountSession(env, acc, token, "register");
 
       return jsonResponse({ ok: true, token, account: sanitizeAccountPublic(acc) });
     }
@@ -705,6 +708,7 @@ export async function onRequestPost(context) {
       const key = username.toLowerCase();
 
       let acc = null;
+      let issuedToken = "";
       if (env.DB) {
         const uRow = await env.DB.prepare(
           "SELECT * FROM user_accounts WHERE lower(username) = ?1"
@@ -714,18 +718,17 @@ export async function onRequestPost(context) {
         if (uRow) {
           const v = await verifyPassword(key, password, uRow.password_hash);
           if (v.ok) {
-            const prevToken = uRow.session_token;
-            const token = randomTokenHex(24);
-            const nextHash = v.needsUpgrade ? await hashPasswordPBKDF2(password) : uRow.password_hash;
-            await env.DB.prepare(
-              "UPDATE user_accounts SET session_token = ?1, password_hash = ?2 WHERE user_id = ?3"
-            )
-              .bind(token, nextHash, uRow.user_id)
-              .run();
-            uRow.session_token = token;
-            uRow.password_hash = nextHash;
+            issuedToken = randomTokenHex(24);
+            if (v.needsUpgrade) {
+              const nextHash = await hashPasswordPBKDF2(password);
+              await env.DB.prepare(
+                "UPDATE user_accounts SET password_hash = ?1 WHERE user_id = ?2"
+              )
+                .bind(nextHash, uRow.user_id)
+                .run();
+              uRow.password_hash = nextHash;
+            }
             acc = await loadAccountWithDevicesFromD1(env.DB, uRow);
-            revokeAccountSessionToken(prevToken, acc);
           }
         }
       }
@@ -735,12 +738,10 @@ export async function onRequestPost(context) {
         if (memAcc) {
           const v = await verifyPassword(key, password, memAcc.password_hash);
           if (v.ok) {
-            revokeAccountSessionToken(memAcc.session_token, memAcc);
-            const token = randomTokenHex(24);
+            issuedToken = randomTokenHex(24);
             if (v.needsUpgrade) {
               memAcc.password_hash = await hashPasswordPBKDF2(password);
             }
-            memAcc.session_token = token;
             acc = memAcc;
           }
         }
@@ -751,8 +752,15 @@ export async function onRequestPost(context) {
       }
 
       MEM_STORE.accountsByUser.set(key, acc);
-      MEM_STORE.accountsByToken.set(acc.session_token, acc);
+      await createAccountSession(env, acc, issuedToken, "login");
       return jsonResponse({ ok: true, token: acc.session_token, account: sanitizeAccountPublic(acc) });
+    }
+
+    if (action === "logout") {
+      if (bearerToken) {
+        await revokeSingleAccountSession(env, bearerToken);
+      }
+      return jsonResponse({ ok: true });
     }
 
     // Passwordless 6-digit in-game code login
@@ -774,6 +782,7 @@ export async function onRequestPost(context) {
         .slice(0, 32);
 
       let acc = null;
+      const issuedToken = randomTokenHex(24);
       if (env.DB) {
         const linkedRow = await env.DB.prepare(
           `SELECT u.* FROM user_accounts u
@@ -785,14 +794,7 @@ export async function onRequestPost(context) {
           .first();
 
         if (linkedRow) {
-          const prevToken = linkedRow.session_token;
-          const token = randomTokenHex(24);
-          await env.DB.prepare("UPDATE user_accounts SET session_token = ?1 WHERE user_id = ?2")
-            .bind(token, linkedRow.user_id)
-            .run();
-          linkedRow.session_token = token;
           acc = await loadAccountWithDevicesFromD1(env.DB, linkedRow);
-          revokeAccountSessionToken(prevToken, acc);
         } else {
           const userId = `USR-${randomTokenHex(6).toUpperCase()}`;
           let uname = `spartan_${devId.toLowerCase().slice(0, 8)}`;
@@ -801,14 +803,13 @@ export async function onRequestPost(context) {
             .first();
           if (clash) uname = `${uname}_${randomTokenHex(2)}`;
           const passHash = await hashPasswordPBKDF2(randomTokenHex(24));
-          const token = randomTokenHex(24);
           const createdAt = new Date().toISOString();
 
           await env.DB.prepare(
             `INSERT INTO user_accounts (user_id, username, profile_name, password_hash, session_token, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
           )
-            .bind(userId, uname, desiredProfileName || "Spartan", passHash, token, createdAt)
+            .bind(userId, uname, desiredProfileName || "Spartan", passHash, "", createdAt)
             .run();
           await env.DB.prepare(
             `INSERT INTO user_linked_devices (device_id, user_id, device_label, linked_at)
@@ -822,7 +823,7 @@ export async function onRequestPost(context) {
             username: uname,
             profile_name: desiredProfileName || "Spartan",
             password_hash: passHash,
-            session_token: token,
+            session_token: issuedToken,
             is_admin: 0,
             linked_devices: [{ device_id: devId, device_label: label, linked_at: createdAt }],
             created_at: createdAt
@@ -831,9 +832,6 @@ export async function onRequestPost(context) {
       } else {
         for (const candidate of MEM_STORE.accountsByUser.values()) {
           if ((candidate.linked_devices || []).some((d) => d.device_id.toUpperCase() === devId)) {
-            revokeAccountSessionToken(candidate.session_token, candidate);
-            const token = randomTokenHex(24);
-            candidate.session_token = token;
             acc = candidate;
             break;
           }
@@ -843,14 +841,13 @@ export async function onRequestPost(context) {
           let uname = `spartan_${devId.toLowerCase().slice(0, 8)}`;
           if (MEM_STORE.accountsByUser.has(uname)) uname = `${uname}_${randomTokenHex(2)}`;
           const passHash = await hashPasswordPBKDF2(randomTokenHex(24));
-          const token = randomTokenHex(24);
           const createdAt = new Date().toISOString();
           acc = {
             user_id: userId,
             username: uname,
             profile_name: desiredProfileName || "Spartan",
             password_hash: passHash,
-            session_token: token,
+            session_token: issuedToken,
             is_admin: 0,
             linked_devices: [{ device_id: devId, device_label: label, linked_at: createdAt }],
             created_at: createdAt
@@ -859,7 +856,7 @@ export async function onRequestPost(context) {
       }
 
       MEM_STORE.accountsByUser.set(acc.username.toLowerCase(), acc);
-      MEM_STORE.accountsByToken.set(acc.session_token, acc);
+      await createAccountSession(env, acc, issuedToken, label || "code");
 
       return jsonResponse({
         ok: true,
@@ -1074,16 +1071,15 @@ export async function onRequestPost(context) {
 
       const nextHash = await hashPasswordPBKDF2(newPassword);
       const token = randomTokenHex(24);
-      revokeAccountSessionToken(acc.session_token, acc);
+      await revokeAllAccountSessions(env, acc.user_id);
       if (env.DB) {
         await env.DB.prepare(
-          "UPDATE user_accounts SET password_hash = ?1, session_token = ?2 WHERE user_id = ?3"
-        ).bind(nextHash, token, acc.user_id).run();
+          "UPDATE user_accounts SET password_hash = ?1, session_token = '' WHERE user_id = ?2"
+        ).bind(nextHash, acc.user_id).run();
       }
       acc.password_hash = nextHash;
-      acc.session_token = token;
       MEM_STORE.accountsByUser.set(key, acc);
-      MEM_STORE.accountsByToken.set(token, acc);
+      await createAccountSession(env, acc, token, "password_reset");
 
       return jsonResponse({
         ok: true,
@@ -1185,6 +1181,7 @@ export async function onRequestPost(context) {
       }
 
       let acc = null;
+      const issuedToken = randomTokenHex(24);
       if (env.DB) {
         const linkedRow = await env.DB.prepare(
           `SELECT u.* FROM user_accounts u
@@ -1192,13 +1189,7 @@ export async function onRequestPost(context) {
            WHERE upper(d.device_id) = ?1 LIMIT 1`
         ).bind(devId).first();
         if (linkedRow) {
-          const prevToken = linkedRow.session_token;
-          const token = randomTokenHex(24);
-          await env.DB.prepare("UPDATE user_accounts SET session_token = ?1 WHERE user_id = ?2")
-            .bind(token, linkedRow.user_id).run();
-          linkedRow.session_token = token;
           acc = await loadAccountWithDevicesFromD1(env.DB, linkedRow);
-          revokeAccountSessionToken(prevToken, acc);
         } else {
           const userId = `USR-${randomTokenHex(6).toUpperCase()}`;
           let uname = `spartan_${devId.toLowerCase().slice(0, 8)}`;
@@ -1206,12 +1197,11 @@ export async function onRequestPost(context) {
             .bind(uname.toLowerCase()).first();
           if (clash) uname = `${uname}_${randomTokenHex(2)}`;
           const passHash = await hashPasswordPBKDF2(randomTokenHex(24));
-          const token = randomTokenHex(24);
           const createdAt = new Date().toISOString();
           await env.DB.prepare(
             `INSERT INTO user_accounts (user_id, username, profile_name, password_hash, session_token, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
-          ).bind(userId, uname, gamertag, passHash, token, createdAt).run();
+          ).bind(userId, uname, gamertag, passHash, "", createdAt).run();
           await env.DB.prepare(
             `INSERT INTO user_linked_devices (device_id, user_id, device_label, linked_at)
              VALUES (?1, ?2, ?3, datetime('now'))`
@@ -1221,7 +1211,7 @@ export async function onRequestPost(context) {
             username: uname,
             profile_name: gamertag,
             password_hash: passHash,
-            session_token: token,
+            session_token: issuedToken,
             is_admin: 0,
             linked_devices: [{ device_id: devId, device_label: label, linked_at: createdAt }],
             created_at: createdAt
@@ -1230,8 +1220,6 @@ export async function onRequestPost(context) {
       } else {
         for (const candidate of MEM_STORE.accountsByUser.values()) {
           if ((candidate.linked_devices || []).some((d) => d.device_id.toUpperCase() === devId)) {
-            revokeAccountSessionToken(candidate.session_token, candidate);
-            candidate.session_token = randomTokenHex(24);
             acc = candidate;
             break;
           }
@@ -1240,14 +1228,13 @@ export async function onRequestPost(context) {
           const userId = `USR-${randomTokenHex(6).toUpperCase()}`;
           let uname = `spartan_${devId.toLowerCase().slice(0, 8)}`;
           if (MEM_STORE.accountsByUser.has(uname)) uname = `${uname}_${randomTokenHex(2)}`;
-          const token = randomTokenHex(24);
           const createdAt = new Date().toISOString();
           acc = {
             user_id: userId,
             username: uname,
             profile_name: gamertag,
             password_hash: await hashPasswordPBKDF2(randomTokenHex(24)),
-            session_token: token,
+            session_token: issuedToken,
             is_admin: 0,
             linked_devices: [{ device_id: devId, device_label: label, linked_at: createdAt }],
             created_at: createdAt
@@ -1255,7 +1242,7 @@ export async function onRequestPost(context) {
         }
       }
       MEM_STORE.accountsByUser.set(acc.username.toLowerCase(), acc);
-      MEM_STORE.accountsByToken.set(acc.session_token, acc);
+      await createAccountSession(env, acc, issuedToken, label || "device");
       return jsonResponse({ ok: true, token: acc.session_token, device_id: devId, account: sanitizeAccountPublic(acc) });
     }
 

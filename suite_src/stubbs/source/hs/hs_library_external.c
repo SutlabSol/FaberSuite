@@ -251,26 +251,6 @@ boolean hs_trigger_volume_test_objects(
 			&reference_index);
 	}
 
-	/* port: SPV3 scripts test (volume_test_objects <vol> player0_global) rather than
-	(players); in co-op, check all living players so any player triggers progression. */
-	if (!result && !all && single_player_list && network_coop_active() &&
-		confluence_is_spv3_map(NULL) && player_data)
-	{
-		struct data_iterator piter;
-		struct player_datum *pdatum;
-
-		data_iterator_new(&piter, player_data);
-		while ((pdatum = (struct player_datum *)data_iterator_next(&piter)) != NULL)
-		{
-			if (!pdatum->quit_out_of_game && pdatum->unit_index != NONE &&
-				scenario_trigger_volume_test_object(trigger_volume_index, pdatum->unit_index))
-			{
-				result = TRUE;
-				break;
-			}
-		}
-	}
-
 	/* port: only the volumes hs_debug_data has bits for (a script's index,
 	map data; released maps have at most 158 volumes) */
 	if (VALID_INDEX(trigger_volume_index, MAXIMUM_TRIGGER_VOLUMES_PER_SCENARIO))

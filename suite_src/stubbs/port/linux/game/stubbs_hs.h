@@ -35,6 +35,7 @@ enum stubbs_hs_action_id
 
 void stubbs_hs_initialize_for_new_map(void);
 void stubbs_hs_clear_activation_cameras(void);
+void stubbs_hs_merge_activation_pvs(unsigned long *combined_pvs, short cluster_count);
 void stubbs_hs_record_action(short action_id);
 void stubbs_hs_reset_actions(void);
 word stubbs_hs_special_attack_hud_mask(void);
@@ -129,6 +130,9 @@ void stubbs_hs_camera_video_enable_evaluate(short function_index, long thread_in
 void stubbs_hs_attract_mode_enable_evaluate(short function_index, long thread_index, boolean initialize);
 void stubbs_hs_main_menu_show_evaluate(short function_index, long thread_index, boolean initialize);
 void stubbs_hs_ui_map_first_load_evaluate(short function_index, long thread_index, boolean initialize);
+void stubbs_hs_players_current_evaluate(short function_index, long thread_index, boolean initialize);
+void stubbs_hs_players_origin_evaluate(short function_index, long thread_index, boolean initialize);
+void stubbs_hs_players_nonorigin_evaluate(short function_index, long thread_index, boolean initialize);
 
 #ifdef __cplusplus
 }

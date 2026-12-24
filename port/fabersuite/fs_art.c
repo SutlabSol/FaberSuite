@@ -1,4 +1,5 @@
 #include "fs_art.h"
+#include "fs_hub_chrome.h"
 
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "stb_truetype.h"
@@ -110,8 +111,31 @@ void fs_art_set_theme(struct fs_art_ctx *art, int theme_id)
 
 void fs_art_apply_custom_palette(struct fs_art_ctx *art, const struct fs_theme_palette *pal)
 {
+	int pl, tl, ml;
 	if (!art || !pal) return;
 	art->theme = *pal;
+	/* Enforce crisp readable text/muted luminance floors on dark themes */
+	pl = ((int)art->theme.panel_r * 299 + (int)art->theme.panel_g * 587 + (int)art->theme.panel_b * 114) / 1000;
+	if (pl < 110)
+	{
+		tl = ((int)art->theme.txt_r * 299 + (int)art->theme.txt_g * 587 + (int)art->theme.txt_b * 114) / 1000;
+		if (tl < 224)
+		{
+			art->theme.txt_r = 244;
+			art->theme.txt_g = 249;
+			art->theme.txt_b = 255;
+		}
+		ml = ((int)art->theme.mut_r * 299 + (int)art->theme.mut_g * 587 + (int)art->theme.mut_b * 114) / 1000;
+		if (ml < 158)
+		{
+			float k = (float)(166 - ml) / 166.0f;
+			if (k > 0.78f) k = 0.78f;
+			if (k < 0.25f) k = 0.25f;
+			art->theme.mut_r = (unsigned char)((float)art->theme.mut_r + (196.0f - (float)art->theme.mut_r) * k);
+			art->theme.mut_g = (unsigned char)((float)art->theme.mut_g + (212.0f - (float)art->theme.mut_g) * k);
+			art->theme.mut_b = (unsigned char)((float)art->theme.mut_b + (232.0f - (float)art->theme.mut_b) * k);
+		}
+	}
 }
 
 void fs_art_clear_text_cache(struct fs_art_ctx *art)
@@ -464,8 +488,8 @@ static float sdf_rounded_box(float px, float py, float cx, float cy, float hx, f
 
 static SDL_Texture *build_sdf_round_fill(SDL_Renderer *ren)
 {
-	const int S = 128;
-	const float R = 40.0f;
+	const int S = 256;
+	const float R = 88.0f;
 	unsigned int *pix = (unsigned int *)malloc((size_t)S * (size_t)S * 4u);
 	SDL_Texture *tex;
 	int x, y;
@@ -475,7 +499,7 @@ static SDL_Texture *build_sdf_round_fill(SDL_Renderer *ren)
 		for (x = 0; x < S; x++)
 		{
 			float d = sdf_rounded_box((float)x + 0.5f, (float)y + 0.5f, S * 0.5f, S * 0.5f, S * 0.5f - 2.0f, S * 0.5f - 2.0f, R);
-			float a = 0.75f - d;
+			float a = 0.75f - d * 0.65f;
 			unsigned char ua;
 			if (a < 0.0f) a = 0.0f;
 			if (a > 1.0f) a = 1.0f;
@@ -496,8 +520,8 @@ static SDL_Texture *build_sdf_round_fill(SDL_Renderer *ren)
 
 static SDL_Texture *build_sdf_round_stroke(SDL_Renderer *ren)
 {
-	const int S = 128;
-	const float R = 40.0f;
+	const int S = 256;
+	const float R = 88.0f;
 	unsigned int *pix = (unsigned int *)malloc((size_t)S * (size_t)S * 4u);
 	SDL_Texture *tex;
 	int x, y;
@@ -507,7 +531,7 @@ static SDL_Texture *build_sdf_round_stroke(SDL_Renderer *ren)
 		for (x = 0; x < S; x++)
 		{
 			float d = sdf_rounded_box((float)x + 0.5f, (float)y + 0.5f, S * 0.5f, S * 0.5f, S * 0.5f - 2.5f, S * 0.5f - 2.5f, R);
-			float a = 1.25f - fabsf(d);
+			float a = 1.50f - fabsf(d) * 0.45f;
 			unsigned char ua;
 			if (a < 0.0f) a = 0.0f;
 			if (a > 1.0f) a = 1.0f;
@@ -528,9 +552,9 @@ static SDL_Texture *build_sdf_round_stroke(SDL_Renderer *ren)
 
 static SDL_Texture *build_sdf_round_shadow(SDL_Renderer *ren)
 {
-	const int S = 128;
-	const float MARGIN = 24.0f;
-	const float R = 26.0f;
+	const int S = 256;
+	const float MARGIN = 48.0f;
+	const float R = 52.0f;
 	unsigned int *pix = (unsigned int *)malloc((size_t)S * (size_t)S * 4u);
 	SDL_Texture *tex;
 	int x, y;
@@ -743,6 +767,34 @@ int fs_art_init(struct fs_art_ctx *art, SDL_Renderer *renderer, const char *suit
 	art->round_fill_tex = build_sdf_round_fill(renderer);
 	art->round_stroke_tex = build_sdf_round_stroke(renderer);
 	art->round_shadow_tex = build_sdf_round_shadow(renderer);
+	{
+		unsigned int bpix[128 * 128];
+		unsigned int seed = 0x360B1AD0U;
+		int by, bx;
+		for (by = 0; by < 128; by++)
+		{
+			unsigned int row_hash = (unsigned int)(by * 2654435761U) ^ 0x9E3779B9U;
+			unsigned int streak = 212U + ((row_hash >> 24) & 31U);
+			unsigned int row_a = 16U + ((row_hash >> 19) & 19U);
+			for (bx = 0; bx < 128; bx++)
+			{
+				unsigned int grain;
+				unsigned char v, a;
+				seed = seed * 1664525U + 1013904223U;
+				grain = (seed >> 26) & 15U;
+				v = clamp_u8((int)streak + (int)grain - 8);
+				a = clamp_u8((int)row_a + (int)((grain >> 1) & 7U));
+				bpix[by * 128 + bx] = rgba_pack(v, v, v, a);
+			}
+		}
+		art->brushed_tex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, 128, 128);
+		if (art->brushed_tex)
+		{
+			SDL_UpdateTexture(art->brushed_tex, NULL, bpix, 128 * 4);
+			SDL_SetTextureBlendMode(art->brushed_tex, SDL_BLENDMODE_BLEND);
+			SDL_SetTextureScaleMode(art->brushed_tex, SDL_SCALEMODE_LINEAR);
+		}
+	}
 
 	art->bg_tex = load_suite_art_asset(renderer, suite_root, "bg_forerunner.jpg");
 	if (!art->bg_tex) art->bg_tex = build_bg_texture(renderer);
@@ -775,6 +827,7 @@ void fs_art_shutdown(struct fs_art_ctx *art)
 	if (art->round_fill_tex) SDL_DestroyTexture(art->round_fill_tex);
 	if (art->round_stroke_tex) SDL_DestroyTexture(art->round_stroke_tex);
 	if (art->round_shadow_tex) SDL_DestroyTexture(art->round_shadow_tex);
+	if (art->brushed_tex) SDL_DestroyTexture(art->brushed_tex);
 	if (art->bg_tex) SDL_DestroyTexture(art->bg_tex);
 	if (art->mantlecs_icon) SDL_DestroyTexture(art->mantlecs_icon);
 	for (i = 0; i < 6; i++)
@@ -828,7 +881,8 @@ static struct fs_text_cache_entry *get_or_rasterize_text(struct fs_art_ctx *art,
 	unsigned int *rgba;
 	SDL_Texture *tex;
 	const unsigned char *p;
-	int pen_x = 0, baseline, start_x = 1;
+	float pen_xf = 0.0f;
+	int baseline, start_x = 1;
 	int min_x = 0, max_x = 0, min_y = 0, max_y = 0, min_h;
 
 	if (!art || !text || !text[0]) return NULL;
@@ -861,21 +915,25 @@ static struct fs_text_cache_entry *get_or_rasterize_text(struct fs_art_ctx *art,
 	p = (const unsigned char *)text;
 	while (*p)
 	{
-		int adv = 0, lsb = 0, x0, y0, x1, y1;
+		int adv = 0, lsb = 0, x0, y0, x1, y1, px_i;
 		stbtt_GetCodepointHMetrics(fi, *p, &adv, &lsb);
 		stbtt_GetCodepointBitmapBox(fi, *p, scale, scale, &x0, &y0, &x1, &y1);
-		if (pen_x + x0 < min_x) min_x = pen_x + x0;
-		if (pen_x + x1 > max_x) max_x = pen_x + x1;
+		px_i = (int)(pen_xf + 0.5f);
+		if (px_i + x0 < min_x) min_x = px_i + x0;
+		if (px_i + x1 > max_x) max_x = px_i + x1;
 		if (y0 < min_y) min_y = y0;
 		if (y1 > max_y) max_y = y1;
-		pen_x += (int)(adv * scale + 0.5f);
-		if (p[1]) pen_x += (int)(stbtt_GetCodepointKernAdvance(fi, p[0], p[1]) * scale);
+		pen_xf += (float)adv * scale;
+		if (p[1]) pen_xf += (float)stbtt_GetCodepointKernAdvance(fi, p[0], p[1]) * scale;
 		p++;
 	}
 	start_x = (min_x < 0) ? (1 - min_x) : 1;
 	baseline = (int)(ascent * scale + 0.5f);
 	if (baseline + min_y < 1) baseline = 1 - min_y;
-	total_w = ((max_x > pen_x) ? max_x : pen_x) + start_x + 2;
+	{
+		int pen_end = (int)(pen_xf + 1.0f);
+		total_w = ((max_x > pen_end) ? max_x : pen_end) + start_x + 4;
+	}
 	total_h = baseline + max_y + 2;
 	min_h = (int)((ascent - descent) * scale + 3.0f);
 	if (total_h < min_h) total_h = min_h;
@@ -887,40 +945,68 @@ static struct fs_text_cache_entry *get_or_rasterize_text(struct fs_art_ctx *art,
 	rgba = (unsigned int *)malloc((size_t)total_w * (size_t)total_h * 4);
 	if (!alpha_buf || !rgba) { free(alpha_buf); free(rgba); return NULL; }
 
-	p = (const unsigned char *)text;
-	pen_x = start_x;
-	while (*p)
+	/* 2x supersampled glyph rasterization with crisp stem darkening */
 	{
-		int adv = 0, lsb = 0, x0, y0, x1, y1, gw, gh, gx, gy;
-		stbtt_GetCodepointHMetrics(fi, *p, &adv, &lsb);
-		stbtt_GetCodepointBitmapBox(fi, *p, scale, scale, &x0, &y0, &x1, &y1);
-		gw = x1 - x0;
-		gh = y1 - y0;
-		if (gw > 0 && gh > 0)
+		int ss_w = total_w * 2;
+		int ss_h = total_h * 2;
+		float scale2 = scale * 2.0f;
+		unsigned char *ss_buf = (unsigned char *)calloc((size_t)ss_w * (size_t)ss_h, 1);
+		int x2, y2;
+		if (ss_buf)
 		{
-			unsigned char *gbuf = (unsigned char *)calloc((size_t)gw * (size_t)gh, 1);
-			if (gbuf)
+			p = (const unsigned char *)text;
+			pen_xf = (float)start_x * 2.0f;
+			while (*p)
 			{
-				stbtt_MakeCodepointBitmap(fi, gbuf, gw, gh, gw, scale, scale, *p);
-				for (gy = 0; gy < gh; gy++)
+				int adv = 0, lsb = 0, x0, y0, x1, y1, gw, gh, gx, gy;
+				int pen_x2 = (int)(pen_xf + 0.5f);
+				stbtt_GetCodepointHMetrics(fi, *p, &adv, &lsb);
+				stbtt_GetCodepointBitmapBox(fi, *p, scale2, scale2, &x0, &y0, &x1, &y1);
+				gw = x1 - x0;
+				gh = y1 - y0;
+				if (gw > 0 && gh > 0)
 				{
-					int dy = baseline + y0 + gy;
-					if (dy < 0 || dy >= total_h) continue;
-					for (gx = 0; gx < gw; gx++)
+					unsigned char *gbuf = (unsigned char *)calloc((size_t)gw * (size_t)gh, 1);
+					if (gbuf)
 					{
-						int dx = pen_x + x0 + gx;
-						if (dx < 0 || dx >= total_w) continue;
-						unsigned char v = gbuf[gy * gw + gx];
-						if (v > alpha_buf[dy * total_w + dx])
-							alpha_buf[dy * total_w + dx] = v;
+						stbtt_MakeCodepointBitmap(fi, gbuf, gw, gh, gw, scale2, scale2, *p);
+						for (gy = 0; gy < gh; gy++)
+						{
+							int dy = baseline * 2 + y0 + gy;
+							if (dy < 0 || dy >= ss_h) continue;
+							for (gx = 0; gx < gw; gx++)
+							{
+								int dx = pen_x2 + x0 + gx;
+								if (dx < 0 || dx >= ss_w) continue;
+								unsigned char v = gbuf[gy * gw + gx];
+								if (v > ss_buf[dy * ss_w + dx])
+									ss_buf[dy * ss_w + dx] = v;
+							}
+						}
+						free(gbuf);
 					}
 				}
-				free(gbuf);
+				pen_xf += (float)adv * scale2;
+				if (p[1]) pen_xf += (float)stbtt_GetCodepointKernAdvance(fi, p[0], p[1]) * scale2;
+				p++;
 			}
+			for (y2 = 0; y2 < total_h; y2++)
+			{
+				for (x2 = 0; x2 < total_w; x2++)
+				{
+					int sum = (int)ss_buf[(y2 * 2) * ss_w + (x2 * 2)]
+						+ (int)ss_buf[(y2 * 2) * ss_w + (x2 * 2 + 1)]
+						+ (int)ss_buf[(y2 * 2 + 1) * ss_w + (x2 * 2)]
+						+ (int)ss_buf[(y2 * 2 + 1) * ss_w + (x2 * 2 + 1)];
+					float fa = ((float)sum / 1020.0f);
+					if (fa > 0.01f)
+						fa = powf(fa, 0.78f);
+					if (fa > 1.0f) fa = 1.0f;
+					alpha_buf[y2 * total_w + x2] = (unsigned char)(fa * 255.0f + 0.5f);
+				}
+			}
+			free(ss_buf);
 		}
-		pen_x += (int)(adv * scale + 0.5f);
-		if (p[1]) pen_x += (int)(stbtt_GetCodepointKernAdvance(fi, p[0], p[1]) * scale);
-		p++;
 	}
 
 	{
@@ -937,7 +1023,7 @@ static struct fs_text_cache_entry *get_or_rasterize_text(struct fs_art_ctx *art,
 	{
 		SDL_UpdateTexture(tex, NULL, rgba, total_w * 4);
 		SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
-		SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST);
+		SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_LINEAR);
 	}
 	free(alpha_buf);
 	free(rgba);
@@ -1148,10 +1234,14 @@ void fs_art_draw_rounded_box(
 		return;
 	}
 	cr = clamp_radius(w, h, radius);
-	sc = cr / 40.0f;
+	sc = cr / 88.0f;
+	{
+		float max_sc = ((w < h ? w : h) * 0.495f) / 96.0f;
+		if (sc > max_sc) sc = max_sc;
+	}
 	SDL_SetTextureColorMod(art->round_fill_tex, r, g, b);
 	SDL_SetTextureAlphaMod(art->round_fill_tex, a);
-	SDL_RenderTexture9Grid(art->renderer, art->round_fill_tex, NULL, 48.0f, 48.0f, 48.0f, 48.0f, sc, &dst);
+	SDL_RenderTexture9Grid(art->renderer, art->round_fill_tex, NULL, 96.0f, 96.0f, 96.0f, 96.0f, sc, &dst);
 }
 
 void fs_art_draw_rounded_outline(
@@ -1168,10 +1258,14 @@ void fs_art_draw_rounded_outline(
 		return;
 	}
 	cr = clamp_radius(w, h, radius);
-	sc = cr / 40.0f;
+	sc = cr / 88.0f;
+	{
+		float max_sc = ((w < h ? w : h) * 0.495f) / 96.0f;
+		if (sc > max_sc) sc = max_sc;
+	}
 	SDL_SetTextureColorMod(art->round_stroke_tex, r, g, b);
 	SDL_SetTextureAlphaMod(art->round_stroke_tex, a);
-	SDL_RenderTexture9Grid(art->renderer, art->round_stroke_tex, NULL, 48.0f, 48.0f, 48.0f, 48.0f, sc, &dst);
+	SDL_RenderTexture9Grid(art->renderer, art->round_stroke_tex, NULL, 96.0f, 96.0f, 96.0f, 96.0f, sc, &dst);
 }
 
 void fs_art_draw_shadow(
@@ -1179,7 +1273,7 @@ void fs_art_draw_shadow(
 	float x, float y, float w, float h, float spread, float radius, unsigned char alpha)
 {
 	SDL_FRect dst;
-	float cr, sc;
+	float cr, sc, max_sc;
 	if (!art || !art->renderer || !art->round_shadow_tex || alpha == 0) return;
 	if (spread < 4.0f) spread = 4.0f;
 	dst.x = x - spread;
@@ -1187,11 +1281,13 @@ void fs_art_draw_shadow(
 	dst.w = w + spread * 2.0f;
 	dst.h = h + spread * 2.0f;
 	cr = clamp_radius(w, h, radius);
-	sc = (cr + spread * 0.5f) / 50.0f;
-	if (sc < 0.35f) sc = 0.35f;
+	sc = (cr + spread * 0.5f) / 100.0f;
+	if (sc < 0.18f) sc = 0.18f;
+	max_sc = ((dst.w < dst.h ? dst.w : dst.h) * 0.495f) / 100.0f;
+	if (sc > max_sc) sc = max_sc;
 	SDL_SetTextureColorMod(art->round_shadow_tex, 2, 4, 10);
 	SDL_SetTextureAlphaMod(art->round_shadow_tex, alpha);
-	SDL_RenderTexture9Grid(art->renderer, art->round_shadow_tex, NULL, 50.0f, 50.0f, 50.0f, 50.0f, sc, &dst);
+	SDL_RenderTexture9Grid(art->renderer, art->round_shadow_tex, NULL, 100.0f, 100.0f, 100.0f, 100.0f, sc, &dst);
 }
 
 void fs_art_draw_vgrad(
@@ -1214,6 +1310,1286 @@ void fs_art_draw_vgrad(
 	SDL_RenderGeometry(art->renderer, NULL, v, 4, idx, 6);
 }
 
+static unsigned char fs_mix_u8(unsigned char a, unsigned char b, float t)
+{
+	float v = (float)a + ((float)b - (float)a) * t;
+	if (v < 0.0f) v = 0.0f;
+	if (v > 255.0f) v = 255.0f;
+	return (unsigned char)(v + 0.5f);
+}
+
+int fs_art_rgb_is_bright(unsigned char r, unsigned char g, unsigned char b)
+{
+	return ((int)r * 299 + (int)g * 587 + (int)b * 114) >= 150000;
+}
+
+void fs_art_draw_vgrad2(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	unsigned char r0, unsigned char g0, unsigned char b0, unsigned char a0,
+	unsigned char r1, unsigned char g1, unsigned char b1, unsigned char a1)
+{
+	SDL_Vertex v[4];
+	static const int idx[6] = { 0, 1, 2, 0, 2, 3 };
+	if (!art || !art->renderer || w <= 0.0f || h <= 0.0f) return;
+	memset(v, 0, sizeof(v));
+	v[0].position.x = x;     v[0].position.y = y;     v[0].color.r = r0 / 255.0f; v[0].color.g = g0 / 255.0f; v[0].color.b = b0 / 255.0f; v[0].color.a = a0 / 255.0f;
+	v[1].position.x = x + w; v[1].position.y = y;     v[1].color.r = r0 / 255.0f; v[1].color.g = g0 / 255.0f; v[1].color.b = b0 / 255.0f; v[1].color.a = a0 / 255.0f;
+	v[2].position.x = x + w; v[2].position.y = y + h; v[2].color.r = r1 / 255.0f; v[2].color.g = g1 / 255.0f; v[2].color.b = b1 / 255.0f; v[2].color.a = a1 / 255.0f;
+	v[3].position.x = x;     v[3].position.y = y + h; v[3].color.r = r1 / 255.0f; v[3].color.g = g1 / 255.0f; v[3].color.b = b1 / 255.0f; v[3].color.a = a1 / 255.0f;
+	SDL_SetRenderDrawBlendMode(art->renderer, SDL_BLENDMODE_BLEND);
+	SDL_RenderGeometry(art->renderer, NULL, v, 4, idx, 6);
+}
+
+void fs_art_draw_hgrad(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	unsigned char r0, unsigned char g0, unsigned char b0, unsigned char a0,
+	unsigned char r1, unsigned char g1, unsigned char b1, unsigned char a1)
+{
+	SDL_Vertex v[4];
+	static const int idx[6] = { 0, 1, 2, 0, 2, 3 };
+	if (!art || !art->renderer || w <= 0.0f || h <= 0.0f) return;
+	memset(v, 0, sizeof(v));
+	v[0].position.x = x;     v[0].position.y = y;     v[0].color.r = r0 / 255.0f; v[0].color.g = g0 / 255.0f; v[0].color.b = b0 / 255.0f; v[0].color.a = a0 / 255.0f;
+	v[1].position.x = x + w; v[1].position.y = y;     v[1].color.r = r1 / 255.0f; v[1].color.g = g1 / 255.0f; v[1].color.b = b1 / 255.0f; v[1].color.a = a1 / 255.0f;
+	v[2].position.x = x + w; v[2].position.y = y + h; v[2].color.r = r1 / 255.0f; v[2].color.g = g1 / 255.0f; v[2].color.b = b1 / 255.0f; v[2].color.a = a1 / 255.0f;
+	v[3].position.x = x;     v[3].position.y = y + h; v[3].color.r = r0 / 255.0f; v[3].color.g = g0 / 255.0f; v[3].color.b = b0 / 255.0f; v[3].color.a = a0 / 255.0f;
+	SDL_SetRenderDrawBlendMode(art->renderer, SDL_BLENDMODE_BLEND);
+	SDL_RenderGeometry(art->renderer, NULL, v, 4, idx, 6);
+}
+
+static void draw_rounded_poly_grad(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float radius, int horizontal,
+	unsigned char r0, unsigned char g0, unsigned char b0, unsigned char a0,
+	unsigned char r1, unsigned char g1, unsigned char b1, unsigned char a1)
+{
+	enum { SEGS = 10, PERIM = (SEGS + 1) * 4 };
+	SDL_Vertex verts[1 + PERIM];
+	int indices[PERIM * 3];
+	float cr, cxs[4], cys[4], a0s[4];
+	int p = 1, c, s, i;
+	if (!art || !art->renderer || w <= 1.0f || h <= 1.0f) return;
+	cr = clamp_radius(w, h, radius);
+	cxs[0] = x + w - cr; cys[0] = y + cr;     a0s[0] = -1.5707963f;
+	cxs[1] = x + w - cr; cys[1] = y + h - cr; a0s[1] =  0.0f;
+	cxs[2] = x + cr;     cys[2] = y + h - cr; a0s[2] =  1.5707963f;
+	cxs[3] = x + cr;     cys[3] = y + cr;     a0s[3] =  3.1415926f;
+
+	verts[0].position.x = x + w * 0.5f;
+	verts[0].position.y = y + h * 0.5f;
+	verts[0].color.r = ((float)r0 + (float)r1) / 510.0f;
+	verts[0].color.g = ((float)g0 + (float)g1) / 510.0f;
+	verts[0].color.b = ((float)b0 + (float)b1) / 510.0f;
+	verts[0].color.a = ((float)a0 + (float)a1) / 510.0f;
+	verts[0].tex_coord.x = 0.0f; verts[0].tex_coord.y = 0.0f;
+
+	for (c = 0; c < 4; c++)
+	{
+		for (s = 0; s <= SEGS; s++)
+		{
+			float ang = a0s[c] + (1.5707963f * (float)s) / (float)SEGS;
+			float px = cxs[c] + cosf(ang) * cr;
+			float py = cys[c] + sinf(ang) * cr;
+			float t = horizontal ? ((px - x) / w) : ((py - y) / h);
+			if (t < 0.0f) t = 0.0f;
+			if (t > 1.0f) t = 1.0f;
+			verts[p].position.x = px;
+			verts[p].position.y = py;
+			verts[p].color.r = ((float)r0 + ((float)r1 - (float)r0) * t) / 255.0f;
+			verts[p].color.g = ((float)g0 + ((float)g1 - (float)g0) * t) / 255.0f;
+			verts[p].color.b = ((float)b0 + ((float)b1 - (float)b0) * t) / 255.0f;
+			verts[p].color.a = ((float)a0 + ((float)a1 - (float)a0) * t) / 255.0f;
+			verts[p].tex_coord.x = 0.0f; verts[p].tex_coord.y = 0.0f;
+			p++;
+		}
+	}
+	for (i = 0; i < PERIM; i++)
+	{
+		indices[i * 3 + 0] = 0;
+		indices[i * 3 + 1] = 1 + i;
+		indices[i * 3 + 2] = 1 + ((i + 1) % PERIM);
+	}
+	SDL_SetRenderDrawBlendMode(art->renderer, SDL_BLENDMODE_BLEND);
+	SDL_RenderGeometry(art->renderer, NULL, verts, 1 + PERIM, indices, PERIM * 3);
+}
+
+void fs_art_draw_rounded_vgrad(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float radius,
+	unsigned char r0, unsigned char g0, unsigned char b0, unsigned char a0,
+	unsigned char r1, unsigned char g1, unsigned char b1, unsigned char a1)
+{
+	draw_rounded_poly_grad(art, x, y, w, h, radius, 0, r0, g0, b0, a0, r1, g1, b1, a1);
+}
+
+void fs_art_draw_rounded_hgrad(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float radius,
+	unsigned char r0, unsigned char g0, unsigned char b0, unsigned char a0,
+	unsigned char r1, unsigned char g1, unsigned char b1, unsigned char a1)
+{
+	draw_rounded_poly_grad(art, x, y, w, h, radius, 1, r0, g0, b0, a0, r1, g1, b1, a1);
+}
+
+void fs_art_draw_rounded_top_gloss(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float radius, float frac,
+	unsigned char r, unsigned char g, unsigned char b,
+	unsigned char a_top, unsigned char a_bot)
+{
+	enum { SEGS = 10 };
+	SDL_Vertex verts[1 + (SEGS + 1) * 2 + 2];
+	int indices[((SEGS + 1) * 2 + 2) * 3];
+	float cr, gh, ang_span, fr = r / 255.0f, fg = g / 255.0f, fb = b / 255.0f;
+	float fat = a_top / 255.0f, fab = a_bot / 255.0f;
+	int p = 1, s, i;
+	if (!art || !art->renderer || w <= 2.0f || h <= 2.0f || frac <= 0.02f) return;
+	if (frac > 1.0f) frac = 1.0f;
+	cr = clamp_radius(w, h, radius);
+	gh = h * frac;
+	if (gh < cr)
+	{
+		float ratio = (cr - gh) / cr;
+		if (ratio > 1.0f) ratio = 1.0f;
+		if (ratio < -1.0f) ratio = -1.0f;
+		ang_span = acosf(ratio);
+	}
+	else
+	{
+		ang_span = 1.5707963f;
+	}
+
+	verts[0].position.x = x + w * 0.5f;
+	verts[0].position.y = y + gh * 0.5f;
+	verts[0].color.r = fr; verts[0].color.g = fg; verts[0].color.b = fb; verts[0].color.a = (fat + fab) * 0.5f;
+	verts[0].tex_coord.x = 0.0f; verts[0].tex_coord.y = 0.0f;
+
+	/* Left straight edge bottom corner when gloss extends below top corner radius */
+	if (gh > cr)
+	{
+		verts[p].position.x = x; verts[p].position.y = y + gh;
+		verts[p].color.r = fr; verts[p].color.g = fg; verts[p].color.b = fb; verts[p].color.a = fab;
+		verts[p].tex_coord.x = 0.0f; verts[p].tex_coord.y = 0.0f;
+		p++;
+	}
+
+	/* Left arc from bottom of gloss up to top-left tangent */
+	for (s = 0; s <= SEGS; s++)
+	{
+		float ang = (3.1415926f + (1.5707963f - ang_span)) + (ang_span * (float)s) / (float)SEGS;
+		float px = (x + cr) + cosf(ang) * cr;
+		float py = (y + cr) + sinf(ang) * cr;
+		float t = (py - y) / gh;
+		if (t < 0.0f) t = 0.0f;
+		if (t > 1.0f) t = 1.0f;
+		verts[p].position.x = px; verts[p].position.y = py;
+		verts[p].color.r = fr; verts[p].color.g = fg; verts[p].color.b = fb;
+		verts[p].color.a = fat + (fab - fat) * t;
+		verts[p].tex_coord.x = 0.0f; verts[p].tex_coord.y = 0.0f;
+		p++;
+	}
+	/* Right arc from top-right tangent down to bottom of gloss */
+	for (s = 0; s <= SEGS; s++)
+	{
+		float ang = -1.5707963f + (ang_span * (float)s) / (float)SEGS;
+		float px = (x + w - cr) + cosf(ang) * cr;
+		float py = (y + cr) + sinf(ang) * cr;
+		float t = (py - y) / gh;
+		if (t < 0.0f) t = 0.0f;
+		if (t > 1.0f) t = 1.0f;
+		verts[p].position.x = px; verts[p].position.y = py;
+		verts[p].color.r = fr; verts[p].color.g = fg; verts[p].color.b = fb;
+		verts[p].color.a = fat + (fab - fat) * t;
+		verts[p].tex_coord.x = 0.0f; verts[p].tex_coord.y = 0.0f;
+		p++;
+	}
+
+	/* Right straight edge bottom corner when gloss extends below top corner radius */
+	if (gh > cr)
+	{
+		verts[p].position.x = x + w; verts[p].position.y = y + gh;
+		verts[p].color.r = fr; verts[p].color.g = fg; verts[p].color.b = fb; verts[p].color.a = fab;
+		verts[p].tex_coord.x = 0.0f; verts[p].tex_coord.y = 0.0f;
+		p++;
+	}
+	for (i = 0; i < (p - 1); i++)
+	{
+		indices[i * 3 + 0] = 0;
+		indices[i * 3 + 1] = 1 + i;
+		indices[i * 3 + 2] = 1 + ((i + 1) % (p - 1));
+	}
+	SDL_SetRenderDrawBlendMode(art->renderer, SDL_BLENDMODE_BLEND);
+	SDL_RenderGeometry(art->renderer, NULL, verts, p, indices, (p - 1) * 3);
+}
+
+void fs_art_draw_rounded_bottom_vignette(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float radius, float frac,
+	unsigned char r, unsigned char g, unsigned char b,
+	unsigned char a_top, unsigned char a_bot)
+{
+	enum { SEGS = 10 };
+	SDL_Vertex verts[1 + (SEGS + 1) * 2 + 2];
+	int indices[((SEGS + 1) * 2 + 2) * 3];
+	float cr, vh, y0, ang_span, fr = r / 255.0f, fg = g / 255.0f, fb = b / 255.0f;
+	float fat = a_top / 255.0f, fab = a_bot / 255.0f;
+	int p = 1, s, i;
+	if (!art || !art->renderer || w <= 2.0f || h <= 2.0f || frac <= 0.02f) return;
+	if (frac > 1.0f) frac = 1.0f;
+	cr = clamp_radius(w, h, radius);
+	vh = h * frac;
+	y0 = y + h - vh;
+	if (vh < cr)
+	{
+		float ratio = (cr - vh) / cr;
+		if (ratio > 1.0f) ratio = 1.0f;
+		if (ratio < -1.0f) ratio = -1.0f;
+		ang_span = acosf(ratio);
+	}
+	else
+	{
+		ang_span = 1.5707963f;
+	}
+
+	verts[0].position.x = x + w * 0.5f;
+	verts[0].position.y = y0 + vh * 0.5f;
+	verts[0].color.r = fr; verts[0].color.g = fg; verts[0].color.b = fb; verts[0].color.a = (fat + fab) * 0.5f;
+	verts[0].tex_coord.x = 0.0f; verts[0].tex_coord.y = 0.0f;
+
+	/* Right straight edge top corner when vignette extends above bottom corner radius */
+	if (vh > cr)
+	{
+		verts[p].position.x = x + w; verts[p].position.y = y0;
+		verts[p].color.r = fr; verts[p].color.g = fg; verts[p].color.b = fb; verts[p].color.a = fat;
+		verts[p].tex_coord.x = 0.0f; verts[p].tex_coord.y = 0.0f;
+		p++;
+	}
+
+	/* Right arc from top of vignette down to bottom-right tangent */
+	for (s = 0; s <= SEGS; s++)
+	{
+		float ang = (1.5707963f - ang_span) + (ang_span * (float)s) / (float)SEGS;
+		float px = (x + w - cr) + cosf(ang) * cr;
+		float py = (y + h - cr) + sinf(ang) * cr;
+		float t = (py - y0) / vh;
+		if (t < 0.0f) t = 0.0f;
+		if (t > 1.0f) t = 1.0f;
+		verts[p].position.x = px; verts[p].position.y = py;
+		verts[p].color.r = fr; verts[p].color.g = fg; verts[p].color.b = fb;
+		verts[p].color.a = fat + (fab - fat) * t;
+		verts[p].tex_coord.x = 0.0f; verts[p].tex_coord.y = 0.0f;
+		p++;
+	}
+	/* Left arc from bottom-left tangent up to top of vignette */
+	for (s = 0; s <= SEGS; s++)
+	{
+		float ang = 1.5707963f + (ang_span * (float)s) / (float)SEGS;
+		float px = (x + cr) + cosf(ang) * cr;
+		float py = (y + h - cr) + sinf(ang) * cr;
+		float t = (py - y0) / vh;
+		if (t < 0.0f) t = 0.0f;
+		if (t > 1.0f) t = 1.0f;
+		verts[p].position.x = px; verts[p].position.y = py;
+		verts[p].color.r = fr; verts[p].color.g = fg; verts[p].color.b = fb;
+		verts[p].color.a = fat + (fab - fat) * t;
+		verts[p].tex_coord.x = 0.0f; verts[p].tex_coord.y = 0.0f;
+		p++;
+	}
+
+	/* Left straight edge top corner when vignette extends above bottom corner radius */
+	if (vh > cr)
+	{
+		verts[p].position.x = x; verts[p].position.y = y0;
+		verts[p].color.r = fr; verts[p].color.g = fg; verts[p].color.b = fb; verts[p].color.a = fat;
+		verts[p].tex_coord.x = 0.0f; verts[p].tex_coord.y = 0.0f;
+		p++;
+	}
+	for (i = 0; i < (p - 1); i++)
+	{
+		indices[i * 3 + 0] = 0;
+		indices[i * 3 + 1] = 1 + i;
+		indices[i * 3 + 2] = 1 + ((i + 1) % (p - 1));
+	}
+	SDL_SetRenderDrawBlendMode(art->renderer, SDL_BLENDMODE_BLEND);
+	SDL_RenderGeometry(art->renderer, NULL, verts, p, indices, (p - 1) * 3);
+}
+
+void fs_art_draw_rounded_top_texture(
+	struct fs_art_ctx *art,
+	SDL_Texture *tex,
+	float x, float y, float w, float h, float radius,
+	unsigned char mod_r, unsigned char mod_g, unsigned char mod_b, unsigned char alpha)
+{
+	enum { SEGS = 10, PERIM = (SEGS + 1) * 2 + 2 };
+	SDL_Vertex verts[1 + PERIM];
+	int indices[PERIM * 3];
+	float tw = 0.0f, th = 0.0f, u0 = 0.0f, v0 = 0.0f, u1 = 1.0f, v1 = 1.0f;
+	float cr, mr = mod_r / 255.0f, mg = mod_g / 255.0f, mb = mod_b / 255.0f, ma = alpha / 255.0f;
+	int p = 1, s, i;
+	if (!art || !art->renderer || !tex || w <= 2.0f || h <= 2.0f || alpha == 0) return;
+	if (SDL_GetTextureSize(tex, &tw, &th) && tw > 0.0f && th > 0.0f)
+	{
+		float dst_ar = w / h, src_ar = tw / th;
+		if (src_ar > dst_ar) { float keep = dst_ar / src_ar; u0 = (1.0f - keep) * 0.5f; u1 = 1.0f - u0; }
+		else if (src_ar < dst_ar) { float keep = src_ar / dst_ar; v0 = (1.0f - keep) * 0.5f; v1 = 1.0f - v0; }
+	}
+	cr = clamp_radius(w, h, radius);
+	if (cr > h) cr = h;
+
+	verts[0].position.x = x + w * 0.5f; verts[0].position.y = y + h * 0.5f;
+	verts[0].color.r = mr; verts[0].color.g = mg; verts[0].color.b = mb; verts[0].color.a = ma;
+	verts[0].tex_coord.x = (u0 + u1) * 0.5f; verts[0].tex_coord.y = (v0 + v1) * 0.5f;
+
+	for (s = 0; s <= SEGS; s++)
+	{
+		float ang = 3.1415926f + (1.5707963f * (float)s) / (float)SEGS;
+		float px = (x + cr) + cosf(ang) * cr, py = (y + cr) + sinf(ang) * cr;
+		verts[p].position.x = px; verts[p].position.y = py;
+		verts[p].color = verts[0].color;
+		verts[p].tex_coord.x = u0 + ((px - x) / w) * (u1 - u0);
+		verts[p].tex_coord.y = v0 + ((py - y) / h) * (v1 - v0);
+		p++;
+	}
+	for (s = 0; s <= SEGS; s++)
+	{
+		float ang = -1.5707963f + (1.5707963f * (float)s) / (float)SEGS;
+		float px = (x + w - cr) + cosf(ang) * cr, py = (y + cr) + sinf(ang) * cr;
+		verts[p].position.x = px; verts[p].position.y = py;
+		verts[p].color = verts[0].color;
+		verts[p].tex_coord.x = u0 + ((px - x) / w) * (u1 - u0);
+		verts[p].tex_coord.y = v0 + ((py - y) / h) * (v1 - v0);
+		p++;
+	}
+	/* Flat bottom-right and bottom-left corners */
+	verts[p].position.x = x + w; verts[p].position.y = y + h;
+	verts[p].color = verts[0].color;
+	verts[p].tex_coord.x = u1; verts[p].tex_coord.y = v1; p++;
+	verts[p].position.x = x; verts[p].position.y = y + h;
+	verts[p].color = verts[0].color;
+	verts[p].tex_coord.x = u0; verts[p].tex_coord.y = v1; p++;
+
+	for (i = 0; i < (p - 1); i++)
+	{
+		indices[i * 3 + 0] = 0;
+		indices[i * 3 + 1] = 1 + i;
+		indices[i * 3 + 2] = 1 + ((i + 1) % (p - 1));
+	}
+	SDL_SetTextureColorMod(tex, mod_r, mod_g, mod_b);
+	SDL_SetTextureAlphaMod(tex, alpha);
+	SDL_SetRenderDrawBlendMode(art->renderer, SDL_BLENDMODE_BLEND);
+	SDL_RenderGeometry(art->renderer, tex, verts, p, indices, (p - 1) * 3);
+}
+
+void fs_art_draw_radial_glow(
+	struct fs_art_ctx *art,
+	float cx, float cy, float rx, float ry,
+	unsigned char r, unsigned char g, unsigned char b,
+	unsigned char a_center)
+{
+	enum { SEGS = 32 };
+	SDL_Vertex v[SEGS + 1];
+	int idx[SEGS * 3];
+	int i;
+	float fr = r / 255.0f, fg = g / 255.0f, fb = b / 255.0f;
+	float fa = a_center / 255.0f;
+	if (!art || !art->renderer || rx <= 1.0f || ry <= 1.0f || a_center == 0) return;
+	memset(v, 0, sizeof(v));
+	v[0].position.x = cx;
+	v[0].position.y = cy;
+	v[0].color.r = fr; v[0].color.g = fg; v[0].color.b = fb; v[0].color.a = fa;
+	for (i = 0; i < SEGS; i++)
+	{
+		float ang = (float)i * 6.2831853f / (float)SEGS;
+		v[i + 1].position.x = cx + cosf(ang) * rx;
+		v[i + 1].position.y = cy + sinf(ang) * ry;
+		v[i + 1].color.r = fr; v[i + 1].color.g = fg; v[i + 1].color.b = fb; v[i + 1].color.a = 0.0f;
+		idx[i * 3 + 0] = 0;
+		idx[i * 3 + 1] = i + 1;
+		idx[i * 3 + 2] = (i + 1 < SEGS) ? (i + 2) : 1;
+	}
+	SDL_SetRenderDrawBlendMode(art->renderer, SDL_BLENDMODE_BLEND);
+	SDL_RenderGeometry(art->renderer, NULL, v, SEGS + 1, idx, SEGS * 3);
+}
+
+void fs_art_draw_xbox_dot(
+	struct fs_art_ctx *art,
+	float cx, float cy, float radius,
+	const char *letter,
+	unsigned char r, unsigned char g, unsigned char b)
+{
+	float d = radius * 2.0f;
+	int px, tw;
+	struct fs_text_cache_entry *e;
+	if (!art || !art->renderer || radius < 4.0f) return;
+	fs_art_draw_rounded_box(art, cx - radius, cy - radius + 1.5f, d, d, radius, 0, 0, 0, 145);
+	fs_art_draw_rounded_box(art, cx - radius, cy - radius, d, d, radius,
+		fs_mix_u8(r, 0, 0.25f), fs_mix_u8(g, 0, 0.25f), fs_mix_u8(b, 0, 0.25f), 255);
+	fs_art_draw_rounded_box(art, cx - radius + 1.5f, cy - radius + 1.5f, d - 3.0f, d - 3.0f, radius - 1.5f, r, g, b, 255);
+	/* Crisp upper glass highlight crescent */
+	fs_art_draw_rounded_box(art, cx - radius * 0.68f, cy - radius + 2.0f, radius * 1.36f, radius * 0.72f, radius * 0.36f,
+		255, 255, 255, 118);
+	fs_art_draw_rounded_outline(art, cx - radius, cy - radius, d, d, radius, 255, 255, 255, 195);
+	if (letter && letter[0])
+	{
+		px = (int)(radius * 1.18f + 0.5f);
+		if (px < 9) px = 9;
+		e = get_or_rasterize_text(art, FS_FONT_BOLD, px, letter);
+		tw = e ? e->w : fs_art_measure_text(art, FS_FONT_BOLD, px, letter);
+		fs_art_draw_text(art, FS_FONT_BOLD, letter,
+			cx - (float)tw * 0.5f + 0.5f, cy - (float)(e ? e->h : px) * 0.5f + 0.5f,
+			px, 0, 0, 0, 185, d);
+		fs_art_draw_text(art, FS_FONT_BOLD, letter,
+			cx - (float)tw * 0.5f, cy - (float)(e ? e->h : px) * 0.5f - 0.5f,
+			px, 255, 255, 255, 255, d);
+	}
+}
+
+void fs_art_draw_blade_chrome_spine(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float rad,
+	int is_right, int hovered,
+	unsigned char acc_r, unsigned char acc_g, unsigned char acc_b,
+	const char *num, const char *title, float s)
+{
+	const struct fs_theme_palette *T;
+	int is_classic;
+	unsigned char top_r, top_g, top_b;
+	unsigned char bot_r, bot_g, bot_b;
+	unsigned char ink_r, ink_g, ink_b;
+	int num_px, num_w, lbl_px;
+	float strip_x;
+	if (!art || !art->renderer || w < 10.0f || h < 40.0f) return;
+	T = fs_art_get_theme(art);
+	is_classic = (T->short_name && _stricmp(T->short_name, "360 BLADES") == 0);
+
+	/* Soft sculpted drop shadow behind the blade spine */
+	fs_art_draw_shadow(art, x, y, w, h, hovered ? 12.0f : 8.0f, rad, hovered ? 145 : 105);
+
+	if (is_classic)
+	{
+		/* Classic 360 brushed silver-titanium blades */
+		top_r = hovered ? 248 : 230;
+		top_g = hovered ? 250 : 235;
+		top_b = hovered ? 253 : 241;
+		bot_r = hovered ? 152 : 124;
+		bot_g = hovered ? 160 : 132;
+		bot_b = hovered ? 172 : 144;
+		ink_r = 14; ink_g = 22; ink_b = 32;
+	}
+	else
+	{
+		/* Theme-aware anodized dark-gunmetal titanium blades (zero clashing white slabs!) */
+		top_r = fs_mix_u8(hovered ? 62 : 44, T->surf_r, 0.35f);
+		top_g = fs_mix_u8(hovered ? 76 : 56, T->surf_g, 0.35f);
+		top_b = fs_mix_u8(hovered ? 96 : 74, T->surf_b, 0.35f);
+		bot_r = fs_mix_u8(hovered ? 34 : 22, T->chrome_r, 0.40f);
+		bot_g = fs_mix_u8(hovered ? 44 : 30, T->chrome_g, 0.40f);
+		bot_b = fs_mix_u8(hovered ? 58 : 42, T->chrome_b, 0.40f);
+		ink_r = 238; ink_g = 246; ink_b = 255;
+	}
+
+	/* 100% rounded-contour gradient & cylindrical sheen (ZERO square corner leaks!) */
+	fs_art_draw_rounded_vgrad(art, x, y, w, h, rad, top_r, top_g, top_b, 255, bot_r, bot_g, bot_b, 255);
+	if (is_right)
+	{
+		fs_art_draw_rounded_hgrad(art, x, y, w, h, rad, 0, 0, 0, is_classic ? 55 : 70, 255, 255, 255, hovered ? 52 : (is_classic ? 72 : 28));
+	}
+	else
+	{
+		fs_art_draw_rounded_hgrad(art, x, y, w, h, rad, 255, 255, 255, hovered ? 52 : (is_classic ? 72 : 28), 0, 0, 0, is_classic ? 55 : 70);
+	}
+	fs_art_draw_rounded_top_gloss(art, x + 1.0f, y + 1.0f, w - 2.0f, h - 2.0f, rad > 1.0f ? rad - 1.0f : rad, 0.16f,
+		255, 255, 255, hovered ? 68 : (is_classic ? 82 : 34), 0);
+
+	/* Outer crisp specular rim */
+	fs_art_draw_rounded_outline(art, x, y, w, h, rad,
+		hovered ? acc_r : (is_classic ? 248 : fs_mix_u8(152, T->border_r, 0.42f)),
+		hovered ? acc_g : (is_classic ? 250 : fs_mix_u8(170, T->border_g, 0.42f)),
+		hovered ? acc_b : (is_classic ? 252 : fs_mix_u8(194, T->border_b, 0.42f)),
+		hovered ? 250 : (is_classic ? 225 : 210));
+
+	/* Colored blade accent notch cleanly inset inside rounded top/bottom */
+	strip_x = is_right ? (x + w - floorf(7.5f * s)) : (x + floorf(4.5f * s));
+	fs_art_draw_rounded_box(art, strip_x, y + floorf(22.0f * s), floorf(3.0f * s), h - floorf(44.0f * s),
+		floorf(1.5f * s), acc_r, acc_g, acc_b, hovered ? 255 : 220);
+
+	/* Crisp blade number & smooth linear-filtered vertical label */
+	num_px = (int)(13.5f * s + 0.5f);
+	if (num_px < 12) num_px = 12;
+	if (num && num[0])
+	{
+		float nx;
+		num_w = fs_art_measure_text(art, FS_FONT_BOLD, num_px, num);
+		nx = x + (w - (float)num_w) * 0.5f + (is_right ? -1.5f : 1.5f) * s;
+		if (!is_classic)
+			fs_art_draw_text(art, FS_FONT_BOLD, num, nx, y + floorf(20.0f * s), num_px, 0, 0, 0, 180, w - 6.0f * s);
+		fs_art_draw_text(art, FS_FONT_BOLD, num, nx, y + floorf(19.0f * s), num_px, ink_r, ink_g, ink_b, 255, w - 6.0f * s);
+	}
+	if (title && title[0])
+	{
+		lbl_px = (int)(12.5f * s + 0.5f);
+		if (lbl_px < 11) lbl_px = 11;
+		fs_art_draw_text_vertical(art, FS_FONT_BOLD, title,
+			x + w * 0.5f + (is_right ? -1.5f : 1.5f) * s, y + h * 0.54f, lbl_px,
+			ink_r, ink_g, ink_b, hovered ? 255 : 238, h - floorf(96.0f * s));
+	}
+}
+
+/* =========================================================================
+ * Xbox 360 Blades (Build 1888) Curved Metallic & Halo CE Guide Primitives
+ * ========================================================================= */
+
+static float fs_smoothstep01(float t)
+{
+	if (t <= 0.0f) return 0.0f;
+	if (t >= 1.0f) return 1.0f;
+	return t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
+}
+
+float fs_art_blade_curve_x(float t, float bow, int is_right)
+{
+	return fs_blade_curve_x(t, bow, is_right);
+}
+
+float fs_art_blade_tab_ear(float t)
+{
+	return fs_blade_tab_ear(t);
+}
+
+float fs_art_guide_spine_x(float base_x, float y, float h, float bow, float bump_cy, float bump_r)
+{
+	float t = (h > 1.0f) ? (y / h) : 0.0f;
+	float curve;
+	float dy, bump = 0.0f, span;
+	if (t < 0.0f) t = 0.0f;
+	if (t > 1.0f) t = 1.0f;
+	/* Gentle outward bow peaking near the upper-mid height */
+	curve = sinf(3.14159265f * t) * bow;
+	/* Smooth circular thumb-bump housing the 4-quadrant status ring */
+	span = bump_r * 1.65f;
+	dy = y - bump_cy;
+	if (dy > -span && dy < span)
+	{
+		float u = dy / span;
+		float dome = cosf(u * 1.5707963f);
+		bump = dome * dome * bump_r * 0.92f;
+	}
+	return base_x + curve + bump;
+}
+
+void fs_art_draw_brushed_overlay(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	unsigned char alpha)
+{
+	SDL_FRect dst;
+	if (!art || !art->renderer || !art->brushed_tex || w <= 2.0f || h <= 2.0f || alpha == 0) return;
+	dst.x = x; dst.y = y; dst.w = w; dst.h = h;
+	SDL_SetTextureAlphaMod(art->brushed_tex, alpha);
+	SDL_SetTextureColorMod(art->brushed_tex, 255, 255, 255);
+	SDL_RenderTexture(art->renderer, art->brushed_tex, NULL, &dst);
+}
+
+static void draw_quad_ribbon_strip(
+	SDL_Renderer *ren,
+	const float *lx, const float *rx, const float *ys, int n,
+	unsigned char lr0, unsigned char lg0, unsigned char lb0, unsigned char la0,
+	unsigned char lr1, unsigned char lg1, unsigned char lb1, unsigned char la1,
+	unsigned char rr0, unsigned char rg0, unsigned char rb0, unsigned char ra0,
+	unsigned char rr1, unsigned char rg1, unsigned char rb1, unsigned char ra1)
+{
+	SDL_Vertex verts[208];
+	int indices[624];
+	int i;
+	if (!ren || n < 2 || n > 104) return;
+	for (i = 0; i < n; i++)
+	{
+		float t = (float)i / (float)(n - 1);
+		float lr = ((float)lr0 + ((float)lr1 - (float)lr0) * t) / 255.0f;
+		float lg = ((float)lg0 + ((float)lg1 - (float)lg0) * t) / 255.0f;
+		float lb = ((float)lb0 + ((float)lb1 - (float)lb0) * t) / 255.0f;
+		float la = ((float)la0 + ((float)la1 - (float)la0) * t) / 255.0f;
+		float rr = ((float)rr0 + ((float)rr1 - (float)rr0) * t) / 255.0f;
+		float rg = ((float)rg0 + ((float)rg1 - (float)rg0) * t) / 255.0f;
+		float rb = ((float)rb0 + ((float)rb1 - (float)rb0) * t) / 255.0f;
+		float ra = ((float)ra0 + ((float)ra1 - (float)ra0) * t) / 255.0f;
+		int v0 = i * 2, v1 = i * 2 + 1;
+		verts[v0].position.x = lx[i]; verts[v0].position.y = ys[i];
+		verts[v0].color.r = lr; verts[v0].color.g = lg; verts[v0].color.b = lb; verts[v0].color.a = la;
+		verts[v0].tex_coord.x = 0.0f; verts[v0].tex_coord.y = t;
+		verts[v1].position.x = rx[i]; verts[v1].position.y = ys[i];
+		verts[v1].color.r = rr; verts[v1].color.g = rg; verts[v1].color.b = rb; verts[v1].color.a = ra;
+		verts[v1].tex_coord.x = 1.0f; verts[v1].tex_coord.y = t;
+	}
+	for (i = 0; i < n - 1; i++)
+	{
+		int v0 = i * 2, v1 = v0 + 1, v2 = v0 + 2, v3 = v0 + 3;
+		indices[i * 6 + 0] = v0; indices[i * 6 + 1] = v1; indices[i * 6 + 2] = v3;
+		indices[i * 6 + 3] = v0; indices[i * 6 + 4] = v3; indices[i * 6 + 5] = v2;
+	}
+	SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+	SDL_RenderGeometry(ren, NULL, verts, n * 2, indices, (n - 1) * 6);
+}
+
+void fs_art_draw_curved_blade_spine(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	int is_right, int depth_ord, int is_edge_flush, int hovered,
+	unsigned char acc_r, unsigned char acc_g, unsigned char acc_b,
+	const char *num, const char *title, float s)
+{
+	enum { SEGS = 96 };
+	const struct fs_theme_palette *T;
+	int is_classic;
+	float bow = floorf(18.0f * s);
+	float ear_w = floorf(9.0f * s);
+	float lx[SEGS + 1], rx[SEGS + 1], ys[SEGS + 1];
+	float body_lx[SEGS + 1], body_rx[SEGS + 1];
+	float slx[SEGS + 1], srx[SEGS + 1];
+	float depth_k;
+	unsigned char lt_r, lt_g, lt_b, lb_r, lb_g, lb_b;
+	unsigned char rt_r, rt_g, rt_b, rb_r, rb_g, rb_b;
+	unsigned char rim_t_r, rim_t_g, rim_t_b, rim_b_r, rim_b_g, rim_b_b;
+	unsigned char ink_r, ink_g, ink_b;
+	int i, num_px, lbl_px;
+	char low_title[48];
+	size_t ti;
+
+	if (!art || !art->renderer || w < 10.0f || h < 40.0f) return;
+	T = fs_art_get_theme(art);
+	is_classic = (T->short_name && _stricmp(T->short_name, "360 BLADES") == 0);
+
+	depth_k = (float)depth_ord * 0.16f;
+	if (depth_k > 0.48f) depth_k = 0.48f;
+
+	for (i = 0; i <= SEGS; i++)
+	{
+		float t = (float)i / (float)SEGS;
+		float cx = fs_art_blade_curve_x(t, bow, is_right);
+		float ear = fs_art_blade_tab_ear(t) * ear_w;
+		ys[i] = y + h * t;
+		if (is_right)
+		{
+			/* Parallel curved nested blades: leading edge bows left with tab ear; outer blade pins flush right */
+			lx[i] = x + cx - ear;
+			rx[i] = is_edge_flush ? (x + w + bow + 12.0f * s) : (x + w + cx + 8.0f * s);
+			body_lx[i] = lx[i] + 0.5f * s;
+			body_rx[i] = rx[i];
+			slx[i] = lx[i] - 12.0f * s;
+			srx[i] = lx[i] + 2.0f * s;
+		}
+		else
+		{
+			/* Pin outermost left blade flush to viewport x=0 so no gap ever shows */
+			lx[i] = (is_edge_flush || x <= 2.0f) ? 0.0f : (x + cx - 8.0f * s);
+			rx[i] = x + w + cx + ear;
+			body_lx[i] = lx[i];
+			body_rx[i] = rx[i] - 0.5f * s;
+			slx[i] = rx[i] - 2.0f * s;
+			srx[i] = rx[i] + 12.0f * s;
+		}
+	}
+
+	/* 1. Soft directional cast shadow tucked under the overlapping curved leading edge */
+	if (is_right)
+		draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
+			0, 0, 0, 0, 0, 0, 0, 0,
+			0, 0, 0, hovered ? 145 : 120, 0, 0, 0, hovered ? 145 : 120);
+	else
+		draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
+			0, 0, 0, hovered ? 145 : 120, 0, 0, 0, hovered ? 145 : 120,
+			0, 0, 0, 0, 0, 0, 0, 0);
+
+	/* 2. Depth-stepped brushed metallic body gradient (bright aluminum nearest, darker pewter outward) */
+	if (is_classic)
+	{
+		unsigned char bright_top = (unsigned char)((hovered ? 236 : 214) - (int)(depth_k * 108.0f));
+		unsigned char bright_bot = (unsigned char)((hovered ? 182 : 162) - (int)(depth_k * 96.0f));
+		unsigned char edge_top = (unsigned char)((hovered ? 168 : 148) - (int)(depth_k * 92.0f));
+		unsigned char edge_bot = (unsigned char)((hovered ? 116 : 98) - (int)(depth_k * 76.0f));
+		if (is_right)
+		{
+			lt_r = bright_top; lt_g = clamp_u8(bright_top + 2); lt_b = clamp_u8(bright_top + 5);
+			lb_r = bright_bot; lb_g = clamp_u8(bright_bot + 2); lb_b = clamp_u8(bright_bot + 5);
+			rt_r = edge_top;   rt_g = clamp_u8(edge_top + 2);   rt_b = clamp_u8(edge_top + 6);
+			rb_r = edge_bot;   rb_g = clamp_u8(edge_bot + 2);   rb_b = clamp_u8(edge_bot + 6);
+		}
+		else
+		{
+			rt_r = bright_top; rt_g = clamp_u8(bright_top + 2); rt_b = clamp_u8(bright_top + 5);
+			rb_r = bright_bot; rb_g = clamp_u8(bright_bot + 2); rb_b = clamp_u8(bright_bot + 5);
+			lt_r = edge_top;   lt_g = clamp_u8(edge_top + 2);   lt_b = clamp_u8(edge_top + 6);
+			lb_r = edge_bot;   lb_g = clamp_u8(edge_bot + 2);   lb_b = clamp_u8(edge_bot + 6);
+		}
+		ink_r = (depth_ord >= 2) ? 236 : 22;
+		ink_g = (depth_ord >= 2) ? 240 : 28;
+		ink_b = (depth_ord >= 2) ? 244 : 34;
+	}
+	else
+	{
+		unsigned char b0 = fs_mix_u8(hovered ? 74 : 58, T->surf_r, 0.40f);
+		unsigned char g0 = fs_mix_u8(hovered ? 90 : 72, T->surf_g, 0.40f);
+		unsigned char bl0 = fs_mix_u8(hovered ? 114 : 94, T->surf_b, 0.40f);
+		lt_r = fs_mix_u8(b0, T->chrome_r, depth_k);
+		lt_g = fs_mix_u8(g0, T->chrome_g, depth_k);
+		lt_b = fs_mix_u8(bl0, T->chrome_b, depth_k);
+		lb_r = fs_mix_u8(lt_r, 8, 0.35f);
+		lb_g = fs_mix_u8(lt_g, 12, 0.35f);
+		lb_b = fs_mix_u8(lt_b, 18, 0.35f);
+		rt_r = fs_mix_u8(lt_r, 12, 0.25f);
+		rt_g = fs_mix_u8(lt_g, 16, 0.25f);
+		rt_b = fs_mix_u8(lt_b, 22, 0.25f);
+		rb_r = fs_mix_u8(lb_r, 6, 0.25f);
+		rb_g = fs_mix_u8(lb_g, 8, 0.25f);
+		rb_b = fs_mix_u8(lb_b, 12, 0.25f);
+		ink_r = 238; ink_g = 246; ink_b = 255;
+	}
+	draw_quad_ribbon_strip(art->renderer, body_lx, body_rx, ys, SEGS + 1,
+		lt_r, lt_g, lt_b, 255, lb_r, lb_g, lb_b, 255,
+		rt_r, rt_g, rt_b, 255, rb_r, rb_g, rb_b, 255);
+
+	/* 3. Subtle horizontal brushed-aluminum texture overlay */
+	if (art->brushed_tex)
+	{
+		SDL_Vertex bverts[(SEGS + 1) * 2];
+		int bind[SEGS * 6];
+		for (i = 0; i <= SEGS; i++)
+		{
+			float t = (float)i / (float)SEGS;
+			bverts[i * 2].position.x = body_lx[i]; bverts[i * 2].position.y = ys[i];
+			bverts[i * 2].color.r = 1.0f; bverts[i * 2].color.g = 1.0f; bverts[i * 2].color.b = 1.0f; bverts[i * 2].color.a = 0.22f;
+			bverts[i * 2].tex_coord.x = 0.0f; bverts[i * 2].tex_coord.y = t * 2.5f;
+			bverts[i * 2 + 1].position.x = body_rx[i]; bverts[i * 2 + 1].position.y = ys[i];
+			bverts[i * 2 + 1].color.r = 1.0f; bverts[i * 2 + 1].color.g = 1.0f; bverts[i * 2 + 1].color.b = 1.0f; bverts[i * 2 + 1].color.a = 0.14f;
+			bverts[i * 2 + 1].tex_coord.x = 1.0f; bverts[i * 2 + 1].tex_coord.y = t * 2.5f;
+		}
+		for (i = 0; i < SEGS; i++)
+		{
+			int v0 = i * 2;
+			bind[i * 6 + 0] = v0; bind[i * 6 + 1] = v0 + 1; bind[i * 6 + 2] = v0 + 3;
+			bind[i * 6 + 3] = v0; bind[i * 6 + 4] = v0 + 3; bind[i * 6 + 5] = v0 + 2;
+		}
+		SDL_RenderGeometry(art->renderer, art->brushed_tex, bverts, (SEGS + 1) * 2, bind, SEGS * 6);
+	}
+
+	/* 4. Continuous 3-strip AA plateau specular rim burying the tucked body edge at e +/- 0.5*s */
+	if (hovered)
+	{
+		rim_t_r = acc_r; rim_t_g = acc_g; rim_t_b = acc_b;
+		rim_b_r = acc_r; rim_b_g = acc_g; rim_b_b = acc_b;
+	}
+	else
+	{
+		rim_t_r = is_classic ? 248 : fs_mix_u8(190, acc_r, 0.35f);
+		rim_t_g = is_classic ? 250 : fs_mix_u8(205, acc_g, 0.35f);
+		rim_t_b = is_classic ? 252 : fs_mix_u8(224, acc_b, 0.35f);
+		rim_b_r = is_classic ? 210 : fs_mix_u8(140, acc_r, 0.35f);
+		rim_b_g = is_classic ? 216 : fs_mix_u8(154, acc_g, 0.35f);
+		rim_b_b = is_classic ? 222 : fs_mix_u8(172, acc_b, 0.35f);
+	}
+	if (is_right)
+	{
+		/* Outer AA feather [e - 2.1*s, e - 0.6*s]: alpha 0 -> 255 */
+		for (i = 0; i <= SEGS; i++) { slx[i] = lx[i] - 2.1f * s; srx[i] = lx[i] - 0.6f * s; }
+		draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
+			rim_t_r, rim_t_g, rim_t_b, 0,   rim_b_r, rim_b_g, rim_b_b, 0,
+			rim_t_r, rim_t_g, rim_t_b, 255, rim_b_r, rim_b_g, rim_b_b, 255);
+		/* Opaque plateau [e - 0.6*s, e + 0.6*s]: alpha 255 -> 255 */
+		for (i = 0; i <= SEGS; i++) { slx[i] = lx[i] - 0.6f * s; srx[i] = lx[i] + 0.6f * s; }
+		draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
+			rim_t_r, rim_t_g, rim_t_b, 255, rim_b_r, rim_b_g, rim_b_b, 255,
+			rim_t_r, rim_t_g, rim_t_b, 255, rim_b_r, rim_b_g, rim_b_b, 255);
+		/* Inner feather [e + 0.6*s, e + 3.0*s]: alpha 248 -> 0 */
+		for (i = 0; i <= SEGS; i++) { slx[i] = lx[i] + 0.6f * s; srx[i] = lx[i] + 3.0f * s; }
+		draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
+			rim_t_r, rim_t_g, rim_t_b, 248, rim_b_r, rim_b_g, rim_b_b, 248,
+			rim_t_r, rim_t_g, rim_t_b, 0,   rim_b_r, rim_b_g, rim_b_b, 0);
+	}
+	else
+	{
+		/* Inner feather [e - 3.0*s, e - 0.6*s]: alpha 0 -> 248 */
+		for (i = 0; i <= SEGS; i++) { slx[i] = rx[i] - 3.0f * s; srx[i] = rx[i] - 0.6f * s; }
+		draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
+			rim_t_r, rim_t_g, rim_t_b, 0,   rim_b_r, rim_b_g, rim_b_b, 0,
+			rim_t_r, rim_t_g, rim_t_b, 248, rim_b_r, rim_b_g, rim_b_b, 248);
+		/* Opaque plateau [e - 0.6*s, e + 0.6*s]: alpha 255 -> 255 */
+		for (i = 0; i <= SEGS; i++) { slx[i] = rx[i] - 0.6f * s; srx[i] = rx[i] + 0.6f * s; }
+		draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
+			rim_t_r, rim_t_g, rim_t_b, 255, rim_b_r, rim_b_g, rim_b_b, 255,
+			rim_t_r, rim_t_g, rim_t_b, 255, rim_b_r, rim_b_g, rim_b_b, 255);
+		/* Outer AA feather [e + 0.6*s, e + 2.1*s]: alpha 255 -> 0 */
+		for (i = 0; i <= SEGS; i++) { slx[i] = rx[i] + 0.6f * s; srx[i] = rx[i] + 2.1f * s; }
+		draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
+			rim_t_r, rim_t_g, rim_t_b, 255, rim_b_r, rim_b_g, rim_b_b, 255,
+			rim_t_r, rim_t_g, rim_t_b, 0,   rim_b_r, rim_b_g, rim_b_b, 0);
+	}
+
+	/* Symmetrical soft 2-strip inner groove centered at 4.2*s (0 -> 62 -> 0, zero dashing) */
+	if (is_right)
+	{
+		for (i = 0; i <= SEGS; i++) { slx[i] = lx[i] + 2.4f * s; srx[i] = lx[i] + 4.2f * s; }
+		draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
+			14, 18, 24, 0,  14, 18, 24, 0,
+			14, 18, 24, 62, 14, 18, 24, 62);
+		for (i = 0; i <= SEGS; i++) { slx[i] = lx[i] + 4.2f * s; srx[i] = lx[i] + 6.0f * s; }
+		draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
+			14, 18, 24, 62, 14, 18, 24, 62,
+			14, 18, 24, 0,  14, 18, 24, 0);
+	}
+	else
+	{
+		for (i = 0; i <= SEGS; i++) { slx[i] = rx[i] - 6.0f * s; srx[i] = rx[i] - 4.2f * s; }
+		draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
+			14, 18, 24, 0,  14, 18, 24, 0,
+			14, 18, 24, 62, 14, 18, 24, 62);
+		for (i = 0; i <= SEGS; i++) { slx[i] = rx[i] - 4.2f * s; srx[i] = rx[i] - 2.4f * s; }
+		draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
+			14, 18, 24, 62, 14, 18, 24, 62,
+			14, 18, 24, 0,  14, 18, 24, 0);
+	}
+
+	/* Subtle colored indicator dot/bar near top of blade ear */
+	{
+		float tab_cx = is_right
+			? (x + fs_art_blade_curve_x(0.24f, bow, 1) - ear_w * 0.55f + w * 0.44f)
+			: (x + w + fs_art_blade_curve_x(0.24f, bow, 0) + ear_w * 0.55f - w * 0.44f);
+		float bar_y = y + h * 0.145f;
+		fs_art_draw_rounded_box(art, tab_cx - 10.0f * s, bar_y, 20.0f * s, 3.0f * s, 1.5f * s,
+			acc_r, acc_g, acc_b, hovered ? 255 : 215);
+
+		/* Blade number near upper curve */
+		num_px = (int)(12.5f * s + 0.5f);
+		if (num_px < 11) num_px = 11;
+		if (num && num[0])
+		{
+			int nw = fs_art_measure_text(art, FS_FONT_BOLD, num_px, num);
+			float ny = y + h * 0.042f;
+			float num_cx = is_right
+				? (x + fs_art_blade_curve_x(0.06f, bow, 1) + w * 0.46f)
+				: (x + w + fs_art_blade_curve_x(0.06f, bow, 0) - w * 0.46f);
+			if (is_classic && depth_ord < 2)
+				fs_art_draw_text(art, FS_FONT_BOLD, num, num_cx - (float)nw * 0.5f, ny + 1.0f, num_px, 255, 255, 255, 110, w);
+			fs_art_draw_text(art, FS_FONT_BOLD, num, num_cx - (float)nw * 0.5f, ny, num_px, ink_r, ink_g, ink_b, 245, w);
+		}
+
+		/* Vertical blade label nestled inside the stepped upper-middle ear */
+		if (title && title[0])
+		{
+			for (ti = 0; title[ti] && ti + 1 < sizeof(low_title); ti++)
+			{
+				char ch = title[ti];
+				low_title[ti] = (is_classic && ch >= 'A' && ch <= 'Z') ? (char)(ch - 'A' + 'a') : ch;
+			}
+			low_title[ti] = '\0';
+			lbl_px = (int)(12.5f * s + 0.5f);
+			if (lbl_px < 11) lbl_px = 11;
+			fs_art_draw_text_vertical(art, FS_FONT_BOLD, low_title,
+				tab_cx, y + h * 0.285f, lbl_px,
+				ink_r, ink_g, ink_b, hovered ? 255 : 235, h * 0.25f);
+		}
+	}
+}
+
+void fs_art_draw_curved_bezel_bar(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	int is_top, int is_classic, float s)
+{
+	const struct fs_theme_palette *T;
+	if (!art || !art->renderer || w <= 2.0f || h <= 2.0f) return;
+	T = fs_art_get_theme(art);
+	if (is_classic)
+	{
+		if (is_top)
+		{
+			fs_art_draw_vgrad2(art, x, y, w, h, 88, 95, 92, 255, 42, 48, 46, 255);
+			fs_art_draw_brushed_overlay(art, x, y, w, h, 38);
+			fs_art_draw_vgrad(art, x, y, w, h * 0.34f, 255, 255, 255, 44, 0);
+			fs_art_fill_rect(art->renderer, x, y + h - 2.0f, w, 2.0f, 226, 232, 238, 220);
+			fs_art_draw_vgrad(art, x, y + h, w, floorf(12.0f * s), 0, 0, 0, 128, 0);
+		}
+		else
+		{
+			fs_art_draw_vgrad(art, x, y - floorf(10.0f * s), w, floorf(10.0f * s), 0, 0, 0, 0, 118);
+			fs_art_draw_vgrad2(art, x, y, w, h, 62, 68, 65, 255, 32, 37, 36, 255);
+			fs_art_draw_brushed_overlay(art, x, y, w, h, 34);
+			fs_art_fill_rect(art->renderer, x, y, w, 2.0f, 226, 232, 238, 210);
+		}
+	}
+	else
+	{
+		unsigned char r0 = fs_mix_u8(T->chrome_r, 64, 0.28f);
+		unsigned char g0 = fs_mix_u8(T->chrome_g, 80, 0.28f);
+		unsigned char b0 = fs_mix_u8(T->chrome_b, 102, 0.28f);
+		if (is_top)
+		{
+			fs_art_draw_vgrad2(art, x, y, w, h, r0, g0, b0, 252, T->chrome_r, T->chrome_g, T->chrome_b, 252);
+			fs_art_draw_brushed_overlay(art, x, y, w, h, 26);
+			fs_art_draw_vgrad(art, x, y, w, h * 0.34f, 255, 255, 255, 30, 0);
+			fs_art_fill_rect(art->renderer, x, y + h - 2.0f, w, 2.0f, T->pri_r, T->pri_g, T->pri_b, 200);
+			fs_art_draw_vgrad(art, x, y + h, w, floorf(10.0f * s), 0, 0, 0, 115, 0);
+		}
+		else
+		{
+			fs_art_draw_vgrad(art, x, y - floorf(8.0f * s), w, floorf(8.0f * s), 0, 0, 0, 0, 105);
+			fs_art_draw_vgrad2(art, x, y, w, h, r0, g0, b0, 252, T->chrome_r, T->chrome_g, T->chrome_b, 252);
+			fs_art_draw_brushed_overlay(art, x, y, w, h, 24);
+			fs_art_fill_rect(art->renderer, x, y, w, 2.0f, T->pri_r, T->pri_g, T->pri_b, 185);
+		}
+	}
+}
+
+void fs_art_draw_blades_focus_card(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float rad,
+	int ce_style,
+	unsigned char glow_r, unsigned char glow_g, unsigned char glow_b,
+	int hovered)
+{
+	if (!art || !art->renderer || w <= 4.0f || h <= 4.0f) return;
+	/* Soft luminous under-edge glow bleeding below focused card (signature 360 Blades 1888 cue) */
+	fs_art_draw_radial_glow(art, x + w * 0.5f, y + h + 2.0f, w * 0.48f, 14.0f,
+		glow_r, glow_g, glow_b, hovered ? 165 : 132);
+	fs_art_draw_shadow(art, x, y, w, h, 10.0f, rad, 128);
+	if (ce_style)
+	{
+		/* Frosted luminous ice-blue/white Halo CE focus card */
+		fs_art_draw_rounded_vgrad(art, x, y, w, h, rad,
+			236, 248, 255, 252,
+			190, 228, 250, 252);
+		fs_art_draw_rounded_top_gloss(art, x + 1.5f, y + 1.5f, w - 3.0f, h - 3.0f,
+			rad > 1.5f ? rad - 1.5f : rad, 0.44f, 255, 255, 255, 138, 0);
+		fs_art_draw_rounded_outline(art, x, y, w, h, rad, 152, 226, 255, 255);
+		fs_art_draw_rounded_outline(art, x + 1.0f, y + 1.0f, w - 2.0f, h - 2.0f,
+			rad > 1.0f ? rad - 1.0f : rad, 255, 255, 255, 195);
+	}
+	else
+	{
+		/* Classic 2005 Xbox 360 Blades frosted ivory-silver focus card */
+		fs_art_draw_rounded_vgrad(art, x, y, w, h, rad,
+			248, 250, 246, 252,
+			218, 226, 214, 252);
+		fs_art_draw_rounded_top_gloss(art, x + 1.5f, y + 1.5f, w - 3.0f, h - 3.0f,
+			rad > 1.5f ? rad - 1.5f : rad, 0.46f, 255, 255, 255, 165, 0);
+		fs_art_draw_rounded_outline(art, x, y, w, h, rad, 255, 255, 255, 255);
+		fs_art_fill_rect(art->renderer, x + rad, y + h - 2.0f, w - rad * 2.0f, 2.0f, glow_r, glow_g, glow_b, 210);
+	}
+}
+
+void fs_art_draw_ring_of_light(
+	struct fs_art_ctx *art,
+	float cx, float cy, float radius,
+	unsigned char r, unsigned char g, unsigned char b,
+	int active_quads)
+{
+	enum { QSEGS = 8 };
+	float r_in = radius * 0.56f;
+	float r_out = radius;
+	int q, i;
+	if (!art || !art->renderer || radius < 4.0f) return;
+
+	/* Soft recessed dark ring socket */
+	fs_art_draw_rounded_box(art, cx - r_out - 2.0f, cy - r_out - 2.0f,
+		(r_out + 2.0f) * 2.0f, (r_out + 2.0f) * 2.0f, r_out + 2.0f, 8, 16, 24, 185);
+	fs_art_draw_radial_glow(art, cx, cy, r_out * 1.45f, r_out * 1.45f, r, g, b, 118);
+
+	/* 4 glowing quadrant arcs with crisp dark divider gaps */
+	for (q = 0; q < 4; q++)
+	{
+		SDL_Vertex verts[(QSEGS + 1) * 2];
+		int idx[QSEGS * 6];
+		float a_start = -1.5707963f + (float)q * 1.5707963f + 0.14f;
+		float a_end   = -1.5707963f + (float)(q + 1) * 1.5707963f - 0.14f;
+		int lit = (active_quads & (1 << q)) ? 1 : 0;
+		float cr = lit ? (r / 255.0f) : 0.28f;
+		float cg = lit ? (g / 255.0f) : 0.34f;
+		float cb = lit ? (b / 255.0f) : 0.40f;
+		float ca = lit ? 0.98f : 0.55f;
+		for (i = 0; i <= QSEGS; i++)
+		{
+			float ang = a_start + (a_end - a_start) * ((float)i / (float)QSEGS);
+			float cs = cosf(ang), sn = sinf(ang);
+			int v0 = i * 2, v1 = v0 + 1;
+			verts[v0].position.x = cx + cs * r_in;  verts[v0].position.y = cy + sn * r_in;
+			verts[v0].color.r = cr; verts[v0].color.g = cg; verts[v0].color.b = cb; verts[v0].color.a = ca;
+			verts[v0].tex_coord.x = 0.0f; verts[v0].tex_coord.y = 0.0f;
+			verts[v1].position.x = cx + cs * r_out; verts[v1].position.y = cy + sn * r_out;
+			verts[v1].color.r = lit ? ((cr + 1.0f) * 0.5f) : cr;
+			verts[v1].color.g = lit ? ((cg + 1.0f) * 0.5f) : cg;
+			verts[v1].color.b = lit ? ((cb + 1.0f) * 0.5f) : cb;
+			verts[v1].color.a = ca;
+			verts[v1].tex_coord.x = 0.0f; verts[v1].tex_coord.y = 0.0f;
+		}
+		for (i = 0; i < QSEGS; i++)
+		{
+			int v0 = i * 2;
+			idx[i * 6 + 0] = v0; idx[i * 6 + 1] = v0 + 1; idx[i * 6 + 2] = v0 + 3;
+			idx[i * 6 + 3] = v0; idx[i * 6 + 4] = v0 + 3; idx[i * 6 + 5] = v0 + 2;
+		}
+		SDL_SetRenderDrawBlendMode(art->renderer, SDL_BLENDMODE_BLEND);
+		SDL_RenderGeometry(art->renderer, NULL, verts, (QSEGS + 1) * 2, idx, QSEGS * 6);
+	}
+	/* Inner frosted center dome */
+	fs_art_draw_rounded_box(art, cx - r_in * 0.78f, cy - r_in * 0.78f,
+		r_in * 1.56f, r_in * 1.56f, r_in * 0.78f, 18, 30, 44, 240);
+	fs_art_draw_rounded_outline(art, cx - r_in * 0.78f, cy - r_in * 0.78f,
+		r_in * 1.56f, r_in * 1.56f, r_in * 0.78f, r, g, b, 155);
+}
+
+void fs_art_draw_curved_guide_shell(
+	struct fs_art_ctx *art,
+	float guide_w, float h,
+	float bow, float bump_cy, float bump_r,
+	int ce_style,
+	unsigned char ring_r, unsigned char ring_g, unsigned char ring_b,
+	float s)
+{
+	enum { SEGS = 96 };
+	float lx[SEGS + 1], rx[SEGS + 1], sp_lx[SEGS + 1], sp_rx[SEGS + 1], ys[SEGS + 1];
+	float spine_w = floorf(34.0f * s);
+	float cap_h = floorf(56.0f * s);
+	float bot_h = floorf(62.0f * s);
+	int i;
+
+	if (!art || !art->renderer || guide_w < 120.0f || h < 200.0f) return;
+
+	for (i = 0; i <= SEGS; i++)
+	{
+		float y = h * ((float)i / (float)SEGS);
+		float edge_x = fs_art_guide_spine_x(guide_w - spine_w * 0.65f, y, h, bow, bump_cy, bump_r);
+		ys[i] = y;
+		lx[i] = 0.0f;
+		rx[i] = edge_x;
+		sp_lx[i] = edge_x - spine_w;
+		sp_rx[i] = edge_x + 2.0f;
+	}
+
+	/* 1. Soft right-side shadow outside the curved spine (visible inside previews / dim backdrop) */
+	{
+		float sh_l[SEGS + 1], sh_r[SEGS + 1];
+		for (i = 0; i <= SEGS; i++) { sh_l[i] = rx[i] - 2.0f; sh_r[i] = rx[i] + 18.0f * s; }
+		draw_quad_ribbon_strip(art->renderer, sh_l, sh_r, ys, SEGS + 1,
+			0, 0, 0, 145, 0, 0, 0, 145, 0, 0, 0, 0, 0, 0, 0, 0);
+	}
+
+	/* 2. Main Guide Blade Interior Body */
+	if (ce_style)
+		draw_quad_ribbon_strip(art->renderer, lx, sp_lx, ys, SEGS + 1,
+			6, 22, 48, 250, 4, 15, 34, 250,
+			12, 40, 82, 248, 8, 26, 54, 248);
+	else
+		draw_quad_ribbon_strip(art->renderer, lx, sp_lx, ys, SEGS + 1,
+			184, 190, 194, 255, 162, 168, 174, 255,
+			206, 212, 216, 255, 176, 182, 188, 255);
+
+	/* Subtle brushed grain & (for CE) horizontal hologram scanlines */
+	if (art->brushed_tex)
+	{
+		SDL_Vertex bverts[(SEGS + 1) * 2];
+		int bind[SEGS * 6];
+		for (i = 0; i <= SEGS; i++)
+		{
+			float t = (float)i / (float)SEGS;
+			bverts[i * 2].position.x = 0.0f; bverts[i * 2].position.y = ys[i];
+			bverts[i * 2].color.r = 1.0f; bverts[i * 2].color.g = 1.0f; bverts[i * 2].color.b = 1.0f;
+			bverts[i * 2].color.a = ce_style ? 0.14f : 0.28f;
+			bverts[i * 2].tex_coord.x = 0.0f; bverts[i * 2].tex_coord.y = t * 3.0f;
+			bverts[i * 2 + 1].position.x = sp_lx[i]; bverts[i * 2 + 1].position.y = ys[i];
+			bverts[i * 2 + 1].color.r = 1.0f; bverts[i * 2 + 1].color.g = 1.0f; bverts[i * 2 + 1].color.b = 1.0f;
+			bverts[i * 2 + 1].color.a = ce_style ? 0.12f : 0.22f;
+			bverts[i * 2 + 1].tex_coord.x = 1.0f; bverts[i * 2 + 1].tex_coord.y = t * 3.0f;
+		}
+		for (i = 0; i < SEGS; i++)
+		{
+			int v0 = i * 2;
+			bind[i * 6 + 0] = v0; bind[i * 6 + 1] = v0 + 1; bind[i * 6 + 2] = v0 + 3;
+			bind[i * 6 + 3] = v0; bind[i * 6 + 4] = v0 + 3; bind[i * 6 + 5] = v0 + 2;
+		}
+		SDL_RenderGeometry(art->renderer, art->brushed_tex, bverts, (SEGS + 1) * 2, bind, SEGS * 6);
+	}
+	if (ce_style)
+	{
+		fs_art_draw_scanlines(art, 0.0f, cap_h, guide_w - spine_w, h - cap_h - bot_h, 4.0f, 38);
+		fs_art_draw_radial_glow(art, guide_w * 0.35f, h * 0.22f, guide_w * 0.55f, h * 0.28f, 64, 178, 255, 42);
+	}
+
+	/* 3. Curved Top Cap Bezel & Bottom Cap Bezel */
+	{
+		float tx[8], trx[8], tys[8];
+		for (i = 0; i < 8; i++)
+		{
+			float y = cap_h * ((float)i / 7.0f);
+			tys[i] = y;
+			tx[i] = 0.0f;
+			trx[i] = fs_art_guide_spine_x(guide_w - spine_w * 0.65f, y, h, bow, bump_cy, bump_r) - spine_w;
+		}
+		if (ce_style)
+			draw_quad_ribbon_strip(art->renderer, tx, trx, tys, 8,
+				12, 34, 68, 252, 6, 20, 44, 252,
+				18, 48, 92, 252, 10, 28, 56, 252);
+		else
+			draw_quad_ribbon_strip(art->renderer, tx, trx, tys, 8,
+				112, 120, 104, 255, 86, 94, 80, 255,
+				132, 140, 124, 255, 96, 104, 90, 255);
+		fs_art_fill_rect(art->renderer, 0.0f, cap_h - 1.5f, trx[7], 2.0f,
+			ce_style ? 98 : 238, ce_style ? 198 : 242, ce_style ? 255 : 246, 210);
+
+		for (i = 0; i < 8; i++)
+		{
+			float y = (h - bot_h) + bot_h * ((float)i / 7.0f);
+			tys[i] = y;
+			tx[i] = 0.0f;
+			trx[i] = fs_art_guide_spine_x(guide_w - spine_w * 0.65f, y, h, bow, bump_cy, bump_r) - spine_w;
+		}
+		if (ce_style)
+			draw_quad_ribbon_strip(art->renderer, tx, trx, tys, 8,
+				8, 24, 52, 252, 4, 14, 30, 252,
+				14, 38, 76, 252, 7, 19, 40, 252);
+		else
+			draw_quad_ribbon_strip(art->renderer, tx, trx, tys, 8,
+				96, 104, 90, 255, 72, 78, 66, 255,
+				116, 124, 110, 255, 82, 90, 76, 255);
+		fs_art_fill_rect(art->renderer, 0.0f, h - bot_h, trx[0], 2.0f,
+			ce_style ? 98 : 238, ce_style ? 198 : 242, ce_style ? 255 : 246, 195);
+	}
+
+	/* 4. Sculpted Curved Metallic Spine Ribbon (tuck right edge 0.5*s under AA plateau rim) */
+	{
+		float sp_body_rx[SEGS + 1];
+		for (i = 0; i <= SEGS; i++) sp_body_rx[i] = sp_rx[i] - 0.5f * s;
+		if (ce_style)
+			draw_quad_ribbon_strip(art->renderer, sp_lx, sp_body_rx, ys, SEGS + 1,
+				28, 62, 108, 255, 16, 40, 74, 255,
+				12, 32, 62, 255, 8, 22, 44, 255);
+		else
+			draw_quad_ribbon_strip(art->renderer, sp_lx, sp_body_rx, ys, SEGS + 1,
+				224, 228, 232, 255, 196, 200, 206, 255,
+				148, 154, 162, 255, 124, 130, 138, 255);
+	}
+
+	/* Symmetrical soft 2-strip inner rim along sp_lx & 3-strip AA plateau rim along sp_rx */
+	{
+		float rl[SEGS + 1], rr[SEGS + 1];
+		for (i = 0; i <= SEGS; i++) { rl[i] = sp_lx[i] - 1.2f * s; rr[i] = sp_lx[i]; }
+		draw_quad_ribbon_strip(art->renderer, rl, rr, ys, SEGS + 1,
+			ce_style ? 124 : 250, ce_style ? 214 : 252, ce_style ? 255 : 255, 0,
+			ce_style ? 72 : 210,  ce_style ? 168 : 216, ce_style ? 235 : 220, 0,
+			ce_style ? 124 : 250, ce_style ? 214 : 252, ce_style ? 255 : 255, 205,
+			ce_style ? 72 : 210,  ce_style ? 168 : 216, ce_style ? 235 : 220, 195);
+		for (i = 0; i <= SEGS; i++) { rl[i] = sp_lx[i]; rr[i] = sp_lx[i] + 2.4f * s; }
+		draw_quad_ribbon_strip(art->renderer, rl, rr, ys, SEGS + 1,
+			ce_style ? 124 : 250, ce_style ? 214 : 252, ce_style ? 255 : 255, 205,
+			ce_style ? 72 : 210,  ce_style ? 168 : 216, ce_style ? 235 : 220, 195,
+			ce_style ? 40 : 190,  ce_style ? 110 : 196, ce_style ? 170 : 202, 0,
+			ce_style ? 40 : 170,  ce_style ? 110 : 176, ce_style ? 170 : 182, 0);
+
+		/* 3-strip AA plateau rim along sp_rx burying tucked body edge at sp_rx - 0.5*s */
+		for (i = 0; i <= SEGS; i++) { rl[i] = sp_rx[i] - 3.0f * s; rr[i] = sp_rx[i] - 0.6f * s; }
+		draw_quad_ribbon_strip(art->renderer, rl, rr, ys, SEGS + 1,
+			ce_style ? 160 : 255, ce_style ? 228 : 255, ce_style ? 255 : 255, 0,
+			ce_style ? 96 : 230,  ce_style ? 186 : 235, ce_style ? 250 : 240, 0,
+			ce_style ? 180 : 255, ce_style ? 236 : 255, ce_style ? 255 : 255, 245,
+			ce_style ? 120 : 235, ce_style ? 200 : 240, ce_style ? 255 : 245, 235);
+		for (i = 0; i <= SEGS; i++) { rl[i] = sp_rx[i] - 0.6f * s; rr[i] = sp_rx[i] + 0.6f * s; }
+		draw_quad_ribbon_strip(art->renderer, rl, rr, ys, SEGS + 1,
+			ce_style ? 180 : 255, ce_style ? 236 : 255, ce_style ? 255 : 255, 255,
+			ce_style ? 120 : 235, ce_style ? 200 : 240, ce_style ? 255 : 245, 255,
+			ce_style ? 180 : 255, ce_style ? 236 : 255, ce_style ? 255 : 255, 255,
+			ce_style ? 120 : 235, ce_style ? 200 : 240, ce_style ? 255 : 245, 255);
+		for (i = 0; i <= SEGS; i++) { rl[i] = sp_rx[i] + 0.6f * s; rr[i] = sp_rx[i] + 2.1f * s; }
+		draw_quad_ribbon_strip(art->renderer, rl, rr, ys, SEGS + 1,
+			ce_style ? 180 : 255, ce_style ? 236 : 255, ce_style ? 255 : 255, 255,
+			ce_style ? 120 : 235, ce_style ? 200 : 240, ce_style ? 255 : 245, 255,
+			ce_style ? 180 : 255, ce_style ? 236 : 255, ce_style ? 255 : 255, 0,
+			ce_style ? 120 : 235, ce_style ? 200 : 240, ce_style ? 255 : 245, 0);
+	}
+
+	/* 5. Glowing 4-Quadrant Status Ring tucked cleanly inside the circular thumb-bump */
+	{
+		float bump_edge = fs_art_guide_spine_x(guide_w - spine_w * 0.65f, bump_cy, h, bow, bump_cy, bump_r);
+		float ring_cx = bump_edge - spine_w * 0.50f;
+		fs_art_draw_ring_of_light(art, ring_cx, bump_cy, bump_r * 0.80f, ring_r, ring_g, ring_b, 0x0F);
+	}
+
+	/* Subtle Halo CE targeting corner brackets inside primary Guide blade */
+	if (ce_style)
+		fs_art_draw_ce_brackets(art, 10.0f * s, cap_h + 8.0f * s, guide_w - spine_w - 24.0f * s, h - cap_h - bot_h - 16.0f * s,
+			14.0f * s, 1.5f * s, 124, 214, 255, 130);
+}
+
+void fs_art_draw_curved_subblade_shell(
+	struct fs_art_ctx *art,
+	float seam_x, float right_x, float top_y, float bot_y,
+	float bow, int ce_style,
+	unsigned char acc_r, unsigned char acc_g, unsigned char acc_b,
+	float s)
+{
+	enum { SEGS = 96 };
+	float lx[SEGS + 1], rx[SEGS + 1], ys[SEGS + 1];
+	float sh_l[SEGS + 1], sh_r[SEGS + 1];
+	float h = bot_y - top_y;
+	int i;
+
+	if (!art || !art->renderer || right_x - seam_x < 60.0f || h < 80.0f) return;
+
+	for (i = 0; i <= SEGS; i++)
+	{
+		float t = (float)i / (float)SEGS;
+		float corner_taper = 0.0f;
+		if (t < 0.06f) corner_taper = (1.0f - fs_smoothstep01(t / 0.06f)) * 14.0f * s;
+		else if (t > 0.94f) corner_taper = (1.0f - fs_smoothstep01((1.0f - t) / 0.06f)) * 14.0f * s;
+		ys[i] = top_y + h * t;
+		lx[i] = seam_x - 24.0f * s;
+		rx[i] = right_x + sinf(3.14159265f * t) * bow - corner_taper;
+		sh_l[i] = seam_x;
+		sh_r[i] = seam_x + 28.0f * s;
+	}
+
+	/* Deep translucent Halo CE cobalt-sapphire frosted body (tuck right edge 0.5*s under AA plateau rim) */
+	for (i = 0; i <= SEGS; i++) sh_r[i] = rx[i] - 0.5f * s;
+	if (ce_style)
+		draw_quad_ribbon_strip(art->renderer, lx, sh_r, ys, SEGS + 1,
+			5, 18, 42, 244, 4, 14, 32, 244,
+			10, 34, 68, 240, 7, 22, 46, 240);
+	else
+		draw_quad_ribbon_strip(art->renderer, lx, sh_r, ys, SEGS + 1,
+			22, 34, 48, 246, 14, 24, 36, 246,
+			34, 52, 72, 244, 22, 34, 48, 244);
+
+	/* Cast shadow along left seam emerging from beneath the primary Guide spine */
+	for (i = 0; i <= SEGS; i++) sh_r[i] = seam_x + 28.0f * s;
+	draw_quad_ribbon_strip(art->renderer, sh_l, sh_r, ys, SEGS + 1,
+		0, 0, 0, 145, 0, 0, 0, 145,
+		0, 0, 0, 0, 0, 0, 0, 0);
+
+	if (ce_style)
+		fs_art_draw_scanlines(art, seam_x, top_y, (right_x - seam_x), h, 4.0f, 34);
+
+	/* Top & bottom horizontal rim bars */
+	fs_art_fill_rect(art->renderer, seam_x - 10.0f * s, top_y, right_x - seam_x - 4.0f * s, 2.0f, acc_r, acc_g, acc_b, 210);
+	fs_art_fill_rect(art->renderer, seam_x - 10.0f * s, bot_y - 2.0f, right_x - seam_x - 4.0f * s, 2.0f, acc_r, acc_g, acc_b, 195);
+
+	/* Glowing curved right outer rim: 3-strip AA plateau burying tucked body edge at rx - 0.5*s */
+	for (i = 0; i <= SEGS; i++) { sh_l[i] = rx[i] - 3.0f * s; sh_r[i] = rx[i] - 0.6f * s; }
+	draw_quad_ribbon_strip(art->renderer, sh_l, sh_r, ys, SEGS + 1,
+		acc_r, acc_g, acc_b, 0, acc_r, acc_g, acc_b, 0,
+		210, 244, 255, 245, acc_r, acc_g, acc_b, 235);
+	for (i = 0; i <= SEGS; i++) { sh_l[i] = rx[i] - 0.6f * s; sh_r[i] = rx[i] + 0.6f * s; }
+	draw_quad_ribbon_strip(art->renderer, sh_l, sh_r, ys, SEGS + 1,
+		210, 244, 255, 255, acc_r, acc_g, acc_b, 255,
+		210, 244, 255, 255, acc_r, acc_g, acc_b, 255);
+	for (i = 0; i <= SEGS; i++) { sh_l[i] = rx[i] + 0.6f * s; sh_r[i] = rx[i] + 2.1f * s; }
+	draw_quad_ribbon_strip(art->renderer, sh_l, sh_r, ys, SEGS + 1,
+		210, 244, 255, 255, acc_r, acc_g, acc_b, 255,
+		210, 244, 255, 0, acc_r, acc_g, acc_b, 0);
+
+	if (ce_style)
+		fs_art_draw_ce_brackets(art, seam_x + 12.0f * s, top_y + 10.0f * s, (right_x - seam_x) - 28.0f * s, h - 20.0f * s,
+			16.0f * s, 1.5f * s, 166, 234, 255, 160);
+}
+
 void fs_art_draw_scanlines(
 	struct fs_art_ctx *art,
 	float x, float y, float w, float h,
@@ -1229,6 +2605,43 @@ void fs_art_draw_scanlines(
 	SDL_SetRenderDrawColor(art->renderer, art->theme.pri_r, art->theme.pri_g, art->theme.pri_b, al);
 	for (ly = y; ly < y + h; ly += step)
 		SDL_RenderLine(art->renderer, x, ly, x + w, ly);
+}
+
+void fs_art_draw_rounded_scanlines(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float radius,
+	float step, unsigned char alpha_scale)
+{
+	float ly, cr;
+	unsigned char al;
+	if (!art || !art->renderer || w <= 2.0f || h <= 2.0f) return;
+	if (step < 2.0f) step = 3.0f;
+	al = (unsigned char)(((unsigned int)art->theme.scan_alpha * (unsigned int)alpha_scale) / 255U);
+	if (al == 0) return;
+	cr = radius > 0.5f ? clamp_radius(w, h, radius) : 0.0f;
+	SDL_SetRenderDrawBlendMode(art->renderer, SDL_BLENDMODE_BLEND);
+	SDL_SetRenderDrawColor(art->renderer, art->theme.pri_r, art->theme.pri_g, art->theme.pri_b, al);
+	for (ly = y; ly < y + h; ly += step)
+	{
+		float inset = 0.0f;
+		if (cr > 0.5f)
+		{
+			if (ly < y + cr)
+			{
+				float dy = (y + cr) - ly;
+				float inside = cr * cr - dy * dy;
+				inset = (inside > 0.0f) ? (cr - sqrtf(inside)) : cr;
+			}
+			else if (ly > y + h - cr)
+			{
+				float dy = ly - (y + h - cr);
+				float inside = cr * cr - dy * dy;
+				inset = (inside > 0.0f) ? (cr - sqrtf(inside)) : cr;
+			}
+		}
+		if (x + inset < x + w - inset)
+			SDL_RenderLine(art->renderer, x + inset, ly, x + w - inset, ly);
+	}
 }
 
 void fs_art_draw_ce_brackets(
@@ -1364,7 +2777,7 @@ void fs_art_draw_cover_texture(
 
 	/* Rounded polygon fan with cover-fit UVs */
 	{
-		enum { SEGS = 6, PERIM = SEGS * 4 + 4 };
+		enum { SEGS = 12, PERIM = SEGS * 4 + 4 };
 		SDL_Vertex verts[1 + PERIM];
 		int indices[PERIM * 3];
 		float cxs[4] = { x + w - cr, x + w - cr, x + cr, x + cr };
@@ -1435,21 +2848,28 @@ void fs_art_draw_pill(
 	int bold, int px_size)
 {
 	int tw, fit_px, fid = bold ? FS_FONT_BOLD : FS_FONT_REGULAR;
+	unsigned char eff_a = (bg_a >= 180 && bg_a < 238) ? 238 : bg_a;
+	int bright_bg = fs_art_rgb_is_bright(bg_r, bg_g, bg_b);
 	struct fs_text_cache_entry *e;
 	float tx, ty;
 	float rad = h * 0.5f;
-	fs_art_draw_rounded_box(art, x, y, w, h, rad, bg_r, bg_g, bg_b, bg_a);
-	fs_art_draw_rounded_outline(art, x, y, w, h, rad, br_r, br_g, br_b, br_a);
+	fs_art_draw_rounded_box(art, x, y, w, h, rad, bg_r, bg_g, bg_b, eff_a);
+	if (h >= 16.0f && w >= 24.0f)
+		fs_art_draw_rounded_top_gloss(art, x + 1.0f, y + 1.0f, w - 2.0f, h - 2.0f, rad > 1.0f ? rad - 1.0f : rad, 0.48f,
+			255, 255, 255, bright_bg ? 58 : 26, 0);
+	fs_art_draw_rounded_outline(art, x, y, w, h, rad, br_r, br_g, br_b, br_a > 210 ? br_a : 210);
 	if (label && label[0])
 	{
-		fit_px = px_size;
-		while (fit_px > 9 && fs_art_measure_text(art, fid, fit_px, label) > (int)(w - 12.0f))
+		fit_px = px_size < 11 ? 11 : px_size;
+		while (fit_px > 10 && fs_art_measure_text(art, fid, fit_px, label) > (int)(w - 12.0f))
 			fit_px--;
 		e = get_or_rasterize_text(art, fid, fit_px, label);
 		tw = e ? e->w : fs_art_measure_text(art, fid, fit_px, label);
 		tx = x + (w - (float)tw) * 0.5f;
 		if (tx < x + 6.0f) tx = x + 6.0f;
 		ty = y + (h - (float)(e ? e->h : fit_px)) * 0.5f;
+		if (!bright_bg)
+			fs_art_draw_text(art, fid, label, tx, ty + 1.0f, fit_px, 0, 0, 0, 175, w - 10.0f);
 		fs_art_draw_text(art, fid, label, tx, ty, fit_px, txt_r, txt_g, txt_b, 255, w - 10.0f);
 	}
 }
@@ -1496,21 +2916,22 @@ void fs_art_draw_ce_panel(
 {
 	const struct fs_theme_palette *T = fs_art_get_theme(art);
 	if (!art || w <= 4.0f || h <= 4.0f) return;
-	fs_art_draw_shadow(art, x, y, w, h, glow ? 13.0f : 8.0f, radius, glow ? 148 : 96);
+	fs_art_draw_shadow(art, x, y, w, h, glow ? 14.0f : 9.0f, radius, glow ? 155 : 102);
 	fs_art_draw_rounded_box(art, x, y, w, h, radius, T->panel_r, T->panel_g, T->panel_b, bg_a);
-	fs_art_draw_vgrad(art, x + 2.0f, y + 2.0f, w - 4.0f, h * 0.34f, T->pri_r, T->pri_g, T->pri_b, 28, 0);
+	/* Crisp upper glass reflection strictly clipped to rounded contour */
+	if (h > 20.0f && w > 24.0f)
+		fs_art_draw_rounded_top_gloss(art, x + 1.5f, y + 1.5f, w - 3.0f, h - 3.0f, radius > 1.5f ? radius - 1.5f : radius, 0.24f,
+			255, 255, 255, glow ? 26 : 16, 0);
 	if (scanlines)
-		fs_art_draw_scanlines(art, x + 3.0f, y + 3.0f, w - 6.0f, h - 6.0f, 4.0f, 130);
-	if (w > 18.0f && h > 18.0f)
-		fs_art_draw_rounded_outline(art, x + 4.0f, y + 4.0f, w - 8.0f, h - 8.0f, radius > 3.0f ? radius - 2.0f : 1.0f,
-			T->sec_r, T->sec_g, T->sec_b, 46);
+		fs_art_draw_rounded_scanlines(art, x + 2.0f, y + 2.0f, w - 4.0f, h - 4.0f,
+			radius > 2.0f ? radius - 2.0f : radius, 4.0f, 32);
+	if (w > 20.0f && h > 20.0f)
+		fs_art_draw_rounded_outline(art, x + 2.0f, y + 2.0f, w - 4.0f, h - 4.0f, radius > 2.0f ? radius - 2.0f : 1.0f,
+			255, 255, 255, glow ? 62 : 34);
 	fs_art_draw_rounded_outline(art, x, y, w, h, radius,
-		glow ? T->pri_r : T->border_r, glow ? T->pri_g : T->border_g, glow ? T->pri_b : T->border_b, glow ? 235 : 192);
-	if (w > 40.0f)
-	{
-		fs_art_draw_visor_bar(art, x + 16.0f, y + 3.0f, w - 32.0f, 2.5f, T->sec_r, T->sec_g, T->sec_b, glow ? 195 : 95);
-		fs_art_draw_visor_bar(art, x + 16.0f, y + h - 5.5f, w - 32.0f, 2.0f, T->pri_r, T->pri_g, T->pri_b, glow ? 115 : 55);
-	}
+		glow ? 236 : T->border_r, glow ? 242 : T->border_g, glow ? 248 : T->border_b, glow ? 220 : 196);
+	if (w > 48.0f)
+		fs_art_fill_rect(art->renderer, x + radius, y + 1.0f, w - radius * 2.0f, 1.5f, 255, 255, 255, glow ? 150 : 75);
 }
 
 void fs_art_draw_ce_focus_pill(
@@ -1544,37 +2965,97 @@ static int draw_styled_button(
 	unsigned char acc_r, unsigned char acc_g, unsigned char acc_b,
 	int px_size)
 {
-	int tw, fit_px, fid = active ? FS_FONT_BOLD : FS_FONT_REGULAR;
+	int tw, fit_px, fid = FS_FONT_BOLD;
 	struct fs_text_cache_entry *e;
 	float tx, ty;
-	unsigned char bg_r = active ? acc_r : (hovered ? art->theme.surf_r : art->theme.panel_r);
-	unsigned char bg_g = active ? acc_g : (hovered ? art->theme.surf_g : art->theme.panel_g);
-	unsigned char bg_b = active ? acc_b : (hovered ? art->theme.surf_b : art->theme.panel_b);
-	unsigned char bg_a = active ? 242 : (hovered ? 236 : 216);
-	unsigned char txt_r = active ? 6 : art->theme.txt_r;
-	unsigned char txt_g = active ? 12 : art->theme.txt_g;
-	unsigned char txt_b = active ? 20 : art->theme.txt_b;
+	unsigned char top_r, top_g, top_b, bot_r, bot_g, bot_b;
+	unsigned char br_r, br_g, br_b, br_a;
+	unsigned char txt_r, txt_g, txt_b;
+	int bright_acc;
+	const struct fs_theme_palette *T = &art->theme;
 
-	fs_art_draw_glass_panel(
-		art, x, y, w, h, rad,
-		bg_r, bg_g, bg_b, bg_a,
-		(hovered || active) ? acc_r : art->theme.border_r,
-		(hovered || active) ? acc_g : art->theme.border_g,
-		(hovered || active) ? acc_b : art->theme.border_b,
-		(hovered || active) ? 238 : 178,
-		hovered || active);
-	if (active && w > 24.0f)
-		fs_art_fill_rect(art->renderer, x + rad, y + 2.0f, w - rad * 2.0f, 1.5f, 255, 255, 255, 95);
+	if (!art || !art->renderer || w <= 2.0f || h <= 2.0f) return 0;
+
+	bright_acc = fs_art_rgb_is_bright(acc_r, acc_g, acc_b);
+
+	if (active)
+	{
+		if (bright_acc)
+		{
+			/* Cohesive accent-tinted frosted highlight with crisp jet-dark ink */
+			top_r = fs_mix_u8(236, acc_r, 0.34f);
+			top_g = fs_mix_u8(244, acc_g, 0.34f);
+			top_b = fs_mix_u8(246, acc_b, 0.34f);
+			bot_r = fs_mix_u8(196, acc_r, 0.46f);
+			bot_g = fs_mix_u8(208, acc_g, 0.46f);
+			bot_b = fs_mix_u8(216, acc_b, 0.46f);
+			txt_r = 8; txt_g = 17; txt_b = 24;
+		}
+		else
+		{
+			top_r = fs_mix_u8(acc_r, 255, 0.16f);
+			top_g = fs_mix_u8(acc_g, 255, 0.16f);
+			top_b = fs_mix_u8(acc_b, 255, 0.16f);
+			bot_r = fs_mix_u8(acc_r, 0, 0.18f);
+			bot_g = fs_mix_u8(acc_g, 0, 0.18f);
+			bot_b = fs_mix_u8(acc_b, 0, 0.18f);
+			txt_r = 255; txt_g = 255; txt_b = 255;
+		}
+		br_r = fs_mix_u8(acc_r, 255, 0.42f);
+		br_g = fs_mix_u8(acc_g, 255, 0.42f);
+		br_b = fs_mix_u8(acc_b, 255, 0.42f);
+		br_a = 255;
+		fs_art_draw_shadow(art, x, y, w, h, 9.0f, rad, 122);
+		fs_art_draw_rounded_outline(art, x - 1.0f, y - 1.0f, w + 2.0f, h + 2.0f, rad + 1.0f, acc_r, acc_g, acc_b, 105);
+	}
+	else if (hovered)
+	{
+		/* Elevated glossy steel-slate hover plate with crisp accent border */
+		top_r = fs_mix_u8(62, T->surf_r, 0.25f);
+		top_g = fs_mix_u8(84, T->surf_g, 0.25f);
+		top_b = fs_mix_u8(112, T->surf_b, 0.25f);
+		bot_r = fs_mix_u8(40, T->chrome_r, 0.28f);
+		bot_g = fs_mix_u8(56, T->chrome_g, 0.28f);
+		bot_b = fs_mix_u8(78, T->chrome_b, 0.28f);
+		br_r = acc_r; br_g = acc_g; br_b = acc_b; br_a = 250;
+		txt_r = 255; txt_g = 255; txt_b = 255;
+		fs_art_draw_shadow(art, x, y, w, h, 8.0f, rad, 110);
+	}
+	else
+	{
+		/* High-contrast elevated brushed gunmetal-slate idle button */
+		top_r = fs_mix_u8(44, T->surf_r, 0.28f);
+		top_g = fs_mix_u8(58, T->surf_g, 0.28f);
+		top_b = fs_mix_u8(78, T->surf_b, 0.28f);
+		bot_r = fs_mix_u8(28, T->chrome_r, 0.30f);
+		bot_g = fs_mix_u8(39, T->chrome_g, 0.30f);
+		bot_b = fs_mix_u8(55, T->chrome_b, 0.30f);
+		br_r = fs_mix_u8(146, T->border_r, 0.32f);
+		br_g = fs_mix_u8(168, T->border_g, 0.32f);
+		br_b = fs_mix_u8(194, T->border_b, 0.32f);
+		br_a = 225;
+		txt_r = 248; txt_g = 252; txt_b = 255;
+		fs_art_draw_shadow(art, x, y, w, h, 5.0f, rad, 78);
+	}
+
+	/* 100% rounded-contour gradient & gloss (ZERO square corner ears!) */
+	fs_art_draw_rounded_vgrad(art, x, y, w, h, rad, top_r, top_g, top_b, active ? 255 : 246, bot_r, bot_g, bot_b, active ? 255 : 248);
+	if (h >= 14.0f && w > 8.0f)
+		fs_art_draw_rounded_top_gloss(art, x + 1.0f, y + 1.0f, w - 2.0f, h - 2.0f, rad > 1.0f ? rad - 1.0f : rad, 0.48f,
+			255, 255, 255, active ? (bright_acc ? 96 : 56) : (hovered ? 48 : 26), 0);
+	fs_art_draw_rounded_outline(art, x, y, w, h, rad, br_r, br_g, br_b, br_a);
 
 	if (!label || !label[0]) return 1;
-	fit_px = px_size;
-	while (fit_px > 9 && fs_art_measure_text(art, fid, fit_px, label) > (int)(w - 12.0f))
+	fit_px = px_size < 11 ? 11 : px_size;
+	while (fit_px > 10 && fs_art_measure_text(art, fid, fit_px, label) > (int)(w - 12.0f))
 		fit_px--;
 	e = get_or_rasterize_text(art, fid, fit_px, label);
 	tw = e ? e->w : fs_art_measure_text(art, fid, fit_px, label);
 	tx = x + (w - (float)tw) * 0.5f;
 	if (tx < x + 6.0f) tx = x + 6.0f;
 	ty = y + (h - (float)(e ? e->h : fit_px)) * 0.5f;
+	if (!active || !bright_acc)
+		fs_art_draw_text(art, fid, label, tx, ty + 1.0f, fit_px, 0, 0, 0, 185, w - 12.0f);
 	fs_art_draw_text(art, fid, label, tx, ty, fit_px, txt_r, txt_g, txt_b, 255, w - 12.0f);
 	return 1;
 }

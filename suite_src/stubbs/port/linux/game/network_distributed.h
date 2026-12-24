@@ -178,11 +178,11 @@ enum
 	It must stay dispatched before the MCC-only id filter (network_distributed_handle_message), which drops
 	ids from _distributed_message_mcc_grenades up outside MCC games */
 	_distributed_message_vehicle_riding_map = 107,
-	/* Mode-isolated OpenCE Confluence state sync packets (SPV3 & Stubbs only). */
-	_distributed_message_confluence_spv3 = 108,
+	/* Mode-isolated OpenCE Confluence state sync packets (Stubbs only; SPV3 IDs 108/111 reserved). */
+	_distributed_message_confluence_spv3 = 108, /* reserved */
 	_distributed_message_confluence_stubbs = 109,
 	_distributed_message_confluence_stubbs_request = 110,
-	_distributed_message_confluence_spv3_request = 111,
+	_distributed_message_confluence_spv3_request = 111, /* reserved */
 
 	NUMBER_OF_DISTRIBUTED_MESSAGES
 };

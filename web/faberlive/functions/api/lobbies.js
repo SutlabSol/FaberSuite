@@ -100,6 +100,59 @@ export async function onRequestGet(context) {
         };
       });
 
+      const seenHosts = new Set(lobbies.map((l) => String(l.host_player_id || "").toUpperCase()));
+      const seenTokens = new Set(lobbies.map((l) => String(l.connect_token || "").trim()).filter(Boolean));
+      try {
+        let pSql = `SELECT player_id, gamertag, activity, active_game, game_detail, join_address, players_cur, players_max, last_seen_ts
+                    FROM social_presence
+                    WHERE last_seen_ts > ?1 AND presence_status != 'offline' AND join_address != ''`;
+        const pArgs = [now - 120];
+        if (edFilter && edFilter !== "all") {
+          pSql += " AND lower(active_game) = ?2";
+          pArgs.push(normalizeGameId(edFilter));
+        }
+        pSql += " ORDER BY last_seen_ts DESC LIMIT 32";
+        const pRows = (await db.prepare(pSql).bind(...pArgs).all())?.results || [];
+        for (const pr of pRows) {
+          const pidUp = String(pr.player_id || "").toUpperCase();
+          const jTok = String(pr.join_address || "").trim();
+          if (!pidUp || !jTok || seenHosts.has(pidUp) || seenTokens.has(jTok)) continue;
+          const act = String(pr.activity || pr.game_detail || "").trim();
+          let mapName = "Lobby";
+          let gametype = "Multiplayer";
+          let m;
+          if ((m = act.match(/^Firefight\s*[-:]\s*([^()]+?)(?:\s*\(([^)]+)\))?$/i))) {
+            mapName = m[1].trim(); gametype = "Firefight";
+          } else if ((m = act.match(/^Co-?op\s*Forge\s*[-:]\s*([^()]+?)(?:\s*\(([^)]+)\))?$/i))) {
+            mapName = m[1].trim(); gametype = "Forge";
+          } else if ((m = act.match(/^Multiplayer\s*[-:]\s*([^()]+?)(?:\s*\(([^)]+)\))?$/i))) {
+            mapName = m[1].trim(); gametype = "Multiplayer";
+          }
+          const curP = Math.max(1, Math.min(16, Number(pr.players_cur || 1)));
+          const maxP = Math.max(curP, Math.min(16, Number(pr.players_max > 1 ? pr.players_max : 16)));
+          const gName = String(pr.gamertag || pidUp).slice(0, 32);
+          lobbies.push({
+            lobby_id: `host_${pidUp}`,
+            host_player_id: pidUp,
+            host_gamertag: gName,
+            edition: normalizeGameId(pr.active_game || "faberce"),
+            title: `${gName}'s ${gametype}`,
+            map_name: mapName.slice(0, 40),
+            gametype,
+            players: curP,
+            max_players: maxP,
+            region: "Global",
+            required_packs: [],
+            connect_token: jTok.slice(0, 240),
+            updated_at: Number(pr.last_seen_ts || now)
+          });
+          seenHosts.add(pidUp);
+          seenTokens.add(jTok);
+        }
+      } catch (_) {
+        // social_presence may not exist on a fresh database before first heartbeat
+      }
+
       const lfgRows = (
         await db
           .prepare(

@@ -20,48 +20,48 @@
 static const struct fs_edition_desc k_editions[FS_EDITION_COUNT] = {
 	{
 		FS_ED_XBOX, "xbox", "ORIGINAL XBOX", "Classic 2001 Campaign & Splitscreen",
-		"xbox", "Suite\\FaberCore", "FaberCore.exe", "--mode xbox",
+		"xbox", "Suite\\FaberCore", "FaberCore.exe", NULL, "--mode xbox",
 		NULL, NULL, NULL, FS_VER_SEMVER, 0, 1, FS_BRIDGE_EXCLUSIVE
 	},
 	{
 		FS_ED_FABERCE, "faberce", "FABERCE", "Multiplayer Forge, Firefight & Bots (Standalone)",
-		"faberce", "External\\FaberCE", "FaberCE.exe", "",
+		"faberce", "External\\FaberCE", "FaberCE.exe", NULL, "",
 		"SutlabSol/OpenCE-Faber", "FaberCE-windows-release.zip", "halo-windows-release.zip", FS_VER_SEMVER, 1, 1, FS_BRIDGE_FABERONLINE
 	},
 	{
 		FS_ED_OPENFORGE, "openforge", "OPENFORGE STUDIO", "Campaign, Logic Wiring & .OFPACK Builder (Standalone)",
-		"openforge", "External\\OpenForge", "OpenForge.exe", "",
+		"openforge", "External\\OpenForge", "OpenForge.exe", NULL, "",
 		"SutlabSol/OpenForge", "OpenForge-windows-standalone.zip", "-windows-x86-standalone.zip", FS_VER_SEMVER, 1, 0, FS_BRIDGE_FABERONLINE
 	},
 	{
 		FS_ED_SPV3, "spv3", "HALO SPV3.4", "SPV3.4 Campaign & 4-Arena Firefight",
-		"spv3", "Suite\\FaberCore", "FaberCore.exe", "--mode spv3",
+		"spv3", "Suite\\FaberCore", "FaberCore.exe", NULL, "--mode spv3",
 		NULL, NULL, NULL, FS_VER_SEMVER, 0, 0, FS_BRIDGE_EXCLUSIVE
 	},
 	{
 		FS_ED_STUBBS, "stubbs", "STUBBS THE ZOMBIE", "Confluence Engine (Net v12)",
-		"stubbs", "Suite\\Stubbs", "Stubbs.exe", "--mode stubbs",
+		"stubbs", "Suite\\Stubbs", "Stubbs.exe", NULL, "--mode stubbs",
 		NULL, NULL, NULL, FS_VER_SEMVER, 0, 0, FS_BRIDGE_EXCLUSIVE
 	},
 	{
 		FS_ED_OPENCE, "opence", "OPENCE", "External Upstream Client (Shared GAME MAPS/)",
-		"opence", "External\\OpenCE", "halo.exe", "",
+		"opence", "External\\OpenCE", "OpenCE.exe", "halo.exe", "",
 		"OpenCommunityEdition/OpenCE", "halo-windows-release.zip", NULL, FS_VER_BUILD_NUM, 1, 0, FS_BRIDGE_NONE
 	},
 	{
 		FS_ED_CONTENT_EVOLVED, "content_evolved", "CONTENT EVOLVED", "Watanoge Build (Shared GAME MAPS/)",
-		"content_evolved", "External\\ContentEvolved", "halo.exe", "",
+		"content_evolved", "External\\ContentEvolved", "halo.exe", NULL, "",
 		"Watanoge/halo-content-evolved", "halo-windows-release.zip", NULL, FS_VER_BUILD_NUM, 1, 0, FS_BRIDGE_NONE
 	},
 	{
 		FS_ED_CHUPATHINGY, "chupathingy", "CHUPATHINGY CE", "External Custom Client (Shared GAME MAPS/)",
-		"chupathingy", "External\\ChupathingyCE", "chupathingy.exe", "",
+		"chupathingy", "External\\ChupathingyCE", "chupathingy.exe", NULL, "",
 		"ChupathingyCE/chupathingyce", "chupathingyce-windows64-release.zip", "chupathingyce-windows-release.zip",
 		FS_VER_SEMVER_LETTER, 1, 0, FS_BRIDGE_NONE
 	},
 	{
 		FS_ED_MANTLECS, "mantlecs", "MANTLE CS", "Halo CE Map Editor, BSP Sculptor & Tag Studio",
-		"global", "External\\MantleCS", "Mantle.CS.exe", "",
+		"global", "External\\MantleCS", "Mantle.CS.exe", NULL, "",
 		NULL, NULL, NULL,
 		FS_VER_SEMVER, 1, 0, FS_BRIDGE_NONE
 	}
@@ -165,6 +165,30 @@ static int has_any_file_pattern(const char *dir, const char *pattern)
 	(void)dir; (void)pattern;
 	return 0;
 #endif
+}
+
+static int resolve_edition_exe_path(
+	const struct fs_edition_desc *ed,
+	const char *dir,
+	char *out_exe,
+	size_t cap)
+{
+	if (!ed || !dir || !out_exe || cap == 0)
+		return 0;
+	snprintf(out_exe, cap, "%s\\%s", dir, ed->exe_name);
+	if (file_exists_a(out_exe))
+		return 1;
+	if (ed->fallback_exe_name && ed->fallback_exe_name[0])
+	{
+		char fb[600];
+		snprintf(fb, sizeof(fb), "%s\\%s", dir, ed->fallback_exe_name);
+		if (file_exists_a(fb))
+		{
+			snprintf(out_exe, cap, "%s", fb);
+			return 1;
+		}
+	}
+	return 0;
 }
 
 static void join_suite_path(const char *root, const char *rel, char *out, size_t cap)
@@ -423,8 +447,7 @@ void fs_editions_refresh_status(
 		else
 		{
 			join_suite_path(suite_root, ed->install_subdir, dir, sizeof(dir));
-			snprintf(exe, sizeof(exe), "%s\\%s", dir, ed->exe_name);
-			rt->exe_present = file_exists_a(exe);
+			rt->exe_present = resolve_edition_exe_path(ed, dir, exe, sizeof(exe));
 		}
 		snprintf(rt->resolved_dir, sizeof(rt->resolved_dir), "%s", dir);
 		rt->visible = fs_edition_is_visible(i, cfg);
@@ -599,6 +622,7 @@ static int fs_zip_extract_internal(
 	const char *dest_dir,
 	const char *stage_label,
 	const char *required_entry_opt,
+	const char *fallback_required_opt,
 	const char *const *allowed_exts_opt,
 	unsigned long long max_total_bytes,
 	int preserve_user_files,
@@ -615,7 +639,9 @@ static int fs_zip_extract_internal(
 	uint32_t cd_off = 0, cd_sz = 0;
 	uint16_t cd_entries = 0;
 	uint8_t *cd_buf;
-	int found_eocd = 0, found_required = (required_entry_opt && required_entry_opt[0]) ? 0 : 1;
+	int has_required = ((required_entry_opt && required_entry_opt[0]) ||
+		(fallback_required_opt && fallback_required_opt[0])) ? 1 : 0;
+	int found_eocd = 0, found_required = has_required ? 0 : 1;
 	int total_files = 0, files_done = 0;
 	unsigned long long bytes_total = 0, bytes_done = 0;
 	char prefix_strip[128] = "";
@@ -731,7 +757,8 @@ static int fs_zip_extract_internal(
 			const char *b_b = strrchr(name, '\\');
 			base = (b_f && (!b_b || b_f > b_b)) ? (b_f + 1) : (b_b ? (b_b + 1) : name);
 		}
-		if (required_entry_opt && required_entry_opt[0] && _stricmp(base, required_entry_opt) == 0)
+		if ((required_entry_opt && required_entry_opt[0] && _stricmp(base, required_entry_opt) == 0) ||
+			(fallback_required_opt && fallback_required_opt[0] && _stricmp(base, fallback_required_opt) == 0))
 		{
 			found_required = 1;
 			if (base > name && prefix_strip[0] == '\0')
@@ -749,8 +776,9 @@ static int fs_zip_extract_internal(
 
 	if (!found_required)
 	{
+		const char *req_lbl = (required_entry_opt && required_entry_opt[0]) ? required_entry_opt : fallback_required_opt;
 		free(cd_buf); fclose(zf);
-		if (err_buf) snprintf(err_buf, err_sz, "Archive does not contain expected %s", required_entry_opt);
+		if (err_buf) snprintf(err_buf, err_sz, "Archive does not contain expected %s", req_lbl ? req_lbl : "entry");
 		return 0;
 	}
 
@@ -996,7 +1024,7 @@ int fs_zip_extract_checked(
 {
 	return fs_zip_extract_internal(
 		zip_path, dest_dir, "archive",
-		required_entry_opt, allowed_exts_opt, max_total_bytes, 0,
+		required_entry_opt, NULL, allowed_exts_opt, max_total_bytes, 0,
 		progress_cb, progress_user, cancel_flag, err_buf, err_sz);
 }
 
@@ -1020,7 +1048,7 @@ int fs_zip_validate_and_install_edition_ex(
 		return 0;
 	}
 	join_suite_path(suite_root, ed->install_subdir, dest_dir, sizeof(dest_dir));
-	if (!fs_zip_extract_internal(zip_path, dest_dir, ed->title, ed->exe_name, NULL, 0ULL, 1,
+	if (!fs_zip_extract_internal(zip_path, dest_dir, ed->title, ed->exe_name, ed->fallback_exe_name, NULL, 0ULL, 1,
 		progress_cb, progress_user, cancel_flag, err_buf, err_sz))
 	{
 		return 0;
@@ -1045,13 +1073,18 @@ int fs_zip_validate_and_install_edition(
 int fs_edition_uninstall_external(int edition_idx, const char *suite_root)
 {
 	const struct fs_edition_desc *ed = fs_editions_get(edition_idx);
-	char dir[600], exe[600], json_p[600];
+	char dir[600], exe[600], fb_exe[600], json_p[600];
 	if (!ed || !ed->is_external || !suite_root)
 		return 0;
 	join_suite_path(suite_root, ed->install_subdir, dir, sizeof(dir));
 	snprintf(exe, sizeof(exe), "%s\\%s", dir, ed->exe_name);
 	snprintf(json_p, sizeof(json_p), "%s\\edition.json", dir);
 	remove(exe);
+	if (ed->fallback_exe_name && ed->fallback_exe_name[0])
+	{
+		snprintf(fb_exe, sizeof(fb_exe), "%s\\%s", dir, ed->fallback_exe_name);
+		remove(fb_exe);
+	}
 	remove(json_p);
 	return 1;
 }
@@ -1191,7 +1224,7 @@ static int session_spawn_edition(
 	else
 	{
 		join_suite_path(suite_root, ed->install_subdir, dir, sizeof(dir));
-		snprintf(exe, sizeof(exe), "%s\\%s", dir, ed->exe_name);
+		resolve_edition_exe_path(ed, dir, exe, sizeof(exe));
 	}
 	if (!file_exists_a(exe))
 	{
@@ -1225,6 +1258,7 @@ static int session_spawn_edition(
 	/* Configure isolated environment for child edition */
 	{
 		int has_bridge = (ed->bridge_mode != FS_BRIDGE_NONE) ? 1 : 0;
+		int exclusive_overlay = (ed->bridge_mode == FS_BRIDGE_EXCLUSIVE) ? 1 : 0;
 		SetEnvironmentVariableA("HALO_DATA_ROOT", maps_abs);
 		SetEnvironmentVariableA("HALO_SAVE_ROOT", dir);
 		SetEnvironmentVariableA("HALO_LOG_ROOT", logs_dir);
@@ -1233,7 +1267,8 @@ static int session_spawn_edition(
 		SetEnvironmentVariableA("HALO_EXTERNAL_LAUNCHPAD", has_bridge ? "1" : NULL);
 		SetEnvironmentVariableA("HALO_FABER_IDENTITY_FILE", has_bridge ? id_abs : NULL);
 		SetEnvironmentVariableA("HALO_SUITE_HANDOFF_FILE", NULL);
-		if (has_bridge && sess->overlay_host_pid != 0)
+		SetEnvironmentVariableA("HALO_FABERONLINE_HOST_OVERLAY", "1");
+		if (exclusive_overlay && sess->overlay_host_pid != 0)
 		{
 			char pid_buf[24];
 			snprintf(pid_buf, sizeof(pid_buf), "%lu", sess->overlay_host_pid);
@@ -1299,8 +1334,8 @@ static int session_spawn_edition(
 			ensure_dirs_recursive(cos_dir, 0);
 			SetEnvironmentVariableA("HALO_FABER_COSMETICS_FILE", cos_abs);
 			SetEnvironmentVariableA("HALO_FABER_COSMETICS_DIR", cos_dir);
-			/* Corner nameplate now lives in FaberOnline Hub and [Alt+F1] Overlay; in-game renders in scoreboards. */
-			SetEnvironmentVariableA("HALO_NAMEPLATE_ENABLED", "false");
+			/* Embedded editions hide duplicate corner nameplates; standalone FaberCE/OpenForge keep their own overlay settings. */
+			SetEnvironmentVariableA("HALO_NAMEPLATE_ENABLED", exclusive_overlay ? "false" : NULL);
 			SetEnvironmentVariableA("HALO_NAMEPLATE_CORNER", NULL);
 			SetEnvironmentVariableA("HALO_COSMETICS_VISORS", (cfg && !cfg->show_custom_visors) ? "0" : "1");
 			SetEnvironmentVariableA("HALO_COSMETICS_ARMOR_FX", (cfg && !cfg->show_armor_fx) ? "0" : "1");
@@ -1341,6 +1376,18 @@ static int session_spawn_edition(
 	}
 	clear_halo_env_vars();
 
+	{
+		HANDLE hJob = CreateJobObjectA(NULL, NULL);
+		if (hJob)
+		{
+			if (!AssignProcessToJobObject(hJob, pi.hProcess))
+			{
+				CloseHandle(hJob);
+				hJob = NULL;
+			}
+		}
+		sess->job_handle = (void *)hJob;
+	}
 	sess->active = 1;
 	sess->edition_idx = ed_idx;
 	sess->is_external = ed->is_external ? 1 : 0;
@@ -1358,6 +1405,7 @@ static void clear_halo_env_vars(void)
 		"HALO_DATA_ROOT", "HALO_SAVE_ROOT", "HALO_LOG_ROOT", "HALO_CACHE_ROOT",
 		"HALO_FORGE_SHARED_ROOT", "HALO_EXTERNAL_LAUNCHPAD", "HALO_FABER_IDENTITY_FILE",
 		"HALO_SUITE_HANDOFF_FILE", "HALO_FABERLIVE_OVERLAY", "HALO_FABERLIVE_OVERLAY_PID",
+		"HALO_FABERONLINE_HOST_OVERLAY",
 		"HALO_FABER_GAMERTAG", "HALO_FABER_PROFILE_NAME", "HALO_FABER_PROFILE_FILE",
 		"HALO_SPV34_PATH", "HALO_SPV3_PATH", "HALO_OPENFORGE_STUDIO", "HALO_FORGE_MENU",
 		"HALO_FABER_COSMETICS_FILE", "HALO_FABER_COSMETICS_DIR",
@@ -1484,8 +1532,10 @@ int fs_session_start_custom(
 	memset(&si, 0, sizeof(si));
 	memset(&pi, 0, sizeof(pi));
 	si.cb = sizeof(si);
+	SetEnvironmentVariableA("HALO_FABERONLINE_HOST_OVERLAY", "1");
 	if (!CreateProcessA(cg->exe_path, cmd, NULL, NULL, FALSE, 0, NULL, dir, &si, &pi))
 	{
+		clear_halo_env_vars();
 		if (err_buf && err_sz) snprintf(err_buf, err_sz, "CreateProcess failed (%lu)", (unsigned long)GetLastError());
 		return 0;
 	}
@@ -1587,6 +1637,43 @@ int fs_session_start_with_join(
 #endif
 }
 
+int fs_session_attach_pid(
+	struct fs_game_session *sess,
+	unsigned long target_pid,
+	int edition_idx,
+	const char *custom_title_opt,
+	unsigned long overlay_host_pid)
+{
+#ifdef _WIN32
+	HANDLE hproc;
+	if (!sess || target_pid == 0)
+		return 0;
+	hproc = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)target_pid);
+	if (!hproc)
+		return 0;
+	if (WaitForSingleObject(hproc, 0) != WAIT_TIMEOUT)
+	{
+		CloseHandle(hproc);
+		return 0;
+	}
+	memset(sess, 0, sizeof(*sess));
+	sess->active = 1;
+	sess->edition_idx = edition_idx;
+	sess->is_external = 1;
+	sess->is_custom = (edition_idx < 0) ? 1 : 0;
+	sess->process_handle = (void *)hproc;
+	sess->pid = target_pid;
+	sess->overlay_host_pid = overlay_host_pid;
+	if (custom_title_opt && custom_title_opt[0])
+		snprintf(sess->custom_title, sizeof(sess->custom_title), "%s", custom_title_opt);
+	sess->game_hwnd = (void *)find_process_main_hwnd_for_session(sess);
+	return 1;
+#else
+	(void)sess; (void)target_pid; (void)edition_idx; (void)custom_title_opt; (void)overlay_host_pid;
+	return 0;
+#endif
+}
+
 int fs_session_poll(
 	struct fs_game_session *sess,
 	const char *suite_root,
@@ -1639,6 +1726,11 @@ int fs_session_poll(
 				return 1;
 			}
 		}
+		CloseHandle((HANDLE)sess->job_handle);
+		sess->job_handle = NULL;
+	}
+	else if (sess->job_handle)
+	{
 		CloseHandle((HANDLE)sess->job_handle);
 		sess->job_handle = NULL;
 	}

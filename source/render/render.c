@@ -109,7 +109,10 @@ symbols in this file:
 extern void halo_screen_spv3_postprocess(short x0, short y0, short x1, short y1,
 	struct xgpu_spv3_post_params const *params);
 extern void halo_screen_spv3_postprocess_reset(void);
-extern boolean render_sky_sun(short sky_index, real_vector3d *direction, real_rgb_color *color);
+/* port: SPV3 MRT R8 class capture for team-colored VISR */
+extern void halo_spv3_visr_capture_begin(int active);
+/* port: source/render/render_sky.c */
+extern boolean render_sky_sun(short sky_index, real_vector3d *direction, real_rgb_color *color, real *power);
 
 struct spv3_prev_camera_state
 {
@@ -232,6 +235,7 @@ static void spv3_mat4_mul(
 		}
 	}
 }
+#include "network_chat.h" /* port: port/linux/game/network_chat.c */
 
 /* ---------- constants */
 
@@ -369,6 +373,8 @@ static void render_nonplayer_frame(
 	case 1:
 		halo_screen_ui_offset(TRUE);
 		game_engine_nonplayer_post_rasterize();
+		/* port: a network game's text chat over its carnage report */
+		network_chat_draw_screen();
 		halo_screen_ui_offset(FALSE);
 		break;
 
@@ -410,6 +416,10 @@ void render_frame_pregame(
 
 	halo_screen_ui_offset(TRUE);
 	render_ui_widgets(0, &window->rasterizer_camera.viewport_bounds);
+	/* port: SPV3 campaign skulls UI checkmarks */
+	opensauce_hs_draw_skulls_ui();
+	/* port: a network game's text chat over its lobby's menus */
+	network_chat_draw_screen();
 	halo_screen_ui_offset(FALSE);
 	bink_playback_render();
 
@@ -497,6 +507,8 @@ static void render_window(
 	}
 	else if (!bink_playback_in_progress())
 	{
+		/* port: capture SPV3 entity class IDs for team-colored VISR only on the primary view when VISR is active */
+		halo_spv3_visr_capture_begin(rasterizer_target == _render_target_primary && opensauce_hs_visr_active());
 		build_sprite_prepare_for_window();
 		halo_render_marker("sky");
 		render_sky();
@@ -809,14 +821,16 @@ static void render_window(
 							if (sw->bob_phase > 62.831853f)
 								sw->bob_phase = (float)fmod((double)sw->bob_phase, 6.283185307179586);
 							vz_dip = PIN(vz_dip, -0.01f, 0.01f);
-							pp_params.visor_sway[0] = sw->sway_x;
-							pp_params.visor_sway[1] = sw->sway_y;
-							pp_params.visor_sway[2] = (float)cos((double)sw->bob_phase) * walk_amp * 0.020f;
-							pp_params.visor_sway[3] = (float)sin((double)(sw->bob_phase * 2.0f)) * walk_amp * 0.025f + vz_dip;
+							/* port: lock SPV3 helmet visor overlay flush to the viewport (matches official SPV3.4) */
+							pp_params.visor_sway[0] = 0.0f;
+							pp_params.visor_sway[1] = 0.0f;
+							pp_params.visor_sway[2] = 0.0f;
+							pp_params.visor_sway[3] = 0.0f;
 
 							if (pp_params.visor > 0.001f && opensauce_hs_has_visor_bitmaps())
 							{
 								int slot;
+								pp_params.visor_is_lumoria = pp_cfg.visor_is_lumoria ? 1 : 0;
 								for (slot = 0; slot < XGPU_SPV3_VISOR_LAYERS; slot++)
 								{
 									long btag = opensauce_hs_get_visor_bitmap_tag(slot);
@@ -908,7 +922,8 @@ static void render_window(
 					{
 						real_vector3d sun_dir;
 						real_rgb_color sun_col;
-						if (render_sky_sun((short)render.visible_sky_index, &sun_dir, &sun_col))
+						real sun_power;
+						if (render_sky_sun((short)render.visible_sky_index, &sun_dir, &sun_col, &sun_power))
 						{
 							float facing = sun_dir.i * rasterizer_camera->forward.i +
 								sun_dir.j * rasterizer_camera->forward.j +
@@ -990,6 +1005,8 @@ static void render_window(
 		halo_screen_ui_offset_view(rasterizer_camera->viewport_bounds.x1 - rasterizer_camera->viewport_bounds.x0);
 		halo_render_marker("ui widgets");
 		render_ui_widgets(local_player_index, &rasterizer_camera->viewport_bounds);
+		/* port: a network game's text chat over its lobby's menus */
+		network_chat_draw_screen();
 		halo_screen_ui_offset(FALSE);
 	}
 

@@ -20,7 +20,7 @@ configuration helpers for OpenCE Confluence (OpenCE v44, SPV3, Stubbs).
 enum confluence_mode
 {
 	_confluence_mode_opence = 0,
-	_confluence_mode_spv3 = 1,
+	_confluence_mode_spv3 = 1, /* reserved: keep _confluence_mode_stubbs == 2 */
 	_confluence_mode_stubbs = 2,
 };
 
@@ -66,8 +66,12 @@ short confluence_pending_mp_mode(void);
 void confluence_reset_for_mode_switch(void);
 char const *confluence_default_map_for_active_mode(void);
 
-/* Config-backed SPV3/Stubbs gameplay ruleset accessors. */
-long confluence_spv3_firefight_lives(void);
+/* Global UI title mode (Stubbs-only build: Launchpad = 0, Halo CE = 1, SPV3 = 2 [removed], Stubbs = 3). */
+long opence_ui_mode_get(void);
+void opence_ui_mode_set(long mode);
+boolean stubbs_full_ui_active(void);
+
+/* Config-backed Stubbs gameplay ruleset accessors. */
 enum stubbs_zombie_powers_mode confluence_stubbs_zombie_powers(void);
 enum stubbs_hand_pvp_mode confluence_stubbs_hand_pvp(void);
 long confluence_stubbs_alpha_count(long total_players);

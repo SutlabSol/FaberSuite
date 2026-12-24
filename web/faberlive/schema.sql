@@ -37,6 +37,15 @@ CREATE TABLE IF NOT EXISTS user_linked_devices (
   FOREIGN KEY (user_id) REFERENCES user_accounts(user_id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS user_sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  label TEXT DEFAULT '',
+  created_at INTEGER NOT NULL,
+  last_used_at INTEGER NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES user_accounts(user_id) ON DELETE CASCADE
+);
+
 -- Limited-Time Seasonal & Admin-Controlled Events (synced 1:1 with faber_events.c)
 CREATE TABLE IF NOT EXISTS limited_events (
   event_id TEXT PRIMARY KEY,
@@ -121,6 +130,7 @@ CREATE INDEX IF NOT EXISTS idx_spartan_ranked_csr ON spartan_profiles(ranked_csr
 CREATE INDEX IF NOT EXISTS idx_spartan_ach_score ON spartan_profiles(achievement_score DESC);
 CREATE INDEX IF NOT EXISTS idx_spartan_link_code ON spartan_profiles(link_code);
 CREATE INDEX IF NOT EXISTS idx_user_devices_user ON user_linked_devices(user_id);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_social_presence_seen ON social_presence(last_seen_ts DESC);
 CREATE INDEX IF NOT EXISTS idx_social_messages_ts ON social_messages(id DESC);
 CREATE INDEX IF NOT EXISTS idx_social_invites_to ON social_invites(to_id, acked);

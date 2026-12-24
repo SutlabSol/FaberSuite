@@ -1481,14 +1481,12 @@ boolean map_share_download_begin(
 	{
 		return FALSE;
 	}
-	if (confluence_is_spv3_map(level_name) || confluence_is_stubbs_map(level_name))
+	if (confluence_is_stubbs_map(level_name))
 	{
 		csmemset(download, 0, sizeof(*download));
 		download->state = _download_failed;
 		snprintf(download->message, sizeof(download->message),
-			confluence_is_spv3_map(level_name) ?
-			"Install SPV3 via OpenCE Confluence Launchpad before joining SPV3 games." :
-			"Install Stubbs the Zombie via OpenCE Confluence Launchpad before joining Stubbs games.");
+			"Install Stubbs the Zombie before joining Stubbs games.");
 		return FALSE;
 	}
 	if (download->state == _download_asking || download->state == _download_transferring)
@@ -3317,7 +3315,7 @@ static void host_request(
 	/* (the game's map alone, a Custom Edition map's, of the game's version
 	if it is asked for) */
 	if (!game || csstrcmp(game->map.name, request->level_name) || !custom_edition_level_name(request->level_name) ||
-		confluence_is_spv3_map(request->level_name) || confluence_is_stubbs_map(request->level_name) ||
+		confluence_is_stubbs_map(request->level_name) ||
 		!custom_edition_map_file_path(request->level_name, path) ||
 		(TEST_FLAG(request->wanted, _map_share_file_map) && !game->map.version))
 	{

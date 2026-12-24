@@ -1,46 +1,13 @@
-#include "fs_version.h"
-#include "fs_config.h"
-#include "fs_editions.h"
-#include "fs_credits.h"
-#include "fs_credits_generated.h"
-#include "fs_faberlive.h"
-#include "fs_cloud_saves.h"
-#include "fs_cosmetics.h"
-#include "fs_live_ui.h"
-#include "fs_art.h"
-#include "fs_custom_games.h"
-#include "fs_importers.h"
-#include "fs_migrator.h"
-#include "fs_overlay_theme.h"
-#include "fs_pack_workshop.h"
-#include "fs_theme_workshop.h"
-#include "fs_downloads.h"
-#include "fs_setup.h"
-#include "fs_updater.h"
-#include "fs_audio.h"
-#include "fs_discord.h"
-#include "fs_social_v4.h"
-#include "fs_fileshare.h"
-#include "fs_onboarding.h"
-#include "fs_loadouts.h"
-#include "fs_palette.h"
-#include "fs_map_vault.h"
-#include "fs_theme_studio.h"
-#include "shared_forge_packs.h"
-
-#include <SDL3/SDL.h>
+#include "fs_app_internal.h"
 
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
 #include <fcntl.h>
-#include <windows.h>
 #include <shellapi.h>
 
 __attribute__((constructor))
@@ -75,277 +42,12 @@ static void fs_win32_dll_startup(void)
 }
 #endif
 
-static void sync_lite_dll_to_localappdata(const char *suite_root)
-{
-#ifdef _WIN32
-	char local_app[512] = "";
-	char src_candidates[3][640];
-	char dst_dir[640], dst_path[640], tmp_path[640], old_path[640], ver_path[640];
-	char existing_ver[32] = "";
-	int i;
-	if (!suite_root || !suite_root[0])
-		return;
-	if (GetEnvironmentVariableA("LOCALAPPDATA", local_app, (DWORD)sizeof(local_app)) == 0 || !local_app[0])
-		return;
-	snprintf(src_candidates[0], sizeof(src_candidates[0]), "%s\\Suite\\HubAssets\\FaberOnlineLite.dll", suite_root);
-	snprintf(src_candidates[1], sizeof(src_candidates[1]), "%s\\Suite\\FaberCore\\FaberOnlineLite.dll", suite_root);
-	snprintf(src_candidates[2], sizeof(src_candidates[2]), "%s\\FaberOnlineLite.dll", suite_root);
-	snprintf(dst_dir, sizeof(dst_dir), "%s\\FaberOnline\\runtime", local_app);
-	snprintf(dst_path, sizeof(dst_path), "%s\\FaberOnlineLite.dll", dst_dir);
-	snprintf(tmp_path, sizeof(tmp_path), "%s\\FaberOnlineLite.dll.tmp", dst_dir);
-	snprintf(old_path, sizeof(old_path), "%s\\FaberOnlineLite.dll.old", dst_dir);
-	snprintf(ver_path, sizeof(ver_path), "%s\\runtime_version.txt", dst_dir);
-	CreateDirectoryA(local_app, NULL);
-	{
-		char base_dir[640];
-		snprintf(base_dir, sizeof(base_dir), "%s\\FaberOnline", local_app);
-		CreateDirectoryA(base_dir, NULL);
-	}
-	CreateDirectoryA(dst_dir, NULL);
-	DeleteFileA(old_path);
-	{
-		FILE *vf = fopen(ver_path, "r");
-		if (vf)
-		{
-			if (fgets(existing_ver, sizeof(existing_ver), vf))
-			{
-				size_t ln = strlen(existing_ver);
-				while (ln > 0 && (existing_ver[ln - 1] == '\r' || existing_ver[ln - 1] == '\n'))
-					existing_ver[--ln] = '\0';
-			}
-			fclose(vf);
-		}
-		if (existing_ver[0] &&
-			GetFileAttributesA(dst_path) != INVALID_FILE_ATTRIBUTES &&
-			fs_version_compare(existing_ver, FABERONLINE_VERSION_STRING, FS_VER_SEMVER) > 0)
-		{
-			return;
-		}
-	}
-	for (i = 0; i < 3; i++)
-	{
-		WIN32_FILE_ATTRIBUTE_DATA src_attr, dst_attr;
-		int copied = 0;
-		if (!GetFileAttributesExA(src_candidates[i], GetFileExInfoStandard, &src_attr))
-			continue;
-		if (src_attr.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-			continue;
-		if (GetFileAttributesExA(dst_path, GetFileExInfoStandard, &dst_attr) &&
-			src_attr.nFileSizeHigh == dst_attr.nFileSizeHigh &&
-			src_attr.nFileSizeLow == dst_attr.nFileSizeLow &&
-			CompareFileTime(&src_attr.ftLastWriteTime, &dst_attr.ftLastWriteTime) <= 0)
-		{
-			if (!existing_ver[0] || fs_version_compare(existing_ver, FABERONLINE_VERSION_STRING, FS_VER_SEMVER) < 0)
-			{
-				FILE *vf = fopen(ver_path, "w");
-				if (vf) { fprintf(vf, "%s\n", FABERONLINE_VERSION_STRING); fclose(vf); }
-			}
-			return;
-		}
-		if (CopyFileA(src_candidates[i], tmp_path, FALSE))
-		{
-			if (MoveFileExA(tmp_path, dst_path, MOVEFILE_REPLACE_EXISTING))
-				copied = 1;
-			else
-			{
-				MoveFileExA(dst_path, old_path, MOVEFILE_REPLACE_EXISTING);
-				if (MoveFileExA(tmp_path, dst_path, MOVEFILE_REPLACE_EXISTING))
-					copied = 1;
-				else
-					DeleteFileA(tmp_path);
-			}
-		}
-		if (copied)
-		{
-			FILE *vf = fopen(ver_path, "w");
-			if (vf) { fprintf(vf, "%s\n", FABERONLINE_VERSION_STRING); fclose(vf); }
-		}
-		return;
-	}
-#else
-	(void)suite_root;
-#endif
-}
-
-#ifdef _WIN32
-static void fs_rm_dir_recursive(const char *dir_path)
-{
-	WIN32_FIND_DATAA fd;
-	HANDLE hFind;
-	char pat[640], sub[640];
-	snprintf(pat, sizeof(pat), "%s\\*", dir_path);
-	hFind = FindFirstFileA(pat, &fd);
-	if (hFind != INVALID_HANDLE_VALUE)
-	{
-		do
-		{
-			if (strcmp(fd.cFileName, ".") == 0 || strcmp(fd.cFileName, "..") == 0)
-				continue;
-			snprintf(sub, sizeof(sub), "%s\\%s", dir_path, fd.cFileName);
-			if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-				fs_rm_dir_recursive(sub);
-			else
-				DeleteFileA(sub);
-		} while (FindNextFileA(hFind, &fd));
-		FindClose(hFind);
-	}
-	RemoveDirectoryA(dir_path);
-}
-#endif
-
-static void fs_post_update_cleanup(const char *suite_root)
-{
-#ifdef _WIN32
-	static const char *const k_old_files[] = {
-		"FaberOnline.exe.old",
-		"FaberOnlineLite.dll.old",
-		"SDL3.dll.old",
-		"WebView2Loader.dll.old",
-		"brokers.txt.old",
-		"masters.txt.old"
-	};
-	char path[640];
-	size_t i;
-	if (!suite_root || !suite_root[0]) return;
-	snprintf(path, sizeof(path), "%s\\Suite\\_update_stage", suite_root);
-	fs_rm_dir_recursive(path);
-	for (i = 0; i < sizeof(k_old_files) / sizeof(k_old_files[0]); i++)
-	{
-		snprintf(path, sizeof(path), "%s\\%s", suite_root, k_old_files[i]);
-		DeleteFileA(path);
-	}
-#else
-	(void)suite_root;
-#endif
-}
-
-enum fs_active_screen
-{
-	FS_SCREEN_MAIN = 0,
-	FS_SCREEN_CREDITS = 2,
-	FS_SCREEN_LIVE = 3
-};
-
-enum fs_hub_panel_id
-{
-	FS_PANEL_COMMUNITY = 0,
-	FS_PANEL_PLAY = 1,
-	FS_PANEL_LOBBIES = 2,
-	FS_PANEL_WORKSHOP = 3,
-	FS_PANEL_SPARTAN = 4,
-	FS_HUB_PANEL_COUNT = 5
-};
-
-struct fs_app
-{
-	SDL_Window *window;
-	SDL_Renderer *renderer;
-	int win_w;
-	int win_h;
-	float mx;
-	float my;
-
-	char suite_root[600];
-	char toml_path[600];
-	struct fs_config cfg;
-	struct fs_edition_runtime rt[FS_EDITION_COUNT];
-
-	int vis_indices[FS_EDITION_COUNT];
-	int vis_count;
-	int hub_panel;         /* enum fs_hub_panel_id */
-	int selected_list_idx; /* Index into built-in/custom/extra rows */
-	int list_scroll;
-	int play_show_more;    /* Expand uninstalled editions on 02 PLAY */
-
-	int screen;
-
-	struct fs_faberlive_state live;
-	struct fs_cosmetics_ctx cosmetics;
-	struct fs_live_ui_state live_ui;
-	struct fs_art_ctx art;
-	struct fs_setup_state setup;
-	struct fs_downloads_state downloads;
-	struct fs_credits_state credits;
-	struct fs_overlay_theme_mgr ov_themes;
-	struct fs_custom_games_mgr custom_games;
-	struct fs_pack_workshop_state packs;
-	struct fs_theme_workshop_state theme_ws;
-	struct fs_audio_ctx audio;
-	struct fs_discord_ctx discord;
-	struct fs_social_v4_state social_v4;
-	struct fs_fileshare_state fileshare;
-	struct fs_onboarding_state onboarding;
-	struct fs_loadout_mgr loadouts;
-	struct fs_palette_state palette;
-	struct fs_map_vault_state map_vault;
-	struct fs_theme_studio_state theme_studio;
-	int active_drawer;     /* 0=none, 1=downloads, 2=settings */
-	int workshop_subtab;   /* 0=packs, 1=fileshare, 2=community themes, 3=submit theme, 4=live studio */
-	int play_subtab;       /* 0=overview, 1=map vault, 2=mod loadouts */
-	int no_fireteam_flag;
-	int dump_headless;
-	int preview_palette;
-	int preview_invite;
-	int preview_gamepad;
-	int gamepad_active;
-	unsigned long last_gp_axis_ms;
-	int pre_session_xp;
-	int pre_session_cr;
-	int pre_session_matches;
-	int pre_session_medals;
-	unsigned long pre_session_start_ms;
-	char last_launched_map[64];
-	unsigned long blade_anim_ms;
-	unsigned long drawer_anim_ms;
-	unsigned long rail_anim_ms;
-	float blade_anim_t;
-	float drawer_anim_t;
-	float rail_anim_t;
-	int last_cos_signed_in;
-	int last_cos_np;
-
-	/* Add / Edit Custom .EXE Modal */
-	int cg_modal_open;
-	int cg_edit_idx; /* -1 = add new, >= 0 = editing existing */
-	int cg_focus;    /* 0=none, 1=name, 2=desc, 3=exe, 4=args, 5=solid_hex */
-	struct fs_custom_game cg_draft;
-
-	int preview_guide;
-	int preview_setup_progress;
-	int preview_overlay_ed;
-
-	SDL_Gamepad *gamepads[4];
-	int gamepad_count;
-	int prev_gp_guide;
-	int prev_gp_back_ls;
-
-	int overlay_mode;
-	int overlay_visible;
-	int overlay_ed_idx;
-	struct fs_game_session session;
-	int saved_hub_x, saved_hub_y, saved_hub_w, saved_hub_h;
-	int saved_hub_pos_valid;
-	int prev_global_alt_f1;
-	int prev_global_shift_tab;
-	unsigned long last_overlay_toggle_ms;
-#ifdef _WIN32
-	HANDLE ev_overlay_toggle;
-	HANDLE ev_overlay_guide;
-	HANDLE ev_legacy_toggle;
-	HANDLE ev_legacy_guide;
-	unsigned long overlay_host_pid;
-#endif
-
-	char toast[192];
-	unsigned long toast_until_ms;
-};
-
-static int pt_in(float mx, float my, float x, float y, float w, float h)
+int fs_pt_in(float mx, float my, float x, float y, float w, float h)
 {
 	return mx >= x && mx <= x + w && my >= y && my <= y + h;
 }
 
-static void show_toast(struct fs_app *app, const char *msg)
+void fs_show_toast(struct fs_app *app, const char *msg)
 {
 	snprintf(app->toast, sizeof(app->toast), "%s", msg ? msg : "");
 #ifdef _WIN32
@@ -388,7 +90,7 @@ static void resolve_suite_root(char *out, size_t cap)
 #endif
 }
 
-static void rebuild_visible_list(struct fs_app *app)
+void fs_rebuild_visible_list(struct fs_app *app)
 {
 	int i, tot;
 	app->vis_count = 0;
@@ -434,244 +136,7 @@ static void refresh_open_gamepads(struct fs_app *app)
 	SDL_free(ids);
 }
 
-#ifdef _WIN32
-static HWND fs_get_app_hwnd(SDL_Window *win)
-{
-	if (!win)
-		return NULL;
-	return (HWND)SDL_GetPointerProperty(SDL_GetWindowProperties(win), SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL);
-}
-
-static void fs_force_foreground_hwnd(HWND target)
-{
-	HWND fg;
-	DWORD fg_tid, cur_tid;
-	if (!target || !IsWindow(target))
-		return;
-	fg = GetForegroundWindow();
-	fg_tid = fg ? GetWindowThreadProcessId(fg, NULL) : 0;
-	cur_tid = GetCurrentThreadId();
-	if (fg_tid && fg_tid != cur_tid)
-		AttachThreadInput(cur_tid, fg_tid, TRUE);
-	SetForegroundWindow(target);
-	SetFocus(target);
-	if (fg_tid && fg_tid != cur_tid)
-		AttachThreadInput(cur_tid, fg_tid, FALSE);
-}
-
-static void overlay_apply_window_style(struct fs_app *app, int enable_overlay)
-{
-	HWND hwnd = fs_get_app_hwnd(app->window);
-	if (enable_overlay)
-	{
-		HWND ghwnd = (HWND)fs_session_get_game_hwnd(&app->session);
-		HMONITOR mon;
-		MONITORINFO mi;
-		int mx = 0, my = 0, mw = app->win_w, mh = app->win_h;
-		if (!app->saved_hub_pos_valid)
-		{
-			SDL_GetWindowPosition(app->window, &app->saved_hub_x, &app->saved_hub_y);
-			SDL_GetWindowSize(app->window, &app->saved_hub_w, &app->saved_hub_h);
-			app->saved_hub_pos_valid = 1;
-		}
-		mon = MonitorFromWindow((ghwnd && IsWindow(ghwnd)) ? ghwnd : hwnd, MONITOR_DEFAULTTONEAREST);
-		memset(&mi, 0, sizeof(mi));
-		mi.cbSize = sizeof(mi);
-		if (mon && GetMonitorInfoA(mon, &mi))
-		{
-			mx = (int)mi.rcMonitor.left;
-			my = (int)mi.rcMonitor.top;
-			mw = (int)(mi.rcMonitor.right - mi.rcMonitor.left);
-			mh = (int)(mi.rcMonitor.bottom - mi.rcMonitor.top);
-		}
-		SDL_SetWindowBordered(app->window, false);
-		SDL_SetWindowAlwaysOnTop(app->window, true);
-		SDL_SetWindowPosition(app->window, mx, my);
-		SDL_SetWindowSize(app->window, mw, mh);
-		if (hwnd)
-		{
-			LONG_PTR ex = GetWindowLongPtrA(hwnd, GWL_EXSTYLE);
-			SetWindowLongPtrA(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED | WS_EX_TOPMOST);
-			SetLayeredWindowAttributes(hwnd, 0, 238, LWA_ALPHA);
-			SetWindowPos(hwnd, HWND_TOPMOST, mx, my, mw, mh, SWP_NOACTIVATE | SWP_FRAMECHANGED);
-		}
-		{
-			int pw = 0, ph = 0;
-			if (SDL_GetWindowSizeInPixels(app->window, &pw, &ph) && pw > 0 && ph > 0)
-			{
-				app->win_w = pw;
-				app->win_h = ph;
-			}
-		}
-	}
-	else
-	{
-		if (hwnd)
-		{
-			LONG_PTR ex = GetWindowLongPtrA(hwnd, GWL_EXSTYLE);
-			SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
-			SetWindowLongPtrA(hwnd, GWL_EXSTYLE, ex & ~(LONG_PTR)(WS_EX_LAYERED | WS_EX_TOPMOST));
-			SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-		}
-		SDL_SetWindowAlwaysOnTop(app->window, false);
-		SDL_SetWindowBordered(app->window, true);
-		if (app->saved_hub_pos_valid)
-		{
-			SDL_SetWindowSize(app->window, app->saved_hub_w, app->saved_hub_h);
-			SDL_SetWindowPosition(app->window, app->saved_hub_x, app->saved_hub_y);
-			app->saved_hub_pos_valid = 0;
-		}
-		{
-			int pw = 0, ph = 0;
-			if (SDL_GetWindowSizeInPixels(app->window, &pw, &ph) && pw > 0 && ph > 0)
-			{
-				app->win_w = pw;
-				app->win_h = ph;
-			}
-		}
-	}
-}
-#endif
-
-static void guide_open_or_sync(struct fs_app *app, int do_open);
-
-static void overlay_show(struct fs_app *app, int open_guide)
-{
-#ifdef _WIN32
-	DWORD now = GetTickCount();
-	if (now - app->last_overlay_toggle_ms < 180UL)
-		return;
-	app->last_overlay_toggle_ms = now;
-#endif
-	app->overlay_visible = 1;
-	app->screen = FS_SCREEN_LIVE;
-#ifdef _WIN32
-	overlay_apply_window_style(app, 1);
-#endif
-	SDL_ShowWindow(app->window);
-	SDL_RaiseWindow(app->window);
-#ifdef _WIN32
-	fs_force_foreground_hwnd(fs_get_app_hwnd(app->window));
-#endif
-	SDL_StartTextInput(app->window);
-	fs_faberlive_poll_async(&app->live);
-	if (!app->live_ui.overlay_is_external)
-		fs_faberlive_refresh_stats_async(&app->live);
-	if (open_guide)
-		guide_open_or_sync(app, 1);
-}
-
-static void overlay_hide(struct fs_app *app)
-{
-#ifdef _WIN32
-	DWORD now = GetTickCount();
-	if (app->overlay_visible && (now - app->last_overlay_toggle_ms) < 180UL)
-		return;
-	app->last_overlay_toggle_ms = now;
-#endif
-	if (fs_faberlive_guide_is_open())
-		fs_faberlive_guide_close(&app->live);
-	SDL_StopTextInput(app->window);
-	app->overlay_visible = 0;
-	SDL_HideWindow(app->window);
-#ifdef _WIN32
-	fs_force_foreground_hwnd((HWND)fs_session_get_game_hwnd(&app->session));
-#endif
-}
-
-static unsigned long fs_now_ms(void);
-
-static void overlay_exit_to_hub(struct fs_app *app, int exited_ok, const char *err)
-{
-	int ended_ed = app->overlay_ed_idx;
-	int was_custom = (ended_ed < 0);
-	const struct fs_edition_desc *ed = (!was_custom) ? fs_editions_get(ended_ed) : NULL;
-	int has_bridge = (ed && ed->bridge_mode != FS_BRIDGE_NONE) ? 1 : 0;
-	int sync_scope = (!was_custom) ? fs_cloud_scope_for_edition(ended_ed) : -1;
-
-	if (fs_faberlive_guide_is_open())
-		fs_faberlive_guide_close(&app->live);
-	SDL_StopTextInput(app->window);
-
-	app->overlay_mode = 0;
-	app->overlay_visible = 0;
-	app->overlay_ed_idx = -1;
-	app->live.suppress_auto_heartbeat = 0;
-	app->live_ui.overlay_active = 0;
-	app->live_ui.overlay_ed_idx = -1;
-	app->live_ui.overlay_is_external = 0;
-	app->live_ui.overlay_game_title[0] = '\0';
-	app->screen = FS_SCREEN_MAIN;
-
-#ifdef _WIN32
-	overlay_apply_window_style(app, 0);
-#endif
-	SDL_ShowWindow(app->window);
-	SDL_RestoreWindow(app->window);
-	SDL_RaiseWindow(app->window);
-
-	fs_faberlive_set_presence(&app->live, "faberonline", "In FaberOnline Hub", 0);
-	fs_discord_set_activity(&app->discord, "In FaberOnline Hub", "Browsing Lobbies & Workshop", 1, 16);
-	{
-		struct fs_faberce_cosmetics reloaded;
-		if (fs_faberlive_cosmetics_load(app->suite_root, &reloaded))
-		{
-			if (app->live.worker_lock) EnterCriticalSection((CRITICAL_SECTION *)app->live.worker_lock);
-			app->live.cosmetics = reloaded;
-			app->live.cosmetics.has_file = 1;
-			if (app->live.worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)app->live.worker_lock);
-			InterlockedExchange(&app->live.req_heartbeat, 1);
-			if (app->live.worker_event) SetEvent((HANDLE)app->live.worker_event);
-		}
-	}
-	if (exited_ok && sync_scope >= 0 && has_bridge && app->live.account_signed_in)
-	{
-		fs_faberlive_cloud_push_scope_async(&app->live, sync_scope);
-		fs_faberlive_cloud_push_scope_async(&app->live, FS_CLOUD_SCOPE_SUITE);
-	}
-	{
-		unsigned long elapsed_ms = (app->pre_session_start_ms > 0) ? (fs_now_ms() - app->pre_session_start_ms) : 0UL;
-		int dxp = app->live.stats.career_xp - app->pre_session_xp;
-		int dcr = app->live.seasons.credits_balance - app->pre_session_cr;
-		int dmat = app->live.stats.total_matches - app->pre_session_matches;
-		int dmed = app->live.stats.total_medals - app->pre_session_medals;
-		if (dxp < 0) dxp = 0;
-		if (dcr < 0) dcr = 0;
-		if (dmat < 0) dmat = 0;
-		if (dmed < 0) dmed = 0;
-		if (ended_ed >= 0 && !was_custom && (elapsed_ms >= 10000UL || dxp > 0 || dcr > 0 || dmat > 0 || dmed > 0))
-		{
-			int dmin = (int)(elapsed_ms / 60000UL);
-			if (dmin < 1) dmin = 1;
-			app->social_v4.recap.valid = 1;
-			app->social_v4.recap.dismissed = 0;
-			app->social_v4.recap.edition_idx = ended_ed;
-			snprintf(app->social_v4.recap.edition_title, sizeof(app->social_v4.recap.edition_title), "%s", ed ? ed->title : "Halo CE");
-			snprintf(app->social_v4.recap.map_name, sizeof(app->social_v4.recap.map_name), "%s",
-				app->last_launched_map[0] ? app->last_launched_map : "Session Complete");
-			app->social_v4.recap.duration_min = dmin;
-			app->social_v4.recap.xp_delta = dxp;
-			app->social_v4.recap.cr_delta = dcr;
-			app->social_v4.recap.matches_delta = dmat;
-			app->social_v4.recap.medals_delta = dmed;
-		}
-		app->pre_session_start_ms = 0;
-		app->last_launched_map[0] = '\0';
-		fs_faberlive_poll_async(&app->live);
-	}
-	fs_editions_refresh_status(app->suite_root, &app->cfg, app->rt);
-	fs_setup_refresh_counts(&app->setup, app->suite_root, &app->cfg);
-	rebuild_visible_list(app);
-
-	if (!exited_ok && err && err[0])
-		show_toast(app, err);
-	else if (app->live.account_signed_in && sync_scope >= 0 && has_bridge)
-		show_toast(app, "Returned cleanly to FaberOnline Hub - syncing saves to HaloStats.cc...");
-	else
-		show_toast(app, "Returned cleanly to FaberOnline Hub.");
-}
-
-static unsigned long fs_now_ms(void)
+unsigned long fs_now_ms(void)
 {
 #ifdef _WIN32
 	return (unsigned long)GetTickCount();
@@ -680,7 +145,8 @@ static unsigned long fs_now_ms(void)
 #endif
 }
 
-static void switch_hub_panel(struct fs_app *app, int new_panel)
+
+void fs_switch_hub_panel(struct fs_app *app, int new_panel)
 {
 	if (new_panel < 0) new_panel = 0;
 	if (new_panel >= FS_HUB_PANEL_COUNT) new_panel = FS_HUB_PANEL_COUNT - 1;
@@ -715,7 +181,7 @@ static void switch_hub_panel(struct fs_app *app, int new_panel)
 	}
 }
 
-static void toggle_drawer(struct fs_app *app, int drawer_id)
+void fs_toggle_drawer(struct fs_app *app, int drawer_id)
 {
 	int next = (app->active_drawer == drawer_id) ? 0 : drawer_id;
 	app->active_drawer = next;
@@ -734,13 +200,12 @@ static void update_hub_animations(struct fs_app *app)
 	{
 		app->blade_anim_t = 1.0f;
 		app->drawer_anim_t = app->active_drawer ? 1.0f : 0.0f;
-		app->rail_anim_t = (app->cfg.fireteam_rail_open && !app->no_fireteam_flag) ? 1.0f : 0.0f;
+		app->rail_anim_t = 0.0f;
 		return;
 	}
 	{
 		float bt = (float)(now - app->blade_anim_ms) / 150.0f;
 		float dt = (float)(now - app->drawer_anim_ms) / 150.0f;
-		float rt = (float)(now - app->rail_anim_ms) / 150.0f;
 		if (bt > 1.0f) bt = 1.0f;
 		if (bt < 0.0f) bt = 0.0f;
 		app->blade_anim_t = 1.0f - (1.0f - bt) * (1.0f - bt) * (1.0f - bt);
@@ -748,10 +213,7 @@ static void update_hub_animations(struct fs_app *app)
 		if (dt < 0.0f) dt = 0.0f;
 		dt = 1.0f - (1.0f - dt) * (1.0f - dt) * (1.0f - dt);
 		app->drawer_anim_t = app->active_drawer ? dt : (1.0f - dt);
-		if (rt > 1.0f) rt = 1.0f;
-		if (rt < 0.0f) rt = 0.0f;
-		rt = 1.0f - (1.0f - rt) * (1.0f - rt) * (1.0f - rt);
-		app->rail_anim_t = (app->cfg.fireteam_rail_open && !app->no_fireteam_flag) ? rt : (1.0f - rt);
+		app->rail_anim_t = 0.0f;
 	}
 }
 
@@ -773,10 +235,10 @@ static void launch_edition_full(struct fs_app *app, int ed_idx, const char *args
 			fs_downloads_queue_edition(&app->downloads, ed_idx, is_beta);
 			app->active_drawer = 1;
 			app->drawer_anim_ms = fs_now_ms();
-			show_toast(app, "Queued download in Downloads Drawer.");
+			fs_show_toast(app, "Queued download in Downloads Drawer.");
 			return;
 		}
-		show_toast(app, "Edition not installed yet - configure in Settings Drawer.");
+		fs_show_toast(app, "Edition not installed yet - configure in Settings Drawer.");
 		app->active_drawer = 2;
 		app->drawer_anim_ms = fs_now_ms();
 		fs_setup_refresh_counts(&app->setup, app->suite_root, &app->cfg);
@@ -786,17 +248,17 @@ static void launch_edition_full(struct fs_app *app, int ed_idx, const char *args
 	{
 		if (ed_idx == FS_ED_SPV3)
 		{
-			show_toast(app, "Missing SPV3.4 maps - acquire or import in Downloads Drawer.");
+			fs_show_toast(app, "Missing SPV3.4 maps - acquire or import in Downloads Drawer.");
 			app->active_drawer = 1;
 		}
 		else if (ed_idx == FS_ED_STUBBS)
 		{
-			show_toast(app, "Missing Stubbs maps - use IMPORT STUBBS .ISO in Settings Drawer.");
+			fs_show_toast(app, "Missing Stubbs maps - use IMPORT STUBBS .ISO in Settings Drawer.");
 			app->active_drawer = 2;
 		}
 		else
 		{
-			show_toast(app, "Missing maps\\ui.map - import in Settings Drawer.");
+			fs_show_toast(app, "Missing maps\\ui.map - import in Settings Drawer.");
 			app->active_drawer = 2;
 		}
 		app->drawer_anim_ms = fs_now_ms();
@@ -822,7 +284,10 @@ static void launch_edition_full(struct fs_app *app, int ed_idx, const char *args
 		const char *mp = args_opt ? strstr(args_opt, "+map ") : NULL;
 		if (join_token && join_token[0])
 		{
-			if (strchr(join_token, ':') || strchr(join_token, '.'))
+			if (strstr(join_token, "://") != NULL || strchr(join_token, '/') != NULL ||
+				strchr(join_token, '#') != NULL || strchr(join_token, '?') != NULL)
+				j_inv = join_token;
+			else if (strchr(join_token, ':') || strchr(join_token, '.'))
 				j_addr = join_token;
 			else
 				j_inv = join_token;
@@ -851,7 +316,7 @@ static void launch_edition_full(struct fs_app *app, int ed_idx, const char *args
 			app->last_launched_map[0] = '\0';
 			fs_faberlive_set_presence(&app->live, "faberonline", "In FaberOnline Hub", 0);
 			fs_discord_set_activity(&app->discord, "In FaberOnline Hub", "Browsing Lobbies & Workshop", 1, 16);
-			if (err[0]) show_toast(app, err);
+			if (err[0]) fs_show_toast(app, err);
 			return;
 		}
 	}
@@ -860,7 +325,7 @@ static void launch_edition_full(struct fs_app *app, int ed_idx, const char *args
 	app->overlay_visible = 0;
 	app->overlay_ed_idx = ed_idx;
 	app->active_drawer = 0;
-	app->live.suppress_auto_heartbeat = (ed_idx == FS_ED_FABERCE || ed_idx == FS_ED_SPV3) ? 1 : 0;
+	app->live.suppress_auto_heartbeat = (ed_idx == FS_ED_FABERCE || ed_idx == FS_ED_OPENFORGE || ed_idx == FS_ED_SPV3) ? 1 : 0;
 	app->live_ui.overlay_active = 1;
 	app->live_ui.overlay_ed_idx = ed_idx;
 	app->live_ui.overlay_is_external = is_untracked;
@@ -883,6 +348,164 @@ static void launch_edition_by_id_with_join(struct fs_app *app, int ed_idx, const
 static void launch_edition_by_id(struct fs_app *app, int ed_idx)
 {
 	launch_edition_full(app, ed_idx, "", NULL);
+}
+
+static void apply_active_hub_theme(struct fs_app *app)
+{
+	const struct fs_overlay_theme_entry *ov;
+	if (!app) return;
+	if (!app->overlay_mode && app->hub_panel == FS_PANEL_WORKSHOP && app->workshop_subtab == 4)
+	{
+		fs_art_apply_custom_palette(&app->art, &app->theme_studio.draft.palette);
+		fs_art_restore_fonts(&app->art);
+		return;
+	}
+	ov = fs_overlay_theme_active(&app->ov_themes);
+	if (ov)
+	{
+		fs_art_apply_custom_palette(&app->art, &ov->palette);
+		fs_art_override_fonts(&app->art, app->ov_themes.active_font_info, app->ov_themes.active_font_ready);
+	}
+	else
+	{
+		fs_art_set_theme(&app->art, FS_THEME_HALO_CE);
+		fs_art_restore_fonts(&app->art);
+	}
+}
+
+static int is_classic_360_theme_active(const struct fs_app *app)
+{
+	const struct fs_overlay_theme_entry *ov;
+	if (!app) return 1;
+	if (!app->overlay_mode && app->hub_panel == FS_PANEL_WORKSHOP && app->workshop_subtab == 4)
+		return 0;
+	ov = fs_overlay_theme_active(&app->ov_themes);
+	if (!ov) return 1;
+	return (_stricmp(ov->folder, "Xbox_360_Classic") == 0) ? 1 : 0;
+}
+
+static unsigned char fs_mix_u8_local(unsigned char a, unsigned char b, float t)
+{
+	float v = (float)a + ((float)b - (float)a) * t;
+	if (v < 0.0f) v = 0.0f;
+	if (v > 255.0f) v = 255.0f;
+	return (unsigned char)(v + 0.5f);
+}
+
+static void draw_blade_dome_backdrop(
+	struct fs_app *app,
+	const struct fs_theme_palette *T,
+	float x, float y, float w, float h, float rad,
+	int page_idx, int is_welcome)
+{
+	unsigned char base_r, base_g, base_b;
+	unsigned char mid_r, mid_g, mid_b;
+	unsigned char glow_r, glow_g, glow_b;
+	unsigned char rim_r, rim_g, rim_b;
+	int classic = is_classic_360_theme_active(app);
+
+	if (classic)
+	{
+		if (is_welcome)
+		{
+			base_r = 22;  base_g = 59;  base_b = 5;
+			mid_r  = 63;  mid_g  = 145; mid_b  = 12;
+			glow_r = 158; glow_g = 230; glow_b = 46;
+		}
+		else if (page_idx == FS_PANEL_COMMUNITY)
+		{
+			base_r = 9;   base_g = 50;  base_b = 82;
+			mid_r  = 2;   mid_g  = 119; mid_b  = 189;
+			glow_r = 72;  glow_g = 201; glow_b = 255;
+		}
+		else if (page_idx == FS_PANEL_PLAY)
+		{
+			base_r = 25;  base_g = 68;  base_b = 5;
+			mid_r  = 69;  mid_g  = 153; mid_b  = 12;
+			glow_r = 158; glow_g = 230; glow_b = 50;
+		}
+		else if (page_idx == FS_PANEL_LOBBIES)
+		{
+			base_r = 92;  base_g = 38;  base_b = 6;
+			mid_r  = 217; mid_g  = 119; mid_b  = 6;
+			glow_r = 252; glow_g = 198; glow_b = 48;
+		}
+		else if (page_idx == FS_PANEL_WORKSHOP)
+		{
+			base_r = 13;  base_g = 59;  base_b = 56;
+			mid_r  = 15;  mid_g  = 118; mid_b  = 110;
+			glow_r = 52;  glow_g = 224; glow_b = 203;
+		}
+		else if (page_idx == FS_PANEL_FIRETEAM)
+		{
+			base_r = 6;   base_g = 58;  base_b = 46;
+			mid_r  = 13;  mid_g  = 132; mid_b  = 104;
+			glow_r = 52;  glow_g = 211; glow_b = 153;
+		}
+		else
+		{
+			base_r = 62;  base_g = 24;  base_b = 4;
+			mid_r  = 180; mid_g  = 83;  mid_b  = 9;
+			glow_r = 252; glow_g = 216; glow_b = 86;
+		}
+		rim_r = 244; rim_g = 248; rim_b = 252;
+	}
+	else
+	{
+		base_r = T->bg_r;
+		base_g = T->bg_g;
+		base_b = T->bg_b;
+		mid_r  = T->surf_r;
+		mid_g  = T->surf_g;
+		mid_b  = T->surf_b;
+		glow_r = T->pri_r;
+		glow_g = T->pri_g;
+		glow_b = T->pri_b;
+		rim_r  = T->border_r;
+		rim_g  = T->border_g;
+		rim_b  = T->border_b;
+	}
+
+	/* Full-bleed Xbox 360 Blades active canvas — curved spines overlap seamlessly on top */
+	fs_art_draw_vgrad2(&app->art, x - 24.0f, y, w + 48.0f, h,
+		classic ? mid_r : fs_mix_u8_local(mid_r, base_r, 0.25f),
+		classic ? mid_g : fs_mix_u8_local(mid_g, base_g, 0.25f),
+		classic ? mid_b : fs_mix_u8_local(mid_b, base_b, 0.25f), 255,
+		base_r, base_g, base_b, 255);
+	{
+		SDL_Rect dclip = { (int)(x > 0.0f ? x - 24.0f : 0.0f), (int)y, (int)(w + 48.0f), (int)h };
+		if (dclip.w > 0 && dclip.h > 0)
+		{
+			SDL_SetRenderClipRect(app->renderer, &dclip);
+			fs_art_draw_radial_glow(&app->art, x + w * 0.52f, y + h * 0.30f, w * 0.62f, h * 0.60f,
+				glow_r, glow_g, glow_b, classic ? 215 : 96);
+			fs_art_draw_radial_glow(&app->art, x + w * 0.24f, y + h * 0.14f, w * 0.44f, h * 0.34f,
+				255, 255, 255, classic ? 62 : 24);
+			SDL_SetRenderClipRect(app->renderer, NULL);
+		}
+	}
+	fs_art_draw_vgrad(&app->art, x - 24.0f, y + h * 0.72f, w + 48.0f, h * 0.28f,
+		0, 0, 0, 0, classic ? 92 : 108);
+	fs_art_draw_vgrad(&app->art, x - 24.0f, y, w + 48.0f, h * 0.10f,
+		255, 255, 255, classic ? 42 : 20, 0);
+	/* Crisp upper curved-shoulder chrome header bar inside active blade */
+	if (!is_welcome)
+	{
+		float hdr_h = floorf(38.0f * (h / 620.0f > 0.85f ? h / 620.0f : 0.85f));
+		fs_art_draw_vgrad2(&app->art, x - 20.0f, y + 6.0f, w + 40.0f, hdr_h,
+			classic ? 236 : fs_mix_u8_local(mid_r, 255, 0.22f),
+			classic ? 240 : fs_mix_u8_local(mid_g, 255, 0.22f),
+			classic ? 244 : fs_mix_u8_local(mid_b, 255, 0.22f), classic ? 238 : 196,
+			classic ? 186 : base_r,
+			classic ? 194 : base_g,
+			classic ? 202 : base_b, classic ? 225 : 182);
+		fs_art_draw_brushed_overlay(&app->art, x - 20.0f, y + 6.0f, w + 40.0f, hdr_h, classic ? 28 : 18);
+		fs_art_fill_rect(app->renderer, x - 20.0f, y + 6.0f + hdr_h, w + 40.0f, 1.5f,
+			255, 255, 255, classic ? 210 : 120);
+		fs_art_draw_vgrad(&app->art, x - 20.0f, y + 8.0f + hdr_h, w + 40.0f, 8.0f, 0, 0, 0, 82, 0);
+	}
+	(void)rad;
+	(void)rim_r; (void)rim_g; (void)rim_b;
 }
 
 static int first_active_invite(const struct fs_app *app, struct fs_invite_entry *out_inv)
@@ -952,7 +575,7 @@ static void v4_join_lobby_entry(struct fs_app *app, const struct fs_lobby_entry 
 			app->social_v4.deferred_join_lobby = *lb;
 			app->social_v4.deferred_join_pending = 1;
 			fs_pack_workshop_refresh_async(&app->packs, &app->live);
-			show_toast(app, "Syncing Workshop catalog to resolve required .ofpack mods...");
+			fs_show_toast(app, "Syncing Workshop catalog to resolve required .ofpack mods...");
 			return;
 		}
 		for (c = 0; c < app->packs.catalog_count; c++)
@@ -973,12 +596,12 @@ static void v4_join_lobby_entry(struct fs_app *app, const struct fs_lobby_entry 
 		{
 			char msg[160];
 			snprintf(msg, sizeof(msg), "Missing uncataloged pack: %s - ask host or install manually.", req_id);
-			show_toast(app, msg);
+			fs_show_toast(app, msg);
 			return;
 		}
 	}
 	if (auto_enabled_any > 0)
-		show_toast(app, "Auto-enabled required local SharedForge .ofpack mod(s).");
+		fs_show_toast(app, "Auto-enabled required local SharedForge .ofpack mod(s).");
 
 	if (queued_missing > 0)
 	{
@@ -993,7 +616,7 @@ static void v4_join_lobby_entry(struct fs_app *app, const struct fs_lobby_entry 
 		snprintf(app->social_v4.pending_join_token, sizeof(app->social_v4.pending_join_token), "%s", lb->connect_token);
 		app->active_drawer = 1;
 		app->drawer_anim_ms = fs_now_ms();
-		show_toast(app, "Downloading & verifying required .ofpack mods before auto-joining...");
+		fs_show_toast(app, "Downloading & verifying required .ofpack mods before auto-joining...");
 		return;
 	}
 
@@ -1033,7 +656,7 @@ static void handle_v4_action(struct fs_app *app, const struct fs_v4_action *act)
 {
 	if (!app || !act || act->kind == FS_V4_ACT_NONE) return;
 	if (act->kind == FS_V4_ACT_OPEN_BLADE)
-		switch_hub_panel(app, act->int_arg);
+		fs_switch_hub_panel(app, act->int_arg);
 	else if (act->kind == FS_V4_ACT_PLAY_EDITION)
 		launch_edition_by_id(app, act->int_arg);
 	else if (act->kind == FS_V4_ACT_JOIN_LOBBY && act->int_arg >= 0)
@@ -1063,7 +686,7 @@ static void handle_v4_action(struct fs_app *app, const struct fs_v4_action *act)
 	else if (act->kind == FS_V4_ACT_OPEN_FILESHARE)
 	{
 		app->workshop_subtab = 1;
-		switch_hub_panel(app, FS_PANEL_WORKSHOP);
+		fs_switch_hub_panel(app, FS_PANEL_WORKSHOP);
 	}
 	else if (act->kind == FS_V4_ACT_LAUNCH_FIRETEAM)
 	{
@@ -1074,7 +697,7 @@ static void handle_v4_action(struct fs_app *app, const struct fs_v4_action *act)
 	}
 	else if (act->kind == FS_V4_ACT_OPEN_SEASONS)
 	{
-		switch_hub_panel(app, FS_PANEL_SPARTAN);
+		fs_switch_hub_panel(app, FS_PANEL_SPARTAN);
 		app->live_ui.active_tab = FS_LIVE_TAB_CUSTOMIZE;
 		app->live_ui.custom_subtab = 2;
 		app->live_ui.season_cat_tab = 5;
@@ -1083,10 +706,7 @@ static void handle_v4_action(struct fs_app *app, const struct fs_v4_action *act)
 	}
 	else if (act->kind == FS_V4_ACT_TOGGLE_FIRETEAM)
 	{
-		app->cfg.fireteam_rail_open ^= 1;
-		app->rail_anim_ms = fs_now_ms();
-		fs_config_save(&app->cfg, app->toml_path);
-		fs_audio_play(&app->audio, FS_SFX_BLADE);
+		fs_switch_hub_panel(app, app->hub_panel == FS_PANEL_FIRETEAM ? FS_PANEL_PLAY : FS_PANEL_FIRETEAM);
 	}
 	else if (act->kind == FS_V4_ACT_CANCEL_AUTO_JOIN)
 	{
@@ -1096,10 +716,10 @@ static void handle_v4_action(struct fs_app *app, const struct fs_v4_action *act)
 		app->social_v4.pending_join_total = 0;
 		app->social_v4.deferred_join_pending = 0;
 		app->social_v4.pending_launch_ready = 0;
-		show_toast(app, "Cancelled pending modded lobby auto-join.");
+		fs_show_toast(app, "Cancelled pending modded lobby auto-join.");
 	}
 	else if (act->kind == FS_V4_ACT_TOAST && act->str_arg[0])
-		show_toast(app, act->str_arg);
+		fs_show_toast(app, act->str_arg);
 }
 
 static void launch_custom_game(struct fs_app *app, int cg_idx)
@@ -1120,7 +740,7 @@ static void launch_custom_game(struct fs_app *app, int cg_idx)
 	if (!fs_session_start_custom(&app->session, cg, host_pid, err, sizeof(err)))
 	{
 		fs_faberlive_set_presence(&app->live, "faberonline", "In FaberOnline Hub", 0);
-		if (err[0]) show_toast(app, err);
+		if (err[0]) fs_show_toast(app, err);
 		return;
 	}
 
@@ -1142,229 +762,10 @@ static void launch_custom_game(struct fs_app *app, int cg_idx)
 	SDL_HideWindow(app->window);
 }
 
-static float clampf_val(float v, float lo, float hi)
+
+void fs_compute_chrome_metrics_ex(const struct fs_app *app, float w, float h, int hub_panel, struct fs_chrome_metrics *M)
 {
-	if (v < lo) return lo;
-	if (v > hi) return hi;
-	return v;
-}
-
-static float compute_ui_scale(float w, float h)
-{
-	float sx = w / 1280.0f;
-	float sy = h / 720.0f;
-	return clampf_val(sx < sy ? sx : sy, 0.85f, 1.85f);
-}
-
-static int sc_px(float base, float s)
-{
-	int v = (int)(base * s + 0.5f);
-	return v < 9 ? 9 : v;
-}
-
-struct fs_chrome_metrics
-{
-	float s;
-	float top_h;
-	float bot_h;
-	float body_w;
-	float body_h;
-	SDL_FRect id_card;
-	SDL_FRect btn_search, btn_dl, btn_audio, btn_settings, btn_fireteam;
-	SDL_FRect btn_guide, btn_credits;
-	SDL_FRect fireteam_rail, drawer_rect;
-	SDL_FRect credits_modal, live_modal;
-	SDL_FRect guide_modal, guide_hdr, guide_content;
-	SDL_FRect btn_guide_back, btn_guide_reload, btn_guide_ext, btn_guide_close;
-	SDL_FRect hub_spine[FS_HUB_PANEL_COUNT];
-	SDL_FRect hub_active;
-	SDL_FRect hub_content;
-};
-
-struct fs_hub_panel_desc
-{
-	const char *num;
-	const char *title;
-	const char *tag3;
-	const char *sub;
-	unsigned char r, g, b;
-};
-
-static const struct fs_hub_panel_desc k_hub_panels[FS_HUB_PANEL_COUNT] = {
-	{ "01", "COMMUNITY", "COM", "Events, Quick Play, Lobbies & Weekly Challenges", 74, 192, 255 },
-	{ "02", "PLAY",      "PLY", "Installed Halo Editions & Custom Shortcuts",      56, 189, 248 },
-	{ "03", "LOBBIES",   "LBY", "Custom Games Browser, LFG & Global Comms",        52, 211, 153 },
-	{ "04", "WORKSHOP",  "WRK", "SharedForge .ofpack Kits & F10 File Share",       79, 209, 197 },
-	{ "05", "SPARTAN",   "SPT", "Dossier, Emblems, Nameplates, Friends & Stats",  245, 184,  61 }
-};
-
-static void compute_chrome_metrics_ex(const struct fs_app *app, float w, float h, int hub_panel, struct fs_chrome_metrics *M)
-{
-	float s = compute_ui_scale(w, h);
-	float btn_y, btn_h, gap, total_right_w, cur_x;
-	float px, py, pw, ph, spine_w, sgap, left_w, right_w, hdr_h, rail_w;
-	int i, left_n, right_n;
-	int active_drawer = app ? app->active_drawer : 0;
-	float rail_t = app ? app->rail_anim_t : 0.0f;
-	float drawer_t = app ? app->drawer_anim_t : 0.0f;
-	int no_ft = app ? app->no_fireteam_flag : 1;
-
-	if (hub_panel < 0) hub_panel = 0;
-	if (hub_panel >= FS_HUB_PANEL_COUNT) hub_panel = FS_HUB_PANEL_COUNT - 1;
-
-	memset(M, 0, sizeof(*M));
-	M->s = s;
-	M->top_h = floorf(66.0f * s);
-	M->bot_h = floorf(34.0f * s);
-	M->body_w = w;
-	M->body_h = h - M->top_h - M->bot_h;
-
-	btn_h = floorf(30.0f * s);
-	btn_y = floorf((M->top_h - btn_h) * 0.5f);
-	gap = floorf(6.0f * s);
-
-	M->btn_search.w = (w >= 1140.0f) ? floorf(148.0f * s) : floorf(96.0f * s);
-	M->btn_search.h = btn_h;
-	M->btn_dl.w = floorf(74.0f * s);        M->btn_dl.h = btn_h;
-	M->btn_audio.w = floorf(84.0f * s);     M->btn_audio.h = btn_h;
-	M->btn_settings.w = floorf(86.0f * s);  M->btn_settings.h = btn_h;
-	M->btn_fireteam.w = floorf(92.0f * s);  M->btn_fireteam.h = btn_h;
-	M->id_card.w = floorf(236.0f * s);      M->id_card.h = floorf(46.0f * s);
-
-	total_right_w = M->btn_search.w + M->id_card.w + M->btn_dl.w + M->btn_audio.w + M->btn_settings.w + M->btn_fireteam.w + gap * 5.0f;
-	cur_x = w - floorf(16.0f * s) - total_right_w;
-	if (cur_x < floorf(290.0f * s))
-	{
-		M->id_card.w = floorf(184.0f * s);
-		M->btn_search.w = floorf(86.0f * s);
-		total_right_w = M->btn_search.w + M->id_card.w + M->btn_dl.w + M->btn_audio.w + M->btn_settings.w + M->btn_fireteam.w + gap * 5.0f;
-		cur_x = w - floorf(16.0f * s) - total_right_w;
-	}
-
-	M->btn_search.x = cur_x; M->btn_search.y = btn_y;
-	cur_x += M->btn_search.w + gap;
-	M->id_card.x = cur_x; M->id_card.y = floorf((M->top_h - M->id_card.h) * 0.5f);
-	cur_x += M->id_card.w + gap;
-	M->btn_dl.x = cur_x; M->btn_dl.y = btn_y;
-	cur_x += M->btn_dl.w + gap;
-	M->btn_audio.x = cur_x; M->btn_audio.y = btn_y;
-	cur_x += M->btn_audio.w + gap;
-	M->btn_settings.x = cur_x; M->btn_settings.y = btn_y;
-	cur_x += M->btn_settings.w + gap;
-	M->btn_fireteam.x = cur_x; M->btn_fireteam.y = btn_y;
-
-	M->btn_guide = M->btn_settings;
-	M->btn_credits = M->btn_fireteam;
-
-	/* Stepped 5-Blade Geometry + Collapsible 48px->234px Fireteam Dock */
-	px = floorf(14.0f * s);
-	py = M->top_h + floorf(10.0f * s);
-	ph = M->body_h - floorf(20.0f * s);
-	{
-		float dock_w = floorf(48.0f * s);
-		float full_w = floorf(234.0f * s);
-		rail_w = (w >= 960.0f && !no_ft) ? floorf(dock_w + (full_w - dock_w) * rail_t) : 0.0f;
-	}
-	pw = w - px * 2.0f - (rail_w > 0.0f ? (rail_w + floorf(10.0f * s)) : 0.0f);
-	if (rail_w > 0.0f)
-	{
-		M->fireteam_rail.x = px + pw + floorf(10.0f * s);
-		M->fireteam_rail.y = py;
-		M->fireteam_rail.w = rail_w;
-		M->fireteam_rail.h = ph;
-	}
-
-	{
-		float dw = (active_drawer == 2) ? floorf(880.0f * s) : floorf(640.0f * s);
-		if (dw > w - floorf(36.0f * s)) dw = w - floorf(36.0f * s);
-		M->drawer_rect.w = dw;
-		M->drawer_rect.h = ph;
-		M->drawer_rect.y = py;
-		M->drawer_rect.x = w - dw * (drawer_t > 0.001f ? drawer_t : 1.0f) - floorf(14.0f * s);
-	}
-
-	spine_w = floorf(44.0f * s);
-	sgap = floorf(5.0f * s);
-	left_n = hub_panel;
-	right_n = (FS_HUB_PANEL_COUNT - 1) - hub_panel;
-	left_w = (float)left_n * (spine_w + sgap);
-	right_w = (float)right_n * (spine_w + sgap);
-
-	for (i = 0; i < hub_panel; i++)
-	{
-		float step = (float)(hub_panel - i) * floorf(7.0f * s);
-		M->hub_spine[i].x = px + (float)i * (spine_w + sgap);
-		M->hub_spine[i].y = py + step;
-		M->hub_spine[i].w = spine_w;
-		M->hub_spine[i].h = ph - step * 2.0f;
-	}
-	for (i = hub_panel + 1; i < FS_HUB_PANEL_COUNT; i++)
-	{
-		int ord = i - (hub_panel + 1);
-		float step = (float)(i - hub_panel) * floorf(7.0f * s);
-		float rx0 = px + pw - right_w + sgap;
-		M->hub_spine[i].x = rx0 + (float)ord * (spine_w + sgap);
-		M->hub_spine[i].y = py + step;
-		M->hub_spine[i].w = spine_w;
-		M->hub_spine[i].h = ph - step * 2.0f;
-	}
-
-	M->hub_active.x = px + left_w;
-	M->hub_active.y = py;
-	M->hub_active.w = pw - left_w - right_w;
-	M->hub_active.h = ph;
-	M->hub_spine[hub_panel] = M->hub_active;
-
-	hdr_h = floorf(42.0f * s);
-	M->hub_content.x = M->hub_active.x + floorf(14.0f * s);
-	M->hub_content.y = M->hub_active.y + hdr_h + floorf(6.0f * s);
-	M->hub_content.w = M->hub_active.w - floorf(28.0f * s);
-	M->hub_content.h = M->hub_active.h - hdr_h - floorf(16.0f * s);
-
-	M->credits_modal.x = floorf(72.0f * s);
-	M->credits_modal.y = M->top_h + floorf(18.0f * s);
-	M->credits_modal.w = w - floorf(144.0f * s);
-	M->credits_modal.h = M->body_h - floorf(36.0f * s);
-
-	M->live_modal.x = floorf(24.0f * s);
-	M->live_modal.y = M->top_h + floorf(10.0f * s);
-	M->live_modal.w = w - floorf(48.0f * s);
-	M->live_modal.h = M->body_h - floorf(20.0f * s);
-
-	M->guide_modal.x = floorf(42.0f * s);
-	M->guide_modal.y = M->top_h + floorf(12.0f * s);
-	M->guide_modal.w = w - floorf(84.0f * s);
-	M->guide_modal.h = M->body_h - floorf(24.0f * s);
-
-	M->guide_hdr.x = M->guide_modal.x;
-	M->guide_hdr.y = M->guide_modal.y;
-	M->guide_hdr.w = M->guide_modal.w;
-	M->guide_hdr.h = floorf(46.0f * s);
-
-	M->guide_content.x = M->guide_modal.x + floorf(8.0f * s);
-	M->guide_content.y = M->guide_modal.y + M->guide_hdr.h + floorf(4.0f * s);
-	M->guide_content.w = M->guide_modal.w - floorf(16.0f * s);
-	M->guide_content.h = M->guide_modal.h - M->guide_hdr.h - floorf(12.0f * s);
-
-	{
-		float bh = floorf(30.0f * s);
-		float by = M->guide_hdr.y + floorf((M->guide_hdr.h - bh) * 0.5f);
-		float pgap = floorf(8.0f * s);
-		float rx = M->guide_hdr.x + M->guide_hdr.w - floorf(14.0f * s);
-		M->btn_guide_close.w = floorf(138.0f * s);  M->btn_guide_close.h = bh;  M->btn_guide_close.y = by;
-		M->btn_guide_ext.w = floorf(116.0f * s);    M->btn_guide_ext.h = bh;    M->btn_guide_ext.y = by;
-		M->btn_guide_reload.w = floorf(84.0f * s);  M->btn_guide_reload.h = bh; M->btn_guide_reload.y = by;
-		M->btn_guide_back.w = floorf(78.0f * s);    M->btn_guide_back.h = bh;   M->btn_guide_back.y = by;
-		rx -= M->btn_guide_close.w;  M->btn_guide_close.x = rx;  rx -= pgap;
-		rx -= M->btn_guide_ext.w;    M->btn_guide_ext.x = rx;    rx -= pgap;
-		rx -= M->btn_guide_reload.w; M->btn_guide_reload.x = rx; rx -= pgap;
-		rx -= M->btn_guide_back.w;   M->btn_guide_back.x = rx;
-	}
-}
-
-static void compute_chrome_metrics(float w, float h, int hub_panel, struct fs_chrome_metrics *M)
-{
-	compute_chrome_metrics_ex(NULL, w, h, hub_panel, M);
+	fs_compute_chrome_metrics_raw(app ? app->active_drawer : 0, app ? app->drawer_anim_t : 0.0f, w, h, hub_panel, M);
 }
 
 static void guide_render_to_logical(struct fs_app *app, const SDL_FRect *rc, int *ox, int *oy, int *ow, int *oh)
@@ -1389,11 +790,11 @@ static void guide_render_to_logical(struct fs_app *app, const SDL_FRect *rc, int
 	if (*oh < 64) *oh = 64;
 }
 
-static void guide_open_or_sync(struct fs_app *app, int do_open)
+void fs_guide_open_or_sync(struct fs_app *app, int do_open)
 {
 	struct fs_chrome_metrics M;
 	int lx = 0, ly = 0, lw = 0, lh = 0;
-	compute_chrome_metrics((float)app->win_w, (float)app->win_h, app->hub_panel, &M);
+	fs_compute_chrome_metrics((float)app->win_w, (float)app->win_h, app->hub_panel, &M);
 	guide_render_to_logical(app, &M.guide_content, &lx, &ly, &lw, &lh);
 	if (do_open)
 		fs_faberlive_guide_open(&app->live, app->window, lx, ly, lw, lh);
@@ -1422,20 +823,19 @@ static void cycle_overlay_theme(struct fs_app *app)
 {
 	char msg[128];
 	const struct fs_overlay_theme_entry *th;
-	if (!app->overlay_mode && app->screen != FS_SCREEN_LIVE)
-	{
-		show_toast(app, "Themes apply to [Alt+F1] In-Game Overlay only.");
-		return;
-	}
 	fs_overlay_theme_cycle_next(&app->ov_themes);
 	th = fs_overlay_theme_active(&app->ov_themes);
 	if (th)
 	{
-		snprintf(app->cfg.overlay_theme, sizeof(app->cfg.overlay_theme), "%s", th->folder);
+		if (app->overlay_mode)
+			snprintf(app->cfg.overlay_theme, sizeof(app->cfg.overlay_theme), "%s", th->folder);
+		else
+			snprintf(app->cfg.hub_theme, sizeof(app->cfg.hub_theme), "%s", th->folder);
 		fs_config_save(&app->cfg, app->toml_path);
+		apply_active_hub_theme(app);
 		fs_art_clear_text_cache(&app->art);
-		snprintf(msg, sizeof(msg), "Overlay theme set to %s (Overlay only)", th->name);
-		show_toast(app, msg);
+		snprintf(msg, sizeof(msg), "%s theme set to %s", app->overlay_mode ? "Overlay" : "Hub", th->name);
+		fs_show_toast(app, msg);
 	}
 }
 
@@ -1472,14 +872,8 @@ static void render_card_status_pill(struct fs_app *app, int ed_idx, float x, flo
 	if (ed->is_external && !r->exe_present) { pr = T->mut_r; pg = T->mut_g; pb = T->mut_b; }
 	if (r->update_available) { pill = "UPDATE READY"; pr = ar; pg = ag; pb = ab; }
 	fs_art_draw_pill(&app->art, x, y, 114.0f * cs, 22.0f * cs, pill,
-		T->chrome_r, T->chrome_g, T->chrome_b, 230, pr, pg, pb, 215, pr, pg, pb, 1, sc_px(10.0f, cs));
+		T->chrome_r, T->chrome_g, T->chrome_b, 230, pr, pg, pb, 215, pr, pg, pb, 1, fs_sc_px(10.0f, cs));
 }
-
-struct fs_play_row
-{
-	int kind; /* 0=builtin edition, 1=custom game, 2=more editions toggle */
-	int idx;  /* ed_idx, cg_idx, or hidden_count */
-};
 
 static int play_is_edition_installed(const struct fs_app *app, int ed_idx)
 {
@@ -1551,23 +945,58 @@ static void draw_wireframe_top_btn(
 	unsigned char ar, unsigned char ag, unsigned char ab,
 	float s)
 {
-	int hov = pt_in(app->mx, app->my, rc->x, rc->y, rc->w, rc->h);
-	int px = sc_px(10.0f, s);
-	int tw = fs_art_measure_text(&app->art, FS_FONT_BOLD, px, label);
-	float tx = rc->x + (rc->w - (float)tw) * 0.5f;
-	float ty = rc->y + (rc->h - (float)px) * 0.5f - 1.0f * s;
-	if (tx < rc->x + 6.0f * s) tx = rc->x + 6.0f * s;
-	fs_art_draw_rounded_box(&app->art, rc->x, rc->y, rc->w, rc->h, 6.0f * s,
-		active ? ar : T->chrome_r, active ? ag : T->chrome_g, active ? ab : T->chrome_b,
-		active ? 42 : (hov ? 190 : 120));
-	fs_art_draw_rounded_outline(&app->art, rc->x, rc->y, rc->w, rc->h, 6.0f * s,
-		(active || hov) ? ar : T->border_r, (active || hov) ? ag : T->border_g, (active || hov) ? ab : T->border_b,
-		active ? 245 : (hov ? 225 : 150));
+	int hov = fs_pt_in(app->mx, app->my, rc->x, rc->y, rc->w, rc->h);
+	int px = fs_sc_px(11.0f, s);
+	float rad = floorf(8.0f * s);
+	int tw;
+	float tx, ty, dot_r = 3.0f * s;
+	float content_x = rc->x;
+	float content_w = rc->w;
+	unsigned char top_r = active ? 46 : (hov ? 56 : 38);
+	unsigned char top_g = active ? 62 : (hov ? 72 : 50);
+	unsigned char top_b = active ? 82 : (hov ? 94 : 68);
+	unsigned char bot_r = active ? 28 : (hov ? 36 : 24);
+	unsigned char bot_g = active ? 40 : (hov ? 48 : 34);
+	unsigned char bot_b = active ? 54 : (hov ? 64 : 48);
+	(void)T;
+
+	/* Harmonized dark brushed-slate top-bar glass button with accent dot & rim (no clashing neon blocks!) */
 	if (active)
-		fs_art_fill_rect(app->renderer, rc->x + 6.0f * s, rc->y + rc->h - 2.0f, rc->w - 12.0f * s, 2.0f, ar, ag, ab, 240);
-	fs_art_draw_text(&app->art, FS_FONT_BOLD, label, tx, ty, px,
-		(active || hov) ? 255 : T->txt_r, (active || hov) ? 255 : T->txt_g, (active || hov) ? 255 : T->txt_b,
-		255, rc->w - 10.0f * s);
+	{
+		top_r = fs_mix_u8_local(top_r, ar, 0.22f);
+		top_g = fs_mix_u8_local(top_g, ag, 0.22f);
+		top_b = fs_mix_u8_local(top_b, ab, 0.22f);
+		bot_r = fs_mix_u8_local(bot_r, ar, 0.14f);
+		bot_g = fs_mix_u8_local(bot_g, ag, 0.14f);
+		bot_b = fs_mix_u8_local(bot_b, ab, 0.14f);
+		content_x += 10.0f * s;
+		content_w -= 10.0f * s;
+	}
+	while (px > 10 && fs_art_measure_text(&app->art, FS_FONT_BOLD, px, label) > (int)(content_w - 10.0f * s))
+		px--;
+	tw = fs_art_measure_text(&app->art, FS_FONT_BOLD, px, label);
+	tx = content_x + (content_w - (float)tw) * 0.5f;
+	if (tx < content_x + 4.0f * s) tx = content_x + 4.0f * s;
+	ty = rc->y + (rc->h - (float)px) * 0.5f - 1.0f * s;
+
+	fs_art_draw_shadow(&app->art, rc->x, rc->y, rc->w, rc->h, 5.0f, rad, 88);
+	fs_art_draw_rounded_vgrad(&app->art, rc->x, rc->y, rc->w, rc->h, rad,
+		top_r, top_g, top_b, 248, bot_r, bot_g, bot_b, 250);
+	fs_art_draw_rounded_top_gloss(&app->art, rc->x + 1.0f, rc->y + 1.0f, rc->w - 2.0f, rc->h - 2.0f, rad > 1.0f ? rad - 1.0f : rad, 0.48f,
+		255, 255, 255, hov ? 46 : 26, 0);
+	fs_art_draw_rounded_outline(&app->art, rc->x, rc->y, rc->w, rc->h, rad,
+		(active || hov) ? ar : 138, (active || hov) ? ag : 162, (active || hov) ? ab : 190,
+		(active || hov) ? 235 : 195);
+
+	if (active)
+	{
+		float dx = tx - 8.0f * s;
+		float dy = rc->y + rc->h * 0.5f;
+		if (dx < rc->x + 10.0f * s) dx = rc->x + 10.0f * s;
+		fs_art_draw_rounded_box(&app->art, dx - dot_r, dy - dot_r, dot_r * 2.0f, dot_r * 2.0f, dot_r, ar, ag, ab, 255);
+	}
+	fs_art_draw_text(&app->art, FS_FONT_BOLD, label, tx, ty + 1.0f, px, 0, 0, 0, 190, content_w - 6.0f * s);
+	fs_art_draw_text(&app->art, FS_FONT_BOLD, label, tx, ty, px, 245, 250, 255, 255, content_w - 6.0f * s);
 }
 
 static int resolve_map_launch_edition(const struct fs_app *app)
@@ -1620,10 +1049,71 @@ static void launch_map_in_edition(struct fs_app *app, const char *map_name, int 
 
 static void execute_palette_item(struct fs_app *app, const struct fs_palette_item *it);
 
+static void dispatch_overlay_nav_action(struct fs_app *app, int act, const char *toast)
+{
+	if (act == FS_GUIDE_ACT_RESUME)
+	{
+		overlay_hide(app);
+	}
+	else if (act == FS_GUIDE_ACT_RETURN_HUB)
+	{
+		overlay_hide(app);
+		fs_show_toast(app, "Press F9 on the game menu or close the game to return to FaberOnline Hub.");
+	}
+	else if (act == FS_GUIDE_ACT_WEB_GUIDE)
+	{
+		fs_guide_open_or_sync(app, 1);
+	}
+	else if (act == FS_GUIDE_ACT_SUB_TOGGLED)
+	{
+#ifdef _WIN32
+		overlay_update_curved_rgn(app);
+#endif
+		fs_audio_play(&app->audio, FS_SFX_BLADE);
+	}
+	else if (act == FS_GUIDE_ACT_THEME_CHANGED)
+	{
+		fs_audio_play(&app->audio, FS_SFX_CLICK);
+		if (toast && toast[0]) fs_show_toast(app, toast);
+	}
+	else if (act == FS_GUIDE_ACT_TOAST && toast && toast[0])
+	{
+		fs_audio_play(&app->audio, FS_SFX_CLICK);
+		fs_show_toast(app, toast);
+	}
+	else
+	{
+		fs_audio_play(&app->audio, FS_SFX_CLICK);
+	}
+}
+
 static void handle_gamepad_nav(struct fs_app *app, int btn)
 {
 	if (!app) return;
 	app->gamepad_active = 1;
+
+	if (app->overlay_mode && app->overlay_visible && !fs_faberlive_guide_is_open())
+	{
+		int cmd = -1;
+		if (btn == SDL_GAMEPAD_BUTTON_DPAD_UP) cmd = FS_NAV_UP;
+		else if (btn == SDL_GAMEPAD_BUTTON_DPAD_DOWN) cmd = FS_NAV_DOWN;
+		else if (btn == SDL_GAMEPAD_BUTTON_DPAD_LEFT) cmd = FS_NAV_LEFT;
+		else if (btn == SDL_GAMEPAD_BUTTON_DPAD_RIGHT) cmd = FS_NAV_RIGHT;
+		else if (btn == SDL_GAMEPAD_BUTTON_SOUTH) cmd = FS_NAV_ACCEPT;
+		else if (btn == SDL_GAMEPAD_BUTTON_EAST) cmd = FS_NAV_BACK;
+		else if (btn == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) cmd = FS_NAV_LB;
+		else if (btn == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) cmd = FS_NAV_RB;
+		else if (btn == SDL_GAMEPAD_BUTTON_NORTH) cmd = FS_NAV_Y_HUB;
+		else if (btn == SDL_GAMEPAD_BUTTON_WEST) cmd = FS_NAV_X_WEB;
+		if (cmd >= 0)
+		{
+			char toast[192] = "";
+			int act = fs_live_ui_handle_guide_nav(&app->live_ui, &app->live, &app->ov_themes,
+				&app->packs, &app->cfg, app->toml_path, cmd, toast, sizeof(toast));
+			dispatch_overlay_nav_action(app, act, toast);
+		}
+		return;
+	}
 
 	if (btn == SDL_GAMEPAD_BUTTON_NORTH)
 	{
@@ -1654,22 +1144,12 @@ static void handle_gamepad_nav(struct fs_app *app, int btn)
 		}
 		else if (app->cg_modal_open) { app->cg_modal_open = 0; app->cg_focus = 0; SDL_StopTextInput(app->window); }
 		else if (app->overlay_mode && app->overlay_visible) overlay_hide(app);
-		else if (app->active_drawer != 0) toggle_drawer(app, 0);
+		else if (app->active_drawer != 0) fs_toggle_drawer(app, 0);
 		else if (app->screen != FS_SCREEN_MAIN) app->screen = FS_SCREEN_MAIN;
 		return;
 	}
 	if (app->overlay_mode)
-	{
-		if (btn == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER || btn == SDL_GAMEPAD_BUTTON_DPAD_LEFT)
-		{
-			if (app->live_ui.active_tab > 0) { app->live_ui.active_tab--; fs_audio_play(&app->audio, FS_SFX_BLADE); }
-		}
-		else if (btn == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER || btn == SDL_GAMEPAD_BUTTON_DPAD_RIGHT)
-		{
-			if (app->live_ui.active_tab + 1 < FS_LIVE_TAB_COUNT) { app->live_ui.active_tab++; fs_audio_play(&app->audio, FS_SFX_BLADE); }
-		}
 		return;
-	}
 	if (app->palette.open)
 	{
 		if (btn == SDL_GAMEPAD_BUTTON_DPAD_UP) fs_palette_move_sel(&app->palette, -1);
@@ -1680,35 +1160,32 @@ static void handle_gamepad_nav(struct fs_app *app, int btn)
 	}
 	if (btn == SDL_GAMEPAD_BUTTON_WEST)
 	{
-		app->cfg.fireteam_rail_open ^= 1;
-		app->rail_anim_ms = fs_now_ms();
-		fs_config_save(&app->cfg, app->toml_path);
-		fs_audio_play(&app->audio, FS_SFX_BLADE);
+		fs_switch_hub_panel(app, app->hub_panel == FS_PANEL_FIRETEAM ? FS_PANEL_PLAY : FS_PANEL_FIRETEAM);
 		return;
 	}
 	if (btn == SDL_GAMEPAD_BUTTON_START)
 	{
 		if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
 		app->screen = FS_SCREEN_MAIN;
-		toggle_drawer(app, 2);
+		fs_toggle_drawer(app, 2);
 		return;
 	}
 	if (btn == SDL_GAMEPAD_BUTTON_BACK)
 	{
 		if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
 		app->screen = FS_SCREEN_MAIN;
-		toggle_drawer(app, 1);
+		fs_toggle_drawer(app, 1);
 		return;
 	}
 	if (btn == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)
 	{
-		if (app->hub_panel > 0) switch_hub_panel(app, app->hub_panel - 1);
-		else switch_hub_panel(app, FS_HUB_PANEL_COUNT - 1);
+		if (app->hub_panel > 0) fs_switch_hub_panel(app, app->hub_panel - 1);
+		else fs_switch_hub_panel(app, FS_HUB_PANEL_COUNT - 1);
 		return;
 	}
 	if (btn == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)
 	{
-		switch_hub_panel(app, (app->hub_panel + 1) % FS_HUB_PANEL_COUNT);
+		fs_switch_hub_panel(app, (app->hub_panel + 1) % FS_HUB_PANEL_COUNT);
 		return;
 	}
 	if (app->active_drawer == 2 && app->setup.view_mode == 0)
@@ -1723,7 +1200,7 @@ static void handle_gamepad_nav(struct fs_app *app, int btn)
 				app->suite_root, app->toml_path, &app->cfg, app->rt);
 			fs_audio_play(&app->audio, FS_SFX_CLICK);
 			if (res == 2) { app->active_drawer = 0; open_custom_game_modal(app, -1); }
-			else if (res) rebuild_visible_list(app);
+			else if (res) fs_rebuild_visible_list(app);
 		}
 		return;
 	}
@@ -1740,16 +1217,6 @@ static void handle_gamepad_nav(struct fs_app *app, int btn)
 		{
 			app->selected_list_idx++;
 			fs_audio_play(&app->audio, FS_SFX_CLICK);
-		}
-		else if (btn == SDL_GAMEPAD_BUTTON_DPAD_LEFT && app->play_subtab > 0)
-		{
-			app->play_subtab--;
-			fs_audio_play(&app->audio, FS_SFX_BLADE);
-		}
-		else if (btn == SDL_GAMEPAD_BUTTON_DPAD_RIGHT && app->play_subtab < 2)
-		{
-			app->play_subtab++;
-			fs_audio_play(&app->audio, FS_SFX_BLADE);
 		}
 		else if (btn == SDL_GAMEPAD_BUTTON_SOUTH && app->selected_list_idx >= 0 && app->selected_list_idx < tot)
 		{
@@ -1792,7 +1259,7 @@ static void execute_palette_item(struct fs_app *app, const struct fs_palette_ite
 		int tot, ri;
 		app->play_show_more = 1;
 		app->play_subtab = 0;
-		switch_hub_panel(app, FS_PANEL_PLAY);
+		fs_switch_hub_panel(app, FS_PANEL_PLAY);
 		tot = build_play_rows(app, rows, (int)(sizeof(rows) / sizeof(rows[0])));
 		for (ri = 0; ri < tot; ri++)
 		{
@@ -1810,7 +1277,7 @@ static void execute_palette_item(struct fs_app *app, const struct fs_palette_ite
 		}
 		else
 		{
-			show_toast(app, "Selected edition in PLAY.");
+			fs_show_toast(app, "Selected edition in PLAY.");
 		}
 	}
 	else if (it->kind == FS_PAL_MAP)
@@ -1821,8 +1288,8 @@ static void execute_palette_item(struct fs_app *app, const struct fs_palette_ite
 	else if (it->kind == FS_PAL_LOADOUT)
 	{
 		if (fs_loadouts_apply(&app->loadouts, it->idx, toast_msg, sizeof(toast_msg)) && toast_msg[0])
-			show_toast(app, toast_msg);
-		switch_hub_panel(app, FS_PANEL_PLAY);
+			fs_show_toast(app, toast_msg);
+		fs_switch_hub_panel(app, FS_PANEL_PLAY);
 	}
 	else if (it->kind == FS_PAL_LOBBY)
 	{
@@ -1834,26 +1301,22 @@ static void execute_palette_item(struct fs_app *app, const struct fs_palette_ite
 	}
 	else if (it->kind == FS_PAL_FRIEND)
 	{
-		switch_hub_panel(app, FS_PANEL_SPARTAN);
+		fs_switch_hub_panel(app, FS_PANEL_SPARTAN);
 		app->live_ui.active_tab = FS_LIVE_TAB_FRIENDS;
 	}
 	else if (it->kind == FS_PAL_CMD)
 	{
-		if (it->idx == FS_PAL_CMD_DOWNLOADS) toggle_drawer(app, 1);
-		else if (it->idx == FS_PAL_CMD_HEALTH) toggle_drawer(app, 2);
+		if (it->idx == FS_PAL_CMD_DOWNLOADS) fs_toggle_drawer(app, 1);
+		else if (it->idx == FS_PAL_CMD_HEALTH) fs_toggle_drawer(app, 2);
 		else if (it->idx == FS_PAL_CMD_THEME)
 		{
-			app->workshop_subtab = 4;
-			switch_hub_panel(app, FS_PANEL_WORKSHOP);
+			cycle_overlay_theme(app);
 		}
 		else if (it->idx == FS_PAL_CMD_HOST)
-			switch_hub_panel(app, FS_PANEL_LOBBIES);
+			fs_switch_hub_panel(app, FS_PANEL_LOBBIES);
 		else if (it->idx == FS_PAL_CMD_FIRETEAM)
 		{
-			app->cfg.fireteam_rail_open ^= 1;
-			app->rail_anim_ms = fs_now_ms();
-			fs_config_save(&app->cfg, app->toml_path);
-			fs_audio_play(&app->audio, FS_SFX_BLADE);
+			fs_switch_hub_panel(app, app->hub_panel == FS_PANEL_FIRETEAM ? FS_PANEL_PLAY : FS_PANEL_FIRETEAM);
 		}
 	}
 }
@@ -1862,23 +1325,19 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 {
 	float s = M->s;
 	float cx = M->hub_content.x, cy = M->hub_content.y, cw = M->hub_content.w, ch = M->hub_content.h;
-	float list_w = (cw >= 780.0f * s) ? floorf(224.0f * s) : floorf(cw * 0.28f);
+	float list_w = (cw >= 780.0f * s) ? floorf(248.0f * s) : floorf(cw * 0.28f);
 	float det_x = cx + list_w + floorf(12.0f * s);
 	float det_w = cw - list_w - floorf(12.0f * s);
 	float add_btn_h = floorf(32.0f * s);
 	float list_h = ch - add_btn_h - floorf(8.0f * s);
-	float row_h = floorf(44.0f * s), row_gap = floorf(5.0f * s);
-	float sub_h = floorf(30.0f * s);
-	float stage_y = cy + sub_h + floorf(8.0f * s);
-	float stage_h = ch - sub_h - floorf(8.0f * s);
+	float row_h = floorf(54.0f * s), row_gap = floorf(6.0f * s);
+	float stage_y = cy;
+	float stage_h = ch;
 	struct fs_play_row rows[FS_EDITION_COUNT + 64 + 4];
 	int tot = build_play_rows(app, rows, (int)(sizeof(rows) / sizeof(rows[0])));
 	int max_rows = (int)((list_h - 12.0f * s) / (row_h + row_gap));
 	int i, active_packs = 0, total_packs;
 	char mod_pill[48];
-	static const char *const k_play_tabs[3] = { "OVERVIEW", "MAP VAULT", "MOD LOADOUTS" };
-	static const float k_tab_x[3] = { 0.0f, 128.0f, 260.0f };
-	static const float k_tab_w[3] = { 122.0f, 126.0f, 142.0f };
 
 	if (max_rows < 1) max_rows = 1;
 	if (tot <= 0) return;
@@ -1888,9 +1347,13 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 	if (app->selected_list_idx >= app->list_scroll + max_rows) app->list_scroll = app->selected_list_idx - max_rows + 1;
 	if (app->list_scroll < 0) app->list_scroll = 0;
 
-	/* Left Compact Edition Selector Rail */
-	fs_art_draw_glass_panel(&app->art, cx, cy, list_w, list_h, 12.0f * s,
-		T->panel_r, T->panel_g, T->panel_b, 234, T->border_r, T->border_g, T->border_b, 185, 0);
+	/* Left Compact Edition Selector Rail (harmonized translucent blade-tinted glass) */
+	{
+		int is_360 = is_classic_360_theme_active(app);
+		fs_art_draw_glass_panel(&app->art, cx, cy, list_w, list_h, 12.0f * s,
+			is_360 ? 12 : T->panel_r, is_360 ? 44 : T->panel_g, is_360 ? 16 : T->panel_b, is_360 ? 156 : 210,
+			is_360 ? 176 : T->border_r, is_360 ? 228 : T->border_g, is_360 ? 148 : T->border_b, 145, 0);
+	}
 
 	for (i = 0; i < max_rows && (app->list_scroll + i) < tot; i++)
 	{
@@ -1899,7 +1362,7 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 		float ry = cy + 7.0f * s + (float)i * (row_h + row_gap);
 		float rw = list_w - 14.0f * s;
 		int sel = (item_i == app->selected_list_idx);
-		int hov = pt_in(app->mx, app->my, cx + 7.0f * s, ry, rw, row_h);
+		int hov = fs_pt_in(app->mx, app->my, cx + 7.0f * s, ry, rw, row_h);
 		unsigned char ar = T->pri_r, ag = T->pri_g, ab = T->pri_b;
 		const char *title = "";
 		const char *sub = "";
@@ -1939,41 +1402,45 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 		{
 			snprintf(tog_buf, sizeof(tog_buf), app->play_show_more ? "- HIDE (%d)" : "+ MORE (%d)", row->idx);
 			ar = T->sec_r; ag = T->sec_g; ab = T->sec_b;
-			fs_art_pill_button(&app->art, cx + 7.0f * s, ry + 4.0f * s, rw, row_h - 8.0f * s, tog_buf,
-				hov, app->play_show_more, ar, ag, ab, sc_px(10.5f, s));
+			fs_art_pill_button(&app->art, cx + 7.0f * s, ry + 6.0f * s, rw, row_h - 12.0f * s, tog_buf,
+				hov, app->play_show_more, ar, ag, ab, fs_sc_px(10.5f, s));
 			continue;
 		}
 
-		fs_art_draw_glass_panel(&app->art, cx + 7.0f * s, ry, rw, row_h, 8.0f * s,
-			sel ? T->surf_r : T->chrome_r, sel ? T->surf_g : T->chrome_g, sel ? T->surf_b : T->chrome_b, 236,
-			(sel || hov) ? ar : T->border_r, (sel || hov) ? ag : T->border_g, (sel || hov) ? ab : T->border_b,
-			sel ? 255 : (hov ? 215 : 165), sel);
-		if (thumb)
-			fs_art_draw_cover_texture(&app->art, thumb, cx + 11.0f * s, ry + 5.0f * s, 44.0f * s, row_h - 10.0f * s, 5.0f * s, 255, 255, 255, 255);
-		else if (use_solid)
-			fs_art_draw_rounded_box(&app->art, cx + 11.0f * s, ry + 5.0f * s, 44.0f * s, row_h - 10.0f * s, 5.0f * s, sr, sg, sb, 255);
+		if (sel)
+		{
+			fs_art_draw_blades_focus_card(&app->art, cx + 7.0f * s, ry, rw, row_h, 9.0f * s,
+				!is_classic_360_theme_active(app),
+				is_classic_360_theme_active(app) ? 132 : ar,
+				is_classic_360_theme_active(app) ? 232 : ag,
+				is_classic_360_theme_active(app) ? 48 : ab, hov);
+		}
 		else
-			fs_art_draw_rounded_box(&app->art, cx + 11.0f * s, ry + 5.0f * s, 44.0f * s, row_h - 10.0f * s, 5.0f * s, T->surf_r, T->surf_g, T->surf_b, 255);
+		{
+			int is_360 = is_classic_360_theme_active(app);
+			fs_art_draw_rounded_box(&app->art, cx + 7.0f * s, ry, rw, row_h, 9.0f * s,
+				hov ? (is_360 ? 34 : 30) : (is_360 ? 16 : 14),
+				hov ? (is_360 ? 82 : 44) : (is_360 ? 52 : 24),
+				hov ? (is_360 ? 28 : 56) : (is_360 ? 20 : 32),
+				hov ? 210 : 168);
+			fs_art_draw_rounded_outline(&app->art, cx + 7.0f * s, ry, rw, row_h, 9.0f * s,
+				hov ? ar : (is_360 ? 186 : T->border_r), hov ? ag : (is_360 ? 226 : T->border_g), hov ? ab : (is_360 ? 166 : T->border_b), hov ? 228 : 112);
+		}
+		if (thumb)
+			fs_art_draw_cover_texture(&app->art, thumb, cx + 12.0f * s, ry + 6.0f * s, 52.0f * s, row_h - 12.0f * s, 6.0f * s, 255, 255, 255, 255);
+		else if (use_solid)
+			fs_art_draw_rounded_box(&app->art, cx + 12.0f * s, ry + 6.0f * s, 52.0f * s, row_h - 12.0f * s, 6.0f * s, sr, sg, sb, 255);
+		else
+			fs_art_draw_rounded_box(&app->art, cx + 12.0f * s, ry + 6.0f * s, 52.0f * s, row_h - 12.0f * s, 6.0f * s, T->surf_r, T->surf_g, T->surf_b, 255);
 
 		fs_art_draw_text(&app->art, FS_FONT_BOLD, title,
-			cx + 62.0f * s, ry + 6.0f * s, sc_px(11.5f, s), sel ? 255 : T->txt_r, sel ? 255 : T->txt_g, sel ? 255 : T->txt_b, 255, rw - 68.0f * s);
-		fs_art_draw_text(&app->art, FS_FONT_REGULAR, sub,
-			cx + 62.0f * s, ry + 23.0f * s, sc_px(9.5f, s), ar, ag, ab, 255, rw - 68.0f * s);
+			cx + 72.0f * s, ry + 9.0f * s, fs_sc_px(12.5f, s), sel ? 10 : 255, sel ? 20 : 255, sel ? 12 : 255, 255, rw - 80.0f * s);
+		fs_art_draw_text(&app->art, FS_FONT_BOLD, sub,
+			cx + 72.0f * s, ry + 29.0f * s, fs_sc_px(10.0f, s), sel ? 28 : ar, sel ? 78 : ag, sel ? 18 : ab, 255, rw - 80.0f * s);
 	}
 
 	fs_art_button(&app->art, cx, cy + list_h + 8.0f * s, list_w, add_btn_h, "+ ADD CUSTOM .EXE",
-		pt_in(app->mx, app->my, cx, cy + list_h + 8.0f * s, list_w, add_btn_h), 0, 245, 166, 35, sc_px(10.5f, s));
-
-	/* Right Stage Top Sub-Navigation Pills */
-	for (i = 0; i < 3; i++)
-	{
-		float tx = det_x + floorf(k_tab_x[i] * s);
-		float tw = floorf(k_tab_w[i] * s);
-		int active = (app->play_subtab == i);
-		fs_art_pill_button(&app->art, tx, cy, tw, sub_h, k_play_tabs[i],
-			pt_in(app->mx, app->my, tx, cy, tw, sub_h),
-			active, i == 2 ? 79 : T->pri_r, i == 2 ? 209 : T->pri_g, i == 2 ? 197 : T->pri_b, sc_px(10.5f, s));
-	}
+		fs_pt_in(app->mx, app->my, cx, cy + list_h + 8.0f * s, list_w, add_btn_h), 0, 245, 166, 35, fs_sc_px(10.5f, s));
 
 	shared_forge_packs_scan(0);
 	total_packs = shared_forge_packs_count();
@@ -1986,26 +1453,8 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 		snprintf(mod_pill, sizeof(mod_pill), "MODS: %d ACTIVE", active_packs);
 	else
 		snprintf(mod_pill, sizeof(mod_pill), "MODS: VANILLA");
-	if (det_w > 560.0f * s)
-	{
-		fs_art_draw_pill(&app->art, det_x + det_w - floorf(142.0f * s), cy + 3.0f * s, floorf(142.0f * s), sub_h - 6.0f * s,
-			mod_pill, T->chrome_r, T->chrome_g, T->chrome_b, 224,
-			active_packs > 0 ? 79 : T->border_r, active_packs > 0 ? 209 : T->border_g, active_packs > 0 ? 197 : T->border_b, 200,
-			active_packs > 0 ? 79 : T->mut_r, active_packs > 0 ? 209 : T->mut_g, active_packs > 0 ? 197 : T->mut_b, 1, sc_px(9.5f, s));
-	}
 
-	if (app->play_subtab == 2)
-	{
-		fs_loadouts_render_panel(&app->art, &app->loadouts, det_x, stage_y, det_w, stage_h, app->mx, app->my);
-		return;
-	}
-	if (app->play_subtab == 1)
-	{
-		fs_map_vault_render(&app->art, &app->map_vault, det_x, stage_y, det_w, stage_h, app->mx, app->my);
-		return;
-	}
-
-	/* Full-Bleed Right Hero Stage (OVERVIEW) */
+	/* Full-Bleed Right Hero Stage */
 	if (rows[app->selected_list_idx].kind == 0)
 	{
 		int ed_idx = rows[app->selected_list_idx].idx;
@@ -2015,20 +1464,20 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 		SDL_FRect hero_rc = { det_x, stage_y, det_w, stage_h };
 		char meta[256];
 		int ready = (r->exe_present && r->data_ready);
-		float btn_y = stage_y + stage_h - floorf(52.0f * s);
-		float bar_y = btn_y - floorf(40.0f * s);
+		float btn_y = stage_y + stage_h - floorf(54.0f * s);
+		float title_base_y = (ed_idx == FS_ED_MANTLECS) ? (btn_y - floorf(42.0f * s)) : (btn_y - floorf(14.0f * s));
 
 		fs_art_edition_accent(ed_idx, &ar, &ag, &ab);
 		fs_art_draw_ce_panel(&app->art, hero_rc.x, hero_rc.y, hero_rc.w, hero_rc.h, 12.0f * s, 240, 1, 1);
 		if (app->art.card_art[ed_idx])
 		{
-			fs_art_draw_cover_texture(&app->art, app->art.card_art[ed_idx], hero_rc.x, hero_rc.y, hero_rc.w, hero_rc.h, 12.0f * s, 255, 255, 255, 245);
-			fs_art_draw_vgrad(&app->art, hero_rc.x, hero_rc.y, hero_rc.w, hero_rc.h * 0.25f, T->bg_r, T->bg_g, T->bg_b, 155, 10);
-			fs_art_draw_vgrad(&app->art, hero_rc.x, hero_rc.y + hero_rc.h * 0.28f, hero_rc.w, hero_rc.h * 0.72f, T->bg_r, T->bg_g, T->bg_b, 20, 246);
-			fs_art_draw_scanlines(&app->art, hero_rc.x, hero_rc.y, hero_rc.w, hero_rc.h, 4.0f, 120);
+			float in_rad = (12.0f * s > 1.5f) ? (12.0f * s - 1.5f) : (12.0f * s);
+			fs_art_draw_cover_texture(&app->art, app->art.card_art[ed_idx], hero_rc.x + 1.5f, hero_rc.y + 1.5f, hero_rc.w - 3.0f, hero_rc.h - 3.0f, in_rad, 255, 255, 255, 245);
+			fs_art_draw_rounded_top_gloss(&app->art, hero_rc.x + 1.5f, hero_rc.y + 1.5f, hero_rc.w - 3.0f, hero_rc.h - 3.0f, in_rad, 0.28f, T->bg_r, T->bg_g, T->bg_b, 145, 10);
+			fs_art_draw_rounded_bottom_vignette(&app->art, hero_rc.x + 1.5f, hero_rc.y + 1.5f, hero_rc.w - 3.0f, hero_rc.h - 3.0f, in_rad, 0.75f, T->bg_r, T->bg_g, T->bg_b, 20, 246);
+			fs_art_draw_rounded_scanlines(&app->art, hero_rc.x + 1.5f, hero_rc.y + 1.5f, hero_rc.w - 3.0f, hero_rc.h - 3.0f, in_rad, 4.0f, 35);
 		}
 		fs_art_draw_rounded_outline(&app->art, hero_rc.x, hero_rc.y, hero_rc.w, hero_rc.h, 12.0f * s, ar, ag, ab, 185);
-		fs_art_draw_ce_brackets(&app->art, hero_rc.x + 6.0f * s, hero_rc.y + 6.0f * s, hero_rc.w - 12.0f * s, hero_rc.h - 12.0f * s, 16.0f * s, 2.0f * s, ar, ag, ab, 190);
 
 		if (ed_idx == FS_ED_MANTLECS && app->art.mantlecs_icon)
 		{
@@ -2042,15 +1491,12 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 
 		render_card_status_pill(app, ed_idx, hero_rc.x + 16.0f * s, hero_rc.y + 14.0f * s, s, ar, ag, ab);
 		fs_art_draw_pill(&app->art, hero_rc.x + hero_rc.w - 142.0f * s, hero_rc.y + 14.0f * s, 126.0f * s, 22.0f * s, edition_mode_badge(ed_idx),
-			T->chrome_r, T->chrome_g, T->chrome_b, 228, ar, ag, ab, 195, T->sec_r, T->sec_g, T->sec_b, 1, sc_px(9.5f, s));
-
-		int has_qmaps = (ed_idx != FS_ED_MANTLECS && app->map_vault.count > 0) ? 1 : 0;
-		float title_base_y = has_qmaps ? (bar_y - 34.0f * s) : bar_y;
+			T->chrome_r, T->chrome_g, T->chrome_b, 228, ar, ag, ab, 195, T->sec_r, T->sec_g, T->sec_b, 1, fs_sc_px(9.5f, s));
 
 		fs_art_draw_text(&app->art, FS_FONT_HALO, ed->title,
-			det_x + 20.0f * s, title_base_y - 86.0f * s, sc_px(28.0f, s), 255, 255, 255, 255, det_w - 40.0f * s);
+			det_x + 20.0f * s, title_base_y - 86.0f * s, fs_sc_px(30.0f, s), 255, 255, 255, 255, det_w - 40.0f * s);
 		fs_art_draw_text(&app->art, FS_FONT_REGULAR, ed->subtitle,
-			det_x + 20.0f * s, title_base_y - 50.0f * s, sc_px(13.0f, s), T->txt_r, T->txt_g, T->txt_b, 240, det_w - 40.0f * s);
+			det_x + 20.0f * s, title_base_y - 48.0f * s, fs_sc_px(13.5f, s), T->txt_r, T->txt_g, T->txt_b, 240, det_w - 40.0f * s);
 		snprintf(meta, sizeof(meta), "Version: %s   |   %s",
 			r->installed_version[0] ? r->installed_version : FABERSUITE_VERSION_STRING,
 			(ed_idx == FS_ED_MANTLECS) ? "Portable .exe Tool (Zero Stat Scoring)"
@@ -2058,43 +1504,23 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 				: (ed->bridge_mode == FS_BRIDGE_EXCLUSIVE ? (ed_idx == FS_ED_XBOX ? "Exclusive Engine (Display Presence)" : "FaberOnline Exclusive Engine")
 				: "External Client (Zero Stat Scoring)")));
 		fs_art_draw_text(&app->art, FS_FONT_REGULAR, meta,
-			det_x + 20.0f * s, title_base_y - 26.0f * s, sc_px(11.5f, s), T->sec_r, T->sec_g, T->sec_b, 255, det_w - 40.0f * s);
-
-		if (has_qmaps)
-		{
-			float qy = bar_y - 34.0f * s;
-			int qmax = app->map_vault.count;
-			int q;
-			if (qmax > 3) qmax = 3;
-			fs_art_draw_text(&app->art, FS_FONT_BOLD, "MAPS:",
-				det_x + 20.0f * s, qy + 7.0f * s, sc_px(10.5f, s), T->mut_r, T->mut_g, T->mut_b, 255, 64.0f * s);
-			for (q = 0; q < qmax; q++)
-			{
-				float qx = det_x + 92.0f * s + (float)q * floorf(118.0f * s);
-				fs_art_pill_button(&app->art, qx, qy, floorf(112.0f * s), 26.0f * s, app->map_vault.items[q].scenario_name,
-					pt_in(app->mx, app->my, qx, qy, floorf(112.0f * s), 26.0f * s), 0, 56, 189, 248, sc_px(9.5f, s));
-			}
-			{
-				float mvx = det_x + 92.0f * s + (float)qmax * floorf(118.0f * s);
-				fs_art_pill_button(&app->art, mvx, qy, floorf(98.0f * s), 26.0f * s, "VAULT...",
-					pt_in(app->mx, app->my, mvx, qy, floorf(98.0f * s), 26.0f * s), 0, T->sec_r, T->sec_g, T->sec_b, sc_px(9.5f, s));
-			}
-		}
+			det_x + 20.0f * s, title_base_y - 24.0f * s, fs_sc_px(11.5f, s), T->sec_r, T->sec_g, T->sec_b, 255, det_w - 40.0f * s);
 
 		if (ed_idx == FS_ED_MANTLECS)
 		{
+			float bar_y = btn_y - floorf(38.0f * s);
 			int is_beta = (_stricmp(app->cfg.mantlecs_channel, "beta") == 0);
 			fs_art_pill_button(&app->art, det_x + 20.0f * s, bar_y, 132.0f * s, 28.0f * s, "STABLE PORTABLE",
-				pt_in(app->mx, app->my, det_x + 20.0f * s, bar_y, 132.0f * s, 28.0f * s), !is_beta, 52, 211, 153, sc_px(10.0f, s));
+				fs_pt_in(app->mx, app->my, det_x + 20.0f * s, bar_y, 132.0f * s, 28.0f * s), !is_beta, 52, 211, 153, fs_sc_px(10.0f, s));
 			fs_art_pill_button(&app->art, det_x + 158.0f * s, bar_y, 126.0f * s, 28.0f * s, "BETA PORTABLE",
-				pt_in(app->mx, app->my, det_x + 158.0f * s, bar_y, 126.0f * s, 28.0f * s), is_beta, 245, 166, 35, sc_px(10.0f, s));
+				fs_pt_in(app->mx, app->my, det_x + 158.0f * s, bar_y, 126.0f * s, 28.0f * s), is_beta, 245, 166, 35, fs_sc_px(10.0f, s));
 
 			fs_art_button(&app->art, det_x + 20.0f * s, btn_y, 210.0f * s, 38.0f * s,
 				r->installed ? "LAUNCH MANTLE CS" : "DOWNLOAD PORTABLE",
-				pt_in(app->mx, app->my, det_x + 20.0f * s, btn_y, 210.0f * s, 38.0f * s), 1, ar, ag, ab, sc_px(12.0f, s));
+				fs_pt_in(app->mx, app->my, det_x + 20.0f * s, btn_y, 210.0f * s, 38.0f * s), 1, ar, ag, ab, fs_sc_px(12.0f, s));
 			fs_art_pill_button(&app->art, det_x + 240.0f * s, btn_y, 164.0f * s, 38.0f * s,
 				r->update_available ? "UPDATE IN DL" : (r->is_linked ? "UNLINK .EXE" : "LINK .EXE..."),
-				pt_in(app->mx, app->my, det_x + 240.0f * s, btn_y, 164.0f * s, 38.0f * s), 0, T->pri_r, T->pri_g, T->pri_b, sc_px(11.0f, s));
+				fs_pt_in(app->mx, app->my, det_x + 240.0f * s, btn_y, 164.0f * s, 38.0f * s), 0, T->pri_r, T->pri_g, T->pri_b, fs_sc_px(11.0f, s));
 		}
 		else
 		{
@@ -2105,32 +1531,18 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 			const char *sec_lbl = (!r->exe_present && ed->github_repo) ? "LINK .EXE..."
 				: (r->update_available ? "UPDATE IN DL"
 				: (r->is_linked ? "UNLINK .EXE" : "SETTINGS & MAPS"));
-			int max_chips = (int)((det_w - 208.0f * s) / floorf(120.0f * s));
-			int show_cnt = app->loadouts.count;
-			if (max_chips < 1) max_chips = 1;
-			if (show_cnt > max_chips) show_cnt = max_chips;
-			if (show_cnt > 4) show_cnt = 4;
 
-			fs_art_draw_text(&app->art, FS_FONT_BOLD, "LOADOUT:",
-				det_x + 20.0f * s, bar_y + 7.0f * s, sc_px(10.5f, s), T->mut_r, T->mut_g, T->mut_b, 255, 72.0f * s);
-			for (i = 0; i < show_cnt; i++)
+			fs_art_button(&app->art, det_x + 20.0f * s, btn_y - 2.0f * s, 206.0f * s, 42.0f * s,
+				pri_lbl, fs_pt_in(app->mx, app->my, det_x + 20.0f * s, btn_y - 2.0f * s, 206.0f * s, 42.0f * s), 1,
+				ready ? 101 : ar, ready ? 194 : ag, ready ? 31 : ab, fs_sc_px(14.0f, s));
+			fs_art_pill_button(&app->art, det_x + 236.0f * s, btn_y - 2.0f * s, 174.0f * s, 42.0f * s,
+				sec_lbl, fs_pt_in(app->mx, app->my, det_x + 236.0f * s, btn_y - 2.0f * s, 174.0f * s, 42.0f * s), r->update_available, T->sec_r, T->sec_g, T->sec_b, fs_sc_px(11.0f, s));
+			if (det_w >= 588.0f * s)
 			{
-				float px = det_x + 92.0f * s + (float)i * floorf(118.0f * s);
-				fs_art_pill_button(&app->art, px, bar_y, floorf(112.0f * s), 28.0f * s, app->loadouts.items[i].name,
-					pt_in(app->mx, app->my, px, bar_y, floorf(112.0f * s), 28.0f * s),
-					app->loadouts.active_idx == i, 79, 209, 197, sc_px(9.5f, s));
+				fs_art_pill_button(&app->art, det_x + 420.0f * s, btn_y - 2.0f * s, 148.0f * s, 42.0f * s,
+					mod_pill, fs_pt_in(app->mx, app->my, det_x + 420.0f * s, btn_y - 2.0f * s, 148.0f * s, 42.0f * s),
+					active_packs > 0, 79, 209, 197, fs_sc_px(10.5f, s));
 			}
-			{
-				float mx_x = det_x + 92.0f * s + (float)show_cnt * floorf(118.0f * s);
-				fs_art_pill_button(&app->art, mx_x, bar_y, floorf(98.0f * s), 28.0f * s, "MANAGE...",
-					pt_in(app->mx, app->my, mx_x, bar_y, floorf(98.0f * s), 28.0f * s), 0, T->pri_r, T->pri_g, T->pri_b, sc_px(9.5f, s));
-			}
-
-			fs_art_button(&app->art, det_x + 20.0f * s, btn_y, 206.0f * s, 38.0f * s,
-				pri_lbl, pt_in(app->mx, app->my, det_x + 20.0f * s, btn_y, 206.0f * s, 38.0f * s), 1,
-				ready ? 34 : ar, ready ? 197 : ag, ready ? 94 : ab, sc_px(13.0f, s));
-			fs_art_pill_button(&app->art, det_x + 236.0f * s, btn_y, 174.0f * s, 38.0f * s,
-				sec_lbl, pt_in(app->mx, app->my, det_x + 236.0f * s, btn_y, 174.0f * s, 38.0f * s), r->update_available, T->sec_r, T->sec_g, T->sec_b, sc_px(10.5f, s));
 		}
 	}
 	else if (rows[app->selected_list_idx].kind == 1)
@@ -2146,33 +1558,36 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 		else if (cg->artwork_mode == FS_CUSTOM_ART_PRESET)
 			tex = app->art.preset_tex[cg->preset_id % FS_CUSTOM_PRESET_COUNT];
 
-		fs_art_draw_ce_panel(&app->art, hero_rc.x, hero_rc.y, hero_rc.w, hero_rc.h, 12.0f * s, 240, 1, 1);
-		if (tex)
-			fs_art_draw_cover_texture(&app->art, tex, hero_rc.x, hero_rc.y, hero_rc.w, hero_rc.h, 12.0f * s, 255, 255, 255, 245);
-		else
 		{
-			unsigned char sr, sg, sb;
-			fs_custom_parse_solid_rgb(cg->solid_color, &sr, &sg, &sb);
-			fs_art_draw_rounded_box(&app->art, hero_rc.x, hero_rc.y, hero_rc.w, hero_rc.h, 12.0f * s, sr, sg, sb, 255);
+			float in_rad = (12.0f * s > 1.5f) ? (12.0f * s - 1.5f) : (12.0f * s);
+			fs_art_draw_ce_panel(&app->art, hero_rc.x, hero_rc.y, hero_rc.w, hero_rc.h, 12.0f * s, 240, 1, 1);
+			if (tex)
+				fs_art_draw_cover_texture(&app->art, tex, hero_rc.x + 1.5f, hero_rc.y + 1.5f, hero_rc.w - 3.0f, hero_rc.h - 3.0f, in_rad, 255, 255, 255, 245);
+			else
+			{
+				unsigned char sr, sg, sb;
+				fs_custom_parse_solid_rgb(cg->solid_color, &sr, &sg, &sb);
+				fs_art_draw_rounded_box(&app->art, hero_rc.x + 1.5f, hero_rc.y + 1.5f, hero_rc.w - 3.0f, hero_rc.h - 3.0f, in_rad, sr, sg, sb, 255);
+			}
+			fs_art_draw_rounded_bottom_vignette(&app->art, hero_rc.x + 1.5f, hero_rc.y + 1.5f, hero_rc.w - 3.0f, hero_rc.h - 3.0f, in_rad, 0.72f, T->bg_r, T->bg_g, T->bg_b, 20, 246);
+			fs_art_draw_rounded_outline(&app->art, hero_rc.x, hero_rc.y, hero_rc.w, hero_rc.h, 12.0f * s, 245, 166, 35, 185);
 		}
-		fs_art_draw_vgrad(&app->art, hero_rc.x, hero_rc.y + hero_rc.h * 0.28f, hero_rc.w, hero_rc.h * 0.72f, T->bg_r, T->bg_g, T->bg_b, 20, 246);
-		fs_art_draw_rounded_outline(&app->art, hero_rc.x, hero_rc.y, hero_rc.w, hero_rc.h, 12.0f * s, 245, 166, 35, 185);
 		fs_art_draw_pill(&app->art, hero_rc.x + 16.0f * s, hero_rc.y + 14.0f * s, 210.0f * s, 22.0f * s,
-			"CUSTOM SHORTCUT (OVERLAY ONLY)", T->chrome_r, T->chrome_g, T->chrome_b, 230, 245, 166, 35, 210, 245, 166, 35, 1, sc_px(9.5f, s));
+			"CUSTOM SHORTCUT (OVERLAY ONLY)", T->chrome_r, T->chrome_g, T->chrome_b, 230, 245, 166, 35, 210, 245, 166, 35, 1, fs_sc_px(9.5f, s));
 
 		fs_art_draw_text(&app->art, FS_FONT_HALO, cg->name,
-			det_x + 20.0f * s, btn_y - 86.0f * s, sc_px(28.0f, s), 255, 255, 255, 255, det_w - 40.0f * s);
+			det_x + 20.0f * s, btn_y - 86.0f * s, fs_sc_px(28.0f, s), 255, 255, 255, 255, det_w - 40.0f * s);
 		fs_art_draw_text(&app->art, FS_FONT_REGULAR, cg->description[0] ? cg->description : "Custom external game launched with [Alt+F1] FaberLive Overlay.",
-			det_x + 20.0f * s, btn_y - 50.0f * s, sc_px(13.0f, s), T->txt_r, T->txt_g, T->txt_b, 240, det_w - 40.0f * s);
+			det_x + 20.0f * s, btn_y - 50.0f * s, fs_sc_px(13.0f, s), T->txt_r, T->txt_g, T->txt_b, 240, det_w - 40.0f * s);
 		fs_art_draw_text(&app->art, FS_FONT_REGULAR, "Custom External Executable   |   [Alt+F1] Overlay Only",
-			det_x + 20.0f * s, btn_y - 26.0f * s, sc_px(11.5f, s), T->sec_r, T->sec_g, T->sec_b, 255, det_w - 40.0f * s);
+			det_x + 20.0f * s, btn_y - 26.0f * s, fs_sc_px(11.5f, s), T->sec_r, T->sec_g, T->sec_b, 255, det_w - 40.0f * s);
 
 		fs_art_button(&app->art, det_x + 20.0f * s, btn_y, 220.0f * s, 38.0f * s, "LAUNCH (OVERLAY ONLY)",
-			pt_in(app->mx, app->my, det_x + 20.0f * s, btn_y, 220.0f * s, 38.0f * s), 1, 34, 197, 94, sc_px(12.0f, s));
+			fs_pt_in(app->mx, app->my, det_x + 20.0f * s, btn_y, 220.0f * s, 38.0f * s), 1, 34, 197, 94, fs_sc_px(12.0f, s));
 		fs_art_pill_button(&app->art, det_x + 250.0f * s, btn_y, 110.0f * s, 38.0f * s, "EDIT",
-			pt_in(app->mx, app->my, det_x + 250.0f * s, btn_y, 110.0f * s, 38.0f * s), 0, 245, 166, 35, sc_px(11.5f, s));
+			fs_pt_in(app->mx, app->my, det_x + 250.0f * s, btn_y, 110.0f * s, 38.0f * s), 0, 245, 166, 35, fs_sc_px(11.5f, s));
 		fs_art_pill_button(&app->art, det_x + 370.0f * s, btn_y, 110.0f * s, 38.0f * s, "REMOVE",
-			pt_in(app->mx, app->my, det_x + 370.0f * s, btn_y, 110.0f * s, 38.0f * s), 0, 239, 68, 68, sc_px(11.5f, s));
+			fs_pt_in(app->mx, app->my, det_x + 370.0f * s, btn_y, 110.0f * s, 38.0f * s), 0, 239, 68, 68, fs_sc_px(11.5f, s));
 	}
 }
 
@@ -2191,22 +1606,22 @@ static void render_drawers_and_onboarding(struct fs_app *app, const struct fs_ch
 			16.0f * s, 2.0f * s, T->sec_r, T->sec_g, T->sec_b, 195);
 		fs_art_draw_text(&app->art, FS_FONT_HALO,
 			app->active_drawer == 1 ? "DOWNLOADS & UPDATES" : "SETTINGS & IMPORTERS",
-			dx + 18.0f * s, dy + 13.0f * s, sc_px(17.0f, s), T->pri_r, T->pri_g, T->pri_b, 255,
+			dx + 18.0f * s, dy + 13.0f * s, fs_sc_px(17.0f, s), T->pri_r, T->pri_g, T->pri_b, 255,
 			app->active_drawer == 2 ? (dw - 400.0f * s) : (dw - 240.0f * s));
 		if (app->active_drawer == 2)
 		{
 			int is_testing = (_stricmp(app->cfg.update_channel, "testing") == 0);
 			fs_art_pill_button(&app->art, dx + dw - 376.0f * s, dy + 11.0f * s, 152.0f * s, 26.0f * s,
 				is_testing ? "UPDATES: TESTING" : "UPDATES: STABLE",
-				pt_in(app->mx, app->my, dx + dw - 376.0f * s, dy + 11.0f * s, 152.0f * s, 26.0f * s),
-				is_testing, is_testing ? 245 : 56, is_testing ? 166 : 189, is_testing ? 35 : 248, sc_px(9.5f, s));
+				fs_pt_in(app->mx, app->my, dx + dw - 376.0f * s, dy + 11.0f * s, 152.0f * s, 26.0f * s),
+				is_testing, is_testing ? 245 : 56, is_testing ? 166 : 189, is_testing ? 35 : 248, fs_sc_px(9.5f, s));
 			fs_art_pill_button(&app->art, dx + dw - 216.0f * s, dy + 11.0f * s, 94.0f * s, 26.0f * s, "CREDITS",
-				pt_in(app->mx, app->my, dx + dw - 216.0f * s, dy + 11.0f * s, 94.0f * s, 26.0f * s),
-				0, T->sec_r, T->sec_g, T->sec_b, sc_px(10.0f, s));
+				fs_pt_in(app->mx, app->my, dx + dw - 216.0f * s, dy + 11.0f * s, 94.0f * s, 26.0f * s),
+				0, T->sec_r, T->sec_g, T->sec_b, fs_sc_px(10.0f, s));
 		}
 		fs_art_pill_button(&app->art, dx + dw - 114.0f * s, dy + 11.0f * s, 96.0f * s, 26.0f * s, "CLOSE [ESC]",
-			pt_in(app->mx, app->my, dx + dw - 114.0f * s, dy + 11.0f * s, 96.0f * s, 26.0f * s),
-			0, 239, 68, 68, sc_px(10.0f, s));
+			fs_pt_in(app->mx, app->my, dx + dw - 114.0f * s, dy + 11.0f * s, 96.0f * s, 26.0f * s),
+			0, 239, 68, 68, fs_sc_px(10.0f, s));
 		fs_art_fill_rect(app->renderer, dx + 14.0f * s, dy + 44.0f * s, dw - 28.0f * s, 1.5f, T->pri_r, T->pri_g, T->pri_b, 145);
 
 		if (app->active_drawer == 1)
@@ -2219,40 +1634,45 @@ static void render_drawers_and_onboarding(struct fs_app *app, const struct fs_ch
 			float py = dy + 52.0f * s;
 			float py2 = py + 34.0f * s;
 			float pw = floorf((dw - 44.0f * s) / 4.0f);
-			char sfx_lbl[32], mot_lbl[32], rpc_lbl[32], vis_lbl[32], fx_lbl[32], ws_lbl[32], as_lbl[32];
+			float pw5 = floorf((dw - 48.0f * s) / 5.0f);
+			char sfx_lbl[32], mot_lbl[32], rpc_lbl[32], intro_lbl[32], vis_lbl[32], fx_lbl[32], ws_lbl[32], as_lbl[32];
 			snprintf(sfx_lbl, sizeof(sfx_lbl), "UI AUDIO: %s", (!app->cfg.ui_sound_enabled || app->cfg.ui_sound_muted) ? "OFF" : "ON");
 			snprintf(mot_lbl, sizeof(mot_lbl), "MOTION: %s", app->cfg.smooth_motion ? "SMOOTH" : "INSTANT");
 			snprintf(rpc_lbl, sizeof(rpc_lbl), "DISCORD: %s", app->cfg.discord_rpc ? "ON" : "OFF");
+			snprintf(intro_lbl, sizeof(intro_lbl), "INTRO: %s", app->cfg.skip_startup_intro ? "SKIP" : "ON");
 			snprintf(vis_lbl, sizeof(vis_lbl), "VISORS: %s", app->cfg.show_custom_visors ? "ON" : "OFF");
 			snprintf(fx_lbl, sizeof(fx_lbl), "ARMOR FX: %s", app->cfg.show_armor_fx ? "ON" : "OFF");
 			snprintf(ws_lbl, sizeof(ws_lbl), "WPN SKINS: %s", app->cfg.show_weapon_skins ? "ON" : "OFF");
 			snprintf(as_lbl, sizeof(as_lbl), "ARMOR SKINS: %s", app->cfg.show_armor_skins ? "ON" : "OFF");
 
-			fs_art_pill_button(&app->art, dx + 12.0f * s, py, pw, 28.0f * s, sfx_lbl,
-				pt_in(app->mx, app->my, dx + 12.0f * s, py, pw, 28.0f * s),
-				(app->cfg.ui_sound_enabled && !app->cfg.ui_sound_muted), 52, 211, 153, sc_px(10.0f, s));
-			fs_art_pill_button(&app->art, dx + 12.0f * s + (pw + 6.0f * s), py, pw, 28.0f * s, mot_lbl,
-				pt_in(app->mx, app->my, dx + 12.0f * s + (pw + 6.0f * s), py, pw, 28.0f * s),
-				app->cfg.smooth_motion, T->pri_r, T->pri_g, T->pri_b, sc_px(10.0f, s));
-			fs_art_pill_button(&app->art, dx + 12.0f * s + 2.0f * (pw + 6.0f * s), py, pw, 28.0f * s, rpc_lbl,
-				pt_in(app->mx, app->my, dx + 12.0f * s + 2.0f * (pw + 6.0f * s), py, pw, 28.0f * s),
-				app->cfg.discord_rpc, 88, 101, 242, sc_px(10.0f, s));
-			fs_art_pill_button(&app->art, dx + 12.0f * s + 3.0f * (pw + 6.0f * s), py, pw, 28.0f * s, "SETUP WIZARD",
-				pt_in(app->mx, app->my, dx + 12.0f * s + 3.0f * (pw + 6.0f * s), py, pw, 28.0f * s),
-				0, 245, 166, 35, sc_px(10.0f, s));
+			fs_art_pill_button(&app->art, dx + 12.0f * s, py, pw5, 28.0f * s, sfx_lbl,
+				fs_pt_in(app->mx, app->my, dx + 12.0f * s, py, pw5, 28.0f * s),
+				(app->cfg.ui_sound_enabled && !app->cfg.ui_sound_muted), 52, 211, 153, fs_sc_px(9.5f, s));
+			fs_art_pill_button(&app->art, dx + 12.0f * s + (pw5 + 6.0f * s), py, pw5, 28.0f * s, mot_lbl,
+				fs_pt_in(app->mx, app->my, dx + 12.0f * s + (pw5 + 6.0f * s), py, pw5, 28.0f * s),
+				app->cfg.smooth_motion, T->pri_r, T->pri_g, T->pri_b, fs_sc_px(9.5f, s));
+			fs_art_pill_button(&app->art, dx + 12.0f * s + 2.0f * (pw5 + 6.0f * s), py, pw5, 28.0f * s, rpc_lbl,
+				fs_pt_in(app->mx, app->my, dx + 12.0f * s + 2.0f * (pw5 + 6.0f * s), py, pw5, 28.0f * s),
+				app->cfg.discord_rpc, 88, 101, 242, fs_sc_px(9.5f, s));
+			fs_art_pill_button(&app->art, dx + 12.0f * s + 3.0f * (pw5 + 6.0f * s), py, pw5, 28.0f * s, intro_lbl,
+				fs_pt_in(app->mx, app->my, dx + 12.0f * s + 3.0f * (pw5 + 6.0f * s), py, pw5, 28.0f * s),
+				!app->cfg.skip_startup_intro, 56, 217, 255, fs_sc_px(9.5f, s));
+			fs_art_pill_button(&app->art, dx + 12.0f * s + 4.0f * (pw5 + 6.0f * s), py, pw5, 28.0f * s, "SETUP",
+				fs_pt_in(app->mx, app->my, dx + 12.0f * s + 4.0f * (pw5 + 6.0f * s), py, pw5, 28.0f * s),
+				0, 245, 166, 35, fs_sc_px(9.5f, s));
 
 			fs_art_pill_button(&app->art, dx + 12.0f * s, py2, pw, 26.0f * s, vis_lbl,
-				pt_in(app->mx, app->my, dx + 12.0f * s, py2, pw, 26.0f * s),
-				app->cfg.show_custom_visors, 56, 189, 248, sc_px(9.5f, s));
+				fs_pt_in(app->mx, app->my, dx + 12.0f * s, py2, pw, 26.0f * s),
+				app->cfg.show_custom_visors, 56, 189, 248, fs_sc_px(9.5f, s));
 			fs_art_pill_button(&app->art, dx + 12.0f * s + (pw + 6.0f * s), py2, pw, 26.0f * s, fx_lbl,
-				pt_in(app->mx, app->my, dx + 12.0f * s + (pw + 6.0f * s), py2, pw, 26.0f * s),
-				app->cfg.show_armor_fx, 52, 211, 153, sc_px(9.5f, s));
+				fs_pt_in(app->mx, app->my, dx + 12.0f * s + (pw + 6.0f * s), py2, pw, 26.0f * s),
+				app->cfg.show_armor_fx, 52, 211, 153, fs_sc_px(9.5f, s));
 			fs_art_pill_button(&app->art, dx + 12.0f * s + 2.0f * (pw + 6.0f * s), py2, pw, 26.0f * s, ws_lbl,
-				pt_in(app->mx, app->my, dx + 12.0f * s + 2.0f * (pw + 6.0f * s), py2, pw, 26.0f * s),
-				app->cfg.show_weapon_skins, 244, 114, 182, sc_px(9.5f, s));
+				fs_pt_in(app->mx, app->my, dx + 12.0f * s + 2.0f * (pw + 6.0f * s), py2, pw, 26.0f * s),
+				app->cfg.show_weapon_skins, 244, 114, 182, fs_sc_px(9.5f, s));
 			fs_art_pill_button(&app->art, dx + 12.0f * s + 3.0f * (pw + 6.0f * s), py2, pw, 26.0f * s, as_lbl,
-				pt_in(app->mx, app->my, dx + 12.0f * s + 3.0f * (pw + 6.0f * s), py2, pw, 26.0f * s),
-				app->cfg.show_armor_skins, 245, 166, 35, sc_px(9.5f, s));
+				fs_pt_in(app->mx, app->my, dx + 12.0f * s + 3.0f * (pw + 6.0f * s), py2, pw, 26.0f * s),
+				app->cfg.show_armor_skins, 245, 166, 35, fs_sc_px(9.5f, s));
 
 			fs_setup_render(&app->art, &app->setup,
 				dx + 10.0f * s, py2 + 34.0f * s, dw - 20.0f * s, dh - (py2 + 34.0f * s - dy) - 8.0f * s,
@@ -2275,248 +1695,15 @@ static void render_drawers_and_onboarding(struct fs_app *app, const struct fs_ch
 	}
 }
 
-static void render_cg_modal(struct fs_app *app, float w, float h, float s)
-{
-	const struct fs_theme_palette *T = fs_art_get_theme(&app->art);
-	float mw = floorf(740.0f * s), mh = floorf(510.0f * s);
-	float mx0 = floorf((w - mw) * 0.5f), my0 = floorf((h - mh) * 0.5f);
-	float pad = floorf(20.0f * s), fx = mx0 + pad, fw = mw - pad * 2.0f;
-	const char *lbls[4] = { "GAME NAME:", "DESCRIPTION:", "EXECUTABLE (.EXE):", "LAUNCH ARGS (OPT):" };
-	const char *vals[4] = { app->cg_draft.name, app->cg_draft.description, app->cg_draft.exe_path, app->cg_draft.launch_args };
-	static const char *const k_solid_swatches[8] = { "#1C3B5E", "#14532D", "#4C1D95", "#7C2D12", "#831843", "#1E293B", "#0F766E", "#713F12" };
-	int i;
-
-	fs_art_fill_rect(app->renderer, 0.0f, 0.0f, w, h, 4, 8, 16, 190);
-	fs_art_draw_glass_panel(&app->art, mx0, my0, mw, mh, 14.0f * s, T->chrome_r, T->chrome_g, T->chrome_b, 250, 245, 166, 35, 230, 1);
-	fs_art_draw_ce_brackets(&app->art, mx0 + 6.0f * s, my0 + 6.0f * s, mw - 12.0f * s, mh - 12.0f * s, 16.0f * s, 2.0f * s, T->pri_r, T->pri_g, T->pri_b, 190);
-	fs_art_draw_text(&app->art, FS_FONT_HALO, app->cg_edit_idx >= 0 ? "EDIT CUSTOM .EXE SHORTCUT" : "ADD CUSTOM .EXE SHORTCUT",
-		fx, my0 + 14.0f * s, sc_px(19.0f, s), 245, 166, 35, 255, fw - 140.0f * s);
-	fs_art_pill_button(&app->art, mx0 + mw - pad - 108.0f * s, my0 + 14.0f * s, 108.0f * s, 28.0f * s, "CANCEL [ESC]",
-		pt_in(app->mx, app->my, mx0 + mw - pad - 108.0f * s, my0 + 14.0f * s, 108.0f * s, 28.0f * s), 0, 239, 68, 68, sc_px(10.5f, s));
-
-	for (i = 0; i < 4; i++)
-	{
-		float ry = my0 + 56.0f * s + (float)i * floorf(36.0f * s);
-		float bw_b = (i == 2) ? floorf(108.0f * s) : 0.0f;
-		float box_w = fw - floorf(164.0f * s) - (bw_b > 0.0f ? (bw_b + 8.0f * s) : 0.0f);
-		int foc = (app->cg_focus == i + 1);
-		fs_art_draw_text(&app->art, FS_FONT_BOLD, lbls[i], fx, ry + 6.0f * s, sc_px(11.0f, s), T->sec_r, T->sec_g, T->sec_b, 255, floorf(156.0f * s));
-		fs_art_draw_glass_panel(&app->art, fx + floorf(164.0f * s), ry, box_w, floorf(28.0f * s), 6.0f * s,
-			T->panel_r, T->panel_g, T->panel_b, 240, foc ? 52 : T->border_r, foc ? 211 : T->border_g, foc ? 153 : T->border_b, foc ? 245 : 180, foc);
-		fs_art_draw_text(&app->art, FS_FONT_REGULAR, vals[i][0] ? vals[i] : "(click to type...)",
-			fx + floorf(172.0f * s), ry + 6.0f * s, sc_px(11.5f, s),
-			vals[i][0] ? T->txt_r : T->mut_r, vals[i][0] ? T->txt_g : T->mut_g, vals[i][0] ? T->txt_b : T->mut_b, 255, box_w - 14.0f * s);
-		if (i == 2)
-		{
-			fs_art_button(&app->art, fx + floorf(164.0f * s) + box_w + 8.0f * s, ry, bw_b, floorf(28.0f * s), "BROWSE...",
-				pt_in(app->mx, app->my, fx + floorf(164.0f * s) + box_w + 8.0f * s, ry, bw_b, floorf(28.0f * s)), 0, T->pri_r, T->pri_g, T->pri_b, sc_px(10.5f, s));
-		}
-	}
-
-	/* Artwork mode selector */
-	{
-		float ay = my0 + 206.0f * s;
-		const char *modes[3] = { "PRESET ARTWORK", "CUSTOM IMAGE", "SOLID COLOR" };
-		fs_art_draw_text(&app->art, FS_FONT_BOLD, "CARD ARTWORK:", fx, ay + 6.0f * s, sc_px(11.0f, s), T->sec_r, T->sec_g, T->sec_b, 255, 156.0f * s);
-		for (i = 0; i < 3; i++)
-		{
-			float mx = fx + floorf(164.0f * s) + (float)i * floorf(142.0f * s);
-			fs_art_pill_button(&app->art, mx, ay, floorf(134.0f * s), floorf(28.0f * s), modes[i],
-				pt_in(app->mx, app->my, mx, ay, floorf(134.0f * s), floorf(28.0f * s)),
-				app->cg_draft.artwork_mode == i, 245, 166, 35, sc_px(10.0f, s));
-		}
-
-		if (app->cg_draft.artwork_mode == FS_CUSTOM_ART_PRESET)
-		{
-			float ty = ay + 40.0f * s, tw = floorf(88.0f * s), th = floorf(52.0f * s), tgap = floorf(8.0f * s);
-			for (i = 0; i < FS_CUSTOM_PRESET_COUNT; i++)
-			{
-				float tx = fx + (float)i * (tw + tgap);
-				int sel = (app->cg_draft.preset_id == i);
-				if (app->art.preset_tex[i])
-					fs_art_draw_cover_texture(&app->art, app->art.preset_tex[i], tx, ty, tw, th, 6.0f * s, 255, 255, 255, 255);
-				fs_art_draw_rounded_outline(&app->art, tx, ty, tw, th, 6.0f * s, sel ? 52 : T->border_r, sel ? 211 : T->border_g, sel ? 153 : T->border_b, sel ? 255 : 170);
-				fs_art_draw_text(&app->art, FS_FONT_BOLD, fs_custom_preset_name(i), tx + 2.0f * s, ty + th + 4.0f * s, sc_px(9.5f, s),
-					sel ? 52 : T->mut_r, sel ? 211 : T->mut_g, sel ? 153 : T->mut_b, 255, tw);
-			}
-			fs_art_pill_button(&app->art, fx + 6.0f * (tw + tgap), ty + 10.0f * s, floorf(100.0f * s), floorf(30.0f * s), "RANDOM",
-				pt_in(app->mx, app->my, fx + 6.0f * (tw + tgap), ty + 10.0f * s, floorf(100.0f * s), floorf(30.0f * s)), 0, T->pri_r, T->pri_g, T->pri_b, sc_px(10.5f, s));
-		}
-		else if (app->cg_draft.artwork_mode == FS_CUSTOM_ART_IMAGE)
-		{
-			float iy = ay + 44.0f * s;
-			fs_art_draw_glass_panel(&app->art, fx, iy, fw - 140.0f * s, 32.0f * s, 6.0f * s, T->panel_r, T->panel_g, T->panel_b, 240, T->border_r, T->border_g, T->border_b, 185, 0);
-			fs_art_draw_text(&app->art, FS_FONT_REGULAR, app->cg_draft.artwork_path[0] ? app->cg_draft.artwork_path : "Pick any PNG / JPG image...",
-				fx + 10.0f * s, iy + 8.0f * s, sc_px(11.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, fw - 160.0f * s);
-			fs_art_button(&app->art, fx + fw - 130.0f * s, iy, 130.0f * s, 32.0f * s, "BROWSE IMAGE",
-				pt_in(app->mx, app->my, fx + fw - 130.0f * s, iy, 130.0f * s, 32.0f * s), 0, T->pri_r, T->pri_g, T->pri_b, sc_px(10.5f, s));
-		}
-		else
-		{
-			float sy = ay + 44.0f * s;
-			unsigned char sr, sg, sb;
-			fs_custom_parse_solid_rgb(app->cg_draft.solid_color, &sr, &sg, &sb);
-			fs_art_draw_rounded_box(&app->art, fx, sy, 48.0f * s, 32.0f * s, 6.0f * s, sr, sg, sb, 255);
-			fs_art_draw_glass_panel(&app->art, fx + 58.0f * s, sy, 130.0f * s, 32.0f * s, 6.0f * s, T->panel_r, T->panel_g, T->panel_b, 240,
-				app->cg_focus == 5 ? 52 : T->border_r, app->cg_focus == 5 ? 211 : T->border_g, app->cg_focus == 5 ? 153 : T->border_b, 200, app->cg_focus == 5);
-			fs_art_draw_text(&app->art, FS_FONT_BOLD, app->cg_draft.solid_color, fx + 68.0f * s, sy + 8.0f * s, sc_px(12.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, 110.0f * s);
-			for (i = 0; i < 8; i++)
-			{
-				float swx = fx + 204.0f * s + (float)i * 42.0f * s;
-				fs_custom_parse_solid_rgb(k_solid_swatches[i], &sr, &sg, &sb);
-				fs_art_draw_rounded_box(&app->art, swx, sy, 34.0f * s, 32.0f * s, 6.0f * s, sr, sg, sb, 255);
-				fs_art_draw_rounded_outline(&app->art, swx, sy, 34.0f * s, 32.0f * s, 6.0f * s, 255, 255, 255,
-					_stricmp(app->cg_draft.solid_color, k_solid_swatches[i]) == 0 ? 255 : 90);
-			}
-		}
-	}
-
-	fs_art_button(&app->art, fx, my0 + mh - 52.0f * s, 200.0f * s, 36.0f * s, "SAVE SHORTCUT",
-		pt_in(app->mx, app->my, fx, my0 + mh - 52.0f * s, 200.0f * s, 36.0f * s), 1, 34, 197, 94, sc_px(12.5f, s));
-}
-
-static void render_credits_modal(struct fs_app *app, float x, float y, float w, float h, float s)
-{
-	const struct fs_theme_palette *T = fs_art_get_theme(&app->art);
-	int tcount = fs_credits_tab_count();
-	int ecount;
-	int i;
-	float pad = 20.0f * s;
-	float tw;
-
-	fs_art_draw_glass_panel(&app->art, x, y, w, h, 14.0f * s, T->chrome_r, T->chrome_g, T->chrome_b, 246, T->pri_r, T->pri_g, T->pri_b, 205, 1);
-	fs_art_draw_ce_brackets(&app->art, x + 6.0f * s, y + 6.0f * s, w - 12.0f * s, h - 12.0f * s, 18.0f * s, 2.0f * s, T->sec_r, T->sec_g, T->sec_b, 180);
-	fs_art_draw_text(&app->art, FS_FONT_HALO, "FABERSUITE CREDITS & ATTRIBUTION",
-		x + pad, y + 12.0f * s, sc_px(22.0f, s), T->pri_r, T->pri_g, T->pri_b, 255, w - 220.0f * s);
-	fs_art_pill_button(&app->art, x + w - pad - 116.0f * s, y + 13.0f * s, 116.0f * s, 28.0f * s, "CLOSE [ESC]",
-		pt_in(app->mx, app->my, x + w - pad - 116.0f * s, y + 13.0f * s, 116.0f * s, 28.0f * s), 0, T->pri_r, T->pri_g, T->pri_b, sc_px(11.0f, s));
-
-	tw = (w - pad * 2.0f - (float)(tcount - 1) * (8.0f * s)) / (float)(tcount > 0 ? tcount : 1);
-	for (i = 0; i < tcount; i++)
-	{
-		float tx = x + pad + (float)i * (tw + 8.0f * s);
-		fs_art_pill_button(&app->art, tx, y + 52.0f * s, tw, 32.0f * s, fs_credits_tab_title(i),
-			pt_in(app->mx, app->my, tx, y + 52.0f * s, tw, 32.0f * s),
-			i == app->credits.tab, T->pri_r, T->pri_g, T->pri_b, sc_px(12.0f, s));
-	}
-
-	ecount = fs_credits_entry_count(app->credits.tab);
-	{
-		float list_y = y + 98.0f * s;
-		float card_h = 84.0f * s;
-		float card_gap = 10.0f * s;
-		int max_vis = (int)((h - 140.0f * s) / (card_h + card_gap));
-		int start = app->credits.scroll;
-		if (start > ecount - max_vis) start = ecount - max_vis;
-		if (start < 0) start = 0;
-
-		for (i = start; i < ecount && (i - start) < max_vis; i++)
-		{
-			const struct fs_credit_entry *ce = fs_credits_entry_get(app->credits.tab, i);
-			float cy = list_y + (float)(i - start) * (card_h + card_gap);
-			float cw = w - pad * 2.0f;
-			char line2[256];
-			if (!ce) continue;
-			fs_art_draw_glass_panel(&app->art, x + pad, cy, cw, card_h, 10.0f * s,
-				T->panel_r, T->panel_g, T->panel_b, 236, T->border_r, T->border_g, T->border_b, 190, 0);
-			fs_art_draw_text(&app->art, FS_FONT_BOLD, ce->component,
-				x + pad + 12.0f * s, cy + 8.0f * s, sc_px(15.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, cw - 240.0f * s);
-			fs_art_draw_pill(&app->art, x + pad + cw - 196.0f * s, cy + 8.0f * s, 184.0f * s, 22.0f * s, ce->license,
-				T->chrome_r, T->chrome_g, T->chrome_b, 228, T->pri_r, T->pri_g, T->pri_b, 185, T->sec_r, T->sec_g, T->sec_b, 1, sc_px(11.0f, s));
-			snprintf(line2, sizeof(line2), "Chain: %s  |  Author: %s", ce->chain, ce->author);
-			fs_art_draw_text(&app->art, FS_FONT_REGULAR, line2,
-				x + pad + 12.0f * s, cy + 32.0f * s, sc_px(12.0f, s), T->sec_r, T->sec_g, T->sec_b, 255, cw - 24.0f * s);
-			fs_art_draw_text(&app->art, FS_FONT_REGULAR, ce->notes,
-				x + pad + 12.0f * s, cy + 53.0f * s, sc_px(12.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, cw - 134.0f * s);
-			if (ce->url && ce->url[0])
-				fs_art_pill_button(&app->art, x + pad + cw - 110.0f * s, cy + 44.0f * s, 98.0f * s, 28.0f * s, "COPY URL",
-					pt_in(app->mx, app->my, x + pad + cw - 110.0f * s, cy + 44.0f * s, 98.0f * s, 28.0f * s), 0, T->pri_r, T->pri_g, T->pri_b, sc_px(11.0f, s));
-		}
-	}
-}
-
-static void render_guide_modal_chrome(struct fs_app *app, const struct fs_theme_palette *T,
-	const struct fs_chrome_metrics *M, float w)
-{
-	int loading = fs_faberlive_guide_is_loading();
-	int bpx = sc_px(10.5f, M->s);
-	fs_art_fill_rect(app->renderer, 0.0f, M->top_h, w, M->body_h, T->bg_r, T->bg_g, T->bg_b, 196);
-	fs_art_draw_glass_panel(&app->art, M->guide_modal.x, M->guide_modal.y, M->guide_modal.w, M->guide_modal.h,
-		14.0f * M->s, T->chrome_r, T->chrome_g, T->chrome_b, 248, T->pri_r, T->pri_g, T->pri_b, 215, 1);
-	fs_art_draw_ce_brackets(&app->art, M->guide_modal.x + 6.0f * M->s, M->guide_modal.y + 6.0f * M->s,
-		M->guide_modal.w - 12.0f * M->s, M->guide_modal.h - 12.0f * M->s, 18.0f * M->s, 2.0f * M->s,
-		T->sec_r, T->sec_g, T->sec_b, 185);
-	fs_art_fill_rect(app->renderer, M->guide_hdr.x + 12.0f * M->s, M->guide_hdr.y + M->guide_hdr.h - 1.0f,
-		M->guide_hdr.w - 24.0f * M->s, 1.5f, T->pri_r, T->pri_g, T->pri_b, 145);
-	fs_art_draw_text(&app->art, FS_FONT_HALO, "HALOSTATS.CC  //  EMBEDDED WEB GUIDE",
-		M->guide_hdr.x + 18.0f * M->s, M->guide_hdr.y + 11.0f * M->s, sc_px(18.0f, M->s),
-		T->pri_r, T->pri_g, T->pri_b, 255, M->btn_guide_back.x - M->guide_hdr.x - (loading ? 130.0f : 28.0f) * M->s);
-	if (loading)
-	{
-		fs_art_draw_pill(&app->art, M->btn_guide_back.x - 112.0f * M->s, M->guide_hdr.y + 12.0f * M->s,
-			100.0f * M->s, 22.0f * M->s, "LOADING...",
-			T->panel_r, T->panel_g, T->panel_b, 235, T->sec_r, T->sec_g, T->sec_b, 210,
-			T->sec_r, T->sec_g, T->sec_b, 1, sc_px(10.0f, M->s));
-	}
-	fs_art_pill_button(&app->art, M->btn_guide_back.x, M->btn_guide_back.y, M->btn_guide_back.w, M->btn_guide_back.h, "< BACK",
-		pt_in(app->mx, app->my, M->btn_guide_back.x, M->btn_guide_back.y, M->btn_guide_back.w, M->btn_guide_back.h),
-		0, T->pri_r, T->pri_g, T->pri_b, bpx);
-	fs_art_pill_button(&app->art, M->btn_guide_reload.x, M->btn_guide_reload.y, M->btn_guide_reload.w, M->btn_guide_reload.h, "RELOAD",
-		pt_in(app->mx, app->my, M->btn_guide_reload.x, M->btn_guide_reload.y, M->btn_guide_reload.w, M->btn_guide_reload.h),
-		0, T->pri_r, T->pri_g, T->pri_b, bpx);
-	fs_art_pill_button(&app->art, M->btn_guide_ext.x, M->btn_guide_ext.y, M->btn_guide_ext.w, M->btn_guide_ext.h, "OPEN BROWSER",
-		pt_in(app->mx, app->my, M->btn_guide_ext.x, M->btn_guide_ext.y, M->btn_guide_ext.w, M->btn_guide_ext.h),
-		0, T->sec_r, T->sec_g, T->sec_b, bpx);
-	fs_art_pill_button(&app->art, M->btn_guide_close.x, M->btn_guide_close.y, M->btn_guide_close.w, M->btn_guide_close.h, "CLOSE [ESC / F1]",
-		pt_in(app->mx, app->my, M->btn_guide_close.x, M->btn_guide_close.y, M->btn_guide_close.w, M->btn_guide_close.h),
-		0, 220, 48, 60, bpx);
-	fs_art_draw_glass_panel(&app->art, M->guide_content.x, M->guide_content.y, M->guide_content.w, M->guide_content.h,
-		8.0f * M->s, T->panel_r, T->panel_g, T->panel_b, 240, T->border_r, T->border_g, T->border_b, 160, 0);
-	fs_art_draw_text(&app->art, FS_FONT_REGULAR,
-		"Embedded HaloStats.cc WebView2 surface  |  Use CLOSE [ESC / F1], press ESC / F1, or click outside this panel to return.",
-		M->guide_content.x + 24.0f * M->s, M->guide_content.y + M->guide_content.h * 0.48f, sc_px(13.0f, M->s),
-		T->mut_r, T->mut_g, T->mut_b, 255, M->guide_content.w - 48.0f * M->s);
-}
-
-static void compute_overlay_buttons(float w, const struct fs_chrome_metrics *M, int is_external,
-	SDL_FRect *btn_guide, SDL_FRect *btn_hub, SDL_FRect *btn_resume)
-{
-	float bh = floorf(34.0f * M->s);
-	float by = floorf((M->top_h - bh) * 0.5f);
-	float gap = floorf(8.0f * M->s);
-	float rx = w - floorf(18.0f * M->s);
-
-	btn_resume->w = floorf(148.0f * M->s); btn_resume->h = bh; btn_resume->y = by;
-	rx -= btn_resume->w; btn_resume->x = rx;
-
-	if (!is_external)
-	{
-		rx -= gap;
-		btn_hub->w = floorf(140.0f * M->s); btn_hub->h = bh; btn_hub->y = by;
-		rx -= btn_hub->w; btn_hub->x = rx;
-	}
-	else
-	{
-		memset(btn_hub, 0, sizeof(*btn_hub));
-	}
-
-	rx -= gap;
-	btn_guide->w = floorf(122.0f * M->s); btn_guide->h = bh; btn_guide->y = by;
-	rx -= btn_guide->w; btn_guide->x = rx;
-}
 
 static void render_overlay_frame(struct fs_app *app)
 {
 	const struct fs_overlay_theme_entry *ov = fs_overlay_theme_active(&app->ov_themes);
 	const struct fs_theme_palette *T;
-	float w = (float)app->win_w;
-	float h = (float)app->win_h;
-	struct fs_chrome_metrics M;
-	SDL_FRect btn_guide, btn_hub, btn_resume;
-	char sub_txt[160], iso_lbl[64], theme_lbl[64];
-	float th_w, badge_x;
-	int apx;
-	int is_ext = app->live_ui.overlay_is_external;
+	fs_live_ui_tick(&app->live_ui, &app->live);
+	float mon_w = (float)(app->dump_headless ? app->win_w : (app->ov_mon_w > 0 ? app->ov_mon_w : app->win_w));
+	float mon_h = (float)(app->dump_headless ? app->win_h : (app->ov_mon_h > 0 ? app->ov_mon_h : app->win_h));
+	float s = fs_clampf_val(mon_h / 720.0f, 0.85f, 1.55f);
 
 	if (ov)
 	{
@@ -2524,91 +1711,37 @@ static void render_overlay_frame(struct fs_app *app)
 		fs_art_override_fonts(&app->art, app->ov_themes.active_font_info, app->ov_themes.active_font_ready);
 	}
 	T = fs_art_get_theme(&app->art);
-	compute_chrome_metrics(w, h, 0, &M);
-	compute_overlay_buttons(w, &M, is_ext, &btn_guide, &btn_hub, &btn_resume);
-	apx = sc_px(11.0f, M.s);
 	fs_art_begin_frame(&app->art);
 	fs_cosmetics_begin_frame(&app->cosmetics);
 
 	SDL_SetRenderDrawBlendMode(app->renderer, SDL_BLENDMODE_BLEND);
-	SDL_SetRenderDrawColor(app->renderer, T->bg_r, T->bg_g, T->bg_b, ov ? ov->overlay_alpha : 206);
+	SDL_SetRenderDrawColor(app->renderer, T->bg_r, T->bg_g, T->bg_b, 255);
 	SDL_RenderClear(app->renderer);
-	fs_art_draw_scanlines(&app->art, 0.0f, 0.0f, w, h, 4.0f, ov ? ov->scanline_alpha : 115);
 
-	/* Overlay Header Bar */
-	fs_overlay_theme_draw_9slice(&app->ov_themes, &app->art, FS_OV_BMP_PANEL_HEADER,
-		0.0f, 0.0f, w, M.top_h, 0.0f, T->chrome_r, T->chrome_g, T->chrome_b, 240, T->pri_r, T->pri_g, T->pri_b, 180, 0);
-	fs_art_draw_scanlines(&app->art, 0.0f, 0.0f, w, M.top_h, 3.0f, 175);
-	fs_art_fill_rect(app->renderer, 0.0f, M.top_h - 2.0f, w, 2.0f, T->pri_r, T->pri_g, T->pri_b, 180);
-
-	fs_art_draw_ring_emblem(&app->art, 30.0f * M.s, M.top_h * 0.5f, 15.0f * M.s,
-		T->pri_r, T->pri_g, T->pri_b, T->sec_r, T->sec_g, T->sec_b);
-	{
-		int brand_px = sc_px(21.0f, M.s);
-		float brand_w = (float)fs_art_measure_text(&app->art, FS_FONT_HALO, brand_px, "FABERLIVE OVERLAY");
-		fs_art_draw_text(&app->art, FS_FONT_HALO, "FABERLIVE OVERLAY",
-			54.0f * M.s, 11.0f * M.s, brand_px, T->txt_r, T->txt_g, T->txt_b, 255, brand_w + 18.0f * M.s);
-		badge_x = 54.0f * M.s + brand_w + 14.0f * M.s;
-		snprintf(iso_lbl, sizeof(iso_lbl), "%s",
-			is_ext ? "OVERLAY ONLY  |  ZERO STAT TRACKING" : "HALOSTATS + CLOUD SYNC ACTIVE");
-		fs_art_draw_pill(&app->art, badge_x, 14.0f * M.s,
-			is_ext ? 260.0f * M.s : 220.0f * M.s, 22.0f * M.s, iso_lbl,
-			T->panel_r, T->panel_g, T->panel_b, 235,
-			is_ext ? 245 : 34, is_ext ? 166 : 197, is_ext ? 35 : 94, 210,
-			is_ext ? 245 : 34, is_ext ? 166 : 197, is_ext ? 35 : 94, 1, sc_px(10.0f, M.s));
-	}
-	snprintf(sub_txt, sizeof(sub_txt), "ACTIVE SESSION: %s   //   FABERLIVE IN-GAME OVERLAY",
-		app->live_ui.overlay_game_title[0] ? app->live_ui.overlay_game_title : "Halo");
-	fs_art_draw_text(&app->art, FS_FONT_REGULAR, sub_txt,
-		54.0f * M.s, 40.0f * M.s, sc_px(11.0f, M.s), T->mut_r, T->mut_g, T->mut_b, 255, btn_guide.x - 66.0f * M.s);
-
-	fs_art_pill_button(&app->art, btn_guide.x, btn_guide.y, btn_guide.w, btn_guide.h, "[F1] WEB GUIDE",
-		pt_in(app->mx, app->my, btn_guide.x, btn_guide.y, btn_guide.w, btn_guide.h),
-		fs_faberlive_guide_is_open(), T->sec_r, T->sec_g, T->sec_b, apx);
-	if (!is_ext)
-	{
-		fs_art_pill_button(&app->art, btn_hub.x, btn_hub.y, btn_hub.w, btn_hub.h, "RETURN TO HUB",
-			pt_in(app->mx, app->my, btn_hub.x, btn_hub.y, btn_hub.w, btn_hub.h),
-			0, 220, 90, 45, apx);
-	}
-	fs_art_pill_button(&app->art, btn_resume.x, btn_resume.y, btn_resume.w, btn_resume.h, "RESUME [Alt+F1]",
-		pt_in(app->mx, app->my, btn_resume.x, btn_resume.y, btn_resume.w, btn_resume.h),
-		1, 34, 197, 94, apx);
-
-	/* Live Overlay Panel (themes & 9-slice enabled strictly here) */
-	app->live_ui.hub_embed_mode = 0;
-	fs_live_ui_render(&app->art, &app->cosmetics, &app->ov_themes, &app->packs, &app->live_ui, &app->live, &app->cfg, app->rt, &app->setup,
-		M.live_modal.x, M.live_modal.y, M.live_modal.w, M.live_modal.h, app->mx, app->my);
+	fs_live_ui_render_guide_overlay(
+		&app->art, &app->cosmetics, &app->ov_themes, &app->packs,
+		&app->live_ui, &app->live, &app->cfg, app->rt, &app->setup,
+		mon_w, mon_h, app->dump_headless, app->cfg.ui_sound_muted, app->mx, app->my);
 
 	if (fs_faberlive_guide_is_open())
-		render_guide_modal_chrome(app, T, &M, w);
-
-	/* Bottom Bar */
-	fs_art_fill_rect(app->renderer, 0.0f, h - M.bot_h, w, M.bot_h, T->chrome_r, T->chrome_g, T->chrome_b, 242);
-	fs_art_fill_rect(app->renderer, 0.0f, h - M.bot_h, w, 2.0f, T->pri_r, T->pri_g, T->pri_b, 130);
-	th_w = floorf(212.0f * M.s);
-	fs_art_draw_text(&app->art, FS_FONT_REGULAR,
-		"[Alt+F1] / [Shift+Tab] / [Guide] / [Back+LS] Toggle Overlay   |   [F1] Web Guide   |   [ESC] Resume Game",
-		18.0f * M.s, h - M.bot_h + 8.0f * M.s, sc_px(11.5f, M.s), T->mut_r, T->mut_g, T->mut_b, 255, w - th_w - 40.0f * M.s);
-	snprintf(theme_lbl, sizeof(theme_lbl), "[T] THEME: %s", ov ? ov->short_name : "HALO CE");
-	fs_art_pill_button(&app->art, w - th_w - 14.0f * M.s, h - M.bot_h + 4.0f * M.s, th_w, 26.0f * M.s, theme_lbl,
-		pt_in(app->mx, app->my, w - th_w - 14.0f * M.s, h - M.bot_h + 4.0f * M.s, th_w, 26.0f * M.s),
-		0, T->pri_r, T->pri_g, T->pri_b, sc_px(10.5f, M.s));
+	{
+		struct fs_chrome_metrics M;
+		fs_compute_chrome_metrics(mon_w, mon_h, 0, &M);
+		render_guide_modal_chrome(app, T, &M, mon_w);
+	}
+	render_friend_request_popup(app, T, mon_w, mon_h, s, floorf(62.0f * s));
 
 	if (app->toast[0])
 	{
 #ifdef _WIN32
 		if (GetTickCount() <= app->toast_until_ms)
 #endif
-		fs_art_draw_pill(&app->art, w - th_w - 430.0f * M.s, h - M.bot_h + 4.0f * M.s, 404.0f * M.s, 26.0f * M.s, app->toast,
-			T->panel_r, T->panel_g, T->panel_b, 242, T->sec_r, T->sec_g, T->sec_b, 210, T->sec_r, T->sec_g, T->sec_b, 1, sc_px(11.0f, M.s));
+		fs_art_draw_pill(&app->art, floorf(20.0f * s), floorf(64.0f * s), floorf(320.0f * s), floorf(26.0f * s), app->toast,
+			T->panel_r, T->panel_g, T->panel_b, 244, T->sec_r, T->sec_g, T->sec_b, 215, T->sec_r, T->sec_g, T->sec_b, 1, fs_sc_px(10.5f, s));
 	}
 
 	SDL_RenderPresent(app->renderer);
-
-	/* Strictly keep Desktop Hub Halo CE Classic */
-	fs_art_set_theme(&app->art, FS_THEME_HALO_CE);
-	fs_art_restore_fonts(&app->art);
+	apply_active_hub_theme(app);
 }
 
 static void render_frame(struct fs_app *app)
@@ -2629,65 +1762,74 @@ static void render_frame(struct fs_app *app)
 		return;
 	}
 
-	/* Enforce Halo CE Classic theme for Desktop Hub */
-	fs_art_set_theme(&app->art, FS_THEME_HALO_CE);
-	fs_art_restore_fonts(&app->art);
+	if (app->intro.active && !app->intro.exiting)
+	{
+		fs_art_begin_frame(&app->art);
+		fs_intro_render(&app->intro, &app->art, w, h);
+		SDL_RenderPresent(app->renderer);
+		return;
+	}
+
+	/* Apply active Hub / Live Studio theme across Desktop Hub */
+	apply_active_hub_theme(app);
 	T = fs_art_get_theme(&app->art);
 
 	update_hub_animations(app);
-	compute_chrome_metrics_ex(app, w, h, app->hub_panel, &M);
+	fs_compute_chrome_metrics_ex(app, w, h, app->hub_panel, &M);
 	fs_art_begin_frame(&app->art);
 	fs_cosmetics_begin_frame(&app->cosmetics);
-	SDL_SetRenderDrawColor(app->renderer, T->bg_r, T->bg_g, T->bg_b, 255);
-	SDL_RenderClear(app->renderer);
-
-	if (app->art.bg_tex)
-		fs_art_draw_cover_texture(&app->art, app->art.bg_tex, 0.0f, 0.0f, w, h, 0.0f, 255, 255, 255, 240);
-
-	if (app->hub_panel == FS_PANEL_PLAY && app->selected_list_idx >= 0)
 	{
-		struct fs_play_row rows[FS_EDITION_COUNT + 64 + 4];
-		int tot = build_play_rows(app, rows, (int)(sizeof(rows) / sizeof(rows[0])));
-		if (app->selected_list_idx < tot && rows[app->selected_list_idx].kind == 0)
+		int classic = is_classic_360_theme_active(app);
+		SDL_SetRenderDrawColor(app->renderer, classic ? 98 : T->bg_r, classic ? 106 : T->bg_g, classic ? 116 : T->bg_b, 255);
+		SDL_RenderClear(app->renderer);
+		if (classic)
 		{
-			int sel_ed = rows[app->selected_list_idx].idx;
-			if (sel_ed >= 0 && sel_ed < FS_EDITION_COUNT && app->art.card_art[sel_ed])
-				fs_art_draw_cover_texture(&app->art, app->art.card_art[sel_ed], 0.0f, 0.0f, w, h, 0.0f, 255, 255, 255, 26);
+			/* Brushed silver-titanium Xbox 360 outer shell */
+			fs_art_draw_vgrad2(&app->art, 0.0f, 0.0f, w, h * 0.22f, 206, 212, 220, 255, 168, 176, 186, 255);
+			fs_art_draw_vgrad2(&app->art, 0.0f, h * 0.22f, w, h * 0.78f, 168, 176, 186, 255, 76, 84, 96, 255);
+			fs_art_draw_radial_glow(&app->art, w * 0.5f, h * 0.12f, w * 0.55f, h * 0.26f, 255, 255, 255, 72);
+		}
+		else
+		{
+			if (app->art.bg_tex)
+				fs_art_draw_cover_texture(&app->art, app->art.bg_tex, 0.0f, 0.0f, w, h, 0.0f, 255, 255, 255, 215);
+			fs_art_fill_rect(app->renderer, 0.0f, 0.0f, w, h, T->bg_r, T->bg_g, T->bg_b, 162);
+			fs_art_draw_vgrad(&app->art, 0.0f, 0.0f, w, h * 0.48f, T->bg_r, T->bg_g, T->bg_b, T->wash_top_a, 45);
+			fs_art_draw_vgrad(&app->art, 0.0f, h * 0.48f, w, h * 0.52f, T->bg_r, T->bg_g, T->bg_b, 45, T->wash_bot_a);
 		}
 	}
-	fs_art_fill_rect(app->renderer, 0.0f, 0.0f, w, h, T->bg_r, T->bg_g, T->bg_b, 118);
-	fs_art_draw_vgrad(&app->art, 0.0f, 0.0f, w, h * 0.48f, T->bg_r, T->bg_g, T->bg_b, T->wash_top_a, 35);
-	fs_art_draw_vgrad(&app->art, 0.0f, h * 0.48f, w, h * 0.52f, T->bg_r, T->bg_g, T->bg_b, 35, T->wash_bot_a);
-	fs_art_draw_scanlines(&app->art, 0.0f, 0.0f, w, h, 4.0f, 125);
 
-	/* Halo CE Frosted Top Bar */
-	fs_art_fill_rect(app->renderer, 0.0f, 0.0f, w, M.top_h, T->chrome_r, T->chrome_g, T->chrome_b, 236);
-	fs_art_draw_scanlines(&app->art, 0.0f, 0.0f, w, M.top_h, 3.0f, 180);
-	fs_art_fill_rect(app->renderer, 0.0f, M.top_h - 2.0f, w, 2.0f, T->pri_r, T->pri_g, T->pri_b, 165);
-	fs_art_draw_vgrad(&app->art, 0.0f, M.top_h, w, 12.0f * M.s, 0, 0, 0, 115, 0);
+	/* Sculpted Brushed Pewter Top Bezel (2005 Xbox 360 Blades 1888 style) */
+	{
+		char clk_str[16];
+		fs_format_local_clock_hhmm(clk_str, sizeof(clk_str));
+		fs_art_draw_curved_bezel_bar(&app->art, 0.0f, 0.0f, w, M.top_h, 1, is_classic_360_theme_active(app), M.s);
+		fs_art_draw_text_right(&app->art, FS_FONT_BOLD, clk_str, w - 16.0f * M.s, 19.0f * M.s,
+			fs_sc_px(15.0f, M.s), 244, 248, 246, 255, 68.0f * M.s);
+	}
 
 	fs_art_draw_ring_emblem(&app->art, 30.0f * M.s, M.top_h * 0.5f, 15.0f * M.s,
 		T->pri_r, T->pri_g, T->pri_b, T->sec_r, T->sec_g, T->sec_b);
 	{
-		int brand_px = sc_px(21.0f, M.s);
+		int brand_px = fs_sc_px(21.0f, M.s);
 		float brand_w = (float)fs_art_measure_text(&app->art, FS_FONT_HALO, brand_px, "FABERONLINE");
 		float ver_x = 54.0f * M.s + brand_w + 10.0f * M.s;
 		fs_art_draw_text(&app->art, FS_FONT_HALO, "FABERONLINE",
 			54.0f * M.s, 11.0f * M.s, brand_px, T->txt_r, T->txt_g, T->txt_b, 255, brand_w + 16.0f * M.s);
 		fs_art_draw_pill(&app->art, ver_x, 14.0f * M.s, 64.0f * M.s, 20.0f * M.s, "v" FABERSUITE_VERSION_STRING,
-			T->panel_r, T->panel_g, T->panel_b, 235, T->pri_r, T->pri_g, T->pri_b, 220, T->sec_r, T->sec_g, T->sec_b, 1, sc_px(10.0f, M.s));
+			T->panel_r, T->panel_g, T->panel_b, 235, T->pri_r, T->pri_g, T->pri_b, 220, T->sec_r, T->sec_g, T->sec_b, 1, fs_sc_px(10.0f, M.s));
 		if (app->downloads.hub_update_available && app->downloads.hub_latest_ver[0])
 		{
 			char upd_pill[48];
 			float ux = ver_x + 70.0f * M.s;
 			snprintf(upd_pill, sizeof(upd_pill), "HUB UPD v%s", app->downloads.hub_latest_ver);
 			fs_art_pill_button(&app->art, ux, 14.0f * M.s, 118.0f * M.s, 20.0f * M.s, upd_pill,
-				pt_in(app->mx, app->my, ux, 14.0f * M.s, 118.0f * M.s, 20.0f * M.s),
-				1, 245, 166, 35, sc_px(9.2f, M.s));
+				fs_pt_in(app->mx, app->my, ux, 14.0f * M.s, 118.0f * M.s, 20.0f * M.s),
+				1, 245, 166, 35, fs_sc_px(9.2f, M.s));
 		}
 	}
 	fs_art_draw_text(&app->art, FS_FONT_REGULAR, "HALO CE SOCIAL PLATFORM  //  OVERLAY [Alt+F1]",
-		54.0f * M.s, 39.0f * M.s, sc_px(10.5f, M.s), T->mut_r, T->mut_g, T->mut_b, 255, M.btn_search.x - 66.0f * M.s);
+		54.0f * M.s, 36.0f * M.s, fs_sc_px(10.0f, M.s), T->mut_r, T->mut_g, T->mut_b, 255, M.id_card.x - 66.0f * M.s);
 
 	draw_wireframe_top_btn(app, T, &M.btn_search,
 		(M.btn_search.w >= 130.0f * M.s) ? "[Ctrl+K] SEARCH..." : "SEARCH [K]",
@@ -2695,26 +1837,26 @@ static void render_frame(struct fs_app *app)
 
 	/* Compact FaberLive Identity Pill */
 	{
-		int id_hov = pt_in(app->mx, app->my, M.id_card.x, M.id_card.y, M.id_card.w, M.id_card.h);
+		int id_hov = fs_pt_in(app->mx, app->my, M.id_card.x, M.id_card.y, M.id_card.w, M.id_card.h);
 		float nh = M.id_card.h - 8.0f * M.s, nw = floorf(nh * 4.2f);
 		char gt_meta[64];
 		if (nw > M.id_card.w * 0.54f) nw = M.id_card.w * 0.54f;
 		fs_art_draw_glass_panel(&app->art, M.id_card.x, M.id_card.y, M.id_card.w, M.id_card.h, 9.0f * M.s,
 			T->panel_r, T->panel_g, T->panel_b, 236, id_hov ? 34 : T->border_r, id_hov ? 197 : T->border_g, id_hov ? 94 : T->border_b, id_hov ? 240 : 185, id_hov);
-		fs_cosmetics_draw_nameplate(&app->cosmetics, app->live.cosmetics.nameplate,
-			M.id_card.x + 4.0f * M.s, M.id_card.y + 4.0f * M.s, nw, nh, 250);
-		fs_art_fill_rect(app->renderer, M.id_card.x + 4.0f * M.s, M.id_card.y + 4.0f * M.s, nw, nh, 4, 12, 26, 48);
-		fs_art_draw_rounded_outline(&app->art, M.id_card.x + 4.0f * M.s, M.id_card.y + 4.0f * M.s, nw, nh, 5.0f * M.s,
+		fs_cosmetics_draw_nameplate_rounded(&app->cosmetics, &app->art, app->live.cosmetics.nameplate,
+			M.id_card.x + 4.0f * M.s, M.id_card.y + 4.0f * M.s, nw, nh, 6.0f * M.s, 0, 245);
+		fs_art_draw_rounded_box(&app->art, M.id_card.x + 4.0f * M.s, M.id_card.y + 4.0f * M.s, nw, nh, 6.0f * M.s, 4, 12, 26, 48);
+		fs_art_draw_rounded_outline(&app->art, M.id_card.x + 4.0f * M.s, M.id_card.y + 4.0f * M.s, nw, nh, 6.0f * M.s,
 			T->pri_r, T->pri_g, T->pri_b, 145);
 		fs_cosmetics_draw_emblem(&app->cosmetics,
 			app->live.cosmetics.fg, app->live.cosmetics.bg, app->live.cosmetics.secondary_layer,
 			app->live.cosmetics.primary_color, app->live.cosmetics.secondary_color, app->live.cosmetics.background_color,
 			M.id_card.x + 7.0f * M.s, M.id_card.y + 7.0f * M.s, nh - 6.0f * M.s, 255);
 		fs_art_draw_text(&app->art, FS_FONT_BOLD, app->live.gamertag[0] ? app->live.gamertag : "Spartan",
-			M.id_card.x + nw + 10.0f * M.s, M.id_card.y + 6.0f * M.s, sc_px(11.5f, M.s), T->txt_r, T->txt_g, T->txt_b, 255, M.id_card.w - nw - 16.0f * M.s);
-		snprintf(gt_meta, sizeof(gt_meta), "%d ONLINE | %d cR", app->live.online_count, app->live.seasons.credits_balance);
+			M.id_card.x + nw + 10.0f * M.s, M.id_card.y + 4.0f * M.s, fs_sc_px(11.0f, M.s), T->txt_r, T->txt_g, T->txt_b, 255, M.id_card.w - nw - 16.0f * M.s);
+		snprintf(gt_meta, sizeof(gt_meta), "%d ONLINE | %d cR", fs_faberlive_other_online_count(&app->live), app->live.seasons.credits_balance);
 		fs_art_draw_text(&app->art, FS_FONT_REGULAR, gt_meta,
-			M.id_card.x + nw + 10.0f * M.s, M.id_card.y + 24.0f * M.s, sc_px(9.5f, M.s), 52, 211, 153, 255, M.id_card.w - nw - 16.0f * M.s);
+			M.id_card.x + nw + 10.0f * M.s, M.id_card.y + 20.0f * M.s, fs_sc_px(9.0f, M.s), 52, 211, 153, 255, M.id_card.w - nw - 16.0f * M.s);
 	}
 
 	{
@@ -2730,45 +1872,81 @@ static void render_frame(struct fs_app *app)
 		!app->cfg.ui_sound_muted, app->cfg.ui_sound_muted ? 239 : 52, app->cfg.ui_sound_muted ? 68 : 211, app->cfg.ui_sound_muted ? 68 : 153, M.s);
 	draw_wireframe_top_btn(app, T, &M.btn_settings, "SETTINGS",
 		app->active_drawer == 2, T->sec_r, T->sec_g, T->sec_b, M.s);
-	draw_wireframe_top_btn(app, T, &M.btn_fireteam, "FIRETEAM",
-		app->cfg.fireteam_rail_open && !app->no_fireteam_flag, 52, 211, 153, M.s);
-
-	/* Stepped Rounded 5-Blade Hub */
-	act = &k_hub_panels[app->hub_panel];
-	for (i = 0; i < FS_HUB_PANEL_COUNT; i++)
 	{
-		const SDL_FRect *rc = &M.hub_spine[i];
-		const struct fs_hub_panel_desc *pd = &k_hub_panels[i];
-		int hov, num_px, num_w;
-		if (i == app->hub_panel) continue;
-		hov = pt_in(app->mx, app->my, rc->x, rc->y, rc->w, rc->h);
-		fs_art_draw_glass_panel(&app->art, rc->x, rc->y, rc->w, rc->h, 12.0f * M.s,
-			hov ? T->surf_r : T->chrome_r, hov ? T->surf_g : T->chrome_g, hov ? T->surf_b : T->chrome_b, hov ? 245 : 228,
-			hov ? pd->r : T->border_r, hov ? pd->g : T->border_g, hov ? pd->b : T->border_b, hov ? 235 : 175, hov);
-		fs_art_draw_rounded_box(&app->art, rc->x + floorf(4.0f * M.s), rc->y + floorf(14.0f * M.s),
-			floorf(3.0f * M.s), rc->h - floorf(28.0f * M.s), 1.5f * M.s, pd->r, pd->g, pd->b, hov ? 245 : 205);
-		num_px = sc_px(15.0f, M.s);
-		num_w = fs_art_measure_text(&app->art, FS_FONT_HALO, num_px, pd->num);
-		fs_art_draw_text(&app->art, FS_FONT_HALO, pd->num,
-			rc->x + (rc->w - (float)num_w) * 0.5f + 1.0f * M.s, rc->y + floorf(16.0f * M.s),
-			num_px, pd->r, pd->g, pd->b, 255, rc->w - 8.0f * M.s);
-		fs_art_draw_text_vertical(&app->art, FS_FONT_HALO, pd->title,
-			rc->x + rc->w * 0.5f + 1.0f * M.s, rc->y + rc->h * 0.54f, sc_px(12.5f, M.s),
-			hov ? 255 : T->txt_r, hov ? 255 : T->txt_g, hov ? 255 : T->txt_b, hov ? 255 : 225, rc->h - floorf(92.0f * M.s));
+		char ft_lbl[28];
+		if (app->social_v4.party_member_count > 0)
+			snprintf(ft_lbl, sizeof(ft_lbl), "FIRETEAM (%d)", app->social_v4.party_member_count);
+		else
+			snprintf(ft_lbl, sizeof(ft_lbl), "FIRETEAM");
+		draw_wireframe_top_btn(app, T, &M.btn_fireteam, ft_lbl,
+			app->hub_panel == FS_PANEL_FIRETEAM, 52, 211, 153, M.s);
 	}
 
-	fs_art_draw_ce_panel(&app->art, M.hub_active.x, M.hub_active.y, M.hub_active.w, M.hub_active.h, 14.0f * M.s, 244, 1, 1);
-	fs_art_draw_ce_brackets(&app->art, M.hub_active.x + 6.0f * M.s, M.hub_active.y + 6.0f * M.s,
-		M.hub_active.w - 12.0f * M.s, M.hub_active.h - 12.0f * M.s, 18.0f * M.s, 2.0f * M.s, act->r, act->g, act->b, 180);
+	if (app->screen == FS_SCREEN_WELCOME)
+	{
+		float wx = floorf(14.0f * M.s);
+		float wy = M.top_h + floorf(10.0f * M.s);
+		float ww = w - wx * 2.0f;
+		float wh = M.body_h - floorf(20.0f * M.s);
+		draw_blade_dome_backdrop(app, T, wx, wy, ww, wh, floorf(18.0f * M.s), FS_PANEL_PLAY, 1);
+		fs_welcome_render(&app->art, &app->cosmetics, &app->welcome, &app->live,
+			wx, wy, ww, wh, app->mx, app->my, M.s);
+	}
+	else
+	{
+	/* Sculpted Curved Overlapping 6-Blade Hub (Xbox 360 Blades 1888 architecture) */
+	act = fs_hub_panel_get(app->hub_panel);
+	draw_blade_dome_backdrop(app, T, M.hub_active.x, M.hub_active.y, M.hub_active.w, M.hub_active.h,
+		0.0f, app->hub_panel, 0);
+	/* Render left & right spines INNERMOST->OUTERMOST so each outer blade's curved leading edge overlaps cleanly */
+	if (M.hub_active.x > 0.0f)
+		fs_art_fill_rect(app->renderer, 0.0f, M.top_h, M.hub_active.x + 2.0f, M.body_h, 48, 54, 60, 255);
+	if (M.hub_active.x + M.hub_active.w < w)
+		fs_art_fill_rect(app->renderer, M.hub_active.x + M.hub_active.w - 2.0f, M.top_h, w - (M.hub_active.x + M.hub_active.w) + 4.0f, M.body_h, 48, 54, 60, 255);
+	{
+		int hovered_blade = (!app->hub_guide_open && app->active_drawer == 0 && !app->palette.open && !app->cg_modal_open && !app->onboarding.open)
+			? fs_hit_test_hub_blade_spine(&M, app->hub_panel, w, app->mx, app->my) : -1;
+		for (i = app->hub_panel - 1; i >= 0; i--)
+		{
+			const SDL_FRect *rc = &M.hub_spine[i];
+			const struct fs_hub_panel_desc *pd = fs_hub_panel_get(i);
+			int hov = (hovered_blade == i);
+			int depth_ord = (app->hub_panel - 1) - i;
+			fs_art_draw_curved_blade_spine(&app->art, rc->x, rc->y, rc->w, rc->h,
+				0, depth_ord, (i == 0), hov, pd->r, pd->g, pd->b, pd->num, pd->title, M.s);
+		}
+		for (i = app->hub_panel + 1; i < FS_HUB_PANEL_COUNT; i++)
+		{
+			const SDL_FRect *rc = &M.hub_spine[i];
+			const struct fs_hub_panel_desc *pd = fs_hub_panel_get(i);
+			int hov = (hovered_blade == i);
+			int depth_ord = i - (app->hub_panel + 1);
+			fs_art_draw_curved_blade_spine(&app->art, rc->x, rc->y, rc->w, rc->h,
+				1, depth_ord, (i == FS_HUB_PANEL_COUNT - 1), hov, pd->r, pd->g, pd->b, pd->num, pd->title, M.s);
+		}
+	}
 	{
 		char htitle[96];
+		int htw;
+		float sub_x;
+		int is_360 = is_classic_360_theme_active(app);
 		snprintf(htitle, sizeof(htitle), "%s   %s", act->num, act->title);
+		htw = fs_art_measure_text(&app->art, FS_FONT_HALO, fs_sc_px(18.0f, M.s), htitle);
+		sub_x = M.hub_active.x + 32.0f * M.s + (float)htw + 16.0f * M.s;
+		if (sub_x < M.hub_active.x + 250.0f * M.s) sub_x = M.hub_active.x + 250.0f * M.s;
+		if (is_360)
+			fs_art_draw_text(&app->art, FS_FONT_HALO, htitle,
+				M.hub_active.x + 32.0f * M.s, M.hub_active.y + 15.0f * M.s, fs_sc_px(18.0f, M.s), 255, 255, 255, 165, 290.0f * M.s);
 		fs_art_draw_text(&app->art, FS_FONT_HALO, htitle,
-			M.hub_active.x + 18.0f * M.s, M.hub_active.y + 11.0f * M.s, sc_px(18.5f, M.s), act->r, act->g, act->b, 255, 290.0f * M.s);
-		fs_art_draw_text(&app->art, FS_FONT_REGULAR, act->sub,
-			M.hub_active.x + 280.0f * M.s, M.hub_active.y + 15.0f * M.s, sc_px(11.0f, M.s), T->mut_r, T->mut_g, T->mut_b, 255, M.hub_active.w - 300.0f * M.s);
-		fs_art_draw_visor_bar(&app->art, M.hub_active.x + 14.0f * M.s, M.hub_active.y + 40.0f * M.s,
-			M.hub_active.w - 28.0f * M.s, 2.0f * M.s, act->r, act->g, act->b, 170);
+			M.hub_active.x + 32.0f * M.s, M.hub_active.y + 14.0f * M.s, fs_sc_px(18.0f, M.s),
+			is_360 ? 28 : 255, is_360 ? 36 : 255, is_360 ? 30 : 255, 255, 290.0f * M.s);
+		if (sub_x + 80.0f * M.s < M.hub_active.x + M.hub_active.w)
+		{
+			fs_art_draw_text(&app->art, FS_FONT_BOLD, act->sub,
+				sub_x, M.hub_active.y + 18.0f * M.s, fs_sc_px(11.0f, M.s),
+				is_360 ? 48 : 240, is_360 ? 58 : 248, is_360 ? 50 : 244, 240,
+				(M.hub_active.x + M.hub_active.w - 42.0f * M.s) - sub_x);
+		}
 	}
 
 	if (app->hub_panel == FS_PANEL_COMMUNITY)
@@ -2788,35 +1966,34 @@ static void render_frame(struct fs_app *app)
 	}
 	else if (app->hub_panel == FS_PANEL_WORKSHOP)
 	{
-		float rail_w = floorf(182.0f * M.s), gap_w = floorf(10.0f * M.s);
+		float rail_w = floorf(176.0f * M.s), gap_w = floorf(10.0f * M.s);
 		float body_x = M.hub_content.x + rail_w + gap_w;
 		float body_w = M.hub_content.w - rail_w - gap_w;
 		float body_y = M.hub_content.y;
 		float body_h = M.hub_content.h;
-		static const char *const k_ws_labels[5] = {
-			"ASSET PACKS", "FILE SHARE", "COMMUNITY THEMES", "SUBMIT THEME", "LIVE THEME STUDIO"
+		static const char *const k_ws_labels[3] = {
+			"ASSET PACKS", "FILE SHARE", "THEMES"
 		};
-		static const unsigned char k_ws_rgb[5][3] = {
+		static const unsigned char k_ws_rgb[3][3] = {
 			{ 79, 209, 197 },
 			{ 74, 192, 255 },
-			{ 56, 189, 248 },
-			{ 245, 184, 61 },
-			{ 52, 211, 153 }
+			{ 56, 189, 248 }
 		};
-		float btn_h = floorf(38.0f * M.s), btn_gap = floorf(7.0f * M.s);
+		float btn_h = floorf(40.0f * M.s), btn_gap = floorf(8.0f * M.s);
 		int wi;
+		int ws_sel = (app->workshop_subtab >= 2) ? 2 : app->workshop_subtab;
 
-		fs_art_draw_glass_panel(&app->art, M.hub_content.x, M.hub_content.y, rail_w, M.hub_content.h, 12.0f * M.s,
-			T->panel_r, T->panel_g, T->panel_b, 234, T->border_r, T->border_g, T->border_b, 185, 0);
-		fs_art_draw_text(&app->art, FS_FONT_BOLD, "WORKSHOP TOOLS",
-			M.hub_content.x + 12.0f * M.s, M.hub_content.y + 10.0f * M.s, sc_px(9.5f, M.s), T->mut_r, T->mut_g, T->mut_b, 255, rail_w - 24.0f * M.s);
-		for (wi = 0; wi < 5; wi++)
+		fs_art_draw_glass_panel(&app->art, M.hub_content.x, M.hub_content.y, rail_w, M.hub_content.h, 10.0f * M.s,
+			T->panel_r, T->panel_g, T->panel_b, 234, T->border_r, T->border_g, T->border_b, 175, 0);
+		fs_art_draw_text(&app->art, FS_FONT_BOLD, "WORKSHOP",
+			M.hub_content.x + 12.0f * M.s, M.hub_content.y + 10.0f * M.s, fs_sc_px(9.5f, M.s), T->mut_r, T->mut_g, T->mut_b, 255, rail_w - 24.0f * M.s);
+		for (wi = 0; wi < 3; wi++)
 		{
 			float by = M.hub_content.y + 32.0f * M.s + (float)wi * (btn_h + btn_gap);
-			int sel = (app->workshop_subtab == wi);
-			int hov = pt_in(app->mx, app->my, M.hub_content.x + 8.0f * M.s, by, rail_w - 16.0f * M.s, btn_h);
+			int sel = (ws_sel == wi);
+			int hov = fs_pt_in(app->mx, app->my, M.hub_content.x + 8.0f * M.s, by, rail_w - 16.0f * M.s, btn_h);
 			fs_art_pill_button(&app->art, M.hub_content.x + 8.0f * M.s, by, rail_w - 16.0f * M.s, btn_h,
-				k_ws_labels[wi], hov, sel, k_ws_rgb[wi][0], k_ws_rgb[wi][1], k_ws_rgb[wi][2], sc_px(10.0f, M.s));
+				k_ws_labels[wi], hov, sel, k_ws_rgb[wi][0], k_ws_rgb[wi][1], k_ws_rgb[wi][2], fs_sc_px(10.5f, M.s));
 		}
 
 		if (app->workshop_subtab == 0)
@@ -2833,20 +2010,42 @@ static void render_frame(struct fs_app *app)
 			fs_fileshare_render_gallery(&app->art, &app->fileshare,
 				body_x, body_y, body_w, body_h, app->mx, app->my);
 		}
-		else if (app->workshop_subtab == 2 || app->workshop_subtab == 3)
-		{
-			if (app->workshop_subtab == 3)
-				app->theme_ws.tab = FS_TW_TAB_SUBMIT;
-			else if (app->theme_ws.tab == FS_TW_TAB_SUBMIT)
-				app->theme_ws.tab = FS_TW_TAB_COMMUNITY;
-			fs_theme_workshop_render(&app->art, &app->ov_themes, &app->theme_ws, &app->live,
-				body_x, body_y, body_w, body_h, app->mx, app->my);
-		}
 		else
 		{
-			fs_theme_studio_render(&app->art, &app->theme_studio,
-				body_x, body_y, body_w, body_h, app->mx, app->my);
+			static const char *const k_th_tabs[3] = { "BROWSE", "LIVE STUDIO", "SUBMIT" };
+			static const int k_th_map[3] = { 2, 4, 3 };
+			float th_sub_h = floorf(30.0f * M.s);
+			float th_body_y = body_y + th_sub_h + floorf(8.0f * M.s);
+			float th_body_h = body_h - th_sub_h - floorf(8.0f * M.s);
+			int ti;
+			for (ti = 0; ti < 3; ti++)
+			{
+				float tx = body_x + (float)ti * floorf(124.0f * M.s);
+				int act_t = (app->workshop_subtab == k_th_map[ti]);
+				fs_art_pill_button(&app->art, tx, body_y, floorf(116.0f * M.s), th_sub_h, k_th_tabs[ti],
+					fs_pt_in(app->mx, app->my, tx, body_y, floorf(116.0f * M.s), th_sub_h),
+					act_t, ti == 1 ? 52 : (ti == 2 ? 245 : 56), ti == 1 ? 211 : (ti == 2 ? 184 : 189), ti == 1 ? 153 : (ti == 2 ? 61 : 248), fs_sc_px(10.0f, M.s));
+			}
+			if (app->workshop_subtab == 2 || app->workshop_subtab == 3)
+			{
+				if (app->workshop_subtab == 3)
+					app->theme_ws.tab = FS_TW_TAB_SUBMIT;
+				else if (app->theme_ws.tab == FS_TW_TAB_SUBMIT)
+					app->theme_ws.tab = FS_TW_TAB_COMMUNITY;
+				fs_theme_workshop_render(&app->art, &app->ov_themes, &app->theme_ws, &app->live,
+					body_x, th_body_y, body_w, th_body_h, app->mx, app->my);
+			}
+			else
+			{
+				fs_theme_studio_render(&app->art, &app->theme_studio,
+					body_x, th_body_y, body_w, th_body_h, app->mx, app->my);
+			}
 		}
+	}
+	else if (app->hub_panel == FS_PANEL_FIRETEAM)
+	{
+		fs_social_v4_render_fireteam_blade(&app->art, &app->cosmetics, &app->social_v4, &app->live,
+			M.hub_content.x, M.hub_content.y, M.hub_content.w, M.hub_content.h, app->mx, app->my);
 	}
 	else /* FS_PANEL_SPARTAN */
 	{
@@ -2856,23 +2055,11 @@ static void render_frame(struct fs_app *app)
 			app->live_ui.active_tab != FS_LIVE_TAB_FRIENDS && app->live_ui.active_tab != FS_LIVE_TAB_STATS &&
 			app->live_ui.active_tab != FS_LIVE_TAB_CHAT)
 			app->live_ui.active_tab = FS_LIVE_TAB_PROFILE;
+		fs_live_ui_tick(&app->live_ui, &app->live);
 		fs_live_ui_render(&app->art, &app->cosmetics, NULL, &app->packs, &app->live_ui, &app->live, &app->cfg, app->rt, &app->setup,
 			M.hub_content.x, M.hub_content.y, M.hub_content.w, M.hub_content.h, app->mx, app->my);
 	}
-
-	if (M.fireteam_rail.w > 24.0f * M.s)
-	{
-		if (M.fireteam_rail.w < 120.0f * M.s)
-		{
-			fs_social_v4_render_fireteam_dock(&app->art, &app->cosmetics, &app->social_v4, &app->live,
-				M.fireteam_rail.x, M.fireteam_rail.y, M.fireteam_rail.w, M.fireteam_rail.h, app->mx, app->my);
-		}
-		else
-		{
-			fs_social_v4_render_fireteam_rail(&app->art, &app->cosmetics, &app->social_v4, &app->live,
-				M.fireteam_rail.x, M.fireteam_rail.y, M.fireteam_rail.w, M.fireteam_rail.h, app->mx, app->my);
-		}
-	}
+	} /* end non-welcome Hub blades */
 
 	render_drawers_and_onboarding(app, &M, T);
 
@@ -2903,68 +2090,89 @@ static void render_frame(struct fs_app *app)
 			fs_art_draw_ce_brackets(&app->art, ix + 5.0f * M.s, iy + 5.0f * M.s, inv_w - 10.0f * M.s, inv_h - 10.0f * M.s,
 				12.0f * M.s, 1.5f * M.s, 245, 184, 61, 210);
 			fs_art_draw_text(&app->art, FS_FONT_BOLD, "INCOMING FIRETEAM INVITE",
-				ix + 14.0f * M.s, iy + 8.0f * M.s, sc_px(10.0f, M.s), 245, 184, 61, 255, inv_w - 28.0f * M.s);
+				ix + 14.0f * M.s, iy + 8.0f * M.s, fs_sc_px(10.0f, M.s), 245, 184, 61, 255, inv_w - 28.0f * M.s);
 			snprintf(sub, sizeof(sub), "%s  ->  %s (%s)", inv.from_name,
 				inv.map_mode[0] ? inv.map_mode : "Multiplayer Lobby",
 				inv.game_id[0] ? inv.game_id : "faberce");
 			fs_art_draw_text(&app->art, FS_FONT_BOLD, sub,
-				ix + 14.0f * M.s, iy + 26.0f * M.s, sc_px(11.5f, M.s), T->txt_r, T->txt_g, T->txt_b, 255, inv_w - 28.0f * M.s);
+				ix + 14.0f * M.s, iy + 26.0f * M.s, fs_sc_px(11.5f, M.s), T->txt_r, T->txt_g, T->txt_b, 255, inv_w - 28.0f * M.s);
 			fs_art_button(&app->art, ix + 14.0f * M.s, iy + inv_h - 34.0f * M.s, 148.0f * M.s, 26.0f * M.s, "ACCEPT & JOIN",
-				pt_in(app->mx, app->my, ix + 14.0f * M.s, iy + inv_h - 34.0f * M.s, 148.0f * M.s, 26.0f * M.s),
-				1, 34, 197, 94, sc_px(9.8f, M.s));
+				fs_pt_in(app->mx, app->my, ix + 14.0f * M.s, iy + inv_h - 34.0f * M.s, 148.0f * M.s, 26.0f * M.s),
+				1, 34, 197, 94, fs_sc_px(9.8f, M.s));
 			fs_art_pill_button(&app->art, ix + 170.0f * M.s, iy + inv_h - 34.0f * M.s, 108.0f * M.s, 26.0f * M.s, "DECLINE",
-				pt_in(app->mx, app->my, ix + 170.0f * M.s, iy + inv_h - 34.0f * M.s, 108.0f * M.s, 26.0f * M.s),
-				0, 239, 68, 68, sc_px(9.8f, M.s));
+				fs_pt_in(app->mx, app->my, ix + 170.0f * M.s, iy + inv_h - 34.0f * M.s, 108.0f * M.s, 26.0f * M.s),
+				0, 239, 68, 68, fs_sc_px(9.8f, M.s));
 		}
 	}
 
-	/* Halo CE Bottom Tactical Strip (Clean Status, No Raw C:\ Path Clutter) */
+	render_friend_request_popup(app, T, w, h, M.s, M.bot_h);
+
+	/* Xbox 360-Inspired "Open Tray" Action Bar */
 	{
 		char dl_bar_txt[96] = "";
 		int dl_badge = 0;
-		float dl_pw = 0.0f, dl_px = 0.0f, max_hint_w;
+		float dl_pw = 0.0f, dl_px = 0.0f, pill_w, btn_r = floorf(9.0f * M.s), bx;
+		const struct fs_overlay_theme_entry *ov = fs_overlay_theme_active(&app->ov_themes);
 		fs_downloads_active_summary(&app->downloads, app->rt, dl_bar_txt, sizeof(dl_bar_txt), &dl_badge);
 
-		fs_art_fill_rect(app->renderer, 0.0f, h - M.bot_h, w, M.bot_h, T->chrome_r, T->chrome_g, T->chrome_b, 242);
-		fs_art_draw_scanlines(&app->art, 0.0f, h - M.bot_h, w, M.bot_h, 3.0f, 160);
-		fs_art_fill_rect(app->renderer, 0.0f, h - M.bot_h, w, 2.0f, T->pri_r, T->pri_g, T->pri_b, 130);
+		fs_art_draw_curved_bezel_bar(&app->art, 0.0f, h - M.bot_h, w, M.bot_h, 0, is_classic_360_theme_active(app), M.s);
 		ready_maps = app->rt[FS_ED_FABERCE].data_ready;
-		fs_art_draw_rounded_box(&app->art, 16.0f * M.s, h - M.bot_h + 12.0f * M.s, 10.0f * M.s, 10.0f * M.s, 5.0f * M.s,
-			ready_maps ? 34 : 245, ready_maps ? 197 : 166, ready_maps ? 94 : 35, 255);
-		if (app->gamepad_active || app->preview_gamepad || app->gamepad_count > 0)
+
+		if (app->screen == FS_SCREEN_WELCOME)
 		{
-			snprintf(maps_hint, sizeof(maps_hint), "%s   |   [LB/RB] Panel   |   [D-Pad] Move   |   [A] Select   |   [B] Back   |   [Y] Search   |   [X] Fireteam   |   [Start] Health",
-				ready_maps ? "MAPS READY" : "SETUP MAPS IN SETTINGS");
+			int ai = fs_welcome_find_auto_signin(&app->welcome);
+			snprintf(maps_hint, sizeof(maps_hint), "%d Profiles Found  |  Auto Sign-In: %s",
+				app->welcome.account_count,
+				ai >= 0 ? (app->welcome.accounts[ai].profile_name[0] ? app->welcome.accounts[ai].profile_name : app->welcome.accounts[ai].username) : "Off");
 		}
 		else
 		{
-			snprintf(maps_hint, sizeof(maps_hint), "%s   |   [Ctrl+K] Search   |   [1-5] / [Q/E] Panel   |   [M] Mute   |   [F2] Fireteam   |   [Alt+F1] Overlay",
-				ready_maps ? "MAPS READY" : "SETUP MAPS IN SETTINGS");
+			snprintf(maps_hint, sizeof(maps_hint), "%s  |  Overlay [Alt+F1]",
+				ready_maps ? "Maps Ready" : "Setup Maps in Settings");
 		}
+		pill_w = floorf(340.0f * M.s);
+		fs_art_draw_rounded_box(&app->art, 14.0f * M.s, h - M.bot_h + 6.0f * M.s, pill_w, M.bot_h - 12.0f * M.s, (M.bot_h - 12.0f * M.s) * 0.5f, 10, 16, 24, 235);
+		fs_art_draw_rounded_outline(&app->art, 14.0f * M.s, h - M.bot_h + 6.0f * M.s, pill_w, M.bot_h - 12.0f * M.s, (M.bot_h - 12.0f * M.s) * 0.5f, 200, 216, 228, 175);
+		fs_art_draw_rounded_box(&app->art, 23.0f * M.s, h - M.bot_h + 13.0f * M.s, 11.0f * M.s, 11.0f * M.s, 5.5f * M.s,
+			ready_maps ? 101 : 245, ready_maps ? 194 : 166, ready_maps ? 31 : 35, 255);
+		fs_art_draw_text(&app->art, FS_FONT_BOLD, maps_hint,
+			40.0f * M.s, h - M.bot_h + 12.0f * M.s, fs_sc_px(10.5f, M.s), 246, 250, 255, 255, pill_w - 34.0f * M.s);
+
+		/* Glossy 3D Xbox Button Hints */
 		th_w = floorf(236.0f * M.s);
+		bx = 14.0f * M.s + pill_w + floorf(20.0f * M.s);
+		if (bx + 360.0f * M.s < w - th_w - 24.0f * M.s)
+		{
+			float cy = h - M.bot_h * 0.5f + 1.0f;
+			const char *b_lbl = (app->screen == FS_SCREEN_WELCOME) ? "Offline" : "Back";
+			const char *x_lbl = (app->screen == FS_SCREEN_WELCOME) ? "Create" : "Search";
+			const char *y_lbl = (app->screen == FS_SCREEN_WELCOME) ? "Theme" : "Fireteam";
+			fs_art_draw_xbox_dot(&app->art, bx, cy, btn_r, "A", 34, 197, 94);
+			fs_art_draw_text(&app->art, FS_FONT_BOLD, "Select", bx + 14.0f * M.s, cy - 7.0f * M.s, fs_sc_px(11.0f, M.s), 242, 248, 252, 255, 64.0f * M.s);
+			bx += 74.0f * M.s;
+			fs_art_draw_xbox_dot(&app->art, bx, cy, btn_r, "B", 239, 68, 68);
+			fs_art_draw_text(&app->art, FS_FONT_BOLD, b_lbl, bx + 14.0f * M.s, cy - 7.0f * M.s, fs_sc_px(11.0f, M.s), 242, 248, 252, 255, 64.0f * M.s);
+			bx += 74.0f * M.s;
+			fs_art_draw_xbox_dot(&app->art, bx, cy, btn_r, "X", 59, 130, 246);
+			fs_art_draw_text(&app->art, FS_FONT_BOLD, x_lbl, bx + 14.0f * M.s, cy - 7.0f * M.s, fs_sc_px(11.0f, M.s), 242, 248, 252, 255, 64.0f * M.s);
+			bx += 74.0f * M.s;
+			fs_art_draw_xbox_dot(&app->art, bx, cy, btn_r, "Y", 234, 179, 8);
+			fs_art_draw_text(&app->art, FS_FONT_BOLD, y_lbl, bx + 14.0f * M.s, cy - 7.0f * M.s, fs_sc_px(11.0f, M.s), 242, 248, 252, 255, 74.0f * M.s);
+		}
+
 		if (dl_bar_txt[0])
 		{
-			dl_pw = floorf(214.0f * M.s);
+			dl_pw = floorf(204.0f * M.s);
 			dl_px = w - th_w - 14.0f * M.s - dl_pw - 8.0f * M.s;
-			max_hint_w = dl_px - 44.0f * M.s;
-		}
-		else
-		{
-			max_hint_w = w - th_w - 60.0f * M.s;
-		}
-		fs_art_draw_text(&app->art, FS_FONT_REGULAR, maps_hint,
-			34.0f * M.s, h - M.bot_h + 8.0f * M.s, sc_px(11.0f, M.s), T->mut_r, T->mut_g, T->mut_b, 255, max_hint_w);
-
-		if (dl_bar_txt[0])
-		{
-			fs_art_pill_button(&app->art, dl_px, h - M.bot_h + 4.0f * M.s, dl_pw, 25.0f * M.s, dl_bar_txt,
-				pt_in(app->mx, app->my, dl_px, h - M.bot_h + 4.0f * M.s, dl_pw, 25.0f * M.s), 0,
-				245, 166, 35, sc_px(10.0f, M.s));
+			fs_art_pill_button(&app->art, dl_px, h - M.bot_h + 6.0f * M.s, dl_pw, M.bot_h - 12.0f * M.s, dl_bar_txt,
+				fs_pt_in(app->mx, app->my, dl_px, h - M.bot_h + 6.0f * M.s, dl_pw, M.bot_h - 12.0f * M.s), 0,
+				245, 166, 35, fs_sc_px(10.0f, M.s));
 		}
 
-		snprintf(theme_lbl, sizeof(theme_lbl), "OVERLAY THEME: %s", app->cfg.overlay_theme[0] ? app->cfg.overlay_theme : "Halo_CE_Classic");
-		fs_art_draw_pill(&app->art, w - th_w - 14.0f * M.s, h - M.bot_h + 4.0f * M.s, th_w, 25.0f * M.s, theme_lbl,
-			T->panel_r, T->panel_g, T->panel_b, 228, T->border_r, T->border_g, T->border_b, 175, T->sec_r, T->sec_g, T->sec_b, 1, sc_px(10.0f, M.s));
+		snprintf(theme_lbl, sizeof(theme_lbl), "[T] THEME: %s", ov ? ov->short_name : "360 BLADES");
+		fs_art_pill_button(&app->art, w - th_w - 14.0f * M.s, h - M.bot_h + 6.0f * M.s, th_w, M.bot_h - 12.0f * M.s, theme_lbl,
+			fs_pt_in(app->mx, app->my, w - th_w - 14.0f * M.s, h - M.bot_h + 6.0f * M.s, th_w, M.bot_h - 12.0f * M.s),
+			0, T->pri_r, T->pri_g, T->pri_b, fs_sc_px(10.5f, M.s));
 	}
 
 	if (app->toast[0])
@@ -2973,215 +2181,45 @@ static void render_frame(struct fs_app *app)
 		if (GetTickCount() <= app->toast_until_ms)
 #endif
 		fs_art_draw_pill(&app->art, w - th_w - 430.0f * M.s, h - M.bot_h + 4.0f * M.s, 404.0f * M.s, 25.0f * M.s, app->toast,
-			T->panel_r, T->panel_g, T->panel_b, 242, T->sec_r, T->sec_g, T->sec_b, 210, T->sec_r, T->sec_g, T->sec_b, 1, sc_px(10.5f, M.s));
+			T->panel_r, T->panel_g, T->panel_b, 242, T->sec_r, T->sec_g, T->sec_b, 210, T->sec_r, T->sec_g, T->sec_b, 1, fs_sc_px(10.5f, M.s));
 	}
+
+	if (app->hub_guide_open)
+		render_hub_quick_guide(app, w, h, M.s);
+
+	if (app->intro.active && app->intro.exiting)
+		fs_intro_render(&app->intro, &app->art, w, h);
 
 	SDL_RenderPresent(app->renderer);
 }
 
 static void handle_guide_click(struct fs_app *app, const struct fs_chrome_metrics *M, float mx, float my)
 {
-	if (pt_in(mx, my, M->btn_guide_close.x, M->btn_guide_close.y, M->btn_guide_close.w, M->btn_guide_close.h) ||
-		!pt_in(mx, my, M->guide_modal.x, M->guide_modal.y, M->guide_modal.w, M->guide_modal.h))
+	if (fs_pt_in(mx, my, M->btn_guide_close.x, M->btn_guide_close.y, M->btn_guide_close.w, M->btn_guide_close.h) ||
+		!fs_pt_in(mx, my, M->guide_modal.x, M->guide_modal.y, M->guide_modal.w, M->guide_modal.h))
 	{
 		fs_faberlive_guide_close(&app->live);
 		return;
 	}
-	if (pt_in(mx, my, M->btn_guide_back.x, M->btn_guide_back.y, M->btn_guide_back.w, M->btn_guide_back.h))
+	if (fs_pt_in(mx, my, M->btn_guide_back.x, M->btn_guide_back.y, M->btn_guide_back.w, M->btn_guide_back.h))
 	{
 		fs_faberlive_guide_go_back();
 		return;
 	}
-	if (pt_in(mx, my, M->btn_guide_reload.x, M->btn_guide_reload.y, M->btn_guide_reload.w, M->btn_guide_reload.h))
+	if (fs_pt_in(mx, my, M->btn_guide_reload.x, M->btn_guide_reload.y, M->btn_guide_reload.w, M->btn_guide_reload.h))
 	{
 		fs_faberlive_guide_reload();
 		return;
 	}
-	if (pt_in(mx, my, M->btn_guide_ext.x, M->btn_guide_ext.y, M->btn_guide_ext.w, M->btn_guide_ext.h))
+	if (fs_pt_in(mx, my, M->btn_guide_ext.x, M->btn_guide_ext.y, M->btn_guide_ext.w, M->btn_guide_ext.h))
 	{
 		fs_faberlive_guide_open_external(&app->live);
 		return;
 	}
 }
 
-static char *cg_active_buf(struct fs_app *app, size_t *out_cap)
-{
-	switch (app->cg_focus)
-	{
-	case 1: *out_cap = sizeof(app->cg_draft.name); return app->cg_draft.name;
-	case 2: *out_cap = sizeof(app->cg_draft.description); return app->cg_draft.description;
-	case 3: *out_cap = sizeof(app->cg_draft.exe_path); return app->cg_draft.exe_path;
-	case 4: *out_cap = sizeof(app->cg_draft.launch_args); return app->cg_draft.launch_args;
-	case 5: *out_cap = sizeof(app->cg_draft.solid_color); return app->cg_draft.solid_color;
-	default: *out_cap = 0; return NULL;
-	}
-}
 
-static void cg_handle_text_input(struct fs_app *app, const char *text)
-{
-	size_t cap = 0, len;
-	char *dst;
-	if (!app || !app->cg_modal_open || !text) return;
-	dst = cg_active_buf(app, &cap);
-	if (!dst || cap == 0) return;
-	len = strlen(dst);
-	while (*text && len + 1 < cap)
-	{
-		unsigned char c = (unsigned char)*text++;
-		if (c >= 32 && c < 127) dst[len++] = (char)c;
-	}
-	dst[len] = '\0';
-}
 
-static void cg_handle_backspace(struct fs_app *app)
-{
-	size_t cap = 0, len;
-	char *dst;
-	if (!app || !app->cg_modal_open) return;
-	dst = cg_active_buf(app, &cap);
-	if (!dst) return;
-	len = strlen(dst);
-	if (len > 0) dst[len - 1] = '\0';
-}
-
-static int handle_cg_modal_click(struct fs_app *app, float w, float h, float s, float mx, float my)
-{
-	float mw = floorf(740.0f * s), mh = floorf(510.0f * s);
-	float mx0 = floorf((w - mw) * 0.5f), my0 = floorf((h - mh) * 0.5f);
-	float pad = floorf(20.0f * s), fx = mx0 + pad, fw = mw - pad * 2.0f;
-	static const char *const k_solid_swatches[8] = { "#1C3B5E", "#14532D", "#4C1D95", "#7C2D12", "#831843", "#1E293B", "#0F766E", "#713F12" };
-	int i;
-
-	if (!pt_in(mx, my, mx0, my0, mw, mh) ||
-		pt_in(mx, my, mx0 + mw - pad - 108.0f * s, my0 + 14.0f * s, 108.0f * s, 28.0f * s))
-	{
-		app->cg_modal_open = 0;
-		app->cg_focus = 0;
-		SDL_StopTextInput(app->window);
-		return 1;
-	}
-
-	for (i = 0; i < 4; i++)
-	{
-		float ry = my0 + 56.0f * s + (float)i * floorf(36.0f * s);
-		float bw_b = (i == 2) ? floorf(108.0f * s) : 0.0f;
-		float box_w = fw - floorf(164.0f * s) - (bw_b > 0.0f ? (bw_b + 8.0f * s) : 0.0f);
-		if (pt_in(mx, my, fx + floorf(164.0f * s), ry, box_w, floorf(28.0f * s)))
-		{
-			app->cg_focus = i + 1;
-			return 1;
-		}
-		if (i == 2 && pt_in(mx, my, fx + floorf(164.0f * s) + box_w + 8.0f * s, ry, bw_b, floorf(28.0f * s)))
-		{
-			char picked[600];
-			if (fs_pick_file_dialog("Executables (*.exe)\0*.exe\0All Files (*.*)\0*.*\0", "Select Game or Tool Executable (.exe)", picked, sizeof(picked)))
-			{
-				snprintf(app->cg_draft.exe_path, sizeof(app->cg_draft.exe_path), "%s", picked);
-				if (!app->cg_draft.name[0])
-				{
-					const char *fn = strrchr(picked, '\\');
-					fn = fn ? (fn + 1) : picked;
-					snprintf(app->cg_draft.name, sizeof(app->cg_draft.name), "%s", fn);
-					{
-						char *dot = strrchr(app->cg_draft.name, '.');
-						if (dot) *dot = '\0';
-					}
-				}
-			}
-			return 1;
-		}
-	}
-
-	{
-		float ay = my0 + 206.0f * s;
-		for (i = 0; i < 3; i++)
-		{
-			float px = fx + floorf(164.0f * s) + (float)i * floorf(142.0f * s);
-			if (pt_in(mx, my, px, ay, floorf(134.0f * s), floorf(28.0f * s)))
-			{
-				app->cg_draft.artwork_mode = i;
-				return 1;
-			}
-		}
-
-		if (app->cg_draft.artwork_mode == FS_CUSTOM_ART_PRESET)
-		{
-			float ty = ay + 40.0f * s, tw = floorf(88.0f * s), th = floorf(52.0f * s), tgap = floorf(8.0f * s);
-			for (i = 0; i < FS_CUSTOM_PRESET_COUNT; i++)
-			{
-				if (pt_in(mx, my, fx + (float)i * (tw + tgap), ty, tw, th + 18.0f * s))
-				{
-					app->cg_draft.preset_id = i;
-					return 1;
-				}
-			}
-			if (pt_in(mx, my, fx + 6.0f * (tw + tgap), ty + 10.0f * s, floorf(100.0f * s), floorf(30.0f * s)))
-			{
-#ifdef _WIN32
-				app->cg_draft.preset_id = (int)((GetTickCount() ^ (unsigned long)rand()) % FS_CUSTOM_PRESET_COUNT);
-#else
-				app->cg_draft.preset_id = (app->cg_draft.preset_id + 1) % FS_CUSTOM_PRESET_COUNT;
-#endif
-				return 1;
-			}
-		}
-		else if (app->cg_draft.artwork_mode == FS_CUSTOM_ART_IMAGE)
-		{
-			float iy = ay + 44.0f * s;
-			if (pt_in(mx, my, fx + fw - 130.0f * s, iy, 130.0f * s, 32.0f * s))
-			{
-				char picked[600];
-				if (fs_pick_file_dialog("Images (*.png;*.jpg;*.jpeg;*.bmp)\0*.png;*.jpg;*.jpeg;*.bmp\0All Files (*.*)\0*.*\0",
-					"Select Custom Card Image", picked, sizeof(picked)))
-				{
-					snprintf(app->cg_draft.artwork_path, sizeof(app->cg_draft.artwork_path), "%s", picked);
-				}
-				return 1;
-			}
-		}
-		else
-		{
-			float sy = ay + 44.0f * s;
-			if (pt_in(mx, my, fx + 58.0f * s, sy, 130.0f * s, 32.0f * s))
-			{
-				app->cg_focus = 5;
-				return 1;
-			}
-			for (i = 0; i < 8; i++)
-			{
-				if (pt_in(mx, my, fx + 204.0f * s + (float)i * 42.0f * s, sy, 34.0f * s, 32.0f * s))
-				{
-					snprintf(app->cg_draft.solid_color, sizeof(app->cg_draft.solid_color), "%s", k_solid_swatches[i]);
-					return 1;
-				}
-			}
-		}
-	}
-
-	if (pt_in(mx, my, fx, my0 + mh - 52.0f * s, 200.0f * s, 36.0f * s))
-	{
-		if (!app->cg_draft.name[0] || !app->cg_draft.exe_path[0])
-		{
-			show_toast(app, "Enter a Name and select an .EXE path first.");
-			return 1;
-		}
-		{
-			int saved_idx = fs_custom_games_add_or_update(&app->custom_games, app->cg_edit_idx, &app->cg_draft);
-			if (saved_idx >= 0)
-			{
-				fs_custom_games_save(&app->custom_games);
-				app->selected_list_idx = app->vis_count + saved_idx;
-				show_toast(app, app->cg_edit_idx >= 0 ? "Updated custom shortcut." : "Added custom .EXE shortcut.");
-			}
-		}
-		app->cg_modal_open = 0;
-		app->cg_focus = 0;
-		SDL_StopTextInput(app->window);
-		return 1;
-	}
-	app->cg_focus = 0;
-	return 1;
-}
 
 static void run_onboarding_autodetect(struct fs_app *app)
 {
@@ -3199,7 +2237,7 @@ static void run_onboarding_autodetect(struct fs_app *app)
 	if (!app) return;
 	fs_editions_refresh_status(app->suite_root, &app->cfg, app->rt);
 	fs_setup_refresh_counts(&app->setup, app->suite_root, &app->cfg);
-	rebuild_visible_list(app);
+	fs_rebuild_visible_list(app);
 	total_maps = app->setup.xbox_maps_count + app->setup.custom_maps_count +
 		app->setup.spv3_maps_count + app->setup.stubbs_maps_count;
 #ifdef _WIN32
@@ -3234,17 +2272,18 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 	struct fs_chrome_metrics M;
 	int i;
 
-	compute_chrome_metrics_ex(app, w, h, app->hub_panel, &M);
+	fs_compute_chrome_metrics_ex(app, w, h, app->hub_panel, &M);
 	app->mx = mx;
 	app->my = my;
 
 	if (app->overlay_mode)
 	{
-		SDL_FRect btn_guide, btn_hub, btn_resume;
-		float lx = M.live_modal.x, ly = M.live_modal.y, lw = M.live_modal.w, lh = M.live_modal.h;
+		float mon_w = (float)(app->dump_headless ? w : (app->ov_mon_w > 0 ? app->ov_mon_w : w));
+		float mon_h = (float)(app->dump_headless ? h : (app->ov_mon_h > 0 ? app->ov_mon_h : h));
+		float s = fs_clampf_val(mon_h / 720.0f, 0.85f, 1.55f);
 		int ed_out = -1;
 		char toast_msg[192] = "";
-		int act;
+		int gact;
 
 		if (!app->overlay_visible)
 			return;
@@ -3253,47 +2292,65 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 			handle_guide_click(app, &M, mx, my);
 			return;
 		}
-		compute_overlay_buttons(w, &M, app->live_ui.overlay_is_external, &btn_guide, &btn_hub, &btn_resume);
-		if (pt_in(mx, my, btn_guide.x, btn_guide.y, btn_guide.w, btn_guide.h))
-		{
-			guide_open_or_sync(app, 1);
+		if (handle_friend_request_popup_click(app, mon_w, mon_h, s, floorf(62.0f * s), mx, my))
 			return;
-		}
-		if (!app->live_ui.overlay_is_external && pt_in(mx, my, btn_hub.x, btn_hub.y, btn_hub.w, btn_hub.h))
-		{
-			fs_session_request_close(&app->session);
-			show_toast(app, "Returning game to FaberOnline Hub...");
-			return;
-		}
-		if (pt_in(mx, my, btn_resume.x, btn_resume.y, btn_resume.w, btn_resume.h))
-		{
+		gact = fs_live_ui_handle_guide_overlay_click(
+			&app->live_ui, &app->live, &app->ov_themes, &app->packs, &app->cfg, app->toml_path, app->rt,
+			mx, my, mon_w, mon_h, &ed_out, toast_msg, sizeof(toast_msg));
+		if (gact == FS_GUIDE_ACT_RESUME)
 			overlay_hide(app);
-			return;
-		}
-		if (pt_in(mx, my, w - floorf(212.0f * M.s) - 14.0f * M.s, h - M.bot_h + 4.0f * M.s, floorf(212.0f * M.s), 26.0f * M.s))
+		else if (gact == FS_GUIDE_ACT_RETURN_HUB)
 		{
+			if (app->attach_only_mode)
+			{
+				overlay_hide(app);
+#ifdef _WIN32
+				{
+					char hub_exe[640] = "";
+					DWORD elen = GetModuleFileNameA(NULL, hub_exe, (DWORD)sizeof(hub_exe));
+					if (elen > 0 && elen < sizeof(hub_exe))
+						ShellExecuteA(NULL, "open", hub_exe, "--skip-intro", NULL, SW_SHOWNORMAL);
+				}
+#endif
+			}
+			else if (!app->live_ui.overlay_is_external)
+			{
+				fs_session_request_close(&app->session);
+				fs_show_toast(app, "Returning game to FaberOnline Hub...");
+			}
+			else
+				overlay_hide(app);
+		}
+		else if (gact == FS_GUIDE_ACT_WEB_GUIDE)
+			fs_guide_open_or_sync(app, 1);
+		else if (gact == FS_GUIDE_ACT_TOGGLE_MUTE)
+		{
+			app->cfg.ui_sound_muted ^= 1;
+			fs_audio_apply_config(&app->audio, app->cfg.ui_sound_enabled, app->cfg.ui_sound_muted, app->cfg.ui_sound_volume);
+			fs_config_save(&app->cfg, app->toml_path);
+		}
+		else if (gact == FS_GUIDE_ACT_CYCLE_THEME)
 			cycle_overlay_theme(app);
-			return;
-		}
-		if (!pt_in(mx, my, lx, ly, lw, lh))
+		else if (gact == FS_GUIDE_ACT_SUB_TOGGLED)
 		{
-			overlay_hide(app);
-			return;
+#ifdef _WIN32
+			overlay_update_curved_rgn(app);
+#endif
+			fs_audio_play(&app->audio, FS_SFX_BLADE);
 		}
-		app->live_ui.hub_embed_mode = 0;
-		act = fs_live_ui_handle_click(&app->live_ui, &app->live, &app->ov_themes, &app->packs, &app->cfg, app->toml_path, app->rt,
-			mx, my, lx, ly, lw, lh, &ed_out, toast_msg, sizeof(toast_msg));
-		if (act == FS_LIVE_ACT_CLOSE)
-			overlay_hide(app);
-		else if (act == FS_LIVE_ACT_OPEN_GUIDE)
-			guide_open_or_sync(app, 1);
-		else if (act == FS_LIVE_ACT_THEME_CHANGED)
+		else if (gact == FS_GUIDE_ACT_THEME_CHANGED)
 		{
 			fs_art_clear_text_cache(&app->art);
-			if (toast_msg[0]) show_toast(app, toast_msg);
+			if (toast_msg[0]) fs_show_toast(app, toast_msg);
 		}
-		else if (act == FS_LIVE_ACT_TOAST && toast_msg[0])
-			show_toast(app, toast_msg);
+		else if (gact == FS_GUIDE_ACT_TOAST && toast_msg[0])
+			fs_show_toast(app, toast_msg);
+		return;
+	}
+
+	if (app->hub_guide_open)
+	{
+		handle_hub_quick_guide_click(app, w, h, M.s, mx, my);
 		return;
 	}
 
@@ -3313,29 +2370,29 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 		if (act == FS_ONB_ACT_AUTODETECT)
 		{
 			run_onboarding_autodetect(app);
-			show_toast(app, app->onboarding.scan_status[0] ? app->onboarding.scan_status : "Map scan complete.");
+			fs_show_toast(app, app->onboarding.scan_status[0] ? app->onboarding.scan_status : "Map scan complete.");
 		}
 		else if (act == FS_ONB_ACT_IMPORT_XBOX || act == FS_ONB_ACT_IMPORT_STUBBS_ISO)
 		{
 			app->onboarding.open = 0;
 			app->cfg.first_run_done = 1;
 			fs_config_save(&app->cfg, app->toml_path);
-			toggle_drawer(app, 2);
+			fs_toggle_drawer(app, 2);
 		}
 		else if (act == FS_ONB_ACT_QUEUE_ED && ed_out >= 0 && ed_out < FS_EDITION_COUNT)
 		{
 			if (app->rt[ed_out].exe_present)
 			{
-				show_toast(app, "Edition already installed.");
+				fs_show_toast(app, "Edition already installed.");
 			}
 			else if (fs_downloads_queue_edition(&app->downloads, ed_out, (ed_out == FS_ED_MANTLECS && _stricmp(app->cfg.mantlecs_channel, "beta") == 0)))
 			{
 				const struct fs_edition_desc *ed = fs_editions_get(ed_out);
-				show_toast(app, ed ? ed->title : "Queued edition in background.");
+				fs_show_toast(app, ed ? ed->title : "Queued edition in background.");
 			}
 			else
 			{
-				show_toast(app, "Unable to queue selected edition.");
+				fs_show_toast(app, "Unable to queue selected edition.");
 			}
 		}
 		else if (act == FS_ONB_ACT_QUEUE_RECOMMENDED)
@@ -3345,30 +2402,30 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 				qcnt++;
 			if (!app->rt[FS_ED_OPENFORGE].exe_present && fs_downloads_queue_edition(&app->downloads, FS_ED_OPENFORGE, 0))
 				qcnt++;
-			show_toast(app, qcnt > 0 ? "Queued recommended Halo CE editions in background." : "Recommended editions are already ready.");
+			fs_show_toast(app, qcnt > 0 ? "Queued recommended Halo CE editions in background." : "Recommended editions are already ready.");
 		}
 		else if (act == FS_ONB_ACT_INLINE_LOGIN)
 		{
 			if (!app->onboarding.user_draft[0] || !app->onboarding.pass_draft[0])
 			{
-				show_toast(app, "Enter both username and password.");
+				fs_show_toast(app, "Enter both username and password.");
 			}
 			else
 			{
 				fs_faberlive_auth_login(&app->live, app->onboarding.user_draft, app->onboarding.pass_draft);
-				show_toast(app, "Signing in to halostats.cc...");
+				fs_show_toast(app, "Signing in to halostats.cc...");
 			}
 		}
 		else if (act == FS_ONB_ACT_INLINE_CODE_LOGIN)
 		{
 			if (strlen(app->onboarding.code_draft) < 6)
 			{
-				show_toast(app, "Enter your 6-digit device link code.");
+				fs_show_toast(app, "Enter your 6-digit device link code.");
 			}
 			else
 			{
 				fs_faberlive_auth_login_by_code(&app->live, app->onboarding.code_draft);
-				show_toast(app, "Verifying 6-digit device code...");
+				fs_show_toast(app, "Verifying 6-digit device code...");
 			}
 		}
 		else if (act == FS_ONB_ACT_OPEN_SPARTAN)
@@ -3376,7 +2433,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 			app->onboarding.open = 0;
 			app->cfg.first_run_done = 1;
 			fs_config_save(&app->cfg, app->toml_path);
-			switch_hub_panel(app, FS_PANEL_SPARTAN);
+			fs_switch_hub_panel(app, FS_PANEL_SPARTAN);
 		}
 		else if (act == FS_ONB_ACT_FINISH)
 		{
@@ -3389,11 +2446,11 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 			app->cfg.first_run_done = 1;
 			fs_config_save(&app->cfg, app->toml_path);
 			fs_audio_play(&app->audio, FS_SFX_INVITE);
-			show_toast(app, "Welcome to FaberOnline!");
+			fs_show_toast(app, "Welcome to FaberOnline!");
 		}
 		else if (toast_msg[0])
 		{
-			show_toast(app, toast_msg);
+			fs_show_toast(app, toast_msg);
 		}
 		if (app->onboarding.input_focused || app->onboarding.auth_focus > 0) SDL_StartTextInput(app->window);
 		else SDL_StopTextInput(app->window);
@@ -3406,16 +2463,23 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 		return;
 	}
 
-	/* Top Bar Actions */
+	/* Top Bar & Popup Actions */
+	if (handle_friend_request_popup_click(app, w, h, M.s, M.bot_h, mx, my))
+		return;
+	if (fs_pt_in(mx, my, w - floorf(236.0f * M.s) - 14.0f * M.s, h - M.bot_h + 4.0f * M.s, floorf(236.0f * M.s), 25.0f * M.s))
+	{
+		cycle_overlay_theme(app);
+		return;
+	}
 	if (app->downloads.hub_update_available && app->downloads.hub_latest_ver[0])
 	{
-		float brand_w = (float)fs_art_measure_text(&app->art, FS_FONT_HALO, sc_px(21.0f, M.s), "FABERONLINE");
+		float brand_w = (float)fs_art_measure_text(&app->art, FS_FONT_HALO, fs_sc_px(21.0f, M.s), "FABERONLINE");
 		float ux = 54.0f * M.s + brand_w + 10.0f * M.s + 70.0f * M.s;
-		if (pt_in(mx, my, ux, 14.0f * M.s, 118.0f * M.s, 20.0f * M.s))
+		if (fs_pt_in(mx, my, ux, 14.0f * M.s, 118.0f * M.s, 20.0f * M.s))
 		{
 			if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
 			app->screen = FS_SCREEN_MAIN;
-			toggle_drawer(app, 1);
+			fs_toggle_drawer(app, 1);
 			return;
 		}
 	}
@@ -3429,7 +2493,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 			SDL_StopTextInput(app->window);
 		return;
 	}
-	if (pt_in(mx, my, M.btn_search.x, M.btn_search.y, M.btn_search.w, M.btn_search.h))
+	if (fs_pt_in(mx, my, M.btn_search.x, M.btn_search.y, M.btn_search.w, M.btn_search.h))
 	{
 		if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
 		fs_palette_open(&app->palette);
@@ -3446,7 +2510,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 			float inv_h = floorf(88.0f * M.s);
 			float ix = w - inv_w - (M.fireteam_rail.w > 0.0f ? (M.fireteam_rail.w + 24.0f * M.s) : 16.0f * M.s);
 			float iy = h - M.bot_h - inv_h - 12.0f * M.s;
-			if (pt_in(mx, my, ix + 14.0f * M.s, iy + inv_h - 34.0f * M.s, 148.0f * M.s, 26.0f * M.s))
+			if (fs_pt_in(mx, my, ix + 14.0f * M.s, iy + inv_h - 34.0f * M.s, 148.0f * M.s, 26.0f * M.s))
 			{
 				int ed_i, k;
 #ifdef _WIN32
@@ -3467,7 +2531,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 				launch_edition_by_id_with_join(app, ed_i, inv.join_address);
 				return;
 			}
-			if (pt_in(mx, my, ix + 170.0f * M.s, iy + inv_h - 34.0f * M.s, 108.0f * M.s, 26.0f * M.s))
+			if (fs_pt_in(mx, my, ix + 170.0f * M.s, iy + inv_h - 34.0f * M.s, 108.0f * M.s, 26.0f * M.s))
 			{
 				int k;
 #ifdef _WIN32
@@ -3483,55 +2547,154 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 #endif
 				fs_faberlive_ack_invite_async(&app->live, inv.id);
 				fs_audio_play(&app->audio, FS_SFX_CLICK);
-				show_toast(app, "Dismissed invite.");
+				fs_show_toast(app, "Dismissed invite.");
 				return;
 			}
 		}
 	}
-	if (pt_in(mx, my, M.id_card.x, M.id_card.y, M.id_card.w, M.id_card.h))
+	if (fs_pt_in(mx, my, M.id_card.x, M.id_card.y, M.id_card.w, M.id_card.h))
 	{
 		if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
-		app->screen = FS_SCREEN_MAIN;
 		app->active_drawer = 0;
-		switch_hub_panel(app, FS_PANEL_SPARTAN);
-		app->live_ui.active_tab = FS_LIVE_TAB_PROFILE;
+		app->hub_guide_open = !app->hub_guide_open;
+		fs_audio_play(&app->audio, FS_SFX_BLADE);
 		return;
 	}
-	if (pt_in(mx, my, M.btn_dl.x, M.btn_dl.y, M.btn_dl.w, M.btn_dl.h))
+	if (fs_pt_in(mx, my, M.btn_dl.x, M.btn_dl.y, M.btn_dl.w, M.btn_dl.h))
 	{
 		if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
 		app->screen = FS_SCREEN_MAIN;
-		toggle_drawer(app, 1);
+		fs_toggle_drawer(app, 1);
 		return;
 	}
-	if (pt_in(mx, my, M.btn_audio.x, M.btn_audio.y, M.btn_audio.w, M.btn_audio.h))
+	if (fs_pt_in(mx, my, M.btn_audio.x, M.btn_audio.y, M.btn_audio.w, M.btn_audio.h))
 	{
 		app->cfg.ui_sound_muted ^= 1;
 		fs_audio_apply_config(&app->audio, app->cfg.ui_sound_enabled, app->cfg.ui_sound_muted, app->cfg.ui_sound_volume);
 		fs_config_save(&app->cfg, app->toml_path);
 		if (!app->cfg.ui_sound_muted) fs_audio_play(&app->audio, FS_SFX_CLICK);
-		show_toast(app, app->cfg.ui_sound_muted ? "UI Audio muted ([M] to unmute)." : "UI Audio enabled.");
+		fs_show_toast(app, app->cfg.ui_sound_muted ? "UI Audio muted ([M] to unmute)." : "UI Audio enabled.");
 		return;
 	}
-	if (pt_in(mx, my, M.btn_settings.x, M.btn_settings.y, M.btn_settings.w, M.btn_settings.h))
+	if (fs_pt_in(mx, my, M.btn_settings.x, M.btn_settings.y, M.btn_settings.w, M.btn_settings.h))
 	{
 		if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
 		app->screen = FS_SCREEN_MAIN;
-		toggle_drawer(app, 2);
+		fs_toggle_drawer(app, 2);
 		return;
 	}
-	if (pt_in(mx, my, M.btn_fireteam.x, M.btn_fireteam.y, M.btn_fireteam.w, M.btn_fireteam.h))
+	if (fs_pt_in(mx, my, M.btn_fireteam.x, M.btn_fireteam.y, M.btn_fireteam.w, M.btn_fireteam.h))
 	{
-		app->cfg.fireteam_rail_open ^= 1;
-		app->rail_anim_ms = fs_now_ms();
-		fs_config_save(&app->cfg, app->toml_path);
-		fs_audio_play(&app->audio, FS_SFX_BLADE);
+		fs_switch_hub_panel(app, app->hub_panel == FS_PANEL_FIRETEAM ? FS_PANEL_PLAY : FS_PANEL_FIRETEAM);
 		return;
 	}
 
 	if (fs_faberlive_guide_is_open())
 	{
 		handle_guide_click(app, &M, mx, my);
+		return;
+	}
+
+	if (app->screen == FS_SCREEN_WELCOME && app->active_drawer == 0)
+	{
+		float wx = floorf(14.0f * M.s);
+		float wy = M.top_h + floorf(10.0f * M.s);
+		float ww = w - wx * 2.0f;
+		float wh = M.body_h - floorf(20.0f * M.s);
+		int widx = -1;
+		char wtoast[128] = "";
+		int wact = fs_welcome_handle_click(&app->welcome, mx, my, wx, wy, ww, wh, M.s, &widx, wtoast, sizeof(wtoast));
+		if (wact == FS_WEL_ACT_TOGGLE_AUTO && widx >= 0)
+		{
+			int on = fs_welcome_set_auto_signin(&app->welcome, widx);
+			const char *nm = app->welcome.accounts[widx].profile_name[0] ? app->welcome.accounts[widx].profile_name : app->welcome.accounts[widx].username;
+			snprintf(wtoast, sizeof(wtoast), on ? "Auto Sign-In enabled for %s" : "Auto Sign-In disabled for %s", nm);
+			fs_show_toast(app, wtoast);
+			fs_audio_play(&app->audio, FS_SFX_CLICK);
+		}
+		else if (wact == FS_WEL_ACT_SIGNIN_SAVED && widx >= 0 && widx < app->welcome.account_count)
+		{
+			const struct fs_saved_account *sa = &app->welcome.accounts[widx];
+			if (sa->token[0])
+			{
+				fs_faberlive_activate_saved_session(&app->live, sa->token, sa->user_id, sa->username,
+					sa->profile_name, sa->primary_device_id, sa->linked_count, sa->this_pc_linked);
+				app->last_account_signed_in = 1;
+				app->screen = FS_SCREEN_MAIN;
+				fs_switch_hub_panel(app, FS_PANEL_PLAY);
+				SDL_StopTextInput(app->window);
+				snprintf(wtoast, sizeof(wtoast), "Signed in as %s", sa->profile_name[0] ? sa->profile_name : sa->username);
+				fs_show_toast(app, wtoast);
+				fs_audio_play(&app->audio, FS_SFX_LAUNCH);
+			}
+			else
+			{
+				fs_show_toast(app, "Saved token unavailable - sign in with your password.");
+				fs_audio_play(&app->audio, FS_SFX_BACK);
+			}
+		}
+		else if (wact == FS_WEL_ACT_REMOVE_SAVED && widx >= 0)
+		{
+			fs_welcome_remove_account(&app->welcome, widx);
+			fs_show_toast(app, "Removed saved account from this PC.");
+			fs_audio_play(&app->audio, FS_SFX_BACK);
+		}
+		else if (wact == FS_WEL_ACT_SUBMIT_LOGIN)
+		{
+			if (!app->welcome.user_draft[0] || !app->welcome.pass_draft[0])
+				fs_show_toast(app, "Enter username and password.");
+			else
+			{
+				app->welcome_remember_pending = app->welcome.remember_checked;
+				app->welcome_auto_pending = app->welcome.auto_checked;
+				app->welcome.awaiting_auth_enter = 1;
+				fs_faberlive_auth_login(&app->live, app->welcome.user_draft, app->welcome.pass_draft);
+				fs_audio_play(&app->audio, FS_SFX_CLICK);
+			}
+		}
+		else if (wact == FS_WEL_ACT_SUBMIT_CREATE)
+		{
+			if (!app->welcome.user_draft[0] || !app->welcome.pass_draft[0])
+				fs_show_toast(app, "Enter username and password.");
+			else
+			{
+				app->welcome_remember_pending = 1;
+				app->welcome_auto_pending = app->welcome.auto_checked;
+				app->welcome.awaiting_auth_enter = 1;
+				fs_faberlive_auth_register(&app->live, app->welcome.user_draft,
+					app->welcome.tag_draft[0] ? app->welcome.tag_draft : app->welcome.user_draft,
+					app->welcome.pass_draft);
+				fs_audio_play(&app->audio, FS_SFX_CLICK);
+			}
+		}
+		else if (wact == FS_WEL_ACT_SUBMIT_CODE)
+		{
+			if (!app->welcome.code_draft[0])
+				fs_show_toast(app, "Enter your 6-digit link code.");
+			else
+			{
+				app->welcome_remember_pending = 1;
+				app->welcome_auto_pending = app->welcome.auto_checked;
+				app->welcome.awaiting_auth_enter = 1;
+				fs_faberlive_auth_login_by_code(&app->live, app->welcome.code_draft);
+				fs_audio_play(&app->audio, FS_SFX_CLICK);
+			}
+		}
+		else if (wact == FS_WEL_ACT_CONTINUE_OFFLINE)
+		{
+			app->welcome.awaiting_auth_enter = 0;
+			app->screen = FS_SCREEN_MAIN;
+			fs_switch_hub_panel(app, FS_PANEL_PLAY);
+			SDL_StopTextInput(app->window);
+			fs_show_toast(app, "Continuing offline - switch accounts anytime in the top bar.");
+			fs_audio_play(&app->audio, FS_SFX_CLICK);
+		}
+		else if (wtoast[0])
+		{
+			fs_show_toast(app, wtoast);
+		}
+		if (app->welcome.focus_field > 0 && app->screen == FS_SCREEN_WELCOME)
+			SDL_StartTextInput(app->window);
 		return;
 	}
 
@@ -3542,14 +2705,14 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 		int tcount = fs_credits_tab_count();
 		float tw = (mw - pad * 2.0f - (float)(tcount - 1) * (8.0f * M.s)) / (float)(tcount > 0 ? tcount : 1);
 		int ecount;
-		if (!pt_in(mx, my, x, y, mw, mh) || pt_in(mx, my, x + mw - pad - 116.0f * M.s, y + 13.0f * M.s, 116.0f * M.s, 28.0f * M.s))
+		if (!fs_pt_in(mx, my, x, y, mw, mh) || fs_pt_in(mx, my, x + mw - pad - 116.0f * M.s, y + 13.0f * M.s, 116.0f * M.s, 28.0f * M.s))
 		{
 			app->screen = FS_SCREEN_MAIN;
 			return;
 		}
 		for (i = 0; i < tcount; i++)
 		{
-			if (pt_in(mx, my, x + pad + (float)i * (tw + 8.0f * M.s), y + 52.0f * M.s, tw, 32.0f * M.s))
+			if (fs_pt_in(mx, my, x + pad + (float)i * (tw + 8.0f * M.s), y + 52.0f * M.s, tw, 32.0f * M.s))
 			{
 				app->credits.tab = i;
 				app->credits.scroll = 0;
@@ -3569,10 +2732,10 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 				float cy = list_y + (float)(i - start) * (card_h + card_gap);
 				float cw = mw - pad * 2.0f;
 				if (ce && ce->url && ce->url[0] &&
-					pt_in(mx, my, x + pad + cw - 110.0f * M.s, cy + 44.0f * M.s, 98.0f * M.s, 28.0f * M.s))
+					fs_pt_in(mx, my, x + pad + cw - 110.0f * M.s, cy + 44.0f * M.s, 98.0f * M.s, 28.0f * M.s))
 				{
 					SDL_SetClipboardText(ce->url);
-					show_toast(app, "Copied upstream URL to clipboard.");
+					fs_show_toast(app, "Copied upstream URL to clipboard.");
 					return;
 				}
 			}
@@ -3585,10 +2748,10 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 	{
 		float s = M.s;
 		float dx = M.drawer_rect.x, dy = M.drawer_rect.y, dw = M.drawer_rect.w, dh = M.drawer_rect.h;
-		if (!pt_in(mx, my, dx, dy, dw, dh) ||
-			pt_in(mx, my, dx + dw - 114.0f * s, dy + 11.0f * s, 96.0f * s, 26.0f * s))
+		if (!fs_pt_in(mx, my, dx, dy, dw, dh) ||
+			fs_pt_in(mx, my, dx + dw - 114.0f * s, dy + 11.0f * s, 96.0f * s, 26.0f * s))
 		{
-			toggle_drawer(app, 0);
+			fs_toggle_drawer(app, 0);
 			return;
 		}
 		if (app->active_drawer == 1)
@@ -3597,7 +2760,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 			if (fs_downloads_handle_click(&app->downloads, app->rt, &app->cfg, mx, my,
 				dx + 10.0f * s, dy + 50.0f * s, dw - 20.0f * s, dh - 58.0f * s, toast_msg, sizeof(toast_msg)) && toast_msg[0])
 			{
-				show_toast(app, toast_msg);
+				fs_show_toast(app, toast_msg);
 			}
 		}
 		else
@@ -3605,8 +2768,9 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 			float py = dy + 52.0f * s;
 			float py2 = py + 34.0f * s;
 			float pw = floorf((dw - 44.0f * s) / 4.0f);
+			float pw5 = floorf((dw - 48.0f * s) / 5.0f);
 			int res;
-			if (pt_in(mx, my, dx + dw - 376.0f * s, dy + 11.0f * s, 152.0f * s, 26.0f * s))
+			if (fs_pt_in(mx, my, dx + dw - 376.0f * s, dy + 11.0f * s, 152.0f * s, 26.0f * s))
 			{
 				int was_testing = (_stricmp(app->cfg.update_channel, "testing") == 0);
 				snprintf(app->cfg.update_channel, sizeof(app->cfg.update_channel), "%s", was_testing ? "stable" : "testing");
@@ -3614,16 +2778,16 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 				app->downloads.cfg_copy = app->cfg;
 				fs_downloads_check_installed_async(&app->downloads, app->rt, (_stricmp(app->cfg.mantlecs_channel, "beta") == 0));
 				fs_audio_play(&app->audio, FS_SFX_CLICK);
-				show_toast(app, was_testing ? "Update channel switched to STABLE." : "Update channel switched to TESTING (pre-release).");
+				fs_show_toast(app, was_testing ? "Update channel switched to STABLE." : "Update channel switched to TESTING (pre-release).");
 				return;
 			}
-			if (pt_in(mx, my, dx + dw - 216.0f * s, dy + 11.0f * s, 94.0f * s, 26.0f * s))
+			if (fs_pt_in(mx, my, dx + dw - 216.0f * s, dy + 11.0f * s, 94.0f * s, 26.0f * s))
 			{
 				app->active_drawer = 0;
 				app->screen = FS_SCREEN_CREDITS;
 				return;
 			}
-			if (pt_in(mx, my, dx + 12.0f * s, py, pw, 28.0f * s))
+			if (fs_pt_in(mx, my, dx + 12.0f * s, py, pw5, 28.0f * s))
 			{
 				app->cfg.ui_sound_muted ^= 1;
 				fs_audio_apply_config(&app->audio, app->cfg.ui_sound_enabled, app->cfg.ui_sound_muted, app->cfg.ui_sound_volume);
@@ -3631,24 +2795,32 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 				if (!app->cfg.ui_sound_muted) fs_audio_play(&app->audio, FS_SFX_CLICK);
 				return;
 			}
-			if (pt_in(mx, my, dx + 12.0f * s + (pw + 6.0f * s), py, pw, 28.0f * s))
+			if (fs_pt_in(mx, my, dx + 12.0f * s + (pw5 + 6.0f * s), py, pw5, 28.0f * s))
 			{
 				app->cfg.smooth_motion ^= 1;
 				fs_config_save(&app->cfg, app->toml_path);
 				fs_audio_play(&app->audio, FS_SFX_CLICK);
-				show_toast(app, app->cfg.smooth_motion ? "Smooth 150ms motion enabled." : "Instant blade motion enabled.");
+				fs_show_toast(app, app->cfg.smooth_motion ? "Smooth 150ms motion enabled." : "Instant blade motion enabled.");
 				return;
 			}
-			if (pt_in(mx, my, dx + 12.0f * s + 2.0f * (pw + 6.0f * s), py, pw, 28.0f * s))
+			if (fs_pt_in(mx, my, dx + 12.0f * s + 2.0f * (pw5 + 6.0f * s), py, pw5, 28.0f * s))
 			{
 				app->cfg.discord_rpc ^= 1;
 				fs_discord_set_enabled(&app->discord, app->cfg.discord_rpc);
 				fs_config_save(&app->cfg, app->toml_path);
 				fs_audio_play(&app->audio, FS_SFX_CLICK);
-				show_toast(app, app->cfg.discord_rpc ? "Discord Rich Presence enabled." : "Discord Rich Presence disabled.");
+				fs_show_toast(app, app->cfg.discord_rpc ? "Discord Rich Presence enabled." : "Discord Rich Presence disabled.");
 				return;
 			}
-			if (pt_in(mx, my, dx + 12.0f * s + 3.0f * (pw + 6.0f * s), py, pw, 28.0f * s))
+			if (fs_pt_in(mx, my, dx + 12.0f * s + 3.0f * (pw5 + 6.0f * s), py, pw5, 28.0f * s))
+			{
+				app->cfg.skip_startup_intro ^= 1;
+				fs_config_save(&app->cfg, app->toml_path);
+				fs_audio_play(&app->audio, FS_SFX_CLICK);
+				fs_show_toast(app, app->cfg.skip_startup_intro ? "Startup intro will be skipped." : "Monolith startup intro enabled.");
+				return;
+			}
+			if (fs_pt_in(mx, my, dx + 12.0f * s + 4.0f * (pw5 + 6.0f * s), py, pw5, 28.0f * s))
 			{
 				app->active_drawer = 0;
 				app->onboarding.open = 1;
@@ -3656,44 +2828,44 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 				fs_audio_play(&app->audio, FS_SFX_BLADE);
 				return;
 			}
-			if (pt_in(mx, my, dx + 12.0f * s, py2, pw, 26.0f * s))
+			if (fs_pt_in(mx, my, dx + 12.0f * s, py2, pw, 26.0f * s))
 			{
 				app->cfg.show_custom_visors ^= 1;
 				app->live.cosmetics.visor_enabled = app->cfg.show_custom_visors;
 				fs_config_save(&app->cfg, app->toml_path);
 				fs_faberlive_cosmetics_save(&app->live);
 				fs_audio_play(&app->audio, FS_SFX_CLICK);
-				show_toast(app, app->cfg.show_custom_visors ? "Custom Visor styles enabled." : "Custom Visor styles hidden.");
+				fs_show_toast(app, app->cfg.show_custom_visors ? "Custom Visor styles enabled." : "Custom Visor styles hidden.");
 				return;
 			}
-			if (pt_in(mx, my, dx + 12.0f * s + (pw + 6.0f * s), py2, pw, 26.0f * s))
+			if (fs_pt_in(mx, my, dx + 12.0f * s + (pw + 6.0f * s), py2, pw, 26.0f * s))
 			{
 				app->cfg.show_armor_fx ^= 1;
 				app->live.cosmetics.armor_fx_enabled = app->cfg.show_armor_fx;
 				fs_config_save(&app->cfg, app->toml_path);
 				fs_faberlive_cosmetics_save(&app->live);
 				fs_audio_play(&app->audio, FS_SFX_CLICK);
-				show_toast(app, app->cfg.show_armor_fx ? "Mythic Armor Effects enabled." : "Mythic Armor Effects hidden.");
+				fs_show_toast(app, app->cfg.show_armor_fx ? "Mythic Armor Effects enabled." : "Mythic Armor Effects hidden.");
 				return;
 			}
-			if (pt_in(mx, my, dx + 12.0f * s + 2.0f * (pw + 6.0f * s), py2, pw, 26.0f * s))
+			if (fs_pt_in(mx, my, dx + 12.0f * s + 2.0f * (pw + 6.0f * s), py2, pw, 26.0f * s))
 			{
 				app->cfg.show_weapon_skins ^= 1;
 				app->live.cosmetics.weapon_skins_enabled = app->cfg.show_weapon_skins;
 				fs_config_save(&app->cfg, app->toml_path);
 				fs_faberlive_cosmetics_save(&app->live);
 				fs_audio_play(&app->audio, FS_SFX_CLICK);
-				show_toast(app, app->cfg.show_weapon_skins ? "Weapon Skins enabled." : "Weapon Skins hidden.");
+				fs_show_toast(app, app->cfg.show_weapon_skins ? "Weapon Skins enabled." : "Weapon Skins hidden.");
 				return;
 			}
-			if (pt_in(mx, my, dx + 12.0f * s + 3.0f * (pw + 6.0f * s), py2, pw, 26.0f * s))
+			if (fs_pt_in(mx, my, dx + 12.0f * s + 3.0f * (pw + 6.0f * s), py2, pw, 26.0f * s))
 			{
 				app->cfg.show_armor_skins ^= 1;
 				app->live.cosmetics.armor_skins_enabled = app->cfg.show_armor_skins;
 				fs_config_save(&app->cfg, app->toml_path);
 				fs_faberlive_cosmetics_save(&app->live);
 				fs_audio_play(&app->audio, FS_SFX_CLICK);
-				show_toast(app, app->cfg.show_armor_skins ? "Armor Skins enabled." : "Armor Skins hidden.");
+				fs_show_toast(app, app->cfg.show_armor_skins ? "Armor Skins enabled." : "Armor Skins hidden.");
 				return;
 			}
 			res = fs_setup_handle_click(&app->setup, mx, my,
@@ -3706,7 +2878,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 			}
 			else if (res)
 			{
-				rebuild_visible_list(app);
+				fs_rebuild_visible_list(app);
 			}
 		}
 		return;
@@ -3722,48 +2894,22 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 			float th_w = floorf(236.0f * M.s);
 			float dl_pw = floorf(214.0f * M.s);
 			float dl_px = w - th_w - 14.0f * M.s - dl_pw - 8.0f * M.s;
-			if (pt_in(mx, my, dl_px, h - M.bot_h + 4.0f * M.s, dl_pw, 25.0f * M.s))
+			if (fs_pt_in(mx, my, dl_px, h - M.bot_h + 4.0f * M.s, dl_pw, 25.0f * M.s))
 			{
 				app->screen = FS_SCREEN_MAIN;
-				toggle_drawer(app, 1);
+				fs_toggle_drawer(app, 1);
 				return;
 			}
 		}
 	}
 
-	/* Right Persistent Fireteam Dock / Rail */
-	if (M.fireteam_rail.w > 24.0f * M.s && pt_in(mx, my, M.fireteam_rail.x, M.fireteam_rail.y, M.fireteam_rail.w, M.fireteam_rail.h))
+	/* Switch 6 Hub Panel Spines using exact curved+tab-ear hit-test */
 	{
-		struct fs_v4_action act;
-		memset(&act, 0, sizeof(act));
-		if (M.fireteam_rail.w < 120.0f * M.s)
+		int hit_blade = fs_hit_test_hub_blade_spine(&M, app->hub_panel, w, mx, my);
+		if (hit_blade >= 0 && hit_blade != app->hub_panel)
 		{
-			if (fs_social_v4_click_fireteam_dock(&app->social_v4, &app->live, mx, my,
-				M.fireteam_rail.x, M.fireteam_rail.y, M.fireteam_rail.w, M.fireteam_rail.h, &act))
-			{
-				fs_audio_play(&app->audio, FS_SFX_CLICK);
-				handle_v4_action(app, &act);
-			}
-			return;
-		}
-		if (fs_social_v4_click_fireteam_rail(&app->social_v4, &app->live, mx, my,
-			M.fireteam_rail.x, M.fireteam_rail.y, M.fireteam_rail.w, M.fireteam_rail.h, &act))
-		{
-			fs_audio_play(&app->audio, FS_SFX_CLICK);
-			handle_v4_action(app, &act);
-		}
-		if (app->social_v4.rail_chat_focused) SDL_StartTextInput(app->window);
-		return;
-	}
-
-	app->social_v4.rail_chat_focused = 0;
-
-	/* Switch 5 Hub Panel Spines */
-	for (i = 0; i < FS_HUB_PANEL_COUNT; i++)
-	{
-		if (i != app->hub_panel && pt_in(mx, my, M.hub_spine[i].x, M.hub_spine[i].y, M.hub_spine[i].w, M.hub_spine[i].h))
-		{
-			switch_hub_panel(app, i);
+			app->social_v4.rail_chat_focused = 0;
+			fs_switch_hub_panel(app, hit_blade);
 			return;
 		}
 	}
@@ -3784,22 +2930,19 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 	{
 		float s = M.s;
 		float cx = M.hub_content.x, cy = M.hub_content.y, cw = M.hub_content.w, ch = M.hub_content.h;
-		float list_w = (cw >= 780.0f * s) ? floorf(224.0f * s) : floorf(cw * 0.28f);
+		float list_w = (cw >= 780.0f * s) ? floorf(248.0f * s) : floorf(cw * 0.28f);
 		float det_x = cx + list_w + floorf(12.0f * s);
 		float det_w = cw - list_w - floorf(12.0f * s);
 		float add_btn_h = floorf(32.0f * s), list_h = ch - add_btn_h - floorf(8.0f * s);
-		float row_h = floorf(44.0f * s), row_gap = floorf(5.0f * s);
-		float sub_h = floorf(30.0f * s);
-		float stage_y = cy + sub_h + floorf(8.0f * s);
-		float stage_h = ch - sub_h - floorf(8.0f * s);
-		static const float k_tab_x[3] = { 0.0f, 128.0f, 260.0f };
-		static const float k_tab_w[3] = { 122.0f, 126.0f, 142.0f };
+		float row_h = floorf(54.0f * s), row_gap = floorf(6.0f * s);
+		float stage_y = cy;
+		float stage_h = ch;
 		struct fs_play_row rows[FS_EDITION_COUNT + 64 + 4];
 		int tot = build_play_rows(app, rows, (int)(sizeof(rows) / sizeof(rows[0])));
 		int max_rows = (int)((list_h - 12.0f * s) / (row_h + row_gap));
 		if (max_rows < 1) max_rows = 1;
 
-		if (pt_in(mx, my, cx, cy + list_h + 8.0f * s, list_w, add_btn_h))
+		if (fs_pt_in(mx, my, cx, cy + list_h + 8.0f * s, list_w, add_btn_h))
 		{
 			fs_audio_play(&app->audio, FS_SFX_CLICK);
 			open_custom_game_modal(app, -1);
@@ -3808,7 +2951,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 		for (i = 0; i < max_rows && (app->list_scroll + i) < tot; i++)
 		{
 			float ry = cy + 7.0f * s + (float)i * (row_h + row_gap);
-			if (pt_in(mx, my, cx + 7.0f * s, ry, list_w - 14.0f * s, row_h))
+			if (fs_pt_in(mx, my, cx + 7.0f * s, ry, list_w - 14.0f * s, row_h))
 			{
 				int item_i = app->list_scroll + i;
 				fs_audio_play(&app->audio, FS_SFX_CLICK);
@@ -3825,96 +2968,55 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 				return;
 			}
 		}
-		for (i = 0; i < 3; i++)
-		{
-			float tx = det_x + floorf(k_tab_x[i] * s);
-			float tw = floorf(k_tab_w[i] * s);
-			if (pt_in(mx, my, tx, cy, tw, sub_h))
-			{
-				app->play_subtab = i;
-				fs_audio_play(&app->audio, FS_SFX_BLADE);
-				return;
-			}
-		}
-		if (app->play_subtab == 2)
-		{
-			char toast_msg[192] = "";
-			if (fs_loadouts_handle_click(&app->loadouts, mx, my, det_x, stage_y, det_w, stage_h, toast_msg, sizeof(toast_msg)))
-			{
-				fs_audio_play(&app->audio, FS_SFX_CLICK);
-				if (toast_msg[0]) show_toast(app, toast_msg);
-			}
-			return;
-		}
-		if (app->play_subtab == 1)
-		{
-			char mname[64] = "", toast_msg[192] = "";
-			int act = fs_map_vault_handle_click(&app->map_vault, mx, my, det_x, stage_y, det_w, stage_h,
-				mname, sizeof(mname), toast_msg, sizeof(toast_msg));
-			if (act == FS_MV_ACT_LAUNCH_MAP && mname[0])
-				launch_map_in_edition(app, mname, 0);
-			else if (act == FS_MV_ACT_OPEN_FORGE && mname[0])
-				launch_map_in_edition(app, mname, 1);
-			else if (act == FS_MV_ACT_TOAST && toast_msg[0])
-			{
-				fs_audio_play(&app->audio, FS_SFX_CLICK);
-				show_toast(app, toast_msg);
-			}
-			else
-			{
-				fs_audio_play(&app->audio, FS_SFX_CLICK);
-			}
-			return;
-		}
 
 		if (app->selected_list_idx >= 0 && app->selected_list_idx < tot && rows[app->selected_list_idx].kind == 0)
 		{
 			int ed_idx = rows[app->selected_list_idx].idx;
 			const struct fs_edition_desc *ed = fs_editions_get(ed_idx);
 			const struct fs_edition_runtime *r = &app->rt[ed_idx];
-			float btn_y = stage_y + stage_h - floorf(52.0f * s);
-			float bar_y = btn_y - floorf(40.0f * s);
+			float btn_y = stage_y + stage_h - floorf(54.0f * s);
+			float bar_y = btn_y - floorf(38.0f * s);
 
 			if (ed_idx == FS_ED_MANTLECS)
 			{
-				if (pt_in(mx, my, det_x + 20.0f * s, bar_y, 132.0f * s, 28.0f * s))
+				if (fs_pt_in(mx, my, det_x + 20.0f * s, bar_y, 132.0f * s, 28.0f * s))
 				{
 					snprintf(app->cfg.mantlecs_channel, sizeof(app->cfg.mantlecs_channel), "stable");
 					fs_config_save(&app->cfg, app->toml_path);
 					fs_audio_play(&app->audio, FS_SFX_CLICK);
-					show_toast(app, "Mantle CS channel: Stable Portable.");
+					fs_show_toast(app, "Mantle CS channel: Stable Portable.");
 					return;
 				}
-				if (pt_in(mx, my, det_x + 158.0f * s, bar_y, 126.0f * s, 28.0f * s))
+				if (fs_pt_in(mx, my, det_x + 158.0f * s, bar_y, 126.0f * s, 28.0f * s))
 				{
 					snprintf(app->cfg.mantlecs_channel, sizeof(app->cfg.mantlecs_channel), "beta");
 					fs_config_save(&app->cfg, app->toml_path);
 					fs_audio_play(&app->audio, FS_SFX_CLICK);
-					show_toast(app, "Mantle CS channel: Beta Portable.");
+					fs_show_toast(app, "Mantle CS channel: Beta Portable.");
 					return;
 				}
-				if (pt_in(mx, my, det_x + 20.0f * s, btn_y, 210.0f * s, 38.0f * s))
+				if (fs_pt_in(mx, my, det_x + 20.0f * s, btn_y, 210.0f * s, 38.0f * s))
 				{
 					fs_audio_play(&app->audio, FS_SFX_LAUNCH);
 					launch_edition_by_id(app, FS_ED_MANTLECS);
 					return;
 				}
-				if (pt_in(mx, my, det_x + 240.0f * s, btn_y, 164.0f * s, 38.0f * s))
+				if (fs_pt_in(mx, my, det_x + 240.0f * s, btn_y, 164.0f * s, 38.0f * s))
 				{
 					fs_audio_play(&app->audio, FS_SFX_CLICK);
 					if (r->update_available)
 					{
 						int is_beta = (_stricmp(app->cfg.mantlecs_channel, "beta") == 0);
 						fs_downloads_queue_edition(&app->downloads, FS_ED_MANTLECS, is_beta);
-						toggle_drawer(app, 1);
-						show_toast(app, "Queued Mantle CS update in Downloads.");
+						fs_toggle_drawer(app, 1);
+						fs_show_toast(app, "Queued Mantle CS update in Downloads.");
 					}
 					else if (r->is_linked)
 					{
 						fs_edition_unlink(FS_ED_MANTLECS, &app->cfg);
 						fs_config_save(&app->cfg, app->toml_path);
 						fs_editions_refresh_status(app->suite_root, &app->cfg, app->rt);
-						show_toast(app, "Unlinked custom Mantle CS path.");
+						fs_show_toast(app, "Unlinked custom Mantle CS path.");
 					}
 					else
 					{
@@ -3926,8 +3028,8 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 							{
 								fs_config_save(&app->cfg, app->toml_path);
 								fs_editions_refresh_status(app->suite_root, &app->cfg, app->rt);
-								rebuild_visible_list(app);
-								show_toast(app, "Linked existing Mantle CS executable.");
+								fs_rebuild_visible_list(app);
+								fs_show_toast(app, "Linked existing Mantle CS executable.");
 							}
 						}
 					}
@@ -3936,61 +3038,19 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 			}
 			else
 			{
-				int max_chips = (int)((det_w - 208.0f * s) / floorf(120.0f * s));
-				int show_cnt = app->loadouts.count;
-				int has_qmaps = (app->map_vault.count > 0) ? 1 : 0;
-				if (max_chips < 1) max_chips = 1;
-				if (show_cnt > max_chips) show_cnt = max_chips;
-				if (show_cnt > 4) show_cnt = 4;
-
-				if (has_qmaps)
+				if (det_w >= 588.0f * s && fs_pt_in(mx, my, det_x + 420.0f * s, btn_y, 148.0f * s, 38.0f * s))
 				{
-					float qy = bar_y - 34.0f * s;
-					int qmax = app->map_vault.count;
-					int q;
-					if (qmax > 3) qmax = 3;
-					for (q = 0; q < qmax; q++)
-					{
-						float qx = det_x + 92.0f * s + (float)q * floorf(118.0f * s);
-						if (pt_in(mx, my, qx, qy, floorf(112.0f * s), 26.0f * s))
-						{
-							launch_map_in_edition(app, app->map_vault.items[q].scenario_name, 0);
-							return;
-						}
-					}
-					if (pt_in(mx, my, det_x + 92.0f * s + (float)qmax * floorf(118.0f * s), qy, floorf(98.0f * s), 26.0f * s))
-					{
-						app->play_subtab = 1;
-						fs_audio_play(&app->audio, FS_SFX_BLADE);
-						return;
-					}
-				}
-
-				for (i = 0; i < show_cnt; i++)
-				{
-					float px = det_x + 92.0f * s + (float)i * floorf(118.0f * s);
-					if (pt_in(mx, my, px, bar_y, floorf(112.0f * s), 28.0f * s))
-					{
-						char toast_msg[192] = "";
-						fs_audio_play(&app->audio, FS_SFX_CLICK);
-						if (fs_loadouts_apply(&app->loadouts, i, toast_msg, sizeof(toast_msg)) && toast_msg[0])
-							show_toast(app, toast_msg);
-						return;
-					}
-				}
-				if (pt_in(mx, my, det_x + 92.0f * s + (float)show_cnt * floorf(118.0f * s), bar_y, floorf(98.0f * s), 28.0f * s))
-				{
-					app->play_subtab = 2;
-					fs_audio_play(&app->audio, FS_SFX_BLADE);
+					app->workshop_subtab = 0;
+					fs_switch_hub_panel(app, FS_PANEL_WORKSHOP);
 					return;
 				}
-				if (pt_in(mx, my, det_x + 20.0f * s, btn_y, 206.0f * s, 38.0f * s))
+				if (fs_pt_in(mx, my, det_x + 20.0f * s, btn_y, 206.0f * s, 38.0f * s))
 				{
 					fs_audio_play(&app->audio, FS_SFX_LAUNCH);
 					launch_edition_by_id(app, ed_idx);
 					return;
 				}
-				if (pt_in(mx, my, det_x + 236.0f * s, btn_y, 174.0f * s, 38.0f * s))
+				if (fs_pt_in(mx, my, det_x + 236.0f * s, btn_y, 174.0f * s, 38.0f * s))
 				{
 					fs_audio_play(&app->audio, FS_SFX_CLICK);
 					if (!r->exe_present && ed->github_repo)
@@ -4004,27 +3064,27 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 							{
 								fs_config_save(&app->cfg, app->toml_path);
 								fs_editions_refresh_status(app->suite_root, &app->cfg, app->rt);
-								rebuild_visible_list(app);
-								show_toast(app, "Linked existing standalone install.");
+								fs_rebuild_visible_list(app);
+								fs_show_toast(app, "Linked existing standalone install.");
 							}
 						}
 					}
 					else if (r->update_available && ed->github_repo)
 					{
 						fs_downloads_queue_edition(&app->downloads, ed_idx, 0);
-						toggle_drawer(app, 1);
-						show_toast(app, "Queued update in Downloads.");
+						fs_toggle_drawer(app, 1);
+						fs_show_toast(app, "Queued update in Downloads.");
 					}
 					else if (r->is_linked)
 					{
 						fs_edition_unlink(ed_idx, &app->cfg);
 						fs_config_save(&app->cfg, app->toml_path);
 						fs_editions_refresh_status(app->suite_root, &app->cfg, app->rt);
-						show_toast(app, "Unlinked standalone executable.");
+						fs_show_toast(app, "Unlinked standalone executable.");
 					}
 					else
 					{
-						toggle_drawer(app, 2);
+						fs_toggle_drawer(app, 2);
 						fs_setup_refresh_counts(&app->setup, app->suite_root, &app->cfg);
 					}
 					return;
@@ -4034,26 +3094,26 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 		else if (app->selected_list_idx >= 0 && app->selected_list_idx < tot && rows[app->selected_list_idx].kind == 1)
 		{
 			int cg_i = rows[app->selected_list_idx].idx;
-			float btn_y = stage_y + stage_h - floorf(52.0f * s);
-			if (pt_in(mx, my, det_x + 20.0f * s, btn_y, 220.0f * s, 38.0f * s))
+			float btn_y = stage_y + stage_h - floorf(54.0f * s);
+			if (fs_pt_in(mx, my, det_x + 20.0f * s, btn_y, 220.0f * s, 38.0f * s))
 			{
 				fs_audio_play(&app->audio, FS_SFX_LAUNCH);
 				launch_custom_game(app, cg_i);
 				return;
 			}
-			if (pt_in(mx, my, det_x + 250.0f * s, btn_y, 110.0f * s, 38.0f * s))
+			if (fs_pt_in(mx, my, det_x + 250.0f * s, btn_y, 110.0f * s, 38.0f * s))
 			{
 				fs_audio_play(&app->audio, FS_SFX_CLICK);
 				open_custom_game_modal(app, cg_i);
 				return;
 			}
-			if (pt_in(mx, my, det_x + 370.0f * s, btn_y, 110.0f * s, 38.0f * s))
+			if (fs_pt_in(mx, my, det_x + 370.0f * s, btn_y, 110.0f * s, 38.0f * s))
 			{
 				fs_audio_play(&app->audio, FS_SFX_CLICK);
 				fs_custom_games_remove(&app->custom_games, cg_i);
 				fs_custom_games_save(&app->custom_games);
-				rebuild_visible_list(app);
-				show_toast(app, "Removed custom shortcut.");
+				fs_rebuild_visible_list(app);
+				fs_show_toast(app, "Removed custom shortcut.");
 				return;
 			}
 		}
@@ -4074,19 +3134,19 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 	else if (app->hub_panel == FS_PANEL_WORKSHOP)
 	{
 		float s = M.s;
-		float rail_w = floorf(182.0f * s), gap_w = floorf(10.0f * s);
+		float rail_w = floorf(176.0f * s), gap_w = floorf(10.0f * s);
 		float body_x = M.hub_content.x + rail_w + gap_w;
 		float body_w = M.hub_content.w - rail_w - gap_w;
 		float body_y = M.hub_content.y;
 		float body_h = M.hub_content.h;
-		float btn_h = floorf(38.0f * s), btn_gap = floorf(7.0f * s);
+		float btn_h = floorf(40.0f * s), btn_gap = floorf(8.0f * s);
 		char toast_msg[192] = "";
 		int wi;
 
-		for (wi = 0; wi < 5; wi++)
+		for (wi = 0; wi < 3; wi++)
 		{
 			float by = M.hub_content.y + 32.0f * s + (float)wi * (btn_h + btn_gap);
-			if (pt_in(mx, my, M.hub_content.x + 8.0f * s, by, rail_w - 16.0f * s, btn_h))
+			if (fs_pt_in(mx, my, M.hub_content.x + 8.0f * s, by, rail_w - 16.0f * s, btn_h))
 			{
 				app->workshop_subtab = wi;
 				fs_audio_play(&app->audio, FS_SFX_BLADE);
@@ -4095,16 +3155,12 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 					fs_fileshare_scan_local(&app->fileshare, &app->cfg);
 					SDL_StopTextInput(app->window);
 				}
-				else if (wi == 2 || wi == 3)
+				else if (wi == 2)
 				{
 					if (!app->theme_ws.catalog_loaded)
 						fs_theme_workshop_refresh_async(&app->theme_ws, &app->live);
-					app->theme_ws.tab = (wi == 3) ? FS_TW_TAB_SUBMIT : FS_TW_TAB_COMMUNITY;
+					app->theme_ws.tab = FS_TW_TAB_COMMUNITY;
 					SDL_StartTextInput(app->window);
-				}
-				else if (wi == 4)
-				{
-					SDL_StopTextInput(app->window);
 				}
 				else
 				{
@@ -4118,7 +3174,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 		{
 			float strip_h = floorf(108.0f * s);
 			float pk_h = body_h - strip_h - gap_w;
-			if (pt_in(mx, my, body_x, body_y + pk_h + gap_w, body_w, strip_h))
+			if (fs_pt_in(mx, my, body_x, body_y + pk_h + gap_w, body_w, strip_h))
 			{
 				app->workshop_subtab = 1;
 				fs_audio_play(&app->audio, FS_SFX_BLADE);
@@ -4129,7 +3185,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 				body_x, body_y, body_w, pk_h, toast_msg, sizeof(toast_msg)) && toast_msg[0])
 			{
 				fs_audio_play(&app->audio, FS_SFX_CLICK);
-				show_toast(app, toast_msg);
+				fs_show_toast(app, toast_msg);
 			}
 		}
 		else if (app->workshop_subtab == 1)
@@ -4138,75 +3194,124 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 				body_x, body_y, body_w, body_h, toast_msg, sizeof(toast_msg)) && toast_msg[0])
 			{
 				fs_audio_play(&app->audio, FS_SFX_CLICK);
-				show_toast(app, toast_msg);
-			}
-		}
-		else if (app->workshop_subtab == 2 || app->workshop_subtab == 3)
-		{
-			int cat_idx = -1;
-			char folder_out[64] = "";
-			int act = fs_theme_workshop_handle_click(&app->theme_ws, &app->ov_themes, &app->live, mx, my,
-				body_x, body_y, body_w, body_h, &cat_idx, folder_out, sizeof(folder_out),
-				toast_msg, sizeof(toast_msg));
-			if (app->theme_ws.tab == FS_TW_TAB_SUBMIT)
-				app->workshop_subtab = 3;
-			else if (app->workshop_subtab == 3)
-				app->workshop_subtab = 2;
-			if (act == FS_TW_ACT_APPLY_THEME && folder_out[0])
-			{
-				if (fs_overlay_theme_select_by_folder(&app->ov_themes, folder_out))
-				{
-					snprintf(app->cfg.overlay_theme, sizeof(app->cfg.overlay_theme), "%s", folder_out);
-					fs_config_save(&app->cfg, app->toml_path);
-					fs_art_clear_text_cache(&app->art);
-					fs_audio_play(&app->audio, FS_SFX_CLICK);
-					show_toast(app, "Applied Community Overlay Theme!");
-				}
-			}
-			else if (act == FS_TW_ACT_RESCAN_THEMES)
-			{
-				fs_overlay_theme_rescan(&app->ov_themes, app->cfg.overlay_theme);
-				fs_audio_play(&app->audio, FS_SFX_CLICK);
-				show_toast(app, "Rescanned Suite\\OverlayThemes.");
-			}
-			else if (act == FS_TW_ACT_QUEUE_INSTALL && cat_idx >= 0 && cat_idx < app->theme_ws.catalog_count)
-			{
-				const struct fs_remote_theme_entry *te = &app->theme_ws.catalog[cat_idx];
-				if (fs_downloads_queue_theme(&app->downloads, te->theme_id, te->title, te->download_url, te->sha256))
-				{
-					fs_audio_play(&app->audio, FS_SFX_CLICK);
-					show_toast(app, "Queued SHA-256 verified Overlay Theme install...");
-				}
-				else
-				{
-					show_toast(app, "Cannot install theme: invalid ID, URL, or SHA-256.");
-				}
-			}
-			else if (toast_msg[0])
-			{
-				fs_audio_play(&app->audio, FS_SFX_CLICK);
-				show_toast(app, toast_msg);
+				fs_show_toast(app, toast_msg);
 			}
 		}
 		else
 		{
-			int act = fs_theme_studio_handle_click(&app->theme_studio, &app->ov_themes, &app->cfg, app->toml_path,
-				mx, my, body_x, body_y, body_w, body_h, toast_msg, sizeof(toast_msg));
-			if (act != FS_TS_ACT_NONE)
-				fs_audio_play(&app->audio, FS_SFX_CLICK);
-			if (act == FS_TS_ACT_SAVED_APPLIED)
-				fs_art_clear_text_cache(&app->art);
-			if (act == FS_TS_ACT_EXPORTED_ZIP)
+			static const int k_th_map[3] = { 2, 4, 3 };
+			float th_sub_h = floorf(30.0f * s);
+			float th_body_y = body_y + th_sub_h + floorf(8.0f * s);
+			float th_body_h = body_h - th_sub_h - floorf(8.0f * s);
+			int ti;
+			for (ti = 0; ti < 3; ti++)
 			{
-				snprintf(app->theme_ws.sub_theme_id, sizeof(app->theme_ws.sub_theme_id), "%s", app->theme_studio.export_folder);
-				snprintf(app->theme_ws.sub_title, sizeof(app->theme_ws.sub_title), "%s", app->theme_studio.draft.name);
-				snprintf(app->theme_ws.sub_version, sizeof(app->theme_ws.sub_version), "%s", app->theme_studio.draft.version);
-				snprintf(app->theme_ws.sub_sha256, sizeof(app->theme_ws.sub_sha256), "%s", app->theme_studio.last_sha256);
-				snprintf(app->theme_ws.sub_size_str, sizeof(app->theme_ws.sub_size_str), "%llu", (unsigned long long)app->theme_studio.last_zip_size);
+				float tx = body_x + (float)ti * floorf(124.0f * s);
+				if (fs_pt_in(mx, my, tx, body_y, floorf(116.0f * s), th_sub_h))
+				{
+					app->workshop_subtab = k_th_map[ti];
+					fs_audio_play(&app->audio, FS_SFX_BLADE);
+					if (app->workshop_subtab == 4)
+					{
+						fs_theme_studio_sync_from_active(&app->theme_studio, &app->ov_themes);
+						SDL_StopTextInput(app->window);
+					}
+					else
+					{
+						if (!app->theme_ws.catalog_loaded)
+							fs_theme_workshop_refresh_async(&app->theme_ws, &app->live);
+						app->theme_ws.tab = (app->workshop_subtab == 3) ? FS_TW_TAB_SUBMIT : FS_TW_TAB_COMMUNITY;
+						SDL_StartTextInput(app->window);
+					}
+					return;
+				}
 			}
-			if (toast_msg[0])
-				show_toast(app, toast_msg);
+			if (app->workshop_subtab == 2 || app->workshop_subtab == 3)
+			{
+				int cat_idx = -1;
+				char folder_out[64] = "";
+				int act = fs_theme_workshop_handle_click(&app->theme_ws, &app->ov_themes, &app->live, mx, my,
+					body_x, th_body_y, body_w, th_body_h, &cat_idx, folder_out, sizeof(folder_out),
+					toast_msg, sizeof(toast_msg));
+				if (app->theme_ws.tab == FS_TW_TAB_SUBMIT)
+					app->workshop_subtab = 3;
+				else if (app->workshop_subtab == 3)
+					app->workshop_subtab = 2;
+				if (act == FS_TW_ACT_APPLY_THEME && folder_out[0])
+				{
+					if (fs_overlay_theme_select_by_folder(&app->ov_themes, folder_out))
+					{
+						if (app->overlay_mode)
+							snprintf(app->cfg.overlay_theme, sizeof(app->cfg.overlay_theme), "%s", folder_out);
+						else
+							snprintf(app->cfg.hub_theme, sizeof(app->cfg.hub_theme), "%s", folder_out);
+						fs_config_save(&app->cfg, app->toml_path);
+						apply_active_hub_theme(app);
+						fs_art_clear_text_cache(&app->art);
+						fs_audio_play(&app->audio, FS_SFX_CLICK);
+						fs_show_toast(app, "Applied Theme!");
+					}
+				}
+				else if (act == FS_TW_ACT_RESCAN_THEMES)
+				{
+					fs_overlay_theme_rescan(&app->ov_themes, app->overlay_mode ? app->cfg.overlay_theme : app->cfg.hub_theme);
+					fs_audio_play(&app->audio, FS_SFX_CLICK);
+					fs_show_toast(app, "Rescanned Suite\\OverlayThemes.");
+				}
+				else if (act == FS_TW_ACT_QUEUE_INSTALL && cat_idx >= 0 && cat_idx < app->theme_ws.catalog_count)
+				{
+					const struct fs_remote_theme_entry *te = &app->theme_ws.catalog[cat_idx];
+					if (fs_downloads_queue_theme(&app->downloads, te->theme_id, te->title, te->download_url, te->sha256))
+					{
+						fs_audio_play(&app->audio, FS_SFX_CLICK);
+						fs_show_toast(app, "Queued SHA-256 verified Theme install...");
+					}
+					else
+					{
+						fs_show_toast(app, "Cannot install theme: invalid ID, URL, or SHA-256.");
+					}
+				}
+				else if (toast_msg[0])
+				{
+					fs_audio_play(&app->audio, FS_SFX_CLICK);
+					fs_show_toast(app, toast_msg);
+				}
+			}
+			else
+			{
+				int act = fs_theme_studio_handle_click(&app->theme_studio, &app->ov_themes, &app->cfg, app->toml_path,
+					mx, my, body_x, th_body_y, body_w, th_body_h, toast_msg, sizeof(toast_msg));
+				if (act != FS_TS_ACT_NONE)
+					fs_audio_play(&app->audio, FS_SFX_CLICK);
+				if (act == FS_TS_ACT_SAVED_APPLIED)
+				{
+					apply_active_hub_theme(app);
+					fs_art_clear_text_cache(&app->art);
+				}
+				if (act == FS_TS_ACT_EXPORTED_ZIP)
+				{
+					snprintf(app->theme_ws.sub_theme_id, sizeof(app->theme_ws.sub_theme_id), "%s", app->theme_studio.export_folder);
+					snprintf(app->theme_ws.sub_title, sizeof(app->theme_ws.sub_title), "%s", app->theme_studio.draft.name);
+					snprintf(app->theme_ws.sub_version, sizeof(app->theme_ws.sub_version), "%s", app->theme_studio.draft.version);
+					snprintf(app->theme_ws.sub_sha256, sizeof(app->theme_ws.sub_sha256), "%s", app->theme_studio.last_sha256);
+					snprintf(app->theme_ws.sub_size_str, sizeof(app->theme_ws.sub_size_str), "%llu", (unsigned long long)app->theme_studio.last_zip_size);
+				}
+				if (toast_msg[0])
+					fs_show_toast(app, toast_msg);
+			}
 		}
+	}
+	else if (app->hub_panel == FS_PANEL_FIRETEAM)
+	{
+		struct fs_v4_action act;
+		memset(&act, 0, sizeof(act));
+		if (fs_social_v4_click_fireteam_blade(&app->social_v4, &app->live, mx, my,
+			M.hub_content.x, M.hub_content.y, M.hub_content.w, M.hub_content.h, &act))
+		{
+			fs_audio_play(&app->audio, FS_SFX_CLICK);
+			handle_v4_action(app, &act);
+		}
+		if (app->social_v4.rail_chat_focused) SDL_StartTextInput(app->window);
 	}
 	else /* FS_PANEL_SPARTAN */
 	{
@@ -4218,110 +3323,160 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 		act = fs_live_ui_handle_click(&app->live_ui, &app->live, &app->ov_themes, &app->packs, &app->cfg, app->toml_path, app->rt,
 			mx, my, M.hub_content.x, M.hub_content.y, M.hub_content.w, M.hub_content.h, &ed_out, toast_msg, sizeof(toast_msg));
 		if (act != FS_LIVE_ACT_NONE) fs_audio_play(&app->audio, FS_SFX_CLICK);
-		if (act == FS_LIVE_ACT_OPEN_GUIDE) guide_open_or_sync(app, 1);
-		else if (act == FS_LIVE_ACT_OPEN_SETUP) toggle_drawer(app, 2);
+		if (act == FS_LIVE_ACT_OPEN_GUIDE) fs_guide_open_or_sync(app, 1);
+		else if (act == FS_LIVE_ACT_OPEN_SETUP) fs_toggle_drawer(app, 2);
 		else if (act == FS_LIVE_ACT_THEME_CHANGED)
 		{
+			apply_active_hub_theme(app);
 			fs_art_clear_text_cache(&app->art);
-			if (toast_msg[0]) show_toast(app, toast_msg);
+			if (toast_msg[0]) fs_show_toast(app, toast_msg);
 		}
-		else if (act == FS_LIVE_ACT_TOAST && toast_msg[0]) show_toast(app, toast_msg);
+		else if (act == FS_LIVE_ACT_TOAST && toast_msg[0]) fs_show_toast(app, toast_msg);
 	}
 }
 
-static void overlay_poll_hotkeys_and_events(struct fs_app *app)
+
+static void run_hub_init_stage(
+	struct fs_app *app, int stage, int is_dump,
+	int cli_welcome, int cli_onboarding, int cli_post_update,
+	const char *cli_select_slug)
 {
-	int switched = 0, exited = 0;
-	char err[256] = "";
-	int ok_poll;
-	int toggle_req = 0, guide_req = 0;
-	int i, guide_dn = 0, back_ls_dn = 0;
-	int fg_ok = 0;
-
-	if (!app->overlay_mode)
-		return;
-
-	ok_poll = fs_session_poll(&app->session, app->suite_root, &app->cfg, &switched, &exited, err, sizeof(err));
-	if (switched)
+	switch (stage)
 	{
-		int cur_ed = app->session.edition_idx;
-		const struct fs_edition_desc *ced = fs_editions_get(cur_ed);
-		if (ced)
+	case 0:
+		fs_cosmetics_init(&app->cosmetics, app->renderer, app->suite_root);
+		fs_cosmetics_set_api_url(&app->cosmetics, app->cfg.api_base_url, is_dump ? 0 : 1);
 		{
-			int untracked = (ced->bridge_mode == FS_BRIDGE_NONE) ? 1 : 0;
-			app->overlay_ed_idx = cur_ed;
-			app->live.suppress_auto_heartbeat = (cur_ed == FS_ED_FABERCE || cur_ed == FS_ED_SPV3) ? 1 : 0;
-			app->live_ui.overlay_ed_idx = cur_ed;
-			app->live_ui.overlay_is_external = untracked;
-			snprintf(app->live_ui.overlay_game_title, sizeof(app->live_ui.overlay_game_title), "%s", ced->title);
-			fs_faberlive_set_presence(&app->live, ced->slug, ced->title, untracked);
+			char mroot[512];
+			if (app->cfg.maps_dir[0])
+				snprintf(mroot, sizeof(mroot), "%s", app->cfg.maps_dir);
+			else
+				snprintf(mroot, sizeof(mroot), "%s\\GAME MAPS", app->suite_root);
+			fs_model3d_set_data_root(mroot);
 		}
-	}
-	if (exited || !ok_poll)
-	{
-		overlay_exit_to_hub(app, err[0] == '\0' ? 1 : 0, err);
-		return;
-	}
-
-#ifdef _WIN32
-	if (app->ev_overlay_toggle && WaitForSingleObject(app->ev_overlay_toggle, 0) == WAIT_OBJECT_0)
-		toggle_req = 1;
-	if (app->ev_legacy_toggle && WaitForSingleObject(app->ev_legacy_toggle, 0) == WAIT_OBJECT_0)
-		toggle_req = 1;
-	if (app->ev_overlay_guide && WaitForSingleObject(app->ev_overlay_guide, 0) == WAIT_OBJECT_0)
-		guide_req = 1;
-	if (app->ev_legacy_guide && WaitForSingleObject(app->ev_legacy_guide, 0) == WAIT_OBJECT_0)
-		guide_req = 1;
-	{
-		HWND fg = GetForegroundWindow();
-		HWND ghwnd = (HWND)fs_session_get_game_hwnd(&app->session);
-		DWORD fg_pid = 0;
-		int alt_f1, stab;
-		if (fg) GetWindowThreadProcessId(fg, &fg_pid);
-		fg_ok = (fg && (fs_session_matches_pid(&app->session, (unsigned long)fg_pid) ||
-			(ghwnd && fg == ghwnd) || fg_pid == app->overlay_host_pid)) ? 1 : 0;
-
-		alt_f1 = ((GetAsyncKeyState(VK_MENU) & 0x8000) != 0) && ((GetAsyncKeyState(VK_F1) & 0x8000) != 0);
-		stab = ((GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0) && ((GetAsyncKeyState(VK_TAB) & 0x8000) != 0);
-		if (fg_ok && alt_f1 && !app->prev_global_alt_f1)
-			toggle_req = 1;
-		if (fg_ok && stab && !app->prev_global_shift_tab)
-			toggle_req = 1;
-		app->prev_global_alt_f1 = alt_f1;
-		app->prev_global_shift_tab = stab;
-	}
-#else
-	fg_ok = app->overlay_visible;
-#endif
-
-	for (i = 0; i < app->gamepad_count; i++)
-	{
-		SDL_Gamepad *gp = app->gamepads[i];
-		if (!gp) continue;
-		if (SDL_GetGamepadButton(gp, SDL_GAMEPAD_BUTTON_GUIDE))
-			guide_dn = 1;
-		if (SDL_GetGamepadButton(gp, SDL_GAMEPAD_BUTTON_BACK) &&
-			SDL_GetGamepadButton(gp, SDL_GAMEPAD_BUTTON_LEFT_STICK))
-			back_ls_dn = 1;
-	}
-	if (fg_ok && ((guide_dn && !app->prev_gp_guide) || (back_ls_dn && !app->prev_gp_back_ls)))
-		toggle_req = 1;
-	app->prev_gp_guide = guide_dn;
-	app->prev_gp_back_ls = back_ls_dn;
-
-	if (guide_req)
-	{
-		if (app->overlay_visible && fs_faberlive_guide_is_open())
-			overlay_hide(app);
+		fs_overlay_theme_init(&app->ov_themes, app->renderer, app->suite_root);
+		fs_overlay_theme_rescan(&app->ov_themes, app->cfg.hub_theme);
+		fs_theme_studio_init(&app->theme_studio, &app->ov_themes);
+		break;
+	case 1:
+		fs_custom_games_init(&app->custom_games, app->renderer, app->suite_root);
+		fs_custom_games_load(&app->custom_games);
+		fs_pack_workshop_init(&app->packs, app->suite_root, app->cfg.api_base_url);
+		fs_theme_workshop_init(&app->theme_ws, app->suite_root, app->cfg.api_base_url, is_dump ? 1 : 0);
+		apply_active_hub_theme(app);
+		break;
+	case 2:
+		fs_editions_refresh_status(app->suite_root, &app->cfg, app->rt);
+		fs_setup_refresh_counts(&app->setup, app->suite_root, &app->cfg);
+		fs_downloads_init(&app->downloads, app->suite_root, &app->cfg, app->rt);
+		fs_fileshare_init(&app->fileshare, app->suite_root, app->cfg.api_base_url);
+		fs_fileshare_scan_local(&app->fileshare, &app->cfg);
+		break;
+	case 3:
+		fs_discord_init(&app->discord, is_dump ? 0 : app->cfg.discord_rpc);
+		fs_social_v4_init(&app->social_v4, app->cfg.api_base_url, is_dump ? 1 : 0);
+		fs_loadouts_init(&app->loadouts, app->suite_root);
+		fs_map_vault_init(&app->map_vault, app->suite_root);
+		fs_map_vault_scan(&app->map_vault, app->suite_root, &app->cfg);
+		if (is_dump && app->map_vault.count == 0)
+			fs_map_vault_seed_preview(&app->map_vault);
+		fs_rebuild_visible_list(app);
+		if (cli_select_slug && cli_select_slug[0])
+		{
+			int want_ed = fs_editions_find_by_slug(cli_select_slug);
+			struct fs_play_row rows[FS_EDITION_COUNT + 64 + 4];
+			int n, ri;
+			app->play_show_more = 1;
+			n = build_play_rows(app, rows, (int)(sizeof(rows) / sizeof(rows[0])));
+			for (ri = 0; ri < n; ri++)
+			{
+				if (rows[ri].kind == 0 && rows[ri].idx == want_ed)
+				{
+					app->selected_list_idx = ri;
+					break;
+				}
+			}
+		}
+		break;
+	case 4:
+		if (!is_dump)
+		{
+			int auto_idx;
+			fs_welcome_init(&app->welcome, app->suite_root);
+			fs_welcome_accounts_load(&app->welcome);
+			fs_faberlive_init(&app->live, app->suite_root, app->cfg.api_base_url);
+			if (app->live.account_signed_in && app->live.session_token[0])
+			{
+				fs_welcome_upsert_from_live(&app->welcome, &app->live, -1);
+				app->last_account_signed_in = 1;
+			}
+			auto_idx = fs_welcome_find_auto_signin(&app->welcome);
+			if (cli_welcome)
+			{
+				app->screen = FS_SCREEN_WELCOME;
+				SDL_StartTextInput(app->window);
+			}
+			else if (!app->live.account_signed_in && auto_idx >= 0)
+			{
+				const struct fs_saved_account *sa = &app->welcome.accounts[auto_idx];
+				fs_faberlive_activate_saved_session(&app->live, sa->token, sa->user_id, sa->username,
+					sa->profile_name, sa->primary_device_id, sa->linked_count, sa->this_pc_linked);
+				app->last_account_signed_in = 1;
+			}
+			else if (!app->live.account_signed_in && !app->overlay_mode)
+			{
+				app->screen = FS_SCREEN_WELCOME;
+				SDL_StartTextInput(app->window);
+			}
+			fs_pack_workshop_refresh_async(&app->packs, &app->live);
+			app->live.cosmetics.visor_enabled = app->cfg.show_custom_visors;
+			app->live.cosmetics.armor_fx_enabled = app->cfg.show_armor_fx;
+			app->live.cosmetics.weapon_skins_enabled = app->cfg.show_weapon_skins;
+			app->live.cosmetics.armor_skins_enabled = app->cfg.show_armor_skins;
+			fs_downloads_check_installed_async(&app->downloads, app->rt, (_stricmp(app->cfg.mantlecs_channel, "beta") == 0));
+			fs_onboarding_init(&app->onboarding, app->live.gamertag);
+			if (app->screen != FS_SCREEN_WELCOME && fs_onboarding_should_auto_open(&app->cfg, app->rt))
+			{
+				app->onboarding.open = 1;
+				run_onboarding_autodetect(app);
+			}
+			if (cli_post_update)
+				fs_show_toast(app, "Updated to FaberOnline v" FABERONLINE_VERSION_STRING "!");
+			fs_discord_set_activity(&app->discord, "In FaberOnline Hub", fs_hub_panel_get(app->hub_panel)->title, 1, 4);
+		}
 		else
-			overlay_show(app, 1);
-	}
-	else if (toggle_req)
-	{
-		if (app->overlay_visible)
-			overlay_hide(app);
-		else
-			overlay_show(app, 0);
+		{
+			fs_welcome_init(&app->welcome, app->suite_root);
+			fs_faberlive_cosmetics_set_defaults(&app->live.cosmetics);
+			snprintf(app->live.suite_root, sizeof(app->live.suite_root), "%s", app->suite_root);
+			snprintf(app->live.player_id, sizeof(app->live.player_id), "0123456789ABCDEF");
+			snprintf(app->live.friend_code, sizeof(app->live.friend_code), "FBR-CDEF");
+			snprintf(app->live.gamertag, sizeof(app->live.gamertag), "Spartan-CDEF");
+			snprintf(app->live.game_detail, sizeof(app->live.game_detail), "In FaberOnline Hub");
+			snprintf(app->live.status_banner, sizeof(app->live.status_banner), "FaberLive preview (offline)");
+			snprintf(app->live.ed25519_pubkey, sizeof(app->live.ed25519_pubkey), "ed25519:offline_preview");
+			app->live.stats.mcc_tour = 1;
+			app->live.stats.mcc_rank = 1;
+			snprintf(app->live.stats.games[0].game_id, sizeof(app->live.stats.games[0].game_id), "faberce");
+			snprintf(app->live.stats.games[1].game_id, sizeof(app->live.stats.games[1].game_id), "openforge");
+			snprintf(app->live.stats.games[2].game_id, sizeof(app->live.stats.games[2].game_id), "spv3");
+			snprintf(app->live.stats.games[3].game_id, sizeof(app->live.stats.games[3].game_id), "stubbs");
+			fs_social_v4_seed_preview(&app->social_v4);
+			fs_onboarding_init(&app->onboarding, app->live.gamertag);
+			if (cli_welcome)
+			{
+				fs_welcome_seed_preview(&app->welcome);
+				app->screen = FS_SCREEN_WELCOME;
+			}
+			if (cli_onboarding)
+			{
+				app->onboarding.open = 1;
+				run_onboarding_autodetect(app);
+			}
+		}
+		break;
+	default:
+		break;
 	}
 }
 
@@ -4332,9 +3487,14 @@ int main(int argc, char **argv)
 	const char *preview_overlay_slug = NULL;
 	const char *cli_ov_theme = NULL;
 	const char *cli_select_slug = NULL;
+	const char *cli_attach_game = NULL;
+	unsigned long cli_attach_pid = 0;
+	int cli_attach_open = 0, cli_sync_runtime = 0;
 	int cli_panel = 0, cli_show_all = 0, cli_open_social = 0, cli_live_tab = 0, cli_live_subtab = 0, cli_np_pack = -1, cli_np_page = -1;
-	int cli_em_filter = -1, cli_season_cat = -1, cli_chal_filter = -1;
-	int cli_workshop_subtab = 0, cli_play_subtab = 0, cli_drawer = 0, cli_onboarding = 0, cli_no_fireteam = 0, cli_post_update = 0, cli_preview_palette = 0, cli_preview_invite = 0, cli_preview_gamepad = 0;
+	int cli_em_filter = -1, cli_season_cat = -1, cli_chal_filter = -1, cli_ov_subtab = -1, cli_hub_guide = 0, cli_preview_elite = 0;
+	int cli_mx = -1, cli_my = -1;
+	int cli_workshop_subtab = 0, cli_play_subtab = 0, cli_drawer = 0, cli_onboarding = 0, cli_no_fireteam = 0, cli_post_update = 0, cli_preview_palette = 0, cli_preview_invite = 0, cli_preview_gamepad = 0, cli_welcome = 0, cli_skip_intro = 0;
+	float cli_preview_intro = -1.0f;
 	int init_w = 1280, init_h = 720;
 	int i, running = 1;
 	SDL_Event ev;
@@ -4495,6 +3655,9 @@ int main(int argc, char **argv)
 			else if (_stricmp(dn, "settings") == 0) cli_drawer = 2;
 		}
 		else if (strcmp(argv[i], "--preview-onboarding") == 0) cli_onboarding = 1;
+		else if (strcmp(argv[i], "--welcome") == 0) cli_welcome = 1;
+		else if (strcmp(argv[i], "--skip-intro") == 0) cli_skip_intro = 1;
+		else if (strcmp(argv[i], "--preview-intro") == 0 && i + 1 < argc) cli_preview_intro = (float)atof(argv[++i]);
 		else if (strcmp(argv[i], "--no-fireteam") == 0) cli_no_fireteam = 1;
 		else if (strcmp(argv[i], "--post-update") == 0) cli_post_update = 1;
 	}
@@ -4506,16 +3669,77 @@ int main(int argc, char **argv)
 			if (strcmp(argv[i], "--preview-guide") == 0) preview_g = 1;
 			else if (strcmp(argv[i], "--preview-setup-progress") == 0) preview_sp = 1;
 			else if (strcmp(argv[i], "--preview-overlay") == 0 && i + 1 < argc) preview_overlay_slug = argv[++i];
+			else if (strcmp(argv[i], "--preview-overlay-subtab") == 0 && i + 1 < argc) cli_ov_subtab = atoi(argv[++i]);
+			else if (strcmp(argv[i], "--preview-hub-guide") == 0) cli_hub_guide = 1;
+			else if (strcmp(argv[i], "--preview-elite") == 0) cli_preview_elite = 1;
+			else if (strcmp(argv[i], "--preview-mouse") == 0 && i + 1 < argc)
+			{
+				int pmx = -1, pmy = -1;
+				if (sscanf(argv[++i], "%dx%d", &pmx, &pmy) == 2) { cli_mx = pmx; cli_my = pmy; }
+			}
+			else if (strcmp(argv[i], "--sync-runtime") == 0) cli_sync_runtime = 1;
+			else if (strcmp(argv[i], "--attach-overlay-pid") == 0 && i + 1 < argc)
+				cli_attach_pid = strtoul(argv[++i], NULL, 10);
+			else if (strcmp(argv[i], "--attach-game") == 0 && i + 1 < argc)
+				cli_attach_game = argv[++i];
+			else if (strcmp(argv[i], "--attach-open") == 0) cli_attach_open = 1;
 		}
-		SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
-		if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO))
+		if (cli_sync_runtime)
 		{
-			if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD))
-				return 1;
+			char sr[600] = "";
+			resolve_suite_root(sr, sizeof(sr));
+			sync_lite_dll_to_localappdata(sr);
+			return 0;
 		}
+#ifdef _WIN32
+		if (cli_attach_pid != 0)
+		{
+			char mname[96], evn[96];
+			HANDLE hm;
+			snprintf(mname, sizeof(mname), "Local\\FaberOnline_AttachMutex_%lu", cli_attach_pid);
+			hm = CreateMutexA(NULL, FALSE, mname);
+			if (hm && GetLastError() == ERROR_ALREADY_EXISTS)
+			{
+				if (cli_attach_open)
+				{
+					HANDLE hev;
+					snprintf(evn, sizeof(evn), "Local\\FaberOnline_AttachToggle_%lu", cli_attach_pid);
+					hev = OpenEventA(EVENT_MODIFY_STATE, FALSE, evn);
+					if (hev) { SetEvent(hev); CloseHandle(hev); }
+				}
+				CloseHandle(hm);
+				return 0;
+			}
+			SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+			if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO))
+			{
+				if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD))
+				{
+					if (hm) CloseHandle(hm);
+					return 1;
+				}
+			}
+			app = (struct fs_app *)calloc(1, sizeof(*app));
+			if (!app) { if (hm) CloseHandle(hm); SDL_Quit(); return 1; }
+			app->attach_mutex = hm;
+			snprintf(evn, sizeof(evn), "Local\\FaberOnline_AttachToggle_%lu", cli_attach_pid);
+			app->ev_attach_toggle = CreateEventA(NULL, FALSE, FALSE, evn);
+			snprintf(evn, sizeof(evn), "Local\\FaberOnline_AttachGuide_%lu", cli_attach_pid);
+			app->ev_attach_guide = CreateEventA(NULL, FALSE, FALSE, evn);
+		}
+		else
+#endif
+		{
+			SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+			if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO))
+			{
+				if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD))
+					return 1;
+			}
 
-		app = (struct fs_app *)calloc(1, sizeof(*app));
-		if (!app) { SDL_Quit(); return 1; }
+			app = (struct fs_app *)calloc(1, sizeof(*app));
+			if (!app) { SDL_Quit(); return 1; }
+		}
 		fs_setup_init(&app->setup);
 		app->preview_guide = preview_g;
 		app->preview_setup_progress = preview_sp;
@@ -4524,7 +3748,8 @@ int main(int argc, char **argv)
 		app->live_ui.overlay_ed_idx = -1;
 		app->hub_panel = cli_panel;
 		app->workshop_subtab = cli_workshop_subtab;
-		app->play_subtab = cli_play_subtab;
+		app->play_subtab = 0;
+		(void)cli_play_subtab;
 		app->preview_palette = cli_preview_palette;
 		app->preview_invite = cli_preview_invite;
 		app->preview_gamepad = cli_preview_gamepad;
@@ -4601,13 +3826,18 @@ int main(int argc, char **argv)
 	fs_live_ui_init(&app->live_ui);
 
 	if (cli_ov_theme && cli_ov_theme[0])
+	{
+		snprintf(app->cfg.hub_theme, sizeof(app->cfg.hub_theme), "%s", cli_ov_theme);
 		snprintf(app->cfg.overlay_theme, sizeof(app->cfg.overlay_theme), "%s", cli_ov_theme);
+	}
+	if (cli_hub_guide)
+		app->hub_guide_open = 1;
 	if (cli_open_social)
 	{
 		app->hub_panel = FS_PANEL_SPARTAN;
 		if (cli_live_tab >= 0 && cli_live_tab < FS_LIVE_TAB_COUNT)
 			app->live_ui.active_tab = cli_live_tab;
-		if (cli_live_subtab >= 0 && cli_live_subtab < 3)
+		if (cli_live_subtab >= 0 && cli_live_subtab < 4)
 			app->live_ui.custom_subtab = cli_live_subtab;
 		if (cli_np_pack >= 0)
 			app->live_ui.np_pack_tab = cli_np_pack;
@@ -4633,7 +3863,7 @@ int main(int argc, char **argv)
 	app->window = SDL_CreateWindow(
 		"FaberOnline " FABERSUITE_VERSION_STRING,
 		app->win_w, app->win_h,
-		(dump_path ? SDL_WINDOW_HIDDEN : SDL_WINDOW_RESIZABLE) | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+		((dump_path || cli_attach_pid != 0) ? SDL_WINDOW_HIDDEN : SDL_WINDOW_RESIZABLE) | SDL_WINDOW_HIGH_PIXEL_DENSITY);
 	if (!app->window) { free(app); SDL_Quit(); return 1; }
 
 	app->renderer = SDL_CreateRenderer(app->window, NULL);
@@ -4649,89 +3879,37 @@ int main(int argc, char **argv)
 	}
 
 	fs_art_init(&app->art, app->renderer, app->suite_root);
-	fs_cosmetics_init(&app->cosmetics, app->renderer, app->suite_root);
-	fs_cosmetics_set_api_url(&app->cosmetics, app->cfg.api_base_url, dump_path ? 0 : 1);
-	fs_overlay_theme_init(&app->ov_themes, app->renderer, app->suite_root);
-	fs_overlay_theme_rescan(&app->ov_themes, app->cfg.overlay_theme);
-	fs_theme_studio_init(&app->theme_studio, &app->ov_themes);
-	fs_custom_games_init(&app->custom_games, app->renderer, app->suite_root);
-	fs_custom_games_load(&app->custom_games);
-	fs_pack_workshop_init(&app->packs, app->suite_root, app->cfg.api_base_url);
-	fs_theme_workshop_init(&app->theme_ws, app->suite_root, app->cfg.api_base_url, dump_path ? 1 : 0);
-	fs_art_set_theme(&app->art, FS_THEME_HALO_CE);
-	fs_editions_refresh_status(app->suite_root, &app->cfg, app->rt);
-	fs_setup_refresh_counts(&app->setup, app->suite_root, &app->cfg);
-	fs_downloads_init(&app->downloads, app->suite_root, &app->cfg, app->rt);
-	fs_fileshare_init(&app->fileshare, app->suite_root, app->cfg.api_base_url);
-	fs_fileshare_scan_local(&app->fileshare, &app->cfg);
 	fs_audio_init(&app->audio, dump_path ? 1 : 0);
 	fs_audio_apply_config(&app->audio, app->cfg.ui_sound_enabled, app->cfg.ui_sound_muted, app->cfg.ui_sound_volume);
-	fs_discord_init(&app->discord, dump_path ? 0 : app->cfg.discord_rpc);
-	fs_social_v4_init(&app->social_v4, app->cfg.api_base_url, dump_path ? 1 : 0);
-	fs_loadouts_init(&app->loadouts, app->suite_root);
-	fs_map_vault_init(&app->map_vault, app->suite_root);
-	fs_map_vault_scan(&app->map_vault, app->suite_root, &app->cfg);
-	if (dump_path && app->map_vault.count == 0)
-		fs_map_vault_seed_preview(&app->map_vault);
-	rebuild_visible_list(app);
-	if (cli_select_slug && cli_select_slug[0])
+
+	if (cli_preview_intro >= 0.0f)
 	{
-		int want_ed = fs_editions_find_by_slug(cli_select_slug);
-		struct fs_play_row rows[FS_EDITION_COUNT + 64 + 4];
-		int n, ri;
-		app->play_show_more = 1;
-		n = build_play_rows(app, rows, (int)(sizeof(rows) / sizeof(rows[0])));
-		for (ri = 0; ri < n; ri++)
+		for (i = 0; i < 5; i++)
+			run_hub_init_stage(app, i, dump_path ? 1 : 0, cli_welcome, cli_onboarding, cli_post_update, cli_select_slug);
+		app->init_stage_done = 5;
+		if (fs_intro_init(&app->intro, app->renderer, app->suite_root))
 		{
-			if (rows[ri].kind == 0 && rows[ri].idx == want_ed)
-			{
-				app->selected_list_idx = ri;
-				break;
-			}
+			app->intro.preview_mode = 1;
+			app->intro.preview_time_s = cli_preview_intro;
+			app->intro.elapsed_s = cli_preview_intro;
+			fs_intro_set_progress(&app->intro, 5,
+				(cli_preview_intro >= 5.0f) ? "READY  //  PRESS ANY KEY TO CONTINUE" : "MOUNTING SUITE EDITIONS  //  FABERCE / SPV3 / OPENFORGE / STUBBS",
+				1);
 		}
 	}
-	if (!dump_path)
+	else if (!dump_path && cli_attach_pid == 0 && !preview_overlay_slug && !cli_welcome && !cli_open_social && !cli_onboarding &&
+		!cli_skip_intro && !app->cfg.skip_startup_intro &&
+		fs_intro_init(&app->intro, app->renderer, app->suite_root))
 	{
-		fs_faberlive_init(&app->live, app->suite_root, app->cfg.api_base_url);
-		fs_pack_workshop_refresh_async(&app->packs, &app->live);
-		app->live.cosmetics.visor_enabled = app->cfg.show_custom_visors;
-		app->live.cosmetics.armor_fx_enabled = app->cfg.show_armor_fx;
-		app->live.cosmetics.weapon_skins_enabled = app->cfg.show_weapon_skins;
-		app->live.cosmetics.armor_skins_enabled = app->cfg.show_armor_skins;
-		fs_downloads_check_installed_async(&app->downloads, app->rt, (_stricmp(app->cfg.mantlecs_channel, "beta") == 0));
-		fs_onboarding_init(&app->onboarding, app->live.gamertag);
-		if (fs_onboarding_should_auto_open(&app->cfg, app->rt))
-		{
-			app->onboarding.open = 1;
-			run_onboarding_autodetect(app);
-		}
-		if (cli_post_update)
-			show_toast(app, "Updated to FaberOnline v" FABERONLINE_VERSION_STRING "!");
-		fs_discord_set_activity(&app->discord, "In FaberOnline Hub", k_hub_panels[app->hub_panel].title, 1, 4);
+		app->init_stage_done = 0;
+		fs_intro_set_progress(&app->intro, 0, "CONSTRUCTING MONOLITH ENVIRONMENT...", 0);
+		fs_audio_play_monolith_intro(&app->audio);
 	}
 	else
 	{
-		fs_faberlive_cosmetics_set_defaults(&app->live.cosmetics);
-		snprintf(app->live.suite_root, sizeof(app->live.suite_root), "%s", app->suite_root);
-		snprintf(app->live.player_id, sizeof(app->live.player_id), "0123456789ABCDEF");
-		snprintf(app->live.friend_code, sizeof(app->live.friend_code), "FBR-CDEF");
-		snprintf(app->live.gamertag, sizeof(app->live.gamertag), "Spartan-CDEF");
-		snprintf(app->live.game_detail, sizeof(app->live.game_detail), "In FaberOnline Hub");
-		snprintf(app->live.status_banner, sizeof(app->live.status_banner), "FaberLive preview (offline)");
-		snprintf(app->live.ed25519_pubkey, sizeof(app->live.ed25519_pubkey), "ed25519:offline_preview");
-		app->live.stats.mcc_tour = 1;
-		app->live.stats.mcc_rank = 1;
-		snprintf(app->live.stats.games[0].game_id, sizeof(app->live.stats.games[0].game_id), "faberce");
-		snprintf(app->live.stats.games[1].game_id, sizeof(app->live.stats.games[1].game_id), "openforge");
-		snprintf(app->live.stats.games[2].game_id, sizeof(app->live.stats.games[2].game_id), "spv3");
-		snprintf(app->live.stats.games[3].game_id, sizeof(app->live.stats.games[3].game_id), "stubbs");
-		fs_social_v4_seed_preview(&app->social_v4);
-		fs_onboarding_init(&app->onboarding, app->live.gamertag);
-		if (cli_onboarding)
-		{
-			app->onboarding.open = 1;
-			run_onboarding_autodetect(app);
-		}
+		for (i = 0; i < 5; i++)
+			run_hub_init_stage(app, i, dump_path ? 1 : 0, cli_welcome, cli_onboarding, cli_post_update, cli_select_slug);
+		app->init_stage_done = 5;
 	}
 	if (cli_chal_filter >= 0 && cli_chal_filter <= 1)
 		app->social_v4.chal_filter_mode = cli_chal_filter;
@@ -4770,12 +3948,54 @@ int main(int argc, char **argv)
 			snprintf(app->live.game_detail, sizeof(app->live.game_detail), "%s", ed->title);
 			snprintf(app->live.active_game, sizeof(app->live.active_game), "%s", ed->slug);
 			app->live.is_external = untracked;
+			if (cli_ov_subtab >= 0 && cli_ov_subtab < 6)
+				fs_live_ui_guide_select_row(&app->live_ui, cli_ov_subtab, 0);
+			if (cli_live_subtab >= 0 && cli_live_subtab < 4)
+				app->live_ui.custom_subtab = cli_live_subtab;
+			if (cli_preview_elite)
+			{
+				app->live.cosmetics.armor_species = 1;
+				app->live.cosmetics.elite_preset = 2;
+			}
+			if (app->cfg.overlay_theme[0])
+				fs_overlay_theme_select_by_folder(&app->ov_themes, app->cfg.overlay_theme);
+		}
+	}
+
+	if (cli_attach_pid != 0)
+	{
+		int aed = (cli_attach_game && cli_attach_game[0]) ? fs_editions_find_by_slug(cli_attach_game) : FS_ED_FABERCE;
+		const struct fs_edition_desc *ed = (aed >= 0) ? fs_editions_get(aed) : NULL;
+		const char *atitle = ed ? ed->title : ((cli_attach_game && cli_attach_game[0]) ? cli_attach_game : "Halo CE");
+		if (!fs_session_attach_pid(&app->session, cli_attach_pid, aed, atitle, app->overlay_host_pid))
+		{
+			running = 0;
+			app->attach_quit_requested = 1;
+		}
+		else
+		{
+			app->attach_only_mode = 1;
+			app->overlay_mode = 1;
+			app->overlay_visible = 0;
+			app->overlay_ed_idx = aed;
+			app->live.suppress_auto_heartbeat = 1;
+			app->live_ui.overlay_active = 1;
+			app->live_ui.overlay_ed_idx = aed;
+			app->live_ui.overlay_is_external = (aed < 0 || !ed || ed->bridge_mode == FS_BRIDGE_NONE) ? 1 : 0;
+			snprintf(app->live_ui.overlay_game_title, sizeof(app->live_ui.overlay_game_title), "%s", atitle);
+			if (app->cfg.overlay_theme[0])
+				fs_overlay_theme_select_by_folder(&app->ov_themes, app->cfg.overlay_theme);
+			if (cli_attach_open)
+				overlay_show(app, 0);
 		}
 	}
 
 	if (dump_path)
 	{
 		SDL_Surface *surf;
+		if (cli_mx >= 0 && cli_my >= 0) { app->mx = (float)cli_mx; app->my = (float)cli_my; }
+		render_frame(app);
+		fs_model3d_wait_idle(5000);
 		render_frame(app);
 		render_frame(app);
 		surf = SDL_RenderReadPixels(app->renderer, NULL);
@@ -4795,6 +4015,8 @@ int main(int argc, char **argv)
 		fs_overlay_theme_shutdown(&app->ov_themes);
 		fs_setup_shutdown(&app->setup);
 		fs_faberlive_shutdown(&app->live);
+		fs_model3d_shutdown();
+		fs_intro_shutdown(&app->intro);
 		fs_cosmetics_shutdown(&app->cosmetics);
 		fs_art_shutdown(&app->art);
 		SDL_DestroyRenderer(app->renderer);
@@ -4804,12 +4026,18 @@ int main(int argc, char **argv)
 		return 0;
 	}
 
-	while (running)
+	while (running && !app->attach_quit_requested)
 	{
 		while (SDL_PollEvent(&ev))
 		{
 			if (ev.type == SDL_EVENT_QUIT)
 				running = 0;
+			else if (app->intro.active && !app->intro.exiting &&
+				(ev.type == SDL_EVENT_KEY_DOWN || ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN))
+			{
+				fs_intro_request_skip(&app->intro);
+				fs_audio_stop_intro(&app->audio);
+			}
 			else if (ev.type == SDL_EVENT_GAMEPAD_ADDED || ev.type == SDL_EVENT_GAMEPAD_REMOVED)
 			{
 				refresh_open_gamepads(app);
@@ -4847,7 +4075,7 @@ int main(int argc, char **argv)
 					app->win_w = ev.window.data1;
 					app->win_h = ev.window.data2;
 				}
-				guide_open_or_sync(app, 0);
+				fs_guide_open_or_sync(app, 0);
 			}
 			else if (ev.type == SDL_EVENT_MOUSE_MOTION)
 			{
@@ -4872,7 +4100,8 @@ int main(int argc, char **argv)
 				}
 				else if (app->overlay_mode)
 				{
-					fs_live_ui_handle_wheel(&app->live_ui, &app->packs, (int)ev.wheel.y);
+					if (!fs_model3d_handle_wheel(app->mx, app->my, (int)ev.wheel.y))
+						fs_live_ui_handle_wheel(&app->live_ui, &app->packs, (int)ev.wheel.y);
 				}
 				else if (app->active_drawer == 1)
 				{
@@ -4888,7 +4117,8 @@ int main(int argc, char **argv)
 				}
 				else if (app->hub_panel == FS_PANEL_SPARTAN)
 				{
-					fs_live_ui_handle_wheel(&app->live_ui, &app->packs, (int)ev.wheel.y);
+					if (!fs_model3d_handle_wheel(app->mx, app->my, (int)ev.wheel.y))
+						fs_live_ui_handle_wheel(&app->live_ui, &app->packs, (int)ev.wheel.y);
 				}
 				else if (app->hub_panel == FS_PANEL_WORKSHOP && app->workshop_subtab == 0)
 				{
@@ -4906,6 +4136,8 @@ int main(int argc, char **argv)
 					fs_palette_handle_text(&app->palette, ev.text.text);
 					fs_palette_rebuild(&app->palette, app->rt, &app->social_v4, &app->loadouts, &app->live, &app->map_vault);
 				}
+				else if (app->screen == FS_SCREEN_WELCOME)
+					fs_welcome_handle_text(&app->welcome, ev.text.text);
 				else if (app->onboarding.open)
 					fs_onboarding_handle_text(&app->onboarding, ev.text.text);
 				else if (app->cg_modal_open)
@@ -4929,9 +4161,10 @@ int main(int argc, char **argv)
 				int tw_txt = (!app->overlay_mode && app->hub_panel == FS_PANEL_WORKSHOP && (app->workshop_subtab == 2 || app->workshop_subtab == 3)) &&
 					fs_theme_workshop_text_active(&app->theme_ws);
 				int onb_txt = (app->onboarding.open && (app->onboarding.input_focused || app->onboarding.auth_focus > 0));
+				int wel_txt = (app->screen == FS_SCREEN_WELCOME && app->welcome.focus_field > 0);
 				int v4_txt = (!app->overlay_mode && (app->social_v4.chat_focused || app->social_v4.rail_chat_focused ||
 					app->social_v4.lfg_modal_open || app->social_v4.host_modal_open));
-				int any_txt = (app->palette.open || app->cg_modal_open || live_txt || pack_txt || tw_txt || onb_txt || v4_txt);
+				int any_txt = (app->palette.open || app->cg_modal_open || live_txt || pack_txt || tw_txt || onb_txt || wel_txt || v4_txt);
 
 				if (k == SDLK_K && (ev.key.mod & SDL_KMOD_CTRL) && !app->overlay_mode)
 				{
@@ -4959,26 +4192,37 @@ int main(int argc, char **argv)
 						fs_config_save(&app->cfg, app->toml_path);
 					}
 					else if (app->cg_modal_open) { app->cg_modal_open = 0; app->cg_focus = 0; SDL_StopTextInput(app->window); }
-					else if (app->overlay_mode && app->overlay_visible) overlay_hide(app);
-					else if (app->active_drawer != 0) toggle_drawer(app, 0);
+					else if (app->hub_guide_open) app->hub_guide_open = 0;
+					else if (app->overlay_mode && app->overlay_visible)
+					{
+						if (app->live_ui.guide_sub_open)
+						{
+							app->live_ui.guide_sub_open = 0;
+#ifdef _WIN32
+							overlay_update_curved_rgn(app);
+#endif
+						}
+						else
+							overlay_hide(app);
+					}
+					else if (app->active_drawer != 0) fs_toggle_drawer(app, 0);
+					else if (app->screen == FS_SCREEN_WELCOME) { app->screen = FS_SCREEN_MAIN; fs_switch_hub_panel(app, FS_PANEL_PLAY); SDL_StopTextInput(app->window); }
 					else if (app->screen != FS_SCREEN_MAIN) { app->screen = FS_SCREEN_MAIN; }
 				}
 				else if (k == SDLK_F1 && (ev.key.mod & SDL_KMOD_ALT) && !app->overlay_mode)
 				{
 					if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
-					switch_hub_panel(app, (app->hub_panel == FS_PANEL_SPARTAN) ? FS_PANEL_PLAY : FS_PANEL_SPARTAN);
+					app->hub_guide_open = !app->hub_guide_open;
+					fs_audio_play(&app->audio, FS_SFX_BLADE);
 				}
 				else if (k == SDLK_F1 && !(ev.key.mod & SDL_KMOD_ALT) && (!app->overlay_mode || app->overlay_visible))
 				{
 					if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
-					else guide_open_or_sync(app, 1);
+					else fs_guide_open_or_sync(app, 1);
 				}
 				else if (k == SDLK_F2 && !app->overlay_mode && !any_txt)
 				{
-					app->cfg.fireteam_rail_open ^= 1;
-					app->rail_anim_ms = fs_now_ms();
-					fs_config_save(&app->cfg, app->toml_path);
-					fs_audio_play(&app->audio, FS_SFX_BLADE);
+					fs_switch_hub_panel(app, app->hub_panel == FS_PANEL_FIRETEAM ? FS_PANEL_PLAY : FS_PANEL_FIRETEAM);
 				}
 				else if (k == SDLK_M && !app->overlay_mode && !any_txt)
 				{
@@ -4986,11 +4230,13 @@ int main(int argc, char **argv)
 					fs_audio_apply_config(&app->audio, app->cfg.ui_sound_enabled, app->cfg.ui_sound_muted, app->cfg.ui_sound_volume);
 					fs_config_save(&app->cfg, app->toml_path);
 					if (!app->cfg.ui_sound_muted) fs_audio_play(&app->audio, FS_SFX_CLICK);
-					show_toast(app, app->cfg.ui_sound_muted ? "UI Audio muted ([M] to unmute)." : "UI Audio enabled.");
+					fs_show_toast(app, app->cfg.ui_sound_muted ? "UI Audio muted ([M] to unmute)." : "UI Audio enabled.");
 				}
 				else if (k == SDLK_TAB && !(ev.key.mod & SDL_KMOD_SHIFT))
 				{
-					if (app->onboarding.open)
+					if (app->screen == FS_SCREEN_WELCOME)
+						fs_welcome_handle_tab(&app->welcome, 0);
+					else if (app->onboarding.open)
 						fs_onboarding_handle_tab(&app->onboarding);
 					else if (app->cg_modal_open)
 						app->cg_focus = (app->cg_focus % 4) + 1;
@@ -5011,6 +4257,7 @@ int main(int argc, char **argv)
 							fs_palette_handle_text(&app->palette, clip);
 							fs_palette_rebuild(&app->palette, app->rt, &app->social_v4, &app->loadouts, &app->live, &app->map_vault);
 						}
+						else if (wel_txt) fs_welcome_handle_text(&app->welcome, clip);
 						else if (onb_txt) fs_onboarding_handle_text(&app->onboarding, clip);
 						else if (v4_txt) fs_social_v4_handle_text_input(&app->social_v4, clip);
 						else if (app->cg_modal_open) cg_handle_text_input(app, clip);
@@ -5020,7 +4267,7 @@ int main(int argc, char **argv)
 						SDL_free(clip);
 					}
 				}
-				else if (k == SDLK_T && !any_txt && (app->overlay_mode || app->screen == FS_SCREEN_LIVE))
+				else if (k == SDLK_T && !any_txt && (!app->overlay_mode || app->overlay_visible))
 				{
 					cycle_overlay_theme(app);
 				}
@@ -5031,6 +4278,7 @@ int main(int argc, char **argv)
 						fs_palette_handle_backspace(&app->palette);
 						fs_palette_rebuild(&app->palette, app->rt, &app->social_v4, &app->loadouts, &app->live, &app->map_vault);
 					}
+					else if (wel_txt) fs_welcome_handle_backspace(&app->welcome);
 					else if (onb_txt) fs_onboarding_handle_backspace(&app->onboarding);
 					else if (v4_txt) fs_social_v4_handle_backspace(&app->social_v4);
 					else if (app->cg_modal_open) cg_handle_backspace(app);
@@ -5054,10 +4302,56 @@ int main(int argc, char **argv)
 							SDL_StopTextInput(app->window);
 						}
 					}
+					else if (app->screen == FS_SCREEN_WELCOME)
+					{
+						int widx = -1;
+						int wact = fs_welcome_handle_enter(&app->welcome, &widx);
+						if (wact == FS_WEL_ACT_SUBMIT_LOGIN && app->welcome.user_draft[0] && app->welcome.pass_draft[0])
+						{
+							app->welcome_remember_pending = app->welcome.remember_checked;
+							app->welcome_auto_pending = app->welcome.auto_checked;
+							app->welcome.awaiting_auth_enter = 1;
+							fs_faberlive_auth_login(&app->live, app->welcome.user_draft, app->welcome.pass_draft);
+						}
+						else if (wact == FS_WEL_ACT_SUBMIT_CREATE && app->welcome.user_draft[0] && app->welcome.pass_draft[0])
+						{
+							app->welcome_remember_pending = 1;
+							app->welcome_auto_pending = app->welcome.auto_checked;
+							app->welcome.awaiting_auth_enter = 1;
+							fs_faberlive_auth_register(&app->live, app->welcome.user_draft,
+								app->welcome.tag_draft[0] ? app->welcome.tag_draft : app->welcome.user_draft,
+								app->welcome.pass_draft);
+						}
+						else if (wact == FS_WEL_ACT_SUBMIT_CODE && app->welcome.code_draft[0])
+						{
+							app->welcome_remember_pending = 1;
+							app->welcome_auto_pending = app->welcome.auto_checked;
+							app->welcome.awaiting_auth_enter = 1;
+							fs_faberlive_auth_login_by_code(&app->live, app->welcome.code_draft);
+						}
+						else if (wact == FS_WEL_ACT_SIGNIN_SAVED && widx >= 0 && widx < app->welcome.account_count && app->welcome.accounts[widx].token[0])
+						{
+							const struct fs_saved_account *sa = &app->welcome.accounts[widx];
+							fs_faberlive_activate_saved_session(&app->live, sa->token, sa->user_id, sa->username,
+								sa->profile_name, sa->primary_device_id, sa->linked_count, sa->this_pc_linked);
+							app->last_account_signed_in = 1;
+							app->screen = FS_SCREEN_MAIN;
+							fs_switch_hub_panel(app, FS_PANEL_PLAY);
+							SDL_StopTextInput(app->window);
+						}
+					}
 					else if (v4_txt)
 						fs_social_v4_handle_return(&app->social_v4, &app->live);
 					else if (app->overlay_mode || app->hub_panel == FS_PANEL_SPARTAN)
-						fs_live_ui_handle_return(&app->live_ui, &app->live);
+					{
+						if (!fs_live_ui_handle_return(&app->live_ui, &app->live) && app->overlay_mode && app->overlay_visible)
+						{
+							char toast[192] = "";
+							int act = fs_live_ui_handle_guide_nav(&app->live_ui, &app->live, &app->ov_themes,
+								&app->packs, &app->cfg, app->toml_path, FS_NAV_ACCEPT, toast, sizeof(toast));
+							dispatch_overlay_nav_action(app, act, toast);
+						}
+					}
 					else if (!app->cg_modal_open && !app->onboarding.open && app->hub_panel == FS_PANEL_PLAY)
 					{
 						struct fs_play_row rows[FS_EDITION_COUNT + 64 + 4];
@@ -5071,30 +4365,36 @@ int main(int argc, char **argv)
 						}
 					}
 				}
-				else if (app->overlay_mode && !any_txt)
+				else if (app->overlay_mode && app->overlay_visible && !any_txt)
 				{
-					if (k == SDLK_LEFT || k == SDLK_Q)
+					int cmd = -1;
+					if (k == SDLK_UP) cmd = FS_NAV_UP;
+					else if (k == SDLK_DOWN) cmd = FS_NAV_DOWN;
+					else if (k == SDLK_LEFT) cmd = FS_NAV_LEFT;
+					else if (k == SDLK_RIGHT) cmd = FS_NAV_RIGHT;
+					else if (k == SDLK_Q) cmd = FS_NAV_LB;
+					else if (k == SDLK_E) cmd = FS_NAV_RB;
+					if (cmd >= 0)
 					{
-						if (app->live_ui.active_tab > 0) app->live_ui.active_tab--;
-					}
-					else if (k == SDLK_RIGHT || k == SDLK_E)
-					{
-						if (app->live_ui.active_tab + 1 < FS_LIVE_TAB_COUNT) app->live_ui.active_tab++;
+						char toast[192] = "";
+						int act = fs_live_ui_handle_guide_nav(&app->live_ui, &app->live, &app->ov_themes,
+							&app->packs, &app->cfg, app->toml_path, cmd, toast, sizeof(toast));
+						dispatch_overlay_nav_action(app, act, toast);
 					}
 				}
 				else if (!app->overlay_mode && !any_txt)
 				{
-					if (k >= SDLK_1 && k <= SDLK_5)
+					if (k >= SDLK_1 && k <= SDLK_6)
 					{
-						switch_hub_panel(app, (int)(k - SDLK_1));
+						fs_switch_hub_panel(app, (int)(k - SDLK_1));
 					}
 					else if (k == SDLK_Q)
 					{
-						if (app->hub_panel > 0) switch_hub_panel(app, app->hub_panel - 1);
+						if (app->hub_panel > 0) fs_switch_hub_panel(app, app->hub_panel - 1);
 					}
 					else if (k == SDLK_E)
 					{
-						if (app->hub_panel + 1 < FS_HUB_PANEL_COUNT) switch_hub_panel(app, app->hub_panel + 1);
+						if (app->hub_panel + 1 < FS_HUB_PANEL_COUNT) fs_switch_hub_panel(app, app->hub_panel + 1);
 					}
 					else if (app->hub_panel == FS_PANEL_PLAY && (k == SDLK_LEFT || k == SDLK_UP))
 					{
@@ -5110,6 +4410,38 @@ int main(int argc, char **argv)
 			}
 		}
 
+		if (app->intro.active)
+		{
+			fs_intro_tick(&app->intro, fs_now_ms());
+			if (app->init_stage_done < 5)
+			{
+				render_frame(app);
+				{
+					static const char *const k_stage_msgs[5] = {
+						"SCANNING LOCAL COSMETICS & THEMES...",
+						"LOADING WORKSHOPS & CUSTOM GAMES...",
+						"MOUNTING SUITE EDITIONS  //  FABERCE / SPV3 / OPENFORGE / STUBBS",
+						"INITIALIZING SOCIAL, DISCORD & MAP VAULT...",
+						"SYNCING HALOSTATS.CC PROFILE & COSMETICS..."
+					};
+					run_hub_init_stage(app, app->init_stage_done, 0, cli_welcome, cli_onboarding, cli_post_update, cli_select_slug);
+					app->init_stage_done++;
+					if (app->init_stage_done >= 5)
+						fs_intro_set_progress(&app->intro, 5, "READY  //  PRESS ANY KEY TO CONTINUE", 1);
+					else
+						fs_intro_set_progress(&app->intro, app->init_stage_done, k_stage_msgs[app->init_stage_done], 0);
+				}
+				SDL_Delay(16);
+				continue;
+			}
+			if (app->intro.active && !app->intro.exiting)
+			{
+				render_frame(app);
+				SDL_Delay(16);
+				continue;
+			}
+		}
+
 		overlay_poll_hotkeys_and_events(app);
 		{
 			char job_toast[192] = "";
@@ -5121,9 +4453,9 @@ int main(int argc, char **argv)
 				if (dl_need_refresh)
 				{
 					fs_setup_refresh_counts(&app->setup, app->suite_root, &app->cfg);
-					rebuild_visible_list(app);
+					fs_rebuild_visible_list(app);
 				}
-				if (job_toast[0]) show_toast(app, job_toast);
+				if (job_toast[0]) fs_show_toast(app, job_toast);
 			}
 #ifdef _WIN32
 			if (app->downloads.hub_restart_pending && app->downloads.hub_helper_exe[0] && app->downloads.hub_payload_dir[0])
@@ -5148,31 +4480,31 @@ int main(int argc, char **argv)
 				}
 				else
 				{
-					show_toast(app, "Failed launching staged Hub updater helper.");
+					fs_show_toast(app, "Failed launching staged Hub updater helper.");
 				}
 			}
 #endif
 			if (fs_setup_tick(&app->setup, app->suite_root, app->toml_path, &app->cfg, app->rt, job_toast, sizeof(job_toast)))
 			{
-				rebuild_visible_list(app);
-				if (job_toast[0]) show_toast(app, job_toast);
+				fs_rebuild_visible_list(app);
+				if (job_toast[0]) fs_show_toast(app, job_toast);
 			}
 			if (fs_pack_workshop_tick(&app->packs, &app->live, job_toast, sizeof(job_toast)))
 			{
-				if (job_toast[0]) show_toast(app, job_toast);
+				if (job_toast[0]) fs_show_toast(app, job_toast);
 			}
 			if (fs_theme_workshop_tick(&app->theme_ws, &app->ov_themes, job_toast, sizeof(job_toast)))
 			{
-				if (job_toast[0]) show_toast(app, job_toast);
+				if (job_toast[0]) fs_show_toast(app, job_toast);
 			}
 			if (app->downloads.theme_installed_flag)
 			{
 				app->downloads.theme_installed_flag = 0;
-				fs_overlay_theme_rescan(&app->ov_themes, app->cfg.overlay_theme);
-				show_toast(app, "Overlay Theme installed & scanned!");
+				fs_overlay_theme_rescan(&app->ov_themes, app->overlay_mode ? app->cfg.overlay_theme : app->cfg.hub_theme);
+				fs_show_toast(app, "Overlay Theme installed & scanned!");
 			}
 			fs_fileshare_tick(&app->fileshare, job_toast, sizeof(job_toast));
-			if (job_toast[0]) show_toast(app, job_toast);
+			if (job_toast[0]) fs_show_toast(app, job_toast);
 			fs_downloads_active_summary(&app->downloads, app->rt, dl_bar_txt, sizeof(dl_bar_txt), &dl_badge);
 			if (app->social_v4.deferred_join_pending && (app->packs.catalog_loaded || !app->packs.job_active))
 			{
@@ -5199,7 +4531,7 @@ int main(int argc, char **argv)
 					app->social_v4.pending_join_token[0] = '\0';
 					app->social_v4.pending_join_pack_count = 0;
 					app->social_v4.pending_join_total = 0;
-					show_toast(app, "Auto-join cancelled: required .ofpack download was cancelled or failed verification.");
+					fs_show_toast(app, "Auto-join cancelled: required .ofpack download was cancelled or failed verification.");
 				}
 				else
 				{
@@ -5268,7 +4600,31 @@ int main(int argc, char **argv)
 			}
 		}
 		fs_faberlive_tick(&app->live);
+		poll_friend_request_popup(app);
 		fs_social_v4_tick(&app->social_v4, &app->live);
+		if (!dump_path)
+		{
+			if (app->live.account_signed_in && !app->last_account_signed_in && app->live.session_token[0])
+			{
+				if (app->welcome_remember_pending || !app->welcome.awaiting_auth_enter)
+					fs_welcome_upsert_from_live(&app->welcome, &app->live, app->welcome_auto_pending ? 1 : -1);
+				if (app->welcome.awaiting_auth_enter && app->screen == FS_SCREEN_WELCOME)
+				{
+					char msg[96];
+					app->welcome.awaiting_auth_enter = 0;
+					app->welcome.pass_draft[0] = '\0';
+					app->welcome_remember_pending = 0;
+					app->welcome_auto_pending = 0;
+					app->screen = FS_SCREEN_MAIN;
+					fs_switch_hub_panel(app, FS_PANEL_PLAY);
+					SDL_StopTextInput(app->window);
+					snprintf(msg, sizeof(msg), "Welcome back, %s!",
+						app->live.gamertag[0] ? app->live.gamertag : "Spartan");
+					fs_show_toast(app, msg);
+				}
+			}
+			app->last_account_signed_in = app->live.account_signed_in;
+		}
 		if (!dump_path)
 		{
 			int remote_cos = 0;
@@ -5290,7 +4646,7 @@ int main(int argc, char **argv)
 				fs_cosmetics_ensure_emblem_atlases(&app->cosmetics, app->cfg.api_base_url, 1);
 				fs_cosmetics_request_remote_np(&app->cosmetics, app->cfg.api_base_url, app->live.cosmetics.nameplate, 1);
 				if (remote_cos)
-					show_toast(app, "Cosmetics synced from halostats.cc");
+					fs_show_toast(app, "Cosmetics synced from halostats.cc");
 			}
 		}
 		else
@@ -5306,10 +4662,14 @@ int main(int argc, char **argv)
 		if (app->gamepads[i]) SDL_CloseGamepad(app->gamepads[i]);
 	}
 #ifdef _WIN32
+	if (app->ov_dim_hwnd) { DestroyWindow(app->ov_dim_hwnd); app->ov_dim_hwnd = NULL; }
 	if (app->ev_overlay_toggle) CloseHandle(app->ev_overlay_toggle);
 	if (app->ev_overlay_guide) CloseHandle(app->ev_overlay_guide);
 	if (app->ev_legacy_toggle) CloseHandle(app->ev_legacy_toggle);
 	if (app->ev_legacy_guide) CloseHandle(app->ev_legacy_guide);
+	if (app->ev_attach_toggle) CloseHandle(app->ev_attach_toggle);
+	if (app->ev_attach_guide) CloseHandle(app->ev_attach_guide);
+	if (app->attach_mutex) CloseHandle(app->attach_mutex);
 #endif
 	fs_social_v4_shutdown(&app->social_v4);
 	fs_fileshare_shutdown(&app->fileshare);
@@ -5322,6 +4682,8 @@ int main(int argc, char **argv)
 	fs_overlay_theme_shutdown(&app->ov_themes);
 	fs_setup_shutdown(&app->setup);
 	fs_faberlive_shutdown(&app->live);
+	fs_model3d_shutdown();
+	fs_intro_shutdown(&app->intro);
 	fs_cosmetics_shutdown(&app->cosmetics);
 	fs_art_shutdown(&app->art);
 	SDL_DestroyRenderer(app->renderer);

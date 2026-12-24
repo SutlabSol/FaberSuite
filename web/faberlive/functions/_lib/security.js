@@ -289,7 +289,18 @@ export async function ensureSecuritySchema(db) {
          updated_at TEXT DEFAULT (datetime('now')),
          PRIMARY KEY (player_id, game_id)
        )`
-    )
+    ),
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS user_sessions (
+         token_hash TEXT PRIMARY KEY,
+         user_id TEXT NOT NULL,
+         label TEXT DEFAULT '',
+         created_at INTEGER NOT NULL,
+         last_used_at INTEGER NOT NULL,
+         FOREIGN KEY (user_id) REFERENCES user_accounts(user_id) ON DELETE CASCADE
+       )`
+    ),
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id)")
   ]);
   const alterStatements = [
     "ALTER TABLE player_signing_keys ADD COLUMN ed25519_pubkey TEXT DEFAULT ''",
@@ -331,6 +342,76 @@ export async function loadAccountWithDevicesFromD1(db, userRow) {
   };
 }
 
+export const MAX_USER_SESSIONS = 16;
+
+export async function createAccountSession(env, acc, token, label = "") {
+  const clean = String(token || "").trim();
+  if (!clean || !acc || !acc.user_id) return;
+  const ts = nowSec();
+  if (env && env.DB) {
+    await ensureSecuritySchema(env.DB);
+    const tokenHash = await sha256Hex(clean);
+    await env.DB.prepare(
+      `INSERT OR REPLACE INTO user_sessions (token_hash, user_id, label, created_at, last_used_at)
+       VALUES (?1, ?2, ?3, ?4, ?5)`
+    )
+      .bind(tokenHash, acc.user_id, String(label || "").slice(0, 64), ts, ts)
+      .run();
+    await env.DB.prepare(
+      `DELETE FROM user_sessions
+       WHERE user_id = ?1
+         AND token_hash NOT IN (
+           SELECT token_hash FROM user_sessions
+           WHERE user_id = ?1
+           ORDER BY last_used_at DESC, created_at DESC
+           LIMIT 16
+         )`
+    )
+      .bind(acc.user_id)
+      .run();
+  }
+  acc.session_token = clean;
+  MEM_STORE.accountsByToken.delete(clean);
+  MEM_STORE.accountsByToken.set(clean, acc);
+  const ownedTokens = [];
+  for (const [tok, cachedAcc] of MEM_STORE.accountsByToken.entries()) {
+    if (cachedAcc && cachedAcc.user_id === acc.user_id) {
+      ownedTokens.push(tok);
+    }
+  }
+  while (ownedTokens.length > MAX_USER_SESSIONS) {
+    const oldest = ownedTokens.shift();
+    if (oldest) MEM_STORE.accountsByToken.delete(oldest);
+  }
+}
+
+export async function revokeSingleAccountSession(env, token) {
+  const clean = String(token || "").trim();
+  if (!clean) return;
+  MEM_STORE.accountsByToken.delete(clean);
+  if (env && env.DB) {
+    await ensureSecuritySchema(env.DB);
+    const tokenHash = await sha256Hex(clean);
+    await env.DB.prepare("DELETE FROM user_sessions WHERE token_hash = ?1").bind(tokenHash).run();
+    await env.DB.prepare("UPDATE user_accounts SET session_token = '' WHERE session_token = ?1").bind(clean).run();
+  }
+}
+
+export async function revokeAllAccountSessions(env, userId) {
+  const uid = String(userId || "").trim();
+  if (!uid) return;
+  for (const [tok, cachedAcc] of MEM_STORE.accountsByToken.entries()) {
+    if (cachedAcc && cachedAcc.user_id === uid) {
+      MEM_STORE.accountsByToken.delete(tok);
+    }
+  }
+  if (env && env.DB) {
+    await ensureSecuritySchema(env.DB);
+    await env.DB.prepare("DELETE FROM user_sessions WHERE user_id = ?1").bind(uid).run();
+    await env.DB.prepare("UPDATE user_accounts SET session_token = '' WHERE user_id = ?1").bind(uid).run();
+  }
+}
+
 export function revokeAccountSessionToken(oldToken, accObj = null) {
   const cleanOld = String(oldToken || "").trim();
   if (cleanOld) MEM_STORE.accountsByToken.delete(cleanOld);
@@ -343,15 +424,38 @@ export async function resolveAccountByToken(env, token) {
   const clean = String(token || "").trim();
   if (!clean) return null;
   if (env && env.DB) {
-    const uRow = await env.DB.prepare("SELECT * FROM user_accounts WHERE session_token = ?1")
-      .bind(clean)
+    await ensureSecuritySchema(env.DB);
+    const tokenHash = await sha256Hex(clean);
+    let uRow = await env.DB.prepare(
+      `SELECT u.* FROM user_sessions s
+       JOIN user_accounts u ON u.user_id = s.user_id
+       WHERE s.token_hash = ?1`
+    )
+      .bind(tokenHash)
       .first();
+    if (!uRow) {
+      uRow = await env.DB.prepare("SELECT * FROM user_accounts WHERE session_token = ?1 AND session_token != ''")
+        .bind(clean)
+        .first();
+      if (uRow) {
+        const ts = nowSec();
+        try {
+          await env.DB.prepare(
+            `INSERT OR IGNORE INTO user_sessions (token_hash, user_id, label, created_at, last_used_at)
+             VALUES (?1, ?2, 'legacy', ?3, ?4)`
+          )
+            .bind(tokenHash, uRow.user_id, ts, ts)
+            .run();
+        } catch (_) {}
+      }
+    }
     if (!uRow) {
       MEM_STORE.accountsByToken.delete(clean);
       return null;
     }
     const acc = await loadAccountWithDevicesFromD1(env.DB, uRow);
     if (acc) {
+      acc.session_token = clean;
       MEM_STORE.accountsByToken.set(clean, acc);
       MEM_STORE.accountsByUser.set(acc.username.toLowerCase(), acc);
     }

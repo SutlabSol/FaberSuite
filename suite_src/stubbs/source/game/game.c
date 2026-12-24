@@ -189,7 +189,6 @@ struct game_options;
 #include "units/bipeds.h" /* port: bipeds_riding_latch */
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
 #include "mcc_loading.h" /* port: port/linux/game/mcc_loading.c */
-#include "spv3_coop.h" /* port: port/linux/game/spv3_coop.c */
 #include "ce_lua.h" /* port: port/linux/game/ce_lua.c */
 #ifdef HALO_PROFILE
 #include "profile_console.h" /* port: port/linux/game/profile_console.c */
@@ -397,7 +396,6 @@ void game_tick(
 	ce_lua_on_pre_tick();
 	if (!(network_game_distributed_client() && network_coop_active()) && !stubbs_mp_active())
 		profile_scope(game_tick_hs_section, hs_update();)
-	spv3_coop_post_hs_tick();
 	stubbs_gameplay_tick();
 	stubbs_mp_tick();
 	ce_lua_on_tick();
@@ -715,7 +713,6 @@ void game_initialize_for_new_map(
 	point_physics_initialize_for_new_map();
 	if (!confluence_is_stubbs_map(NULL))
 		stubbs_cache_registry_reset();
-	spv3_coop_initialize_for_new_map();
 	stubbs_gameplay_initialize_for_new_map();
 	stubbs_mp_initialize_for_new_map();
 	game_engine_initialize_for_new_map();
@@ -941,7 +938,6 @@ void game_dispose_from_old_map(
 {
 	ce_lua_on_map_unload();
 	rasterizer_dispose_from_old_map();
-	spv3_coop_dispose_from_old_map();
 	stubbs_gameplay_dispose_from_old_map();
 	stubbs_mp_dispose_from_old_map();
 	game_state_dispose_from_old_map();

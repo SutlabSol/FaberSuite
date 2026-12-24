@@ -12,8 +12,6 @@ configuration helpers for OpenCE Confluence.
 #include "halo_port_limits.h"
 
 #include "custom_edition_cache.h"
-#include "spv3_extractor.h"
-#include "opensauce_hs.h"
 #include "confluence_modes.h"
 #include "confluence_maps.h"
 
@@ -25,6 +23,24 @@ extern long config_integer(char const *name);
 extern char const *config_string(char const *name);
 
 static short confluence_pending_mode = 0;
+static long confluence_ui_mode = 3; /* Always Stubbs UI mode in Stubbs.exe */
+
+long opence_ui_mode_get(void)
+{
+	confluence_ui_mode = 3;
+	return confluence_ui_mode;
+}
+
+void opence_ui_mode_set(long mode)
+{
+	(void)mode;
+	confluence_ui_mode = 3;
+}
+
+boolean stubbs_full_ui_active(void)
+{
+	return confluence_ui_mode == 3;
+}
 
 static boolean has_prefix_ci(char const *text, char const *prefix)
 {
@@ -86,21 +102,14 @@ static char const *confluence_effective_map_name(char const *map_name)
 
 boolean confluence_is_spv3_map(char const *map_name)
 {
-	map_name = confluence_effective_map_name(map_name);
-	if (!map_name || !map_name[0])
-		return FALSE;
-	return has_prefix_ci(map_name, SPV3_LEVEL_NAME_PREFIX);
+	(void)map_name;
+	return FALSE;
 }
 
 boolean confluence_is_spv3_firefight_map(char const *map_name)
 {
-	char const *bare;
-
-	map_name = confluence_effective_map_name(map_name);
-	if (!confluence_is_spv3_map(map_name))
-		return FALSE;
-	bare = bare_level_name(map_name);
-	return has_prefix_ci(bare, "spv3_engine_") || has_prefix_ci(bare, "spv3_rockslide_");
+	(void)map_name;
+	return FALSE;
 }
 
 boolean confluence_is_stubbs_map(char const *map_name)
@@ -124,8 +133,6 @@ boolean confluence_is_stubbs_dance_map(char const *map_name)
 
 enum confluence_mode confluence_mode_for_map(char const *map_name)
 {
-	if (confluence_is_spv3_map(map_name))
-		return _confluence_mode_spv3;
 	if (confluence_is_stubbs_map(map_name))
 		return _confluence_mode_stubbs;
 	return _confluence_mode_opence;
@@ -135,20 +142,12 @@ enum confluence_mode confluence_active_mode(void)
 {
 	if (main_menu_is_loaded())
 	{
-		if (spv3_full_ui_active())
-			return _confluence_mode_spv3;
 		if (stubbs_full_ui_active())
 			return _confluence_mode_stubbs;
 		return _confluence_mode_opence;
 	}
-	if (confluence_is_spv3_map(NULL))
-		return _confluence_mode_spv3;
 	if (confluence_is_stubbs_map(NULL))
 		return _confluence_mode_stubbs;
-	if (opensauce_map_active())
-		return _confluence_mode_spv3;
-	if (spv3_full_ui_active())
-		return _confluence_mode_spv3;
 	if (stubbs_full_ui_active())
 		return _confluence_mode_stubbs;
 	return _confluence_mode_opence;
@@ -170,11 +169,9 @@ unsigned int confluence_network_version_for_map(
 		confluence_active_mode() :
 		(map_name && map_name[0] ? confluence_mode_for_map(map_name) : confluence_active_mode());
 
-	if (mode == _confluence_mode_opence && (spv3_full_ui_active() || stubbs_full_ui_active()))
+	if (mode == _confluence_mode_opence && stubbs_full_ui_active())
 		mode = confluence_active_mode();
 	(void)mcc;
-	if (mode == _confluence_mode_spv3)
-		return CONFLUENCE_NET_VERSION_SPV3;
 	if (mode == _confluence_mode_stubbs)
 		return CONFLUENCE_NET_VERSION_STUBBS;
 	return vanilla_default;
@@ -184,8 +181,6 @@ unsigned int confluence_local_network_version(void)
 {
 	enum confluence_mode mode = confluence_active_mode();
 
-	if (mode == _confluence_mode_spv3)
-		return CONFLUENCE_NET_VERSION_SPV3;
 	if (mode == _confluence_mode_stubbs)
 		return CONFLUENCE_NET_VERSION_STUBBS;
 	return HALO_PORT_NETWORK_VERSION;
@@ -195,8 +190,6 @@ boolean confluence_network_version_plays(unsigned int version, int mcc)
 {
 	enum confluence_mode mode = confluence_active_mode();
 
-	if (mode == _confluence_mode_spv3)
-		return version == CONFLUENCE_NET_VERSION_SPV3;
 	if (mode == _confluence_mode_stubbs)
 		return version == CONFLUENCE_NET_VERSION_STUBBS;
 	return HALO_PORT_NETWORK_VERSION_PLAYS(version, mcc) ? TRUE : FALSE;
@@ -213,10 +206,8 @@ boolean confluence_network_version_plays_for_map(
 		confluence_active_mode() :
 		(map_name && map_name[0] ? confluence_mode_for_map(map_name) : confluence_active_mode());
 
-	if (mode == _confluence_mode_opence && (spv3_full_ui_active() || stubbs_full_ui_active()))
+	if (mode == _confluence_mode_opence && stubbs_full_ui_active())
 		mode = confluence_active_mode();
-	if (mode == _confluence_mode_spv3)
-		return version == CONFLUENCE_NET_VERSION_SPV3;
 	if (mode == _confluence_mode_stubbs)
 		return version == CONFLUENCE_NET_VERSION_STUBBS;
 	return HALO_PORT_NETWORK_VERSION_PLAYS(version, mcc) ? TRUE : FALSE;
@@ -226,8 +217,6 @@ int confluence_browser_allows_version(unsigned int version)
 {
 	enum confluence_mode mode = confluence_active_mode();
 
-	if (mode == _confluence_mode_spv3)
-		return version == CONFLUENCE_NET_VERSION_SPV3 ? 1 : 0;
 	if (mode == _confluence_mode_stubbs)
 		return version == CONFLUENCE_NET_VERSION_STUBBS ? 1 : 0;
 	return (version != CONFLUENCE_NET_VERSION_SPV3 &&
@@ -242,17 +231,6 @@ void confluence_set_pending_mp_mode(short mode)
 short confluence_pending_mp_mode(void)
 {
 	return confluence_pending_mode;
-}
-
-long confluence_spv3_firefight_lives(void)
-{
-	long lives = config_integer("spv3.firefight_lives");
-
-	if (lives < 0)
-		return 0;
-	if (lives > 99)
-		return 99;
-	return lives;
 }
 
 enum stubbs_zombie_powers_mode confluence_stubbs_zombie_powers(void)
@@ -301,15 +279,7 @@ char const *confluence_default_map_for_active_mode(void)
 	enum confluence_mode mode = confluence_active_mode();
 	char const *name = NULL;
 
-	if (mode == _confluence_mode_spv3)
-	{
-		confluence_maps_scan();
-		if (confluence_maps_count(_confluence_list_spv3_campaign) > 0)
-			name = confluence_maps_level_name(confluence_maps_display_index(_confluence_list_spv3_campaign, 0));
-		else if (confluence_maps_count(_confluence_list_spv3_firefight) > 0)
-			name = confluence_maps_level_name(confluence_maps_display_index(_confluence_list_spv3_firefight, 0));
-	}
-	else if (mode == _confluence_mode_stubbs)
+	if (mode == _confluence_mode_stubbs)
 	{
 		confluence_maps_scan();
 		if (confluence_maps_count(_confluence_list_stubbs_coop) > 0)

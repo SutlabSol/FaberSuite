@@ -96,7 +96,7 @@ int mcc_loading_begin(char const *name)
     if (mcc_loading.active) return 0;
     is_mcc = mcc_level_name(name) ? 1 : 0;
     show_visual = is_mcc || (!loading_is_ui_map(name) &&
-        (confluence_is_spv3_map(name) || confluence_is_stubbs_map(name) ||
+        (confluence_is_stubbs_map(name) ||
          custom_edition_level_name(name)));
     if (is_mcc)
         mcc_load_network_begin(name);

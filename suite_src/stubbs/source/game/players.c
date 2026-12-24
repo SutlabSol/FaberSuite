@@ -240,7 +240,6 @@ symbols in this file:
 #include "data.h"
 #include "devices/devices.h"
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
-#include "spv3_coop.h" /* port: port/linux/game/spv3_coop.c */
 #include "bots.h" /* port: port/linux/game/bots.c */
 #include "server_team_switch.h" /* port: port/linux/game/server_team_switch.c */
 #include "cutscene/cinematics.h" /* port: network co-op's first spawns */
@@ -1897,6 +1896,10 @@ static void players_compute_combined_pvs(
 					activating_cluster_index),
 				combined_pvs);
 		}
+
+		/* port: keep all Stubbs object_activation_add_camera/object clusters active without forcing dormant actors awake */
+		if (confluence_active_mode() == _confluence_mode_stubbs)
+			stubbs_hs_merge_activation_pvs(combined_pvs, (short)structure_bsp->clusters.count);
 	}
 	else
 	{
@@ -2992,9 +2995,6 @@ static boolean players_respawn_network_coop(
 		a death is everyone else, and not someone still held for that opening */
 		if (player->unit_index != NONE || player->quit_out_of_game)
 			continue;
-		/* port: do not respawn players in SPV3 Firefight once Team Lives reach 0 */
-		if (!spv3_coop_player_may_respawn(iterator.datum_index))
-			continue;
 		if (first_spawn)
 		{
 			if (player->statistics.deaths != 0 || cinematic_in_progress() ||
@@ -3274,8 +3274,7 @@ static boolean players_coop_room_to_spawn(
 	while ((player = data_iterator_next(&iterator)) != NULL)
 	{
 		long since = players_coop_state.spawnable_since[DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index)];
-		/* port: SPV3 Firefight has no Pelican intro; spawn teammates 1s after controls unlock */
-		long disembark_ticks = spv3_coop_fast_spawn() ? TICKS_PER_SECOND : COOP_DISEMBARK_TICKS;
+		long disembark_ticks = COOP_DISEMBARK_TICKS;
 
 		if (player_spawnable_beside(player) != NONE && since != 0 && game_time_get() + 1 - since >= disembark_ticks)
 			return TRUE;
@@ -3392,9 +3391,6 @@ void players_respawn_at_checkpoint(
 		real_point3d const *position;
 
 		if (player->unit_index != NONE || player->quit_out_of_game)
-			continue;
-		/* port: do not respawn players in SPV3 Firefight once Team Lives reach 0 */
-		if (!spv3_coop_player_may_respawn(iterator.datum_index))
 			continue;
 		player_spawn(iterator.datum_index);
 		position = players_checkpoint_position(iterator.datum_index);
@@ -5022,7 +5018,7 @@ void players_update_before_game(
 						uses that group, the same rule as a death */
 						if (game_connection() != _game_connection_network_server)
 							player_spawn(iterator.datum_index);
-						else if (players_coop_may_spawn() && spv3_coop_player_may_respawn(iterator.datum_index))
+						else if (players_coop_may_spawn())
 						{
 							player_spawn(iterator.datum_index);
 							player_place_beside_teammate(iterator.datum_index);
@@ -5033,8 +5029,7 @@ void players_update_before_game(
 							players_respawn_network_coop(TRUE);
 						}
 					}
-					else if (!players_globals->all_dead && stubbs_hs_player_respawn_enabled() && /* port: Stubbs player_enable_respawn */
-						spv3_coop_player_may_respawn(iterator.datum_index)) /* port: SPV3 Firefight shared Team Lives */
+					else if (!players_globals->all_dead && stubbs_hs_player_respawn_enabled()) /* port: Stubbs player_enable_respawn */
 						main_respawn(players_globals->respawn_failed);
 				}
 			}

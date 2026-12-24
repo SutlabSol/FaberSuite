@@ -3392,7 +3392,7 @@ typedef void (*hs_token_enumerator)(
 
 struct hs_function_table_storage
 {
-	struct hs_function_definition const *functions[418 + 8 + 38 + 78]; /* port: append riding + OpenSauce + Stubbs calls */
+	struct hs_function_definition const *functions[418 + 8 + 38 + 81]; /* port: append riding + OpenSauce + Stubbs calls */
 	struct profile_section profile;
 	hs_token_enumerator token_enumerators[18];
 };
@@ -12370,8 +12370,20 @@ static struct hs_function_definition const stubbs_ui_map_first_load_definition=
 {
 	_hs_type_boolean, 0, "ui_map_first_load", hs_macro_function_parse, stubbs_hs_ui_map_first_load_evaluate, "tests first UI load", NULL, 0,
 };
+static struct hs_function_definition const stubbs_players_current_definition=
+{
+	_hs_type_object_list, 0, "players_current", hs_macro_function_parse, stubbs_hs_players_current_evaluate, "returns a list of the currently controlled player units", NULL, 0,
+};
+static struct hs_function_definition const stubbs_players_origin_definition=
+{
+	_hs_type_object_list, 0, "players_origin", hs_macro_function_parse, stubbs_hs_players_origin_evaluate, "returns a list of the players' original bodies", NULL, 0,
+};
+static struct hs_function_definition const stubbs_players_nonorigin_definition=
+{
+	_hs_type_object_list, 0, "players_nonorigin", hs_macro_function_parse, stubbs_hs_players_nonorigin_evaluate, "returns a list of the players' possessed or hand units", NULL, 0,
+};
 
-long const hs_function_table_count= 418 + 8 + 38 + 78; /* port: riding + OpenSauce + Stubbs calls */
+long const hs_function_table_count= 418 + 8 + 38 + 81; /* port: riding + OpenSauce + Stubbs calls */
 
 struct hs_enum_definition const hs_enum_table[]=
 {
@@ -12928,6 +12940,9 @@ struct hs_function_table_storage hs_function_table=
 		&stubbs_attract_mode_enable_definition,
 		&stubbs_main_menu_show_definition,
 		&stubbs_ui_map_first_load_definition,
+		&stubbs_players_current_definition,
+		&stubbs_players_origin_definition,
+		&stubbs_players_nonorigin_definition,
 	},
 	{
 		"hs_update",
@@ -13557,6 +13572,9 @@ static boolean const hs_function_allowed_in_maps[]=
 	TRUE, /* attract_mode_enable */
 	TRUE, /* main_menu_show */
 	TRUE, /* ui_map_first_load */
+	TRUE, /* players_current */
+	TRUE, /* players_origin */
+	TRUE, /* players_nonorigin */
 };
 typedef char verify_hs_function_allowed_in_maps_size[
 	NUMBEROF(hs_function_allowed_in_maps) == NUMBEROF(hs_function_table.functions) ? 1 : -1];
@@ -13795,11 +13813,10 @@ static boolean hs_scenario_downloaded = FALSE;
 campaign's next level (main_script_map_name: H1A and Custom Edition campaigns
 move on so), though no other map's may (hs_function_allowed_in_maps) */
 static boolean hs_scenario_campaign = FALSE;
-/* port: SPV3's main menu ui.yelo scripts call map_name and game_difficulty_set */
-static boolean hs_scenario_spv3_mainmenu = FALSE;
+/* port: Stubbs main menu scripts call map_name and game_difficulty_set */
+static boolean hs_scenario_custom_mainmenu = FALSE;
 static boolean hs_scenario_opensauce = FALSE;
 static boolean hs_scenario_stubbs = FALSE;
-extern boolean spv3_full_ui_active(void);
 extern boolean stubbs_full_ui_active(void);
 
 static boolean hs_name_listed(
@@ -13885,7 +13902,7 @@ static short hs_syntax_node_check(
 	}
 	if (from_map && !hs_function_allowed_in_maps[function_index] &&
 		!(hs_scenario_campaign && !csstrcmp(function->name, "map_name")) &&
-		!(hs_scenario_spv3_mainmenu &&
+		!(hs_scenario_custom_mainmenu &&
 			(!csstrcmp(function->name, "map_name") || !csstrcmp(function->name, "game_difficulty_set"))) &&
 		!(hs_scenario_opensauce &&
 			(!csstrcmp(function->name, "map_name") ||
@@ -13974,7 +13991,7 @@ static short hs_syntax_node_check(
 			if (!value || value->type != hs_global_get_type(designator))
 				return _hs_node_refusal_damaged;
 		}
-		if (from_map && (designator & 0x8000) && !hs_scenario_spv3_mainmenu && !hs_external_global_settable_by_maps(designator & 0x7FFF))
+		if (from_map && (designator & 0x8000) && !hs_scenario_custom_mainmenu && !hs_external_global_settable_by_maps(designator & 0x7FFF))
 		{
 			*name = hs_global_external_get(designator & 0x7FFF)->name;
 			return _hs_node_refusal_global;
@@ -14155,7 +14172,7 @@ static void hs_scenario_functions_check(
 	/* port: a campaign level's scripts may name its next level
 	(hs_scenario_campaign), an MCC map's too */
 	hs_scenario_campaign = scenario->type == _scenario_type_solo;
-	hs_scenario_spv3_mainmenu = (spv3_full_ui_active() || stubbs_full_ui_active()) &&
+	hs_scenario_custom_mainmenu = stubbs_full_ui_active() &&
 		scenario->type == _scenario_type_main_menu;
 	/* port: an MCC map's functions are checked by mcc_syntax.c */
 	if (mcc_syntax_functions_check(scenario, hs_syntax_data, hs_syntax_node_refusal,
@@ -14845,13 +14862,6 @@ short hs_find_function_by_name(
 	{
 		if (_stricmp(hs_function_table.functions[function_index]->name, name) == 0)
 			return function_index;
-	}
-
-	if (_stricmp(name, "players_current") == 0 ||
-		_stricmp(name, "players_origin") == 0 ||
-		_stricmp(name, "players_nonorigin") == 0)
-	{
-		return hs_find_function_by_name("players");
 	}
 
 	return NONE;

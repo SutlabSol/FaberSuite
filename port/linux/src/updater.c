@@ -859,7 +859,7 @@ static void updater_put_back(char names[][256], int count)
 		snprintf(old_path, sizeof(old_path), "%s.old", path);
 		if (SDL_GetPathInfo(old_path, NULL))
 		{
-			if (!update_replace_file(path, old_path, new_path))
+			if (!update_replace_file(path, old_path, new_path, 1))
 			{
 				platform_log("update: could not put back %s", names[index]);
 				failures++;
@@ -880,7 +880,21 @@ static void updater_put_back(char names[][256], int count)
 if one cannot be, the ones before it put back as they were, and 0 */
 static int updater_replace_files(char names[][256], int name_count, char *error, size_t error_size)
 {
-	int index;
+	int index, previous;
+
+	/* (a name twice would back up the new file over the old one's backup;
+	the archive's FaberCE.exe is checked by updater_update) */
+	for (index = 0; index < name_count; index++)
+	{
+		for (previous = 0; previous < index; previous++)
+		{
+			if (!SDL_strcasecmp(names[index], names[previous]))
+			{
+				snprintf(error, error_size, "duplicate update file %s", names[index]);
+				return 0;
+			}
+		}
+	}
 
 	for (index = 0; index < name_count; index++)
 	{
@@ -890,7 +904,7 @@ static int updater_replace_files(char names[][256], int name_count, char *error,
 		updater_partial_path(new_path, sizeof(new_path), names[index]);
 		snprintf(old_path, sizeof(old_path), "%s.old", path);
 		ensure_parent_directories(path);
-		if (!update_replace_file(path, new_path, old_path))
+		if (!update_replace_file(path, new_path, old_path, 0))
 		{
 			/* (that one is as it was: update_replace_file) */
 			snprintf(error, error_size, "could not replace %s", path);
@@ -976,14 +990,19 @@ static void updater_update(void)
 			const char *launch_exe = updater_executable;
 
 			updater_record_old_files(names, name_count);
-			updater_clean_partial_tree(names, name_count);
 			updater_path(faber_exe, sizeof(faber_exe), "FaberCE.exe");
 			if (SDL_GetPathInfo(faber_exe, NULL))
 				launch_exe = faber_exe;
 			platform_log("update: starting build %ld (%s)", updater_latest_build, launch_exe);
+			/* (the old files stay until the new game has started) */
 			if (update_launch(launch_exe))
+			{
+				updater_clean_partial_tree(names, name_count);
 				exit(EXIT_SUCCESS);
-			snprintf(error, sizeof(error), "the new version is in place, but could not be started: start it again");
+			}
+			updater_put_back(names, name_count);
+			updater_clean_partial_tree(names, name_count);
+			snprintf(error, sizeof(error), "could not start %s: the previous version was put back", launch_exe);
 		}
 		else
 		{
@@ -1116,6 +1135,19 @@ which the PS5's guest is not) */
 #if HALO_SERVER_BUILD
 /* ---------- a dedicated server's (server.auto_update: server_director.c) */
 
+enum
+{
+	_updater_install_none,
+	_updater_install_running,
+	_updater_install_installed,
+	_updater_install_failed,
+};
+
+/* the server's install on a thread of its own: its state, and why it
+failed (written before the state says so) */
+static SDL_AtomicInt updater_install_state;
+static char updater_install_error[512];
+
 /* looks for a new version on a thread of its own, unless a look is under
 way (update.auto and the tests' rules are not asked: the setting is the
 operator's): 0 if it cannot be looked for (a build without a number) */
@@ -1139,7 +1171,8 @@ int updater_server_check(void)
 		*slash = 0;
 		updater_clean_up();
 	}
-	if (SDL_GetAtomicInt(&updater_state) == _updater_checking)
+	if (SDL_GetAtomicInt(&updater_state) == _updater_checking ||
+		SDL_GetAtomicInt(&updater_install_state) == _updater_install_running)
 		return 1;
 	SDL_SetAtomicInt(&updater_state, _updater_checking);
 	{
@@ -1179,19 +1212,6 @@ int updater_server_install(char *error, int error_size)
 	SDL_SetAtomicInt(&updater_state, _updater_handled);
 	return updater_install(0, error, (size_t)error_size);
 }
-
-enum
-{
-	_updater_install_none,
-	_updater_install_running,
-	_updater_install_installed,
-	_updater_install_failed,
-};
-
-/* the server's install on a thread of its own: its state, and why it
-failed (written before the state says so) */
-static SDL_AtomicInt updater_install_state;
-static char updater_install_error[512];
 
 static void updater_install_failed(const char *why)
 {

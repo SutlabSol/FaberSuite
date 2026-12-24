@@ -528,7 +528,7 @@ const MCC_NAMEPLATE_THEMES = [
   { name: "[ANIM] Inheritor", bg: "linear-gradient(90deg, rgba(16,38,68,0.95), rgba(52,18,62,0.95))", border: "#88ecff" }
 ];
 
-const COSMETICS_CACHE_VER = "5.2.3";
+const COSMETICS_CACHE_VER = "5.5.0";
 
 const EMBLEM_BASE_24 = [
   "Wolf", "Falcon", "Anvil", "Orbital Compass", "Crossed Sabers", "Sentinel Eye",
@@ -846,7 +846,7 @@ function renderMccRankIconSvg(tourNumber = 1, rankInTour = 1, size = 36) {
   const offX = r * size;
   const offY = t * size;
   const title = `${MCC_RANK_NAMES[r] || "Rookie"} — ${MCC_TOUR_NAMES[t] || "Tour 1"}`;
-  return `<span class="mcc-rank-svg" role="img" aria-label="${title}" title="${title}" style="display:inline-block;width:${size}px;height:${size}px;min-width:${size}px;background-image:url('/mcc_ranks_sheet.png?v=2.17.0');background-repeat:no-repeat;background-size:${bgW}px ${bgH}px;background-position:-${offX}px -${offY}px;vertical-align:middle;flex-shrink:0;"></span>`;
+  return `<span class="mcc-rank-svg" role="img" aria-label="${title}" title="${title}" style="display:inline-block;width:${size}px;height:${size}px;min-width:${size}px;background-image:url('/mcc_ranks_sheet.png?v=5.5.0');background-repeat:no-repeat;background-size:${bgW}px ${bgH}px;background-position:-${offX}px -${offY}px;vertical-align:middle;flex-shrink:0;"></span>`;
 }
 
 function renderH3RankedIconSvg(rankIndex = 0, size = 36) {
@@ -855,7 +855,7 @@ function renderH3RankedIconSvg(rankIndex = 0, size = 36) {
   const bgH = size;
   const offX = idx * size;
   const title = `Halo 3 Ranked: ${H3_RANKED_NAMES[idx] || "Recruit"}`;
-  return `<span class="mcc-rank-svg h3-ranked-svg" role="img" aria-label="${title}" title="${title}" style="display:inline-block;width:${size}px;height:${size}px;min-width:${size}px;background-image:url('/h3_ranked_sheet.png?v=2.17.0');background-repeat:no-repeat;background-size:${bgW}px ${bgH}px;background-position:-${offX}px 0px;vertical-align:middle;flex-shrink:0;"></span>`;
+  return `<span class="mcc-rank-svg h3-ranked-svg" role="img" aria-label="${title}" title="${title}" style="display:inline-block;width:${size}px;height:${size}px;min-width:${size}px;background-image:url('/h3_ranked_sheet.png?v=5.5.0');background-repeat:no-repeat;background-size:${bgW}px ${bgH}px;background-position:-${offX}px 0px;vertical-align:middle;flex-shrink:0;"></span>`;
 }
 
 const s_emblemDataUrlCache = new Map();
@@ -886,10 +886,12 @@ function loadHalo3EmblemAtlases() {
     s_emblemAtlasState.ready = true;
     s_emblemDataUrlCache.clear();
     updateHeaderAuthUi();
-    if (state.view === "directory") renderDirectory();
-    else if (state.view === "service_record") renderServiceRecord();
+    if (state.view === "home") renderHomeView();
+    else if (state.view === "directory") renderDirectory();
+    else if (state.view === "record") renderServiceRecord();
     else if (state.view === "comms") renderCommsView();
     else if (state.view === "locker") renderLockerView();
+    if (state.commsDrawerOpen) renderCommsDrawer();
   });
 }
 
@@ -1342,7 +1344,7 @@ const STORAGE_SESSION_KEY = "halostats_genesis_session_v2";
 const STORAGE_DEVICE_RECORDS_KEY = "halostats_genesis_devices_v2";
 
 let state = {
-  view: "directory",
+  view: "home",
   suiteGame: "all",
   commsRoom: "global",
   mode: "firefight",
@@ -1352,6 +1354,8 @@ let state = {
   showFlagged: false,
   srTab: "overview",
   showPrivateCombat: false,
+  compareOpen: false,
+  compareTargetId: "",
   medalMode: "camp_ff",
   medalCat: "all",
   achCat: "all",
@@ -1372,6 +1376,15 @@ let state = {
   liveLobbies: [],
   liveLfg: [],
   lobbyFilter: "all",
+  fireteamParty: null,
+  cloudSaves: [],
+  cloudSavesLoaded: false,
+  cloudSavesError: "",
+  liteManifest: null,
+  commsDrawerOpen: false,
+  cmdPaletteOpen: false,
+  cmdQuery: "",
+  cmdSelectedIdx: 0,
   fileshareItems: [],
   fileshareFilter: "all",
   assetPacksData: {
@@ -1876,9 +1889,21 @@ function renderSummaryKpis() {
   if (elHr) elHr.textContent = `${totalHours.toFixed(1)}h`;
   if (elRk) elRk.textContent = formatNumber(rankedCount);
   if (elOn) elOn.textContent = formatNumber(onlineCount);
+
+  const hkSp = document.getElementById("homeKpiSpartans");
+  const hkOn = document.getElementById("homeKpiOnline");
+  const hkLb = document.getElementById("homeKpiLobbies");
+  const hkHr = document.getElementById("homeKpiHours");
+  const tbOn = document.getElementById("topbarOnlineCount");
+  if (hkSp) hkSp.textContent = formatNumber(visible.length);
+  if (hkOn) hkOn.textContent = formatNumber(onlineCount);
+  if (hkLb) hkLb.textContent = formatNumber(state.liveLobbies.length);
+  if (hkHr) hkHr.textContent = `${totalHours.toFixed(1)}h`;
+  if (tbOn) tbOn.textContent = formatNumber(onlineCount);
 }
 
 function renderDirectory() {
+  if (state.suiteGame === "openforge") state.suiteGame = "all";
   renderSummaryKpis();
   const gtStrip = document.getElementById("gtStrip");
   const customNote = document.getElementById("customSandboxNote");
@@ -1903,7 +1928,7 @@ function renderDirectory() {
   };
   if (tableTitle) {
     const suitePrefix = {
-      all: "", faberce: "FABERCE // ", openforge: "OPENFORGE STUDIO // ",
+      all: "", faberce: "FABERCE // ",
       spv3: "HALO SPV3 // ", stubbs: "STUBBS THE ZOMBIE // ", xbox: "ORIGINAL XBOX (DISPLAY-ONLY) // "
     }[state.suiteGame] || "";
     tableTitle.textContent = suitePrefix + (modeTitles[state.mode] || "COMMUNITY DIRECTORY");
@@ -2052,6 +2077,7 @@ function renderDirectory() {
 function setActiveView(viewName) {
   state.view = viewName;
   const viewIds = {
+    home: "viewHome",
     directory: "viewDirectory",
     lobbies: "viewLobbies",
     fileshare: "viewFileshare",
@@ -2061,6 +2087,7 @@ function setActiveView(viewName) {
     events: "viewEvents",
     packs: "viewPacks",
     comms: "viewComms",
+    cloud: "viewCloud",
     philosophy: "viewPhilosophy"
   };
   Object.entries(viewIds).forEach(([k, id]) => {
@@ -2069,8 +2096,11 @@ function setActiveView(viewName) {
   document.querySelectorAll(".nav-link[data-view]").forEach((btn) => {
     btn.classList.toggle("active", btn.getAttribute("data-view") === viewName || (viewName === "record" && btn.getAttribute("data-view") === "directory"));
   });
+  closeMobileRail();
 
-  if (viewName === "lobbies") { renderLobbiesView(); fetchLiveLobbies(); }
+  if (viewName === "home") renderHomeView();
+  if (viewName === "directory") renderDirectory();
+  if (viewName === "lobbies") { renderFireteamPanel(); renderLobbiesView(); fetchLiveLobbies(); fetchFireteamParty(); }
   if (viewName === "fileshare") { renderFileshareView(); fetchFileshare(); }
   if (viewName === "challenges") renderChallengesView();
   if (viewName === "locker") { renderLockerView(); loadLockerView(); }
@@ -2081,12 +2111,14 @@ function setActiveView(viewName) {
     renderThemesView();
   }
   if (viewName === "comms") renderCommsView();
+  if (viewName === "cloud") { renderCloudView(); fetchCloudSaves(); fetchLiteManifest(); }
 }
 
 function openServiceRecord(player, initialTab = "overview") {
   state.activePlayer = player;
   state.srTab = initialTab;
   state.showPrivateCombat = false;
+  state.compareOpen = false;
   setActiveView("record");
   renderServiceRecord();
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -2129,6 +2161,7 @@ function renderServiceRecord() {
       ? `ED25519 • ${p.ed25519_pubkey.slice(0, 18)}...`
       : `LEGACY ID • ${p.player_id}`;
   }
+  renderComparePanel();
 
   const country = COUNTRY_FLAGS[p.country_code_idx || 0] || COUNTRY_FLAGS[0];
   const isElite = Number(p.armor_loadout?.species || 0) === 1;
@@ -2182,10 +2215,10 @@ function renderServiceRecord() {
       <div class="sr-kpi-sub">${formatNumber(getTotalCampFfMedals(p))} PvE • ${formatNumber(getTotalMpMedals(p))} MP</div>
     </div>
     <div class="sr-kpi">
-      <div class="sr-kpi-label">Suite Gamerscore (4,000G)</div>
-      <div class="sr-kpi-val" style="color:var(--gold);">${formatNumber(p.combined_gamerscore || p.achievement_score)}G</div>
+      <div class="sr-kpi-label">Playable Suite Score (3,000G)</div>
+      <div class="sr-kpi-val" style="color:var(--gold);">${formatNumber((Number(p.game_profiles?.faberce?.gamerscore || p.achievement_score || 0) + Number(p.game_profiles?.spv3?.gamerscore || 0) + Number(p.game_profiles?.stubbs?.gamerscore || 0)))}G</div>
       <div class="sr-kpi-sub">FaberCE ${formatNumber(p.achievement_score)}G (${p.achievements_unlocked}/${ACHIEVEMENT_DEFINITIONS.length})</div>
-      <div class="bar-track"><div class="bar-fill gold" style="width:${Math.min(100, Math.round(((p.combined_gamerscore || p.achievement_score) / 4000) * 100))}%;"></div></div>
+      <div class="bar-track"><div class="bar-fill gold" style="width:${Math.min(100, Math.round(((Number(p.game_profiles?.faberce?.gamerscore || p.achievement_score || 0) + Number(p.game_profiles?.spv3?.gamerscore || 0) + Number(p.game_profiles?.stubbs?.gamerscore || 0)) / 3000) * 100))}%;"></div></div>
     </div>
   `;
 
@@ -2326,26 +2359,36 @@ function renderSrOverviewTab(p, isOwner) {
       </div>
     </div>
     <div class="panel" style="margin-top:16px;">
-      <div class="panel-head"><h3>FABERONLINE MULTI-GAME SUMMARY</h3><span class="panel-tag">COMBINED ${formatNumber(p.combined_gamerscore || p.achievement_score)}G / 4,000G</span></div>
-      <div class="panel-body card-grid-4">
-        ${["faberce", "openforge", "spv3", "stubbs"].map((gid) => {
-          const gp = (p.game_profiles && p.game_profiles[gid]) || { gamerscore: 0, stats: {} };
-          const titles = { faberce: "FaberCE", openforge: "OpenForge Studio", spv3: "Halo SPV3", stubbs: "Stubbs the Zombie" };
-          const statLine = gid === "openforge"
-            ? `${formatNumber(gp.stats?.maps_built || 0)} Maps • ${formatNumber(gp.stats?.ofpacks_published || 0)} .ofpacks`
-            : gid === "spv3"
-            ? `${formatNumber(gp.stats?.missions_completed || 0)} Missions • ${formatNumber(gp.stats?.score || 0)} Score`
-            : gid === "stubbs"
-            ? `${formatNumber(gp.stats?.brains_eaten || 0)} Brains • ${formatNumber(gp.stats?.missions_completed || 0)} Levels`
-            : `${formatNumber(p.career_xp || 0)} Career XP • ${formatNumber(p.firefight.matches + p.multiplayer.matches)} Matches`;
-          return `
-            <div class="sub-card">
-              <div class="kpi-lbl">${titles[gid]}</div>
-              <div class="val-gold" style="font-size:1.35rem;">${formatNumber(gp.gamerscore || 0)}G <span style="font-size:0.75rem;color:var(--text-dim);">/ 1,000G</span></div>
-              <div style="font-size:0.76rem;color:var(--text-dim);margin-top:4px;">${statLine}</div>
+      <div class="panel-head"><h3>PLAYABLE SUITE PROGRESSION</h3><span class="panel-tag">PLAYABLE ${formatNumber((Number(p.game_profiles?.faberce?.gamerscore || p.achievement_score || 0) + Number(p.game_profiles?.spv3?.gamerscore || 0) + Number(p.game_profiles?.stubbs?.gamerscore || 0)))}G / 3,000G</span></div>
+      <div class="panel-body">
+        <div class="grid-3">
+          ${["faberce", "spv3", "stubbs"].map((gid) => {
+            const gp = (p.game_profiles && p.game_profiles[gid]) || { gamerscore: 0, stats: {} };
+            const titles = { faberce: "FaberCE", spv3: "Halo SPV3", stubbs: "Stubbs the Zombie" };
+            const statLine = gid === "spv3"
+              ? `${formatNumber(gp.stats?.missions_completed || 0)} Missions • ${formatNumber(gp.stats?.score || 0)} Score`
+              : gid === "stubbs"
+              ? `${formatNumber(gp.stats?.brains_eaten || 0)} Brains • ${formatNumber(gp.stats?.missions_completed || 0)} Levels`
+              : `${formatNumber(p.career_xp || 0)} Career XP • ${formatNumber(p.firefight.matches + p.multiplayer.matches)} Matches`;
+            return `
+              <div class="sub-card">
+                <div class="kpi-lbl">${titles[gid]}</div>
+                <div class="val-gold" style="font-size:1.35rem;">${formatNumber(gp.gamerscore || 0)}G <span style="font-size:0.75rem;color:var(--text-dim);">/ 1,000G</span></div>
+                <div style="font-size:0.76rem;color:var(--text-dim);margin-top:4px;">${statLine}</div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+        <div class="sub-card openforge-studio-card">
+          <div>
+            <div class="kpi-lbl">OpenForge Studio &mdash; Custom Map Making Only</div>
+            <div style="font-size:0.9rem;color:#fff;font-weight:700;margin-top:2px;">
+              ${formatNumber(p.game_profiles?.openforge?.stats?.maps_built || 0)} Maps Built &bull; ${formatNumber(p.game_profiles?.openforge?.stats?.ofpacks_published || 0)} .ofpacks Published
             </div>
-          `;
-        }).join("")}
+            <div style="font-size:0.76rem;color:var(--text-dim);margin-top:2px;">No XP, medals, gamerscore, or leaderboard &mdash; author &amp; share assets via SharedForge Workshop.</div>
+          </div>
+          <span class="panel-tag">CREATOR TOOL</span>
+        </div>
       </div>
     </div>
     ${privateHtml}
@@ -2763,6 +2806,8 @@ function updateChallengeCountdowns() {
   const ds = String(secDay % 60).padStart(2, "0");
   const dailyEl = document.getElementById("dailyTimerVal");
   if (dailyEl) dailyEl.textContent = `${dh}:${dm}:${ds} UTC`;
+  const homeDailyEl = document.getElementById("homeDailyTimer");
+  if (homeDailyEl) homeDailyEl.textContent = `${dh}:${dm} UTC`;
 
   const dayOfWeek = now.getUTCDay();
   const daysToMon = (8 - dayOfWeek) % 7 || 7;
@@ -2993,7 +3038,8 @@ async function fetchLiveStats() {
         const refreshed = state.rawPlayers.find((x) => x.player_id === state.activePlayer.player_id);
         if (refreshed) state.activePlayer = refreshed;
       }
-      if (state.view === "directory") renderDirectory();
+      if (state.view === "home") renderHomeView();
+      else if (state.view === "directory") renderDirectory();
       else if (state.view === "record") renderServiceRecord();
     }
   } catch (_) {}
@@ -3041,8 +3087,10 @@ async function pollSocialHub() {
       invites: Array.isArray(data.invites) ? data.invites : []
     };
     renderSummaryKpis();
+    if (state.view === "home") renderHomeView();
     if (state.view === "directory") renderDirectory();
     if (state.view === "comms") renderCommsView();
+    if (state.commsDrawerOpen) renderCommsDrawer();
   } catch (_) {}
 }
 
@@ -3054,6 +3102,7 @@ async function fetchLiveEvents() {
     if (Array.isArray(data.events)) {
       state.liveEvents = data.events;
       renderEventsView();
+      if (state.view === "home") renderHomeView();
     }
   } catch (_) {}
 }
@@ -3349,6 +3398,8 @@ async function fetchLiveLobbies() {
       state.liveLfg = Array.isArray(data.lfg) ? data.lfg : [];
       const badge = document.getElementById("lobbiesNavBadge");
       if (badge) badge.textContent = state.liveLobbies.length > 0 ? String(state.liveLobbies.length) : "LFG";
+      renderSummaryKpis();
+      if (state.view === "home") renderHomeView();
       if (state.view === "lobbies") renderLobbiesView();
     }
   } catch (_) {}
@@ -3419,6 +3470,7 @@ async function fetchFileshare() {
     const data = await res.json();
     if (res.ok && data.ok) {
       state.fileshareItems = Array.isArray(data.items) ? data.items : [];
+      if (state.view === "home") renderHomeView();
       if (state.view === "fileshare") renderFileshareView();
     }
   } catch (_) {}
@@ -3527,6 +3579,15 @@ function updateHeaderAuthUi() {
     unauthPanel?.classList.remove("hidden");
     connPanel?.classList.add("hidden");
   }
+  const crChip = document.getElementById("topbarCreditsChip");
+  if (crChip) {
+    const showCr = Boolean(state.currentAccount && state.sessionToken);
+    crChip.classList.toggle("hidden", !showCr);
+    if (showCr) crChip.textContent = `${formatNumber(state.locker?.wallet?.credits_balance || 0)} cR`;
+  }
+  if (state.view === "home") renderHomeView();
+  if (state.view === "cloud") renderCloudView();
+  if (state.commsDrawerOpen) renderCommsDrawer();
 }
 
 function openPairModal() {
@@ -3541,9 +3602,86 @@ function closePairModal() {
 function bindEvents() {
   document.getElementById("brandLink")?.addEventListener("click", (e) => {
     e.preventDefault();
-    setActiveView("directory");
-    renderDirectory();
+    setActiveView("home");
   });
+
+  document.getElementById("mobileRailToggle")?.addEventListener("click", () => {
+    document.getElementById("sidebarRail")?.classList.toggle("open");
+    document.getElementById("sidebarBackdrop")?.classList.toggle("hidden");
+  });
+  document.getElementById("sidebarBackdrop")?.addEventListener("click", closeMobileRail);
+
+  document.querySelectorAll("[data-jump-view]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = btn.getAttribute("data-jump-view");
+      if (target) setActiveView(target);
+    });
+  });
+
+  document.getElementById("topbarCreditsChip")?.addEventListener("click", () => setActiveView("locker"));
+  document.getElementById("toggleCommsDrawerBtn")?.addEventListener("click", () => toggleCommsDrawer());
+  document.getElementById("closeCommsDrawerBtn")?.addEventListener("click", () => toggleCommsDrawer(false));
+  document.getElementById("drawerChatRoomSelect")?.addEventListener("change", (e) => {
+    state.commsRoom = e.target.value || "global";
+    const mainSel = document.getElementById("commsChatChannel");
+    if (mainSel) mainSel.value = state.commsRoom;
+    pollSocialHub();
+  });
+  document.getElementById("drawerChatForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const inp = document.getElementById("drawerChatInput");
+    const msg = inp ? inp.value.trim() : "";
+    if (!msg) return;
+    const chRoom = document.getElementById("drawerChatRoomSelect")?.value || state.commsRoom || "global";
+    const owned = state.rawPlayers.find((p) => isPlayerOwnedBySession(p));
+    await handleSocialAction("chat_send", {
+      channel: chRoom === "global" ? 0 : 5,
+      room: chRoom,
+      country_idx: Number(owned?.country_code_idx || 0),
+      body: msg
+    });
+    if (inp) inp.value = "";
+    renderCommsDrawer();
+  });
+
+  document.getElementById("openCmdPaletteBtn")?.addEventListener("click", openCmdPalette);
+  document.getElementById("closeCmdPaletteBtn")?.addEventListener("click", closeCmdPalette);
+  document.getElementById("cmdPaletteBackdrop")?.addEventListener("click", (e) => {
+    if (e.target === e.currentTarget) closeCmdPalette();
+  });
+  document.getElementById("cmdPaletteInput")?.addEventListener("input", (e) => {
+    state.cmdQuery = e.target.value || "";
+    state.cmdSelectedIdx = 0;
+    renderCmdPaletteResults();
+  });
+  document.getElementById("cmdPaletteInput")?.addEventListener("keydown", (e) => {
+    const items = getCmdPaletteItems(state.cmdQuery);
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      state.cmdSelectedIdx = items.length ? (state.cmdSelectedIdx + 1) % items.length : 0;
+      renderCmdPaletteResults();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      state.cmdSelectedIdx = items.length ? (state.cmdSelectedIdx - 1 + items.length) % items.length : 0;
+      renderCmdPaletteResults();
+    } else if (e.key === "Enter" && items[state.cmdSelectedIdx]) {
+      e.preventDefault();
+      activateCmdItem(items[state.cmdSelectedIdx]);
+    }
+  });
+
+  document.getElementById("srCompareBtn")?.addEventListener("click", () => {
+    state.compareOpen = !state.compareOpen;
+    renderComparePanel();
+  });
+  document.getElementById("srCompareSelect")?.addEventListener("change", (e) => {
+    state.compareTargetId = e.target.value || "";
+    renderComparePanel();
+  });
+
+  document.getElementById("refreshPartyBtn")?.addEventListener("click", fetchFireteamParty);
+  document.getElementById("refreshCloudSavesBtn")?.addEventListener("click", fetchCloudSaves);
+  document.getElementById("cloudOpenLinkModalBtn")?.addEventListener("click", openPairModal);
 
   document.querySelectorAll(".nav-link[data-view]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -3719,6 +3857,14 @@ function bindEvents() {
     if (owned) openServiceRecord(owned, "privacy");
   });
   document.getElementById("signOutBtn")?.addEventListener("click", () => {
+    const tok = state.sessionToken;
+    if (tok) {
+      fetch("/api/stats", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ action: "logout" })
+      }).catch(() => {});
+    }
     state.currentAccount = null;
     state.sessionToken = "";
     state.locker.loaded = false;
@@ -3871,7 +4017,15 @@ function bindEvents() {
     });
   });
   document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      if (state.cmdPaletteOpen) closeCmdPalette();
+      else openCmdPalette();
+      return;
+    }
     if (e.key === "Escape") {
+      closeCmdPalette();
+      closeMobileRail();
       closePairModal();
       document.getElementById("adminModal")?.classList.add("hidden");
     }
@@ -4069,6 +4223,14 @@ function lockerIsSignedIn() {
   return Boolean(state.currentAccount && state.sessionToken);
 }
 
+function handleExpiredWebSession() {
+  state.currentAccount = null;
+  state.sessionToken = "";
+  saveLocalPersistence();
+  updateHeaderAuthUi();
+  openPairModal();
+}
+
 function lockerIsUnlocked(kind, id, seasonItem) {
   const L = state.locker;
   if (!seasonItem || Number(seasonItem.cost_cr || 0) <= 0) {
@@ -4152,6 +4314,10 @@ async function unlockLockerItem(seasonItem) {
       body: JSON.stringify({ action: "unlock", item_id: seasonItem.item_id, player_id: pid || undefined })
     });
     const data = await res.json();
+    if (res.status === 401 && state.sessionToken) {
+      handleExpiredWebSession();
+      throw new Error("Your session has expired. Please sign in again.");
+    }
     if (!res.ok || !data.ok) throw new Error(data.error || "Unlock failed");
     const L = state.locker;
     L.wallet = data.wallet || L.wallet;
@@ -4220,6 +4386,10 @@ async function saveLockerCosmetics() {
       })
     });
     const data = await res.json();
+    if (res.status === 401 && state.sessionToken) {
+      handleExpiredWebSession();
+      throw new Error("Your session has expired. Please sign in again.");
+    }
     if (!res.ok || !data.ok) throw new Error(data.error || "Save failed");
     L.equipped = {
       player_id: data.player_id,
@@ -4254,6 +4424,8 @@ function renderLockerPreview() {
   const signedIn = lockerIsSignedIn();
   const crEl = document.getElementById("lockerCreditsVal");
   if (crEl) crEl.textContent = `${formatNumber(L.wallet?.credits_balance || 0)} cR`;
+  const topCr = document.getElementById("topbarCreditsChip");
+  if (topCr && signedIn) topCr.textContent = `${formatNumber(L.wallet?.credits_balance || 0)} cR`;
   document.getElementById("lockerAuthNotice")?.classList.toggle("hidden", signedIn);
 
   const np = getNameplateTheme(d.nameplate);
@@ -4635,20 +4807,625 @@ function renderLockerView() {
   renderLockerGridOnly();
 }
 
+/* ---------- UNSC Waypoint Command Helpers ---------- */
+
+function closeMobileRail() {
+  document.getElementById("sidebarRail")?.classList.remove("open");
+  document.getElementById("sidebarBackdrop")?.classList.add("hidden");
+}
+
+function renderHomeView() {
+  renderSummaryKpis();
+  const lobHost = document.getElementById("homeLobbiesList");
+  if (lobHost) {
+    const topLobbies = state.liveLobbies.slice(0, 3);
+    lobHost.innerHTML = topLobbies.length
+      ? topLobbies.map((l) => {
+          const players = Number(l.players || 1);
+          const maxP = Math.max(1, Number(l.max_players || 16));
+          const pct = Math.min(100, Math.round((players / maxP) * 100));
+          return `
+            <div class="home-lobby-item">
+              <div class="home-lobby-top">
+                <span class="home-lobby-title">${escapeHtml(l.title || "Untitled Match")}</span>
+                <span class="game-presence-badge">${escapeHtml(String(l.edition || "faberce").toUpperCase())}</span>
+              </div>
+              <div class="home-lobby-meta">
+                <span>${escapeHtml(l.map_name || "Blood Gulch")} &bull; ${escapeHtml(l.gametype || "CTF")}</span>
+                <span class="tabular" style="color:var(--emerald);font-weight:700;">${players}/${maxP}</span>
+              </div>
+              <div class="home-progress-track"><div class="home-progress-fill" style="width:${pct}%;"></div></div>
+            </div>
+          `;
+        }).join("")
+      : `<div class="sub-card" style="color:var(--text-dim);font-size:0.84rem;">No public lobbies broadcasting right now. Host from <strong>FaberOnline</strong>, <strong>FaberCE</strong>, or <strong>OpenForge</strong> to appear here live.</div>`;
+  }
+
+  const capHost = document.getElementById("homeFeaturedCapture");
+  if (capHost) {
+    const feat = state.fileshareItems.find((it) => {
+      const b64 = String(it.image_b64 || "").trim();
+      return b64.length > 0 && b64.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(b64) &&
+        (b64.startsWith("iVBORw0K") || b64.startsWith("/9j/"));
+    });
+    if (feat) {
+      const b64 = String(feat.image_b64 || "").trim();
+      const mime = b64.startsWith("/9j/") ? "image/jpeg" : "image/png";
+      capHost.innerHTML = `
+        <img class="home-featured-img" src="data:${mime};base64,${b64}" alt="${escapeHtml(feat.title || "Capture")}" />
+        <div class="home-featured-cap">
+          <div style="font-weight:700;color:#fff;font-size:0.94rem;">${escapeHtml(feat.title || "F10 Capture")}</div>
+          <div style="display:flex;justify-content:space-between;font-size:0.75rem;color:#cbd5e1;margin-top:2px;">
+            <span>by ${escapeHtml(feat.gamertag || "Spartan")}</span>
+            <span class="tabular" style="color:var(--gold);">&hearts; ${Number(feat.likes || 0)}</span>
+          </div>
+        </div>
+      `;
+    } else {
+      capHost.innerHTML = `<div class="panel-body" style="color:var(--text-dim);font-size:0.84rem;">No F10 captures uploaded yet. Press <strong>F10</strong> in-game and share screenshots from FaberOnline.</div>`;
+    }
+  }
+
+  const pulseHost = document.getElementById("homeDailyPulse");
+  if (pulseHost) {
+    const dayId = currentUtcDayId();
+    const dailyIdx = [0, 1, 2].map((cat) => selectActiveChallengeIndices(cat, 0, dayId)[0]);
+    const owner = state.rawPlayers.find((p) => isPlayerOwnedBySession(p)) || state.rawPlayers[0] || null;
+    const chData = owner?.challenges?.daily || [];
+    const liveEv = state.liveEvents.find((ev) => Boolean(ev.currently_active));
+    pulseHost.innerHTML = `
+      ${liveEv ? `<div class="sub-card emerald-border" style="padding:9px 11px;"><div class="kpi-lbl" style="color:var(--emerald);">ACTIVE EVENT</div><div style="font-weight:700;color:#fff;font-size:0.88rem;">${escapeHtml(liveEv.title || liveEv.event_id)}</div></div>` : ""}
+      ${dailyIdx.map((idx) => {
+        const def = CHALLENGE_POOL[idx % CHALLENGE_POOL.length];
+        const prog = Array.isArray(chData) ? chData.find((e) => Number(e?.id) === def.id) : null;
+        const cur = Number(prog?.progress ?? prog?.cur ?? 0);
+        const tgt = Math.max(1, Number(prog?.target || def.target || 1));
+        const pct = Math.min(100, Math.round((cur / tgt) * 100));
+        return `
+          <div style="display:flex;flex-direction:column;gap:4px;">
+            <div style="display:flex;justify-content:space-between;gap:8px;font-size:0.8rem;">
+              <strong style="color:#fff;">${escapeHtml(def.title)}</strong>
+              <span class="tabular" style="color:var(--gold);">+${formatNumber(def.xp)} XP</span>
+            </div>
+            <div class="home-progress-track"><div class="home-progress-fill" style="width:${pct}%;"></div></div>
+          </div>
+        `;
+      }).join("")}
+      <button type="button" class="btn-ghost" id="homeOpenChallengesBtn" style="margin-top:auto;">All 96 Challenges</button>
+    `;
+    document.getElementById("homeOpenChallengesBtn")?.addEventListener("click", () => setActiveView("challenges"));
+  }
+
+  const accHost = document.getElementById("homeAccountBar");
+  if (accHost) {
+    if (state.currentAccount && state.sessionToken) {
+      const pid = getActiveOwnedPlayerId();
+      const owned = state.rawPlayers.find((p) => p.player_id === pid);
+      const name = owned?.gamertag || state.currentAccount.profile_name || state.currentAccount.username;
+      const devCount = (state.currentAccount.linked_devices || []).length;
+      accHost.innerHTML = `
+        <div style="display:flex;align-items:center;gap:12px;">
+          ${renderCustomEmblemSvg(owned?.emblem_data || { fg: 0, bg: 1, toggle: 1, c1: 6, c2: 0, c3: 3 }, 38)}
+          <div>
+            <div style="font-weight:700;color:#fff;">Signed in as ${escapeHtml(name)} <span class="key-badge" style="margin-left:6px;">${owned?.ed25519_pubkey ? "ED25519" : "ACTIVE"}</span></div>
+            <div style="font-size:0.78rem;color:var(--text-dim);">${devCount} linked PC${devCount === 1 ? "" : "s"} &bull; <span class="tabular" style="color:var(--gold);">${formatNumber(state.locker?.wallet?.credits_balance || 0)} cR</span></div>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          ${owned ? `<button type="button" class="btn-ghost" id="homeMyRecordBtn">My Service Record</button>` : ""}
+          <button type="button" class="btn-ghost" id="homeCloudBtn">Cloud Saves &amp; PCs</button>
+          <button type="button" class="btn-connect" id="homeOpenCommsBtn">Open Live Comms</button>
+        </div>
+      `;
+      document.getElementById("homeMyRecordBtn")?.addEventListener("click", () => { if (owned) openServiceRecord(owned); });
+      document.getElementById("homeCloudBtn")?.addEventListener("click", () => setActiveView("cloud"));
+      document.getElementById("homeOpenCommsBtn")?.addEventListener("click", () => toggleCommsDrawer(true));
+    } else {
+      accHost.innerHTML = `
+        <div>
+          <div style="font-weight:700;color:#fff;">Link Your FaberOnline PC</div>
+          <div style="font-size:0.8rem;color:var(--text-dim);">Sign in or pair a 6-digit hardware code to roam cosmetics, Cloud Saves, Fireteams &amp; private Service Records.</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn-connect" id="homeSignInBtn">Sign In / Link PC</button>
+          <button type="button" class="btn-ghost" id="homeOpenCommsBtn">Open Live Comms</button>
+        </div>
+      `;
+      document.getElementById("homeSignInBtn")?.addEventListener("click", openPairModal);
+      document.getElementById("homeOpenCommsBtn")?.addEventListener("click", () => toggleCommsDrawer(true));
+    }
+  }
+}
+
+function renderComparePanel() {
+  const panel = document.getElementById("srComparePanel");
+  const btn = document.getElementById("srCompareBtn");
+  const sel = document.getElementById("srCompareSelect");
+  const body = document.getElementById("srCompareBars");
+  const p = state.activePlayer;
+  if (!panel || !p) return;
+
+  if (btn) btn.textContent = state.compareOpen ? "Hide Compare" : "Compare Spartan";
+  panel.classList.toggle("hidden", !state.compareOpen);
+  if (!state.compareOpen) return;
+
+  const opponents = state.rawPlayers.filter((x) => x.player_id !== p.player_id);
+  if (!opponents.length) {
+    if (body) body.innerHTML = `<div style="color:var(--text-dim);font-size:0.84rem;">No other Spartans loaded yet to compare against.</div>`;
+    return;
+  }
+  if (!opponents.some((o) => o.player_id === state.compareTargetId)) {
+    state.compareTargetId = opponents[0].player_id;
+  }
+  if (sel) {
+    sel.innerHTML = opponents.map((o) =>
+      `<option value="${escapeHtml(o.player_id)}" ${o.player_id === state.compareTargetId ? "selected" : ""}>${escapeHtml(o.gamertag)}</option>`
+    ).join("");
+  }
+  const opp = opponents.find((o) => o.player_id === state.compareTargetId) || opponents[0];
+  const metrics = [
+    { lbl: "Career Hours", a: Number((p.total_seconds || 0) / 3600), b: Number((opp.total_seconds || 0) / 3600), fmt: (v) => `${v.toFixed(1)}h` },
+    { lbl: "Matches", a: Number(p.firefight.matches + p.multiplayer.matches + p.ranked.matches), b: Number(opp.firefight.matches + opp.multiplayer.matches + opp.ranked.matches), fmt: formatNumber },
+    { lbl: "Total Medals", a: Number(getTotalCampFfMedals(p) + getTotalMpMedals(p)), b: Number(getTotalCampFfMedals(opp) + getTotalMpMedals(opp)), fmt: formatNumber },
+    { lbl: "FaberCE Score (G)", a: Number(p.achievement_score || 0), b: Number(opp.achievement_score || 0), fmt: (v) => `${formatNumber(v)}G` },
+    { lbl: "Firefight Score", a: Number(p.firefight.score || 0), b: Number(opp.firefight.score || 0), fmt: formatNumber },
+    { lbl: "Campaign Score", a: Number(p.campaign.score || 0), b: Number(opp.campaign.score || 0), fmt: formatNumber },
+    { lbl: "Ranked Pts", a: Number(p.ranked.points || 0), b: Number(opp.ranked.points || 0), fmt: formatNumber }
+  ];
+  if (body) {
+    body.innerHTML = `
+      <div style="display:flex;justify-content:space-between;margin-bottom:10px;font-size:0.84rem;font-weight:700;">
+        <span style="color:var(--cyan-bright);">${escapeHtml(p.gamertag)}</span>
+        <span style="color:var(--text-muted);">VS</span>
+        <span style="color:var(--gold);">${escapeHtml(opp.gamertag)}</span>
+      </div>
+      ${metrics.map((m) => {
+        const mx = Math.max(m.a, m.b, 1);
+        const pa = Math.round((m.a / mx) * 100);
+        const pb = Math.round((m.b / mx) * 100);
+        return `
+          <div class="compare-row">
+            <div class="compare-val-a tabular">${m.fmt(m.a)}</div>
+            <div class="compare-bar-track left"><div class="compare-bar-a" style="width:${pa}%;"></div></div>
+            <div class="compare-lbl">${m.lbl}</div>
+            <div class="compare-bar-track"><div class="compare-bar-b" style="width:${pb}%;"></div></div>
+            <div class="compare-val-b tabular">${m.fmt(m.b)}</div>
+          </div>
+        `;
+      }).join("")}
+    `;
+  }
+}
+
+async function fetchFireteamParty() {
+  const pid = getActiveOwnedPlayerId();
+  if (!pid) {
+    state.fireteamParty = null;
+    renderFireteamPanel();
+    if (state.commsDrawerOpen) renderCommsDrawer();
+    return;
+  }
+  try {
+    const res = await fetch(`/api/party?player_id=${encodeURIComponent(pid)}&t=${Date.now()}`, {
+      cache: "no-store",
+      headers: authHeaders()
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && data.ok) {
+      state.fireteamParty = data.party || null;
+      renderFireteamPanel();
+      if (state.commsDrawerOpen) renderCommsDrawer();
+    }
+  } catch (_) {}
+}
+
+async function handlePartyAction(action, extra = {}) {
+  const pid = getActiveOwnedPlayerId();
+  if (!pid || !state.sessionToken) {
+    showToast("Sign in and link a PC to manage a Fireteam.", true);
+    openPairModal();
+    return;
+  }
+  const owned = state.rawPlayers.find((p) => p.player_id === pid);
+  try {
+    const res = await fetch("/api/party", {
+      method: "POST",
+      headers: authHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        action,
+        player_id: pid,
+        gamertag: owned?.gamertag || state.currentAccount?.profile_name || state.currentAccount?.username || "Spartan",
+        nameplate: Number(owned?.nameplate_id || 0),
+        emblem_fg: Number(owned?.emblem_data?.fg || 0),
+        emblem_bg: Number(owned?.emblem_data?.bg || 0),
+        ...extra
+      })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || "Fireteam request failed");
+    state.fireteamParty = data.party || null;
+    renderFireteamPanel();
+    if (state.commsDrawerOpen) renderCommsDrawer();
+    showToast("Fireteam updated.");
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+function renderFireteamPanel() {
+  const body = document.getElementById("fireteamPartyBody");
+  if (!body) return;
+  const party = state.fireteamParty;
+  const pid = getActiveOwnedPlayerId();
+
+  if (!state.sessionToken || !pid) {
+    body.innerHTML = `<div class="fireteam-actions"><span style="font-size:0.84rem;color:var(--text-dim);">Sign in with your linked FaberOnline account to create or join a live Fireteam party.</span><button type="button" class="btn-connect" id="ftSignInBtn">Sign In / Link PC</button></div>`;
+    document.getElementById("ftSignInBtn")?.addEventListener("click", openPairModal);
+    return;
+  }
+
+  if (!party || !Array.isArray(party.members) || !party.members.length) {
+    body.innerHTML = `
+      <div class="fireteam-actions">
+        <span style="font-size:0.84rem;color:var(--text-dim);">You are not in an active Fireteam right now. Start one to coordinate ready status and launch together.</span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <select id="ftCreateEd" class="inline-select">
+            <option value="faberce">FaberCE</option>
+            <option value="openforge">OpenForge (Co-Build)</option>
+            <option value="spv3">SPV3</option>
+            <option value="stubbs">Stubbs</option>
+          </select>
+          <button type="button" class="btn-connect" id="ftCreateBtn">Create Fireteam</button>
+        </div>
+      </div>
+    `;
+    document.getElementById("ftCreateBtn")?.addEventListener("click", () => {
+      const ed = document.getElementById("ftCreateEd")?.value || "faberce";
+      handlePartyAction("create", { target_edition: ed });
+    });
+    return;
+  }
+
+  const me = party.members.find((m) => String(m.player_id || "").toUpperCase() === pid);
+  const readyCount = party.members.filter((m) => Number(m.ready || 0)).length;
+  const reqPacks = Array.isArray(party.required_packs) ? party.required_packs : [];
+  const openSlots = Math.max(0, Math.min(4, 4 - party.members.length));
+
+  body.innerHTML = `
+    <div class="fireteam-actions">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span class="panel-tag">${escapeHtml(String(party.target_edition || "faberce").toUpperCase())}</span>
+        <span class="nav-badge">${readyCount}/${party.members.length} READY</span>
+        ${reqPacks.length ? `<span class="nav-badge gold">!FP: ${reqPacks.length} PACK${reqPacks.length === 1 ? "" : "S"}</span>` : `<span class="panel-tag">STOCK MAPS</span>`}
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn-ghost" id="ftToggleReadyBtn">${me && me.ready ? "Unready" : "Mark Ready"}</button>
+        <button type="button" class="btn-danger" id="ftLeaveBtn">Leave Party</button>
+      </div>
+    </div>
+    <div class="fireteam-slots">
+      ${party.members.map((m) => {
+        const isLeader = String(m.player_id || "").toUpperCase() === String(party.leader_player_id || "").toUpperCase();
+        return `
+          <div class="fireteam-slot">
+            ${renderCustomEmblemSvg({ fg: m.emblem_fg || 0, bg: m.emblem_bg || 0, toggle: 1, c1: 6, c2: 0, c3: 3 }, 28)}
+            <div style="min-width:0;flex:1;">
+              <div style="font-weight:700;font-size:0.84rem;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(m.gamertag || m.player_id)}</div>
+              <div style="font-size:0.7rem;color:${isLeader ? "var(--gold)" : (m.ready ? "var(--emerald)" : "var(--text-muted)")};">${isLeader ? "HOST" : (m.ready ? "READY" : "NOT READY")}</div>
+            </div>
+          </div>
+        `;
+      }).join("")}
+      ${Array.from({ length: openSlots }).map(() => `<div class="fireteam-slot empty">Open Slot</div>`).join("")}
+    </div>
+  `;
+  document.getElementById("ftToggleReadyBtn")?.addEventListener("click", () => {
+    handlePartyAction("ready", { ready: !(me && me.ready) });
+  });
+  document.getElementById("ftLeaveBtn")?.addEventListener("click", () => handlePartyAction("leave"));
+}
+
+async function fetchCloudSaves() {
+  if (!state.sessionToken) {
+    state.cloudSaves = [];
+    state.cloudSavesLoaded = false;
+    state.cloudSavesError = "";
+    if (state.view === "cloud") renderCloudView();
+    return;
+  }
+  try {
+    const res = await fetch(`/api/saves?action=manifest&t=${Date.now()}`, {
+      cache: "no-store",
+      headers: authHeaders()
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || "Unable to fetch cloud saves.");
+    state.cloudSaves = Array.isArray(data.scopes) ? data.scopes : [];
+    state.cloudSavesLoaded = true;
+    state.cloudSavesError = "";
+  } catch (err) {
+    state.cloudSavesError = err.message || "Cloud saves unavailable.";
+  }
+  if (state.view === "cloud") renderCloudView();
+}
+
+async function fetchLiteManifest() {
+  try {
+    const res = await fetch(`/api/lite-manifest?t=${Date.now()}`, { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && data.ok) {
+      state.liteManifest = data;
+      const box = document.getElementById("railDownloadBox");
+      if (box && data.hub_version) {
+        const href = String(data.hub_zip_url || "https://github.com/SutlabSol/FaberSuite/releases");
+        const safeHref = href.startsWith("https://") ? href : "https://github.com/SutlabSol/FaberSuite/releases";
+        box.innerHTML = `
+          <div class="rail-dl-title">FaberOnline v${escapeHtml(data.hub_version)}</div>
+          <div class="rail-dl-sub">Lite DLL v${escapeHtml(data.lite_dll_version || data.hub_version)}</div>
+          <a href="${escapeHtml(safeHref)}" target="_blank" rel="noopener" class="btn-connect rail-dl-btn">Download Hub</a>
+        `;
+      }
+      if (state.view === "cloud") renderCloudView();
+    }
+  } catch (_) {}
+}
+
+function renderCloudView() {
+  const statusEl = document.getElementById("cloudSavesStatus");
+  const listEl = document.getElementById("cloudSavesList");
+  const devEl = document.getElementById("cloudDevicesList");
+  const relEl = document.getElementById("cloudReleasesBox");
+
+  if (statusEl && listEl) {
+    if (!state.sessionToken) {
+      statusEl.textContent = "SIGN IN REQUIRED";
+      listEl.innerHTML = `<div style="font-size:0.84rem;color:var(--text-dim);">Sign in with your FaberOnline account to inspect synced Cloud Save archives across <code>suite</code>, <code>faberce</code>, <code>openforge</code>, and <code>stubbs</code>.</div>`;
+    } else if (state.cloudSavesError) {
+      statusEl.textContent = "ERROR";
+      listEl.innerHTML = `<div style="font-size:0.84rem;color:var(--rose);">${escapeHtml(state.cloudSavesError)}</div>`;
+    } else if (!state.cloudSaves.length) {
+      statusEl.textContent = "0 ARCHIVES";
+      listEl.innerHTML = `<div style="font-size:0.84rem;color:var(--text-dim);">No Cloud Save archives uploaded yet. Launch <strong>FaberOnline</strong> to sync your profiles automatically.</div>`;
+    } else {
+      statusEl.textContent = `${state.cloudSaves.length} SYNCED`;
+      listEl.innerHTML = `<div style="display:flex;flex-direction:column;gap:10px;">${state.cloudSaves.map((sv) => `
+        <div class="cloud-save-card">
+          <div>
+            <div style="font-weight:700;color:#fff;text-transform:uppercase;">${escapeHtml(sv.scope)} <span class="panel-tag" style="margin-left:6px;">REV ${Number(sv.revision || 1)}</span></div>
+            <div class="tabular" style="font-size:0.74rem;color:var(--text-dim);margin-top:3px;">
+              ${Number(sv.chunk_count || 0)} chunk(s) &bull; ${formatPackBytes(sv.comp_size || 0)} compressed (${formatPackBytes(sv.raw_size || 0)} raw) &bull; ${escapeHtml(String(sv.sha256 || "").slice(0, 12))}...
+            </div>
+          </div>
+          <div style="text-align:right;font-size:0.74rem;color:var(--text-muted);">
+            <div>${escapeHtml(sv.device_id || "Synced")}</div>
+            <div>${formatAgeSec(sv.updated_at)}</div>
+          </div>
+        </div>
+      `).join("")}</div>`;
+    }
+  }
+
+  if (devEl) {
+    const devs = state.currentAccount?.linked_devices || [];
+    if (!state.sessionToken) {
+      devEl.innerHTML = `<div style="font-size:0.84rem;color:var(--text-dim);">Sign in or enter a 6-digit hardware code to view linked Ed25519 PCs.</div>`;
+    } else if (!devs.length) {
+      devEl.innerHTML = `<div style="font-size:0.84rem;color:var(--text-dim);">No devices linked yet. Generate a 6-digit code in <strong>FaberOnline</strong> and link it here.</div>`;
+    } else {
+      devEl.innerHTML = `<div style="display:flex;flex-direction:column;gap:9px;">${devs.map((d) => `
+        <div class="sub-card" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <div>
+            <strong>${escapeHtml(d.device_id)}</strong>
+            <div style="font-size:0.74rem;color:var(--text-dim);">${escapeHtml(d.device_label || "FaberOnline PC")}</div>
+          </div>
+          <span class="key-badge">LINKED</span>
+        </div>
+      `).join("")}</div>`;
+    }
+  }
+
+  if (relEl) {
+    const m = state.liteManifest;
+    if (!m) {
+      relEl.innerHTML = `<div style="font-size:0.84rem;color:var(--text-dim);">Loading latest release manifest...</div>`;
+    } else {
+      const hubUrl = String(m.hub_zip_url || "").startsWith("https://") ? m.hub_zip_url : "https://github.com/SutlabSol/FaberSuite/releases";
+      const dllUrl = String(m.lite_dll_url || "").startsWith("https://") ? m.lite_dll_url : "https://github.com/SutlabSol/FaberSuite/releases";
+      relEl.innerHTML = `
+        <div class="release-grid">
+          <div class="release-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong style="color:#fff;">FaberOnline Hub</strong>
+              <span class="panel-tag">v${escapeHtml(m.hub_version || "5.5.0")}</span>
+            </div>
+            <div class="tabular" style="font-size:0.72rem;color:var(--text-muted);word-break:break-all;">SHA-256: ${escapeHtml(String(m.hub_zip_sha256 || "").slice(0, 24))}...</div>
+            <a href="${escapeHtml(hubUrl)}" target="_blank" rel="noopener" class="btn-connect" style="text-decoration:none;justify-content:center;margin-top:4px;">Download ZIP</a>
+          </div>
+          <div class="release-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong style="color:#fff;">FaberOnlineLite.dll</strong>
+              <span class="panel-tag">v${escapeHtml(m.lite_dll_version || "5.5.0")}</span>
+            </div>
+            <div class="tabular" style="font-size:0.72rem;color:var(--text-muted);word-break:break-all;">SHA-256: ${escapeHtml(String(m.lite_dll_sha256 || "").slice(0, 24))}...</div>
+            <a href="${escapeHtml(dllUrl)}" target="_blank" rel="noopener" class="btn-ghost" style="text-decoration:none;justify-content:center;margin-top:4px;">Download DLL</a>
+          </div>
+        </div>
+      `;
+    }
+  }
+}
+
+function toggleCommsDrawer(forceOpen) {
+  state.commsDrawerOpen = typeof forceOpen === "boolean" ? forceOpen : !state.commsDrawerOpen;
+  document.getElementById("liveCommsDrawer")?.classList.toggle("hidden", !state.commsDrawerOpen);
+  if (state.commsDrawerOpen) {
+    renderCommsDrawer();
+    pollSocialHub();
+    fetchFireteamParty();
+  }
+}
+
+function renderCommsDrawer() {
+  const ftEl = document.getElementById("drawerPartyMini");
+  const onEl = document.getElementById("drawerOnlineMini");
+  const chatEl = document.getElementById("drawerChatBox");
+  const sel = document.getElementById("drawerChatRoomSelect");
+  if (sel && sel.value !== state.commsRoom && Array.from(sel.options).some((o) => o.value === state.commsRoom)) {
+    sel.value = state.commsRoom;
+  }
+
+  if (ftEl) {
+    const party = state.fireteamParty;
+    if (party && Array.isArray(party.members) && party.members.length) {
+      ftEl.innerHTML = `<div style="display:flex;flex-direction:column;gap:5px;">${party.members.map((m) =>
+        `<div class="drawer-online-row"><span class="dot-live on"></span><strong>${escapeHtml(m.gamertag || m.player_id)}</strong><span style="margin-left:auto;font-size:0.68rem;color:${m.ready ? "var(--emerald)" : "var(--text-muted)"};">${m.ready ? "RDY" : "..."}</span></div>`
+      ).join("")}</div>`;
+    } else {
+      ftEl.innerHTML = `<div style="font-size:0.76rem;color:var(--text-muted);">No active Fireteam. <button type="button" class="inline-link-btn" id="drawerJumpLobbies">Open Lobbies</button></div>`;
+      document.getElementById("drawerJumpLobbies")?.addEventListener("click", () => setActiveView("lobbies"));
+    }
+  }
+
+  if (onEl) {
+    const list = state.socialData.online_players || [];
+    onEl.innerHTML = list.length
+      ? list.slice(0, 8).map((o) => `
+          <div class="drawer-online-row">
+            <span class="dot-live ${presenceDotClass({ ...o, online: true }) || "on"}"></span>
+            <span style="font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(o.gamertag || o.player_id)}</span>
+            ${formatGameBadge(o.active_game)}
+          </div>
+        `).join("")
+      : `<div style="font-size:0.76rem;color:var(--text-muted);">No Spartans online right now.</div>`;
+  }
+
+  if (chatEl) {
+    const msgs = state.socialData.chat_messages || [];
+    chatEl.innerHTML = msgs.length
+      ? msgs.slice(-30).map((m) => `<div class="chat-line" style="font-size:0.76rem;padding:5px 8px;"><strong>${escapeHtml(m.gamertag || m.sender_id || "Spartan")}</strong>: ${escapeHtml(m.body || "")}</div>`).join("")
+      : `<div style="font-size:0.76rem;color:var(--text-muted);">No messages in #${escapeHtml(state.commsRoom || "global")} yet.</div>`;
+    chatEl.scrollTop = chatEl.scrollHeight;
+  }
+}
+
+function getCmdPaletteItems(query) {
+  const q = String(query || "").trim().toLowerCase();
+  const views = [
+    { kind: "PAGE", title: "Home / Command", sub: "Live KPIs, featured lobbies & daily pulse", run: () => setActiveView("home") },
+    { kind: "PAGE", title: "Leaderboards & Directory", sub: "FaberCE, SPV3 & Stubbs standings", run: () => setActiveView("directory") },
+    { kind: "PAGE", title: "Lobbies & Fireteam Party", sub: "Live joinable games, OpenForge co-build & LFG", run: () => setActiveView("lobbies") },
+    { kind: "PAGE", title: "Spartan Locker", sub: "161 Season cosmetics, visors, FX & skins", run: () => setActiveView("locker") },
+    { kind: "PAGE", title: "Challenges", sub: "96-challenge daily & weekly rotation", run: () => setActiveView("challenges") },
+    { kind: "PAGE", title: "Events", sub: "Limited-time seasonal events & nameplates", run: () => setActiveView("events") },
+    { kind: "PAGE", title: "File Share", sub: "F10 screenshot gallery", run: () => setActiveView("fileshare") },
+    { kind: "PAGE", title: "SharedForge Workshop", sub: "OpenForge .ofpack asset packs & overlay themes", run: () => setActiveView("packs") },
+    { kind: "PAGE", title: "Comms", sub: "Friends roster & multi-room chat", run: () => setActiveView("comms") },
+    { kind: "PAGE", title: "Cloud Saves & Devices", sub: "Cross-PC saves, Ed25519 PCs & downloads", run: () => setActiveView("cloud") },
+    { kind: "PAGE", title: "How It Works", sub: "Privacy, Ed25519 keys & reset epochs", run: () => setActiveView("philosophy") }
+  ];
+  const spItems = state.rawPlayers.slice(0, 40).map((p) => ({
+    kind: "SPARTAN",
+    title: p.gamertag,
+    sub: `${p.mcc_rank_name || "Spartan"} • ${formatNumber(p.achievement_score || 0)}G`,
+    run: () => openServiceRecord(p)
+  }));
+  const lbItems = state.liveLobbies.slice(0, 20).map((l) => ({
+    kind: "LOBBY",
+    title: l.title || "Live Lobby",
+    sub: `${String(l.edition || "faberce").toUpperCase()} • ${l.map_name || ""} (${l.players || 1}/${l.max_players || 16})`,
+    run: () => setActiveView("lobbies")
+  }));
+  const pkItems = (state.assetPacksData?.packs || []).slice(0, 15).map((pk) => ({
+    kind: "PACK",
+    title: pk.title || pk.pack_id,
+    sub: `SharedForge .ofpack v${pk.version || "1.0.0"}`,
+    run: () => { state.workshopSub = "packs"; setActiveView("packs"); }
+  }));
+
+  const all = [...views, ...spItems, ...lbItems, ...pkItems];
+  return all.filter((it) => !q || `${it.kind} ${it.title} ${it.sub}`.toLowerCase().includes(q)).slice(0, 12);
+}
+
+function renderCmdPaletteResults() {
+  const host = document.getElementById("cmdPaletteResults");
+  if (!host) return;
+  const items = getCmdPaletteItems(state.cmdQuery);
+  if (state.cmdSelectedIdx >= items.length) state.cmdSelectedIdx = 0;
+  host.innerHTML = items.length
+    ? items.map((it, i) => `
+        <button type="button" class="cmd-item ${i === state.cmdSelectedIdx ? "active" : ""}" data-cmdidx="${i}">
+          <div>
+            <div class="cmd-item-title">${escapeHtml(it.title)}</div>
+            <div class="cmd-item-sub">${escapeHtml(it.sub)}</div>
+          </div>
+          <span class="panel-tag">${it.kind}</span>
+        </button>
+      `).join("")
+    : `<div style="padding:18px;text-align:center;color:var(--text-muted);font-size:0.84rem;">No matches found.</div>`;
+
+  host.querySelectorAll("[data-cmdidx]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.getAttribute("data-cmdidx") || 0);
+      const item = items[idx];
+      if (item) activateCmdItem(item);
+    });
+  });
+}
+
+function activateCmdItem(item) {
+  closeCmdPalette();
+  if (item && typeof item.run === "function") item.run();
+}
+
+function openCmdPalette() {
+  state.cmdPaletteOpen = true;
+  state.cmdQuery = "";
+  state.cmdSelectedIdx = 0;
+  document.getElementById("cmdPaletteBackdrop")?.classList.remove("hidden");
+  const inp = document.getElementById("cmdPaletteInput");
+  if (inp) { inp.value = ""; inp.focus(); }
+  renderCmdPaletteResults();
+}
+
+function closeCmdPalette() {
+  state.cmdPaletteOpen = false;
+  document.getElementById("cmdPaletteBackdrop")?.classList.add("hidden");
+}
+
 async function initHaloStats() {
   loadLocalPersistence();
   loadHalo3EmblemAtlases();
   bindEvents();
   updateHeaderAuthUi();
-  if (window.location.hash === "#locker") {
-    setActiveView("locker");
-  } else if (window.location.hash === "#packs?sub=themes") {
+  const hash = window.location.hash || "";
+  if (hash === "#packs?sub=themes") {
     state.workshopSub = "themes";
     setActiveView("packs");
+  } else {
+    const allowed = ["home", "directory", "lobbies", "locker", "challenges", "events", "fileshare", "packs", "comms", "cloud", "philosophy"];
+    const hKey = hash.replace(/^#/, "");
+    setActiveView(allowed.includes(hKey) ? hKey : "home");
   }
+  renderHomeView();
   renderDirectory();
   updateChallengeCountdowns();
-  await Promise.all([fetchLiveStats(), fetchLiveEvents(), fetchAssetPacks(), fetchOverlayThemes(), fetchLiveLobbies(), fetchFileshare(), pollSocialHub()]);
+  await Promise.all([
+    fetchLiveStats(),
+    fetchLiveEvents(),
+    fetchAssetPacks(),
+    fetchOverlayThemes(),
+    fetchLiveLobbies(),
+    fetchFileshare(),
+    fetchLiteManifest(),
+    pollSocialHub()
+  ]);
+  if (state.sessionToken) {
+    fetchFireteamParty();
+    fetchCloudSaves();
+  }
+  renderHomeView();
   if (state.view === "locker") await loadLockerView(true);
   setInterval(updateChallengeCountdowns, 1000);
   setInterval(pollSocialHub, 10000);

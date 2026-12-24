@@ -18,7 +18,8 @@ enum fs_theme_id
 
 struct fs_config
 {
-	char overlay_theme[64];   /* Folder name inside Suite/OverlayThemes/ (overlay only) */
+	char hub_theme[64];       /* Folder name inside Suite/OverlayThemes/ (Desktop Hub default: Xbox_360_Classic) */
+	char overlay_theme[64];   /* Folder name inside Suite/OverlayThemes/ (In-Game Overlay default: Halo_CE_Classic) */
 	int show_openforge;       /* default 1 */
 	int show_spv3;            /* default 1 */
 	int show_stubbs;          /* default 1 */
@@ -34,6 +35,7 @@ struct fs_config
 	int ui_sound_muted;       /* default 0 */
 	int ui_sound_volume;      /* 0..100, default 65 */
 	int smooth_motion;        /* default 1 */
+	int skip_startup_intro;   /* default 0 */
 	int discord_rpc;          /* default 1 */
 	int fireteam_rail_open;   /* default 1 */
 	int first_run_done;       /* default 0 */

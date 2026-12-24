@@ -597,6 +597,7 @@ long object_emitter_lighting_shadow_owner(long light, struct plasma_shadow_sourc
 	shadow->emitter_object = NONE;
 	shadow->excluded_wielder = NONE;
 	shadow->ammo_counter = FALSE;
+	shadow->exclude_emitter = FALSE;
 	if (light == NONE) return NONE;
 	for (i = 0; i < EMITTER_LIGHTS; i++)
 		if (emitters[i].active && emitters[i].connected && emitters[i].light == light &&
@@ -611,6 +612,7 @@ long object_emitter_lighting_shadow_owner(long light, struct plasma_shadow_sourc
 				struct unit_datum *unit = unit_try_and_get(holder);
 				/* The display remains a separate light even while the rifle fires. */
 				shadow->ammo_counter = TRUE;
+				shadow->exclude_emitter = TRUE;
 				if (unit && unit->unit.player_index != NONE)
 					shadow->excluded_wielder = holder;
 				return NONE;

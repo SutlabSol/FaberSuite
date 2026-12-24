@@ -43,3 +43,9 @@ int lighting_config_boolean(const char *name)
 		if (!strcmp(name, preferences[i].name)) return preferences[i].value;
 	return config_boolean(name);
 }
+
+int lighting_fixture_shadows_enabled(void)
+{
+	return lighting_config_boolean("display.environment_fixtures") ||
+		lighting_config_boolean("display.flashlight_shadows");
+}

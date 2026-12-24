@@ -130,6 +130,7 @@ short network_game_server_matching_player_names(
 	char (*names)[NETWORK_GAME_SERVER_NAME_TEXT_SIZE],
 	short maximum_count);
 /* port: version to publish for this round */
+boolean network_game_server_requires_enemy_entry(struct network_game_server *server);
 unsigned int network_game_server_advertised_version(struct network_game_server *server);
 /* port: optional features of a connected machine */
 void network_game_server_set_features(long index, word features);

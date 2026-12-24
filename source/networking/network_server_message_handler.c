@@ -260,6 +260,7 @@ symbols in this file:
 #include "networking/network_connection.h"
 #include "networking/network_game_globals.h"
 #include "networking/network_game_manager.h"
+#include "network_preview.h" /* port: port/linux/game/network_preview.c */
 #include "mcc_identity.h" /* port: attach MCC content identity to host settings */
 #include "networking/network_game_protocol.h"
 #include "networking/network_messages.h"
@@ -285,6 +286,7 @@ boolean mcc_level_name(char const *name);
 #include "mcc_load_network.h" /* port: MCC send-only loading progress */
 #include "mcc_admission.h" /* port: MCC validation before players and precaching */
 #include "mcc_ui_teams.h" /* port: port/linux/game/mcc_ui_teams.c */
+#include "network_lobby.h" /* port: port/linux/game/network_lobby.c */
 boolean network_map_vote_handles_message(word const *message, word size);
 void network_map_vote_handle_message(long machine_index, word const *message, word size, boolean from_stream);
 void map_share_handle_message(long machine_index, word const *message, word size, boolean from_stream);
@@ -1208,6 +1210,43 @@ boolean network_game_server_send_game_data_pregame(
 	return network_game_server_flush_game_data_pregame(server);
 }
 
+/* port: before a round accept chat and lobby replies from a joined
+machine's reliable stream. At the carnage report accept only chat. */
+static void network_game_server_handle_distributed_stream(
+	struct network_game_server *server,
+	struct network_game_server_client_machine *machine,
+	word const *message,
+	word size)
+{
+	long machine_index;
+	word state;
+
+	if (!network_game_server_client_machine_is_joined_to_game(server, machine))
+		return;
+	state = network_game_server_get_state(server, NULL);
+	if (network_lobby_handles_message(message, size))
+	{
+		/* port: drop a reply arriving after the lobby closes */
+		if (state != _network_game_server_state_pregame)
+			return;
+	}
+	else if (state == _network_game_server_state_pregame)
+	{
+		if (!network_chat_is_client_line(message, size, TRUE))
+			return;
+	}
+	else
+	{
+		if (!network_game_server_client_machine_is_loaded(server, machine))
+			return;
+		if (state != _network_game_server_state_ingame &&
+			(state != _network_game_server_state_postgame || !network_chat_is_client_line(message, size, FALSE)))
+			return;
+	}
+	if (network_game_server_get_client_machine(server, machine, &machine_index))
+		network_distributed_handle_stream_message(machine_index, message, size);
+}
+
 boolean network_game_server_handle_client_message(
 	struct network_game_server *server,
 	struct network_game_server_client_machine *machine,
@@ -1544,18 +1583,8 @@ boolean network_game_server_handle_client_message(
 					}
 					break;
 				}
-				/* (in game, from a machine that has loaded it, as a datagram
-				is: else dropped) */
-				if (network_game_server_client_machine_is_joined_to_game(server, machine) &&
-					network_game_server_get_state(server, NULL) == _network_game_server_state_ingame &&
-					network_game_server_client_machine_is_loaded(server, machine))
-				{
-					long machine_index;
-
-					network_game_server_get_client_machine(server, machine, &machine_index);
-					/* (port: from its stream, which only it can send on) */
-					network_distributed_handle_stream_message(machine_index, message, message_buffer_size);
-				}
+				/* port: the round's messages and chat between rounds */
+				network_game_server_handle_distributed_stream(server, machine, message, message_buffer_size);
 				break;
 
 			case _message_type_error:
@@ -1660,6 +1689,13 @@ boolean network_game_server_handle_datagram(
 								network_event("failed to decode a message_client_broadcast_game_search packet");
 							}
 						}
+						break;
+
+					/* port: the menu's read-only, pre-join roster */
+					case _message_client_preview:
+						if (network_game_should_accept_remote_connections() && network_game_server_playing(server) &&
+							network_game_server_accepts_late_joins(server))
+							network_preview_respond(server, source_address, message, GET_MESSAGE_SIZE(*message));
 						break;
 
 					case _message_client_ping:
@@ -1924,8 +1960,10 @@ static boolean network_game_server_handle_message_client_broadcast_game_search(
 				advertisement.reserved[HALO_PORT_ADVERTISED_VERSION_OFFSET] = (byte)(version & 0xFF);
 				advertisement.reserved[HALO_PORT_ADVERTISED_VERSION_OFFSET + 1] = (byte)(version >> 8);
 			}
-			advertisement.reserved[HALO_PORT_ADVERTISED_FLAGS_OFFSET] =
-				HALO_PORT_ADVERTISED_DISTRIBUTED_FLAG | HALO_PORT_ADVERTISED_CAPABILITIES_FLAG;
+			/* port: preview support and stock OpenCE's capabilities bit are
+			added below, once the game is known not to be a modded one */
+			advertisement.reserved[HALO_PORT_ADVERTISED_FLAGS_OFFSET] = HALO_PORT_ADVERTISED_DISTRIBUTED_FLAG |
+				HALO_PORT_ADVERTISED_CAPABILITIES_FLAG;
 			if (network_game_server_get_state(server, NULL) != _network_game_server_state_pregame ||
 				network_game_server_game_is_loading(server))
 			{
@@ -1961,7 +1999,7 @@ static boolean network_game_server_handle_message_client_broadcast_game_search(
 			place, and the version after the mod's bytes (halo_port_limits.h) */
 			if (advertisement.reserved[HALO_PORT_ADVERTISED_FLAGS_OFFSET] &
 				(HALO_PORT_ADVERTISED_RANDOMIZER_FLAG | HALO_PORT_ADVERTISED_SKULLS_FLAG |
-				HALO_PORT_ADVERTISED_TAG_SHARE_FLAG))
+				HALO_PORT_ADVERTISED_SKULL_DROPS_FLAG | HALO_PORT_ADVERTISED_TAG_SHARE_FLAG)) /* port: include skull drops */
 			{
 				unsigned int base_version = network_game_server_advertised_version(server);
 
@@ -1973,6 +2011,19 @@ static boolean network_game_server_handle_message_client_broadcast_game_search(
 					(byte)(base_version & 0xFF);
 				advertisement.reserved[HALO_PORT_ADVERTISED_BASE_VERSION_OFFSET + 1] =
 					(byte)(base_version >> 8);
+			}
+			else
+			{
+				/* port: advertise preview support independently of the
+				browser version, and capabilities where stock OpenCE looks for
+				them. Only in a game that is not modded: a modded one's 0x08 and
+				0x10 are its skulls and skull drops (HALO_PORT_ADVERTISED_SKULLS_FLAG
+				and HALO_PORT_ADVERTISED_SKULL_DROPS_FLAG share their bits with
+				HALO_PORT_ADVERTISED_STOCK_CAPABILITIES_FLAG and
+				HALO_PORT_ADVERTISED_PREVIEW_FLAG), and setting either before the
+				check above would advertise every game as modded. */
+				advertisement.reserved[HALO_PORT_ADVERTISED_FLAGS_OFFSET] |=
+					HALO_PORT_ADVERTISED_STOCK_CAPABILITIES_FLAG | HALO_PORT_ADVERTISED_PREVIEW_FLAG;
 			}
 			/* (open to joins: not while the machines load the game, nor
 			once it is over, nor in progress when no player can join it) */
@@ -2199,6 +2250,7 @@ static boolean network_game_server_handle_message_client_join_game_request(
 					filter refuses one whose player's name it keeps out,
 					network_chat.c) */
 					boolean name_refused = network_chat_name_blocked(machine_name, MAXIMUM_MACHINE_NAME_LENGTH);
+					boolean refused = name_refused;
 
 					if (name_refused)
 					{
@@ -2206,7 +2258,14 @@ static boolean network_game_server_handle_message_client_join_game_request(
 							transport_address_to_string(&source_address));
 						network_game_server_refuse_with(_rejection_code_name_refused);
 					}
-					if (!name_refused && network_game_server_accept_client_machine_into_game(server, server_client_machine))
+					/* port: direct joins and late arrivals bypass the browser. */
+					else if (!(join_game_request.network_version & HALO_PORT_JOIN_ENEMY_ENTRY) &&
+						network_game_server_requires_enemy_entry(server))
+					{
+						network_game_server_refuse_with(_rejection_code_version_too_old);
+						refused = TRUE;
+					}
+					if (!refused && network_game_server_accept_client_machine_into_game(server, server_client_machine))
 					{
 						struct message_server_machine_accepted acceptance;
 						struct network_message *reply;

@@ -46,7 +46,6 @@ menu gets FRIENDLY FIRE too.
 #include "mcc_cache.h"
 #include "mcc_menu_preview.h"
 #include "custom_edition_cache.h"
-#include "spv3_extractor.h"
 #include "confluence_modes.h"
 #include "confluence_maps.h"
 
@@ -412,16 +411,14 @@ static char const *const port_function_names[] =
 	/* (a dedicated server's map vote: menu_functions.c) */
 	"port map vote open", "port map vote choose",
 	"port controller clear", "port controller cancel",
-	/* (SPV3 extractor: menu_functions.c) */
-	"port spv3 extract open", "port spv3 extract action", "port spv3 extract browse",
-	"port spv3 extract browse folder", "port spv3 extract back",
+	/* (Exit modal: menu_functions.c) */
 	"port spv3 return to opence", "port spv3 quit cancel",
 	/* (Stubbs importer: menu_functions.c) */
 	"port stubbs import open", "port stubbs import action", "port stubbs import browse",
 	"port stubbs import browse folder", "port stubbs import back",
 	/* (OpenCE Confluence Launchpad & Content Setup: menu_functions.c) */
-	"port launchpad haloce", "port launchpad spv3", "port launchpad stubbs",
-	"port content setup open", "port content setup select spv3", "port content setup select stubbs",
+	"port launchpad haloce", "port launchpad stubbs",
+	"port content setup open", "port content setup select stubbs",
 	"port content setup action", "port content setup browse",
 	"port content setup browse folder",
 	"port content setup folder", "port content setup back",
@@ -462,8 +459,6 @@ static char const *const port_game_data_input_names[] =
 	"port map vote update",
 	/* (HDR Calibration's patterns, drawn by the renderer) */
 	"port hdr calibration",
-	/* (SPV3 extractor modal: menu_functions.c) */
-	"port spv3 extract update", "port spv3 extract text",
 	/* (Stubbs importer modal: menu_functions.c) */
 	"port stubbs import update", "port stubbs import text",
 	/* (Launchpad & Content Setup: menu_functions.c) */
@@ -903,8 +898,7 @@ static long spinner_split(struct halo_menu_widget const *widget, boolean values,
 static void *bitmap_build(struct halo_menu_bitmap const *source, long tag_index)
 {
 	enum confluence_mode theme_mode = confluence_active_mode();
-	long frame_count = (theme_mode == _confluence_mode_spv3 &&
-		!strcmp(source->name, "main_menu/multiplayer_type_select/mp_options")) ? 7 : source->frame_count;
+	long frame_count = source->frame_count;
 	struct bitmap_group *group = allocate(sizeof(struct bitmap_group));
 	struct bitmap_group_sequence *sequence = allocate(sizeof(struct bitmap_group_sequence));
 	struct bitmap_data *bitmaps = allocate(frame_count * sizeof(struct bitmap_data));
@@ -936,23 +930,15 @@ static void *bitmap_build(struct halo_menu_bitmap const *source, long tag_index)
 		{
 			if (!strcmp(source->name, "main_menu/multiplayer_type_select/mp_options"))
 			{
-				if (theme_mode == _confluence_mode_spv3)
-				{
-					png = (frame == 1 || frame == 5) ? "launchpad:spv3_mp_preview_lan" :
-						(frame == 4 ? "launchpad:spv3_mp_preview_coop" : "launchpad:spv3_mp_preview");
-				}
-				else
-				{
-					png = frame == 1 ? "launchpad:stubbs_mp_preview_lan" :
-						(frame == 2 ? "launchpad:stubbs_mp_preview_coop" : "launchpad:stubbs_mp_preview");
-				}
+				png = frame == 1 ? "launchpad:stubbs_mp_preview_lan" :
+					(frame == 2 ? "launchpad:stubbs_mp_preview_coop" : "launchpad:stubbs_mp_preview");
 				width = 307;
 				height = 244;
 				custom_override = TRUE;
 			}
 			else if (frame == 0 && !strcmp(source->name, "main_menu/multiplayer_type_select/header_multiplayer"))
 			{
-				png = theme_mode == _confluence_mode_spv3 ? "launchpad:spv3_mp_header" : "launchpad:stubbs_mp_header";
+				png = "launchpad:stubbs_mp_header";
 				width = 605;
 				height = 59;
 				custom_override = TRUE;
@@ -3542,9 +3528,8 @@ void menu_tags_loaded(
 	boolean locale;
 
 	boolean game_map = strcmp(map_name, "ui") != 0;
-	boolean spv3_ui = !game_map && spv3_full_ui_active();
 	boolean stubbs_ui = !game_map && stubbs_full_ui_active();
-	boolean custom_ui = spv3_ui || stubbs_ui;
+	boolean custom_ui = stubbs_ui;
 	boolean campaign = game_map && full_screen_campaign_map();
 	boolean coop = game_map && network_coop_campaign_map();
 
@@ -3794,7 +3779,7 @@ char const *pc_menus_root_name(
 		}
 		platform_log("menus: debug.menu_open: there is no widget named %s", open);
 	}
-	if (menu_tags.loaded && opence_ui_mode_get() == 0 && !spv3_full_ui_active() && !stubbs_full_ui_active())
+	if (menu_tags.loaded && opence_ui_mode_get() == 0 && !stubbs_full_ui_active())
 	{
 		if (tag_loaded(UI_WIDGET_DEFINITION_TAG, "pc\\main_menu\\launchpad\\screen") != NONE)
 			return "pc\\main_menu\\launchpad\\screen";

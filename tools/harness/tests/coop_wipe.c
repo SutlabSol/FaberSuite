@@ -78,8 +78,12 @@ static void skip_vote_clear(void){}
 static void coop_enemies_new_game(void){}
 static void coop_pickups_new_game(void){}
 static void coop_vehicles_new_game(void){}
+static int spectate_resets;
+static void coop_spectate_reset(void){spectate_resets++;}
 static int sound_syncs;
 static void coop_sound_sync_reset(void){sound_syncs=0;}
+static void spv3_coop_on_revert_or_wipe(void){}
+static boolean spv3_coop_handle_lost_map(void){return FALSE;}
 #include "under_test.inc"
 static long add_player(void){long id=datum_new(player_data);int slot=DATUM_INDEX_TO_ABSOLUTE_INDEX(id);CHECK(id!=NONE,"player fixture full");((struct player_datum *)datum_get(player_data,id))->unit_index=100+slot;live_machine_players[slot<2?slot:2][slot<3?0:1]=id;return id;}
 static struct player_datum *player(int slot){return (void *)(player_data->data+slot*player_data->size);}
@@ -129,7 +133,9 @@ int main(int argc,char **argv)
  } else CASE("new-map") {
   CHECK(network_coop_wipe_reverts(),"valid checkpoint rejected");
   host_attachment_count=3;host_looping_sound_count=2;client_looping_sounds.count=2;sound_syncs=2;
+  spectate_resets=0;
   network_coop_new_game();
+  CHECK(spectate_resets==1,"spectating survived a new game/map");
   CHECK(!network_coop_wipe_reverts(),"checkpoint metadata survived a new game/map");
   CHECK(host_attachment_count==0&&host_looping_sound_count==0&&client_looping_sounds.count==0,"attachment or sound history survived a new game/map");
   CHECK(sound_syncs==0,"a host's time for a sound survived a new game/map");

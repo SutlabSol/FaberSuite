@@ -461,7 +461,7 @@ short coop_enemies_extra_count(
 		extra = ((long)count * coop_enemies.percent * (players - 1) + 50) / 100;
 		extra = MIN(extra, (long)count * (COOP_ENEMIES_MAXIMUM_GROWTH - 1));
 	}
-	reserved_actors = confluence_is_spv3_firefight_map(NULL) ? 320L : (long)COOP_ENEMIES_LEVEL_ACTORS;
+	reserved_actors = (long)COOP_ENEMIES_LEVEL_ACTORS;
 
 	room = MAXIMUM_ACTORS - reserved_actors - actor_data->actual_count;
 	return (short)PIN(extra, 0, MAX(room, 0));

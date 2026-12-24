@@ -43,7 +43,6 @@ extern unsigned long halo_custom_edition_tag_cache_capacity(void);
 extern void platform_translate_data_path(const char *xbox_path, char *host_path, unsigned long host_path_size);
 extern int platform_enum_host_files(const char *host_dir,
 	void (*callback)(const char *name, void *context), void *context);
-extern boolean spv3_full_ui_active(void);
 
 /* ---------- constants */
 
@@ -235,20 +234,19 @@ boolean custom_edition_install_present(
 	return platform_custom_edition_root()[0] != 0;
 }
 
-/* the maps folders looked in, in order: custom_maps, SPV3, Stubbs, then a Halo CE install's */
+/* the maps folders looked in, in order: custom_maps, Stubbs, then a Halo CE install's */
 static char const *maps_folder(
 	short index)
 {
 	switch (index)
 	{
 	case 0: return CUSTOM_EDITION_MAP_DIRECTORY;
-	case 1: return SPV3_MAP_DIRECTORY;
-	case 2: return STUBBS_MAP_DIRECTORY;
-	case 3: return CUSTOM_EDITION_INSTALL_MAP_DIRECTORY;
+	case 1: return STUBBS_MAP_DIRECTORY;
+	case 2: return CUSTOM_EDITION_INSTALL_MAP_DIRECTORY;
 	default: return CUSTOM_EDITION_MAP_DIRECTORY;
 	}
 }
-#define NUMBER_OF_MAPS_FOLDERS 4
+#define NUMBER_OF_MAPS_FOLDERS 3
 
 static struct
 {
@@ -257,7 +255,6 @@ static struct
 } const custom_edition_folder_prefixes[] =
 {
 	{ CUSTOM_EDITION_LEVEL_NAME_PREFIX, CUSTOM_EDITION_MAP_DIRECTORY },
-	{ SPV3_LEVEL_NAME_PREFIX, SPV3_MAP_DIRECTORY },
 	{ STUBBS_LEVEL_NAME_PREFIX, STUBBS_MAP_DIRECTORY },
 };
 
@@ -1314,32 +1311,6 @@ static long count_folder_maps(char const *xbox_dir)
 	return count;
 }
 
-boolean custom_edition_spv3_ui_present(
-	void)
-{
-	char path[MAP_PATH_SIZE];
-
-	return maps_folder_has(SPV3_MAP_DIRECTORY, "ui", MAP_FILE_EXTENSION, path);
-}
-
-boolean custom_edition_spv3_map_present(
-	char const *map_name)
-{
-	char path[MAP_PATH_SIZE];
-	char const *bare;
-
-	if (!map_name || !map_name[0])
-		return FALSE;
-	bare = tag_name_strip_path(map_name);
-	return maps_folder_has(SPV3_MAP_DIRECTORY, bare, MAP_FILE_EXTENSION, path);
-}
-
-long custom_edition_spv3_map_count(
-	void)
-{
-	return count_folder_maps("d:\\spv3_maps");
-}
-
 boolean custom_edition_stubbs_ui_present(
 	void)
 {
@@ -1540,8 +1511,7 @@ struct cache_file_tag_header *custom_edition_cache_tags_load(
 	}
 	globals->loaded_format = identity.format;
 	globals->is_spv3 = (identity.format == _cache_file_format_custom_edition_cache) &&
-		((identity.opensauce_flags != 0U) ||
-		 (_strnicmp(path, SPV3_MAP_DIRECTORY, strlen(SPV3_MAP_DIRECTORY)) == 0));
+		(identity.opensauce_flags != 0U);
 	{
 		unsigned long cap = halo_custom_edition_tag_cache_capacity();
 		unsigned long commit_bytes = (identity.opensauce_flags & 1U) ? cap : STOCK_CUSTOM_EDITION_TAG_CACHE_BYTES;

@@ -3,7 +3,8 @@
 Like the Linux build (tools/linux_build.py), it compiles the game sources
 with clang for 32-bit x86 Windows (i686-pc-windows-msvc), adds the platform layer shared with
 Linux (``port/linux/src``) and the Windows parts in ``port/windows``, and
-links ``build/windows/FaberCE.exe`` with lld. It is generated when
+links ``build/windows/Suite/FaberCore/FaberCore.exe`` (and the FaberOnline hub,
+``build/windows/FaberOnline.exe``) with lld. It is generated when
 configure.py runs on Windows, or with configure.py --windows-cross, which
 cross-compiles it from Linux (tools/windows_cross_build.py) against the
 MSVC toolchain of --windows-vctools-dir and --windows-sdk-dir. See
@@ -770,7 +771,7 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
     ])
     fs_libs = " ".join([
         quote_path(SDL_DIR / "lib" / "x86" / "SDL3.lib"),
-        "-ldelayimp", "-lwinhttp", "-lcomdlg32", "-lshell32", "-lole32", "-luser32", "-lgdi32", "-ladvapi32", "-lws2_32", "-lbcrypt", "-lwindowscodecs", "-luuid",
+        "-ldelayimp", "-lwinhttp", "-lcomdlg32", "-lshell32", "-lole32", "-luser32", "-lgdi32", "-ladvapi32", "-lcrypt32", "-lws2_32", "-lbcrypt", "-lwindowscodecs", "-luuid",
     ])
     n.build(outputs=fs_exe, rule="windows_link", inputs=fs_objs + [fs_res],
             variables={"ldflags": fs_ldflags, "libs": fs_libs, "rsp": str(WORK / "FaberOnline.exe.rsp")})

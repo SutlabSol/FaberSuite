@@ -28,7 +28,6 @@ and yelo scenario initialization for OpenCE Confluence.
 #include "opensauce_bsp_sets.h"
 #include "opensauce_hs.h"
 #include "opensauce_transforms.h"
-#include "spv3_coop.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -608,34 +607,31 @@ void opensauce_hs_get_local_postprocess(
 		return;
 	}
 
-	if (!spv3_coop_get_local_postprocess(&v, &vf, &th, &rx, &sp))
+	for (i = 0; i < OPENSAUCE_MAX_PP_EFFECTS; i++)
 	{
-		for (i = 0; i < OPENSAUCE_MAX_PP_EFFECTS; i++)
-		{
-			struct opensauce_pp_effect_state const *st = &opensauce_pp_effects[i];
-			real strength;
+		struct opensauce_pp_effect_state const *st = &opensauce_pp_effects[i];
+		real strength;
 
-			if (!st->active || st->kind == _opensauce_pp_kind_none)
-				continue;
-			strength = PIN(st->fade, 0.0f, 1.0f);
-			switch (st->kind)
-			{
-			case _opensauce_pp_kind_visr:
-				if (strength > v) v = strength;
-				break;
-			case _opensauce_pp_kind_visr_flare:
-				if (st->fade > vf) vf = PIN(st->fade, 0.0f, 1.0f);
-				break;
-			case _opensauce_pp_kind_thermal:
-				if (strength > th) th = strength;
-				break;
-			case _opensauce_pp_kind_reflex:
-				if (strength > rx) rx = strength;
-				break;
-			case _opensauce_pp_kind_sprint:
-				if (strength > sp) sp = strength;
-				break;
-			}
+		if (!st->active || st->kind == _opensauce_pp_kind_none)
+			continue;
+		strength = PIN(st->fade, 0.0f, 1.0f);
+		switch (st->kind)
+		{
+		case _opensauce_pp_kind_visr:
+			if (strength > v) v = strength;
+			break;
+		case _opensauce_pp_kind_visr_flare:
+			if (st->fade > vf) vf = PIN(st->fade, 0.0f, 1.0f);
+			break;
+		case _opensauce_pp_kind_thermal:
+			if (strength > th) th = strength;
+			break;
+		case _opensauce_pp_kind_reflex:
+			if (strength > rx) rx = strength;
+			break;
+		case _opensauce_pp_kind_sprint:
+			if (strength > sp) sp = strength;
+			break;
 		}
 	}
 	if (opensauce_lua_pp_overrides[0] > v) v = PIN(opensauce_lua_pp_overrides[0], 0.0f, 1.0f);
@@ -704,11 +700,7 @@ void opensauce_hs_display_scripted_ui_widget_evaluate(
 	{
 		char const *widget_name = args[0].string_value;
 
-		if (opensauce_open_scripted_ui_widget(widget_name) &&
-			widget_name && opensauce_stricmp(widget_name, "loadout_f") == 0)
-		{
-			spv3_coop_host_note_loadout_ui_opened();
-		}
+		opensauce_open_scripted_ui_widget(widget_name);
 		hs_return(thread_index, 0);
 	}
 }
@@ -1304,11 +1296,6 @@ void opensauce_hs_weapon_data_trigger_set_real_evaluate(
 		{
 			char const *wname = tag_get_name(weapon->definition_index);
 
-			if (spv3_coop_note_host_weapon_trigger(weapon->definition_index, wname, trigger_index, key, subkey, val))
-			{
-				hs_return(thread_index, 0);
-				return;
-			}
 			{
 			struct weapon_definition *def = (struct weapon_definition *)tag_get(
 				WEAPON_DEFINITION_TAG, weapon->definition_index);

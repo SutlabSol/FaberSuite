@@ -2681,37 +2681,100 @@ boolean stubbs_gameplay_player_has_powers(long player_index)
 	return TRUE;
 }
 
+/* Map Stubbs HaloScript special-attack index (0=fart, 1=gut, 2=hand, 3=head)
+   to internal power_charge[slot][0..3] ({fart, gut, head, hand}). */
+static short stubbs_hs_attack_to_slot(short attack_index)
+{
+	static short const map[4] = { 0, 1, 3, 2 };
+	if (attack_index < 0 || attack_index >= 4)
+		return NONE;
+	return map[attack_index];
+}
+
+long stubbs_gameplay_get_origin_unit(long player_index)
+{
+	long slot;
+	long saved;
+
+	if (player_index == NONE || !player_try_and_get(player_index))
+		return NONE;
+	slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index);
+	if (!VALID_INDEX(slot, HALO_PORT_MAXIMUM_NETWORK_PLAYERS))
+		return NONE;
+	saved = stubbs_gp.saved_stubbs_obj[slot];
+	if (saved != NONE && object_try_and_get(saved) != NULL)
+		return saved;
+	return NONE;
+}
+
+long stubbs_gameplay_player_index_for_unit(long unit_index)
+{
+	struct unit_datum const *u;
+	long player_index;
+
+	if (unit_index == NONE)
+		return NONE;
+	u = unit_try_and_get(unit_index);
+	if (u && u->unit.player_index != NONE)
+		return u->unit.player_index;
+	if (!player_data)
+		return NONE;
+	for (player_index = data_next_index(player_data, NONE);
+		player_index != NONE;
+		player_index = data_next_index(player_data, player_index))
+	{
+		long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index);
+		if (!VALID_INDEX(slot, HALO_PORT_MAXIMUM_NETWORK_PLAYERS))
+			continue;
+		if (stubbs_gp.saved_stubbs_obj[slot] == unit_index ||
+			stubbs_gp.hand_obj[slot] == unit_index ||
+			stubbs_gp.possessed_obj[slot] == unit_index ||
+			stubbs_gp.head_obj[slot] == unit_index)
+		{
+			return player_index;
+		}
+	}
+	return NONE;
+}
+
 short stubbs_gameplay_get_power_charge(long player_index, short attack_index)
 {
 	long slot = player_index != NONE ? DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index) : NONE;
-	if (!VALID_INDEX(slot, HALO_PORT_MAXIMUM_NETWORK_PLAYERS) || attack_index < 0 || attack_index >= 4)
+	short pslot = stubbs_hs_attack_to_slot(attack_index);
+	if (!VALID_INDEX(slot, HALO_PORT_MAXIMUM_NETWORK_PLAYERS) || pslot == NONE)
 		return 0;
-	return stubbs_gp.power_charge[slot][attack_index];
+	return (short)(stubbs_gp.power_charge[slot][pslot] / STUBBS_POWER_COST);
 }
 
 void stubbs_gameplay_set_power_charge(long player_index, short attack_index, short charge)
 {
 	long slot = player_index != NONE ? DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index) : NONE;
-	if (!VALID_INDEX(slot, HALO_PORT_MAXIMUM_NETWORK_PLAYERS) || attack_index < 0 || attack_index >= 4)
+	short pslot = stubbs_hs_attack_to_slot(attack_index);
+	if (!VALID_INDEX(slot, HALO_PORT_MAXIMUM_NETWORK_PLAYERS) || pslot == NONE)
 		return;
-	stubbs_gp.power_charge[slot][attack_index] = (short)PIN(charge, 0, STUBBS_POWER_COST);
+	stubbs_gp.power_charge[slot][pslot] = (short)PIN((long)charge * (long)STUBBS_POWER_COST, 0L, (long)STUBBS_POWER_COST);
 }
 
 void stubbs_gameplay_trigger_hs_special_attack(long unit_index, short attack_index)
 {
-	struct unit_datum const *u = unit_try_and_get(unit_index);
-	long pi = u ? u->unit.player_index : NONE;
-	static byte const map_req[4] = { STUBBS_REQ_FART, STUBBS_REQ_GUT, STUBBS_REQ_HEAD, STUBBS_REQ_HAND };
+	long pi = stubbs_gameplay_player_index_for_unit(unit_index);
+	long slot = pi != NONE ? DATUM_INDEX_TO_ABSOLUTE_INDEX(pi) : NONE;
+	short pslot = stubbs_hs_attack_to_slot(attack_index);
+	static byte const map_req[4] = { STUBBS_REQ_FART, STUBBS_REQ_GUT, STUBBS_REQ_HAND, STUBBS_REQ_HEAD };
 
-	if (pi != NONE && attack_index >= 0 && attack_index < 4)
+	if (pi != NONE && pslot != NONE)
+	{
+		if (VALID_INDEX(slot, HALO_PORT_MAXIMUM_NETWORK_PLAYERS))
+			stubbs_gp.power_charge[slot][pslot] = STUBBS_POWER_COST;
 		stubbs_execute_action_authoritative(pi, map_req[attack_index], NULL);
+	}
 }
 
 void stubbs_gameplay_trigger_hs_finishing_move(long unit_index)
 {
-	struct unit_datum const *u = unit_try_and_get(unit_index);
-	if (u && u->unit.player_index != NONE)
-		stubbs_execute_action_authoritative(u->unit.player_index, STUBBS_REQ_FINISH, NULL);
+	long pi = stubbs_gameplay_player_index_for_unit(unit_index);
+	if (pi != NONE)
+		stubbs_execute_action_authoritative(pi, STUBBS_REQ_FINISH, NULL);
 }
 
 boolean stubbs_gameplay_is_unit_unpossessable(long object_index)

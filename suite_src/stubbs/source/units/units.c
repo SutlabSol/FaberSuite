@@ -12447,6 +12447,52 @@ static void unit_verify_vectors(
 	if (!unit_vectors_are_valid(unit_index))
 	{
 		struct unit_datum *unit = unit_get(unit_index);
+		/* port: Stubbs zombie biped animations and attachment transitions can drift slightly off unit length */
+		if (confluence_active_mode() == _confluence_mode_stubbs)
+		{
+			real_vector3d *vecs[5];
+			short vi;
+
+			if (!valid_real_normal3d(&unit->object.forward) && valid_real_vector3d(&unit->object.forward))
+			{
+				if (normalize3d(&unit->object.forward) == 0.f)
+					unit->object.forward = *global_forward3d;
+			}
+			if (!valid_real_normal3d(&unit->object.up) && valid_real_vector3d(&unit->object.up))
+			{
+				if (normalize3d(&unit->object.up) == 0.f)
+					unit->object.up = *global_up3d;
+			}
+			if (valid_real_normal3d(&unit->object.forward) && valid_real_normal3d(&unit->object.up) &&
+				!valid_realcmp(dot_product3d(&unit->object.forward, &unit->object.up), 0.f))
+			{
+				real d = dot_product3d(&unit->object.forward, &unit->object.up);
+				unit->object.up.i -= d * unit->object.forward.i;
+				unit->object.up.j -= d * unit->object.forward.j;
+				unit->object.up.k -= d * unit->object.forward.k;
+				if (normalize3d(&unit->object.up) == 0.f)
+				{
+					perpendicular3d(&unit->object.forward, &unit->object.up);
+					if (normalize3d(&unit->object.up) == 0.f)
+						unit->object.up = *global_up3d;
+				}
+			}
+			vecs[0] = &unit->unit.desired_facing_vector;
+			vecs[1] = &unit->unit.desired_aiming_vector;
+			vecs[2] = &unit->unit.desired_looking_vector;
+			vecs[3] = &unit->unit.aiming_vector;
+			vecs[4] = &unit->unit.looking_vector;
+			for (vi = 0; vi < (short)NUMBEROF(vecs); vi++)
+			{
+				if (!valid_real_normal3d(vecs[vi]) && valid_real_vector3d(vecs[vi]))
+				{
+					if (normalize3d(vecs[vi]) == 0.f)
+						*vecs[vi] = unit->object.forward;
+				}
+			}
+			if (unit_vectors_are_valid(unit_index))
+				return;
+		}
 
 		ai_debug_describe_actor(
 			unit->unit.actor_index==NONE ? unit->unit.swarm_actor_index : unit->unit.actor_index,

@@ -4,7 +4,7 @@
  * FaberCE v2.17.0 (port/linux/game/faber_events.c).
  */
 
-import { constTimeEqualExact } from "../_lib/security.js";
+import { constTimeEqualExact, resolveAccountByToken } from "../_lib/security.js";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -142,12 +142,10 @@ async function isAdminAuthorized(request, body, env) {
   }
   const auth = request.headers.get("Authorization") || "";
   const token = auth.replace(/^Bearer\s+/i, "").trim() || (body && body.token ? String(body.token).trim() : "");
-  if (token && env.DB) {
+  if (token) {
     try {
-      const u = await env.DB.prepare("SELECT is_admin FROM user_accounts WHERE session_token = ?1")
-        .bind(token)
-        .first();
-      if (u && Number(u.is_admin || 0) === 1) return true;
+      const acc = await resolveAccountByToken(env, token);
+      if (acc && Number(acc.is_admin || 0) === 1) return true;
     } catch (_) {}
   }
   return false;

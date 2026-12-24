@@ -139,6 +139,101 @@ function normalizePresenceStatus(raw) {
   return "online";
 }
 
+function parseHostedActivity(activity, gameDetail, bodyMap, bodyMode) {
+  const rawMap = String(bodyMap || "").trim();
+  const rawMode = String(bodyMode || "").trim();
+  if (rawMap && rawMode) {
+    return { mapName: rawMap.slice(0, 40), gametype: rawMode.slice(0, 32) };
+  }
+  const src = String(activity || gameDetail || "").trim();
+  let mapName = rawMap || "Blood Gulch";
+  let gametype = rawMode || "Multiplayer";
+  let m;
+  if ((m = src.match(/^Firefight\s*[-:]\s*([^()]+?)(?:\s*\(([^)]+)\))?$/i))) {
+    mapName = rawMap || m[1].trim();
+    gametype = rawMode || "Firefight";
+  } else if ((m = src.match(/^Co-?op\s*Forge\s*[-:]\s*([^()]+?)(?:\s*\(([^)]+)\))?$/i))) {
+    mapName = rawMap || m[1].trim();
+    gametype = rawMode || "Forge";
+  } else if ((m = src.match(/^Multiplayer\s*[-:]\s*([^()]+?)(?:\s*\(([^)]+)\))?$/i))) {
+    mapName = rawMap || m[1].trim();
+    gametype = rawMode || "Multiplayer";
+  } else if (/^Multiplayer\s+Lobby/i.test(src)) {
+    mapName = rawMap || "Lobby";
+    gametype = rawMode || "Multiplayer";
+  }
+  return { mapName: mapName.slice(0, 40), gametype: gametype.slice(0, 32) };
+}
+
+async function syncHostedLobbyFromHeartbeat(db, {
+  playerId,
+  gamertag,
+  activeGame,
+  activity,
+  gameDetail,
+  bodyMap,
+  bodyMode,
+  lobbyTitle,
+  presStatus,
+  joinAddr,
+  pCur,
+  pMax,
+  t
+}) {
+  if (!db || !playerId) return;
+  const lobbyId = `host_${playerId}`;
+  await db.prepare(
+    `CREATE TABLE IF NOT EXISTS live_lobbies (
+       lobby_id TEXT PRIMARY KEY,
+       host_player_id TEXT NOT NULL,
+       host_gamertag TEXT NOT NULL,
+       edition TEXT DEFAULT 'faberce',
+       title TEXT NOT NULL,
+       map_name TEXT DEFAULT 'Blood Gulch',
+       gametype TEXT DEFAULT 'CTF',
+       players INTEGER DEFAULT 1,
+       max_players INTEGER DEFAULT 16,
+       region TEXT DEFAULT 'Global',
+       required_packs_json TEXT DEFAULT '[]',
+       connect_token TEXT DEFAULT '',
+       is_private INTEGER DEFAULT 0,
+       expires_at INTEGER NOT NULL,
+       updated_at INTEGER NOT NULL
+     )`
+  ).run();
+
+  if (presStatus !== "offline" && joinAddr && joinAddr.length >= 3) {
+    const parsed = parseHostedActivity(activity, gameDetail, bodyMap, bodyMode);
+    const edition = normalizeGameId(activeGame || "faberce");
+    const players = Math.max(1, Math.min(16, Math.floor(Number(pCur || 1))));
+    const maxPlayers = Math.max(players, Math.min(16, Math.floor(Number(pMax > 1 ? pMax : 16))));
+    const title = String(lobbyTitle || `${gamertag}'s ${parsed.gametype}`).trim().slice(0, 72);
+    const exp = t + 120;
+    await db
+      .prepare(
+        `INSERT INTO live_lobbies (lobby_id, host_player_id, host_gamertag, edition, title, map_name, gametype,
+                                   players, max_players, region, required_packs_json, connect_token, is_private, expires_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'Global', '[]', ?10, 0, ?11, ?12)
+         ON CONFLICT(lobby_id) DO UPDATE SET
+           host_gamertag = excluded.host_gamertag,
+           edition = excluded.edition,
+           title = excluded.title,
+           map_name = excluded.map_name,
+           gametype = excluded.gametype,
+           players = excluded.players,
+           max_players = excluded.max_players,
+           connect_token = excluded.connect_token,
+           is_private = 0,
+           expires_at = excluded.expires_at,
+           updated_at = excluded.updated_at`
+      )
+      .bind(lobbyId, playerId, gamertag, edition, title, parsed.mapName, parsed.gametype, players, maxPlayers, joinAddr.slice(0, 240), exp, t)
+      .run();
+  } else {
+    await db.prepare("DELETE FROM live_lobbies WHERE lobby_id = ?1").bind(lobbyId).run();
+  }
+}
+
 async function ensureSocialTables(db) {
   if (!db) return;
   await ensureSecuritySchema(db);
@@ -566,6 +661,7 @@ export async function onRequestGet(context) {
               player_id: peerId,
               gamertag: (pr && pr.gamertag) ? String(pr.gamertag) : peerId,
               friend_code: (pr && pr.friend_code) ? String(pr.friend_code) : `FBR-${peerId.slice(-4)}`,
+              emblem: sanitizeEmblem(pr ? safeJsonParse(pr.emblem_json, {}) : {}),
               incoming: 1
             });
           }
@@ -652,6 +748,7 @@ export async function onRequestGet(context) {
               player_id: peerId,
               gamertag: (pr && pr.gamertag) || peerId,
               friend_code: (pr && pr.friend_code) || `FBR-${peerId.slice(-4)}`,
+              emblem: sanitizeEmblem(pr ? safeJsonParse(pr.emblem_json, {}) : {}),
               incoming: 1
             });
           }
@@ -733,7 +830,7 @@ export async function onRequestPost(context) {
       const presStatus = normalizePresenceStatus(body.status ?? body.presence_status);
       const rawActivity = String(body.activity || "Online").trim().slice(0, 80);
       const activity = (presStatus === "offline") ? "Offline" : rawActivity;
-      const joinAddr = (presStatus === "offline") ? "" : String(body.join_address || "").trim().slice(0, 64);
+      const joinAddr = (presStatus === "offline") ? "" : String(body.join_address || "").trim().slice(0, 240);
       const pCur = Number(body.players_cur || 1);
       const pMax = Number(body.players_max || 1);
       const cIdx = Math.max(0, Math.min(23, Math.floor(Number(body.country_idx || 0))));
@@ -812,6 +909,27 @@ export async function onRequestPost(context) {
           players_cur: pCur, players_max: pMax, country_idx: finalCIdx, clan_tag: finalClan, active_game: activeGame, game_detail: gameDetail,
           emblem_json: emblemJson, armor_json: armorJson, cosmetics_rev: effectiveRev, last_seen_ts: t
         });
+      }
+      if (db) {
+        try {
+          await syncHostedLobbyFromHeartbeat(db, {
+            playerId,
+            gamertag,
+            activeGame,
+            activity,
+            gameDetail,
+            bodyMap: body.map_name,
+            bodyMode: body.gametype,
+            lobbyTitle: body.lobby_title,
+            presStatus,
+            joinAddr,
+            pCur,
+            pMax,
+            t
+          });
+        } catch (lbyErr) {
+          console.error("syncHostedLobbyFromHeartbeat failed:", lbyErr);
+        }
       }
       const hbResp = {
         ok: true,

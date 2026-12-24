@@ -613,27 +613,15 @@ static const struct config_setting config_settings[] =
 		"Workshop items. Empty uses automatic discovery: Windows registry, Linux\n"
 		"Steam/XDG hints, usual folders and their libraries. Windows paths use single\n"
 		"quotes: 'D:\\Steam'." },
-	{ "paths.spv3_installer", _config_string, "\"\"", "HALO_SPV3_INSTALLER", _environment_value, _platform_desktop,
-		"Folder holding SPV3's data\\manifest.bin installer packages; empty searches\n"
-		"beside the executable, GAME MAPS and paths.data." },
-	{ "game.spv3_ui", _config_boolean, "false", "HALO_SPV3_UI", _environment_value, _platform_all,
-		"Start in SPV3's own ui.yelo main menu instead of OpenCE Confluence Launchpad\n"
-		"when spv3_maps\\ui.yelo is installed." },
 	{ "game.lua_scripts", _config_boolean, "true", "HALO_LUA_SCRIPTS", _environment_value, _platform_all,
 		"Run sandboxed Chimera/OpenCE Lua scripts for maps and mods." },
-	{ "paths.spv3", _config_string, "\"\"", "HALO_SPV3_PATH", _environment_value, _platform_all,
-		"Folder holding SPV3 .yelo maps and bitmaps.map/sounds.map/loc.map\n"
-		"(an extracted spv3_maps/ library or an existing SPV3 install); empty\n"
-		"looks in spv3_maps next to the data root." },
 	{ "paths.lua_scripts", _config_string, "\"\"", "HALO_LUA_SCRIPTS_PATH", _environment_value, _platform_desktop,
 		"Optional folder holding Lua scripts (scripts/global, scripts/map)." },
 	{ "ui.startup_screen", _config_string, "\"stubbs\"", "HALO_STARTUP_SCREEN", _environment_value, _platform_all,
 		"Stubbs engine startup mode (defaults directly to \"stubbs\" under FaberSuite)." },
 	{ "setup.optional_prompted", _config_boolean, "false", "HALO_OPTIONAL_PROMPTED", _environment_value, _platform_all,
-		"Whether first-launch optional content setup (SPV3 / Stubbs) has already\n"
+		"Whether first-launch optional content setup (Stubbs) has already\n"
 		"been completed or dismissed." },
-	{ "spv3.firefight_lives", _config_integer, "10", "HALO_SPV3_FIREFIGHT_LIVES", _environment_value, _platform_all,
-		"Shared team lives pool when hosting SPV3 Firefight Co-op (0 = infinite)." },
 	{ "stubbs.zombie_powers", _config_string, "\"alpha_only\"", "HALO_STUBBS_ZOMBIE_POWERS", _environment_value, _platform_all,
 		"Stubbs Competitive Humans vs. Zombies zombie abilities: \"alpha_only\",\n"
 		"\"all_zombies\", or \"melee_only\"." },

@@ -17,6 +17,7 @@ void fs_config_set_defaults(struct fs_config *cfg)
 	if (!cfg)
 		return;
 	memset(cfg, 0, sizeof(*cfg));
+	snprintf(cfg->hub_theme, sizeof(cfg->hub_theme), "Xbox_360_Classic");
 	snprintf(cfg->overlay_theme, sizeof(cfg->overlay_theme), "Halo_CE_Classic");
 	cfg->show_openforge = 1;
 	cfg->show_spv3 = 1;
@@ -33,6 +34,7 @@ void fs_config_set_defaults(struct fs_config *cfg)
 	cfg->ui_sound_muted = 0;
 	cfg->ui_sound_volume = 65;
 	cfg->smooth_motion = 1;
+	cfg->skip_startup_intro = 0;
 	cfg->discord_rpc = 1;
 	cfg->fireteam_rail_open = 0;
 	cfg->first_run_done = 0;
@@ -174,11 +176,26 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 		return 0;
 	}
 
-	read_str_key(res.toptab, "ui.overlay_theme", theme_buf, sizeof(theme_buf));
-	if (!theme_buf[0])
-		read_str_key(res.toptab, "ui.theme", theme_buf, sizeof(theme_buf));
-	if (theme_buf[0])
-		snprintf(cfg->overlay_theme, sizeof(cfg->overlay_theme), "%s", fs_theme_legacy_to_folder(theme_buf));
+	{
+		char hub_theme_buf[64] = "";
+		read_str_key(res.toptab, "ui.hub_theme", hub_theme_buf, sizeof(hub_theme_buf));
+		read_str_key(res.toptab, "ui.overlay_theme", theme_buf, sizeof(theme_buf));
+		if (!theme_buf[0])
+			read_str_key(res.toptab, "ui.theme", theme_buf, sizeof(theme_buf));
+		if (hub_theme_buf[0])
+			snprintf(cfg->hub_theme, sizeof(cfg->hub_theme), "%s", fs_theme_legacy_to_folder(hub_theme_buf));
+		else
+			snprintf(cfg->hub_theme, sizeof(cfg->hub_theme), "Xbox_360_Classic");
+		if (theme_buf[0])
+		{
+			/* Legacy configs defaulted overlay_theme to Xbox_360_Classic when hub_theme did not exist;
+			 * upgrade that default to Halo_CE_Classic so Hub=360 Blades & In-Game Overlay=Halo CE glass. */
+			if (!hub_theme_buf[0] && _stricmp(theme_buf, "Xbox_360_Classic") == 0)
+				snprintf(cfg->overlay_theme, sizeof(cfg->overlay_theme), "Halo_CE_Classic");
+			else
+				snprintf(cfg->overlay_theme, sizeof(cfg->overlay_theme), "%s", fs_theme_legacy_to_folder(theme_buf));
+		}
+	}
 
 	read_bool_key(res.toptab, "visibility.openforge", &cfg->show_openforge);
 	read_bool_key(res.toptab, "visibility.spv3", &cfg->show_spv3);
@@ -206,6 +223,7 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 	if (cfg->ui_sound_volume < 0) cfg->ui_sound_volume = 0;
 	if (cfg->ui_sound_volume > 100) cfg->ui_sound_volume = 100;
 	read_bool_key(res.toptab, "ui.smooth_motion", &cfg->smooth_motion);
+	read_bool_key(res.toptab, "ui.skip_startup_intro", &cfg->skip_startup_intro);
 	read_bool_key(res.toptab, "ui.first_run_done", &cfg->first_run_done);
 	read_bool_key(res.toptab, "cosmetics.show_visors", &cfg->show_custom_visors);
 	read_bool_key(res.toptab, "cosmetics.show_armor_fx", &cfg->show_armor_fx);
@@ -297,13 +315,16 @@ int fs_config_save(const struct fs_config *cfg, const char *toml_path)
 	f = fopen(tmp_path, "wb");
 	if (!f)
 		return 0;
-	fprintf(f, "# FaberOnline Hub Configuration\n\n[ui]\noverlay_theme = ");
+	fprintf(f, "# FaberOnline Hub Configuration\n\n[ui]\nhub_theme = ");
+	write_toml_escaped(f, cfg->hub_theme[0] ? cfg->hub_theme : "Xbox_360_Classic");
+	fprintf(f, "\noverlay_theme = ");
 	write_toml_escaped(f, cfg->overlay_theme[0] ? cfg->overlay_theme : "Halo_CE_Classic");
-	fprintf(f, "\nsound_enabled = %s\nsound_muted = %s\nsound_volume = %d\nsmooth_motion = %s\nfirst_run_done = %s\n\n",
+	fprintf(f, "\nsound_enabled = %s\nsound_muted = %s\nsound_volume = %d\nsmooth_motion = %s\nskip_startup_intro = %s\nfirst_run_done = %s\n\n",
 		cfg->ui_sound_enabled ? "true" : "false",
 		cfg->ui_sound_muted ? "true" : "false",
 		cfg->ui_sound_volume,
 		cfg->smooth_motion ? "true" : "false",
+		cfg->skip_startup_intro ? "true" : "false",
 		cfg->first_run_done ? "true" : "false");
 	fprintf(f, "[visibility]\n");
 	fprintf(f, "# Original Xbox and FaberCE are always visible.\n");

@@ -67,6 +67,7 @@ struct fs_art_ctx
 	SDL_Texture *round_fill_tex;
 	SDL_Texture *round_stroke_tex;
 	SDL_Texture *round_shadow_tex;
+	SDL_Texture *brushed_tex;
 	int com_initialized;
 
 	struct fs_text_cache_entry text_cache[FS_TEXT_CACHE_CAP];
@@ -147,9 +148,106 @@ void fs_art_draw_vgrad(
 	float x, float y, float w, float h,
 	unsigned char r, unsigned char g, unsigned char b,
 	unsigned char a_top, unsigned char a_bot);
+int fs_art_rgb_is_bright(unsigned char r, unsigned char g, unsigned char b);
+void fs_art_draw_vgrad2(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	unsigned char r0, unsigned char g0, unsigned char b0, unsigned char a0,
+	unsigned char r1, unsigned char g1, unsigned char b1, unsigned char a1);
+void fs_art_draw_hgrad(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	unsigned char r0, unsigned char g0, unsigned char b0, unsigned char a0,
+	unsigned char r1, unsigned char g1, unsigned char b1, unsigned char a1);
+void fs_art_draw_rounded_vgrad(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float radius,
+	unsigned char r0, unsigned char g0, unsigned char b0, unsigned char a0,
+	unsigned char r1, unsigned char g1, unsigned char b1, unsigned char a1);
+void fs_art_draw_rounded_hgrad(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float radius,
+	unsigned char r0, unsigned char g0, unsigned char b0, unsigned char a0,
+	unsigned char r1, unsigned char g1, unsigned char b1, unsigned char a1);
+void fs_art_draw_rounded_top_gloss(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float radius, float frac,
+	unsigned char r, unsigned char g, unsigned char b,
+	unsigned char a_top, unsigned char a_bot);
+void fs_art_draw_rounded_bottom_vignette(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float radius, float frac,
+	unsigned char r, unsigned char g, unsigned char b,
+	unsigned char a_top, unsigned char a_bot);
+void fs_art_draw_rounded_top_texture(
+	struct fs_art_ctx *art,
+	SDL_Texture *tex,
+	float x, float y, float w, float h, float radius,
+	unsigned char mod_r, unsigned char mod_g, unsigned char mod_b, unsigned char alpha);
+void fs_art_draw_radial_glow(
+	struct fs_art_ctx *art,
+	float cx, float cy, float rx, float ry,
+	unsigned char r, unsigned char g, unsigned char b,
+	unsigned char a_center);
+void fs_art_draw_xbox_dot(
+	struct fs_art_ctx *art,
+	float cx, float cy, float radius,
+	const char *letter,
+	unsigned char r, unsigned char g, unsigned char b);
+void fs_art_draw_blade_chrome_spine(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float rad,
+	int is_right, int hovered,
+	unsigned char acc_r, unsigned char acc_g, unsigned char acc_b,
+	const char *num, const char *title, float s);
+float fs_art_blade_curve_x(float t, float bow, int is_right);
+float fs_art_blade_tab_ear(float t);
+float fs_art_guide_spine_x(float base_x, float y, float h, float bow, float bump_cy, float bump_r);
+void fs_art_draw_brushed_overlay(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	unsigned char alpha);
+void fs_art_draw_curved_blade_spine(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	int is_right, int depth_ord, int is_edge_flush, int hovered,
+	unsigned char acc_r, unsigned char acc_g, unsigned char acc_b,
+	const char *num, const char *title, float s);
+void fs_art_draw_curved_bezel_bar(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	int is_top, int is_classic, float s);
+void fs_art_draw_blades_focus_card(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float rad,
+	int ce_style,
+	unsigned char glow_r, unsigned char glow_g, unsigned char glow_b,
+	int hovered);
+void fs_art_draw_ring_of_light(
+	struct fs_art_ctx *art,
+	float cx, float cy, float radius,
+	unsigned char r, unsigned char g, unsigned char b,
+	int active_quads);
+void fs_art_draw_curved_guide_shell(
+	struct fs_art_ctx *art,
+	float guide_w, float h,
+	float bow, float bump_cy, float bump_r,
+	int ce_style,
+	unsigned char ring_r, unsigned char ring_g, unsigned char ring_b,
+	float s);
+void fs_art_draw_curved_subblade_shell(
+	struct fs_art_ctx *art,
+	float seam_x, float right_x, float top_y, float bot_y,
+	float bow, int ce_style,
+	unsigned char acc_r, unsigned char acc_g, unsigned char acc_b,
+	float s);
 void fs_art_draw_scanlines(
 	struct fs_art_ctx *art,
 	float x, float y, float w, float h,
+	float step, unsigned char alpha_scale);
+void fs_art_draw_rounded_scanlines(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h, float radius,
 	float step, unsigned char alpha_scale);
 void fs_art_draw_ce_brackets(
 	struct fs_art_ctx *art,

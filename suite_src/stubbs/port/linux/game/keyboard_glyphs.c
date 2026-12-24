@@ -165,19 +165,7 @@ int keyboard_hud_prompt(short local_player, short icon, rectangle2d *cursor, pix
         if (!keyboard_prompt_stubbs_active(port)) return FALSE;
         return keyboard_stubbs_draw_icon(icon, cursor, color, FALSE);
     }
-    if (confluence_active_mode() == _confluence_mode_spv3)
-    {
-        if (config_boolean("input.auto_button_detection"))
-        {
-            if (!keyboard_prompt_auto_keyboard_active(port))
-                return FALSE;
-        }
-        else if (!keyboard_prompt_enabled(port))
-        {
-            return FALSE;
-        }
-    }
-    else if (!keyboard_prompt_enabled(port))
+    if (!keyboard_prompt_enabled(port))
     {
         return FALSE;
     }

@@ -34,6 +34,8 @@ boolean stubbs_gameplay_camera_override_target(
 	real_vector3d *out_offset);
 
 boolean stubbs_gameplay_player_has_powers(long player_index);
+long stubbs_gameplay_get_origin_unit(long player_index);
+long stubbs_gameplay_player_index_for_unit(long unit_index);
 short stubbs_gameplay_get_power_charge(long player_index, short attack_index);
 void stubbs_gameplay_set_power_charge(long player_index, short attack_index, short charge);
 void stubbs_gameplay_trigger_hs_special_attack(long unit_index, short attack_index);

@@ -3,699 +3,974 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FaberOnline — HaloStats.cc Halo CE Social Platform, Lobbies &amp; Service Records</title>
-  <meta name="description" content="FaberOnline Social Hub &amp; Multi-Game Service Records for Halo CE (FaberCE, OpenForge, SPV3, Stubbs), Live Lobbies &amp; LFG, F10 File Share, Ed25519 Verification, and Combined 4,000G Gamerscore." />
+  <title>FaberOnline — HaloStats.cc UNSC Waypoint Command, Lobbies &amp; Service Records</title>
+  <meta name="description" content="FaberOnline Social Hub &amp; Multi-Game Service Records for Halo CE (FaberCE, SPV3, Stubbs), OpenForge Map Studio Workshop, Live Lobbies &amp; Fireteams, F10 File Share, Cloud Saves, and Ed25519 Verification." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=5.2.3" />
+  <link rel="stylesheet" href="styles.css?v=5.5.0" />
 </head>
 <body>
   <div class="bg-grid"></div>
   <div class="bg-halo"></div>
 
-  <!-- Single-Row Sticky Header -->
-  <header class="site-header">
-    <div class="container header-inner">
-      <a href="#directory" class="brand" id="brandLink" title="Return to FaberOnline Directory">
+  <div class="app-shell">
+    <!-- Mobile Backdrop for Left Rail -->
+    <div class="sidebar-backdrop hidden" id="sidebarBackdrop"></div>
+
+    <!-- UNSC Waypoint Left Navigation Rail -->
+    <aside class="sidebar-rail" id="sidebarRail" aria-label="Primary Navigation">
+      <a href="#home" class="brand rail-brand" id="brandLink" title="Return to FaberOnline Command Home">
         <img src="faber_logo.png" alt="FaberOnline" class="brand-logo" />
         <div class="brand-stack">
-          <div class="brand-title">FABERONLINE <span class="cc">HALOSTATS.CC</span> <span class="brand-pill">v5.0</span></div>
-          <div class="brand-sub">HALO CE SOCIAL PLATFORM &bull; v5.2.3</div>
+          <div class="brand-title">FABER<span class="cc">ONLINE</span></div>
+          <div class="brand-sub">HALOSTATS.CC &bull; v5.5.0</div>
         </div>
       </a>
 
-      <nav class="top-nav" aria-label="Primary Navigation">
-        <button class="nav-link active" data-view="directory" type="button">Directory</button>
-        <button class="nav-link" data-view="lobbies" type="button">Lobbies <span class="nav-badge" id="lobbiesNavBadge">LFG</span></button>
-        <button class="nav-link" data-view="fileshare" type="button">File Share</button>
-        <button class="nav-link" data-view="challenges" type="button">Challenges <span class="nav-badge gold">96</span></button>
-        <button class="nav-link" data-view="locker" type="button">Locker <span class="nav-badge gold">S3</span></button>
-        <button class="nav-link" data-view="events" type="button">Events <span class="nav-badge" id="eventsNavBadge">LIVE</span></button>
-        <button class="nav-link" data-view="packs" type="button">Packs <span class="nav-badge" id="packsNavBadge">OFPK</span></button>
-        <button class="nav-link" data-view="comms" type="button">Comms</button>
-        <button class="nav-link" data-view="philosophy" type="button">How It Works</button>
-      </nav>
-
-      <div class="header-right">
-        <form id="playerSearchForm" class="search-wrap" role="search">
-          <input type="text" id="playerSearchInput" placeholder="Search Gamertag, FBR, Key..." autocomplete="off" />
-          <button type="submit">FIND</button>
-        </form>
-        <button class="btn-connect" id="connectBtn" type="button">Sign In / Link PC</button>
-        <button class="profile-pill-btn hidden" id="profilePillBtn" type="button" title="Open your connected Spartan Service Record">
-          <span id="profilePillEmblem"></span>
-          <span class="profile-pill-meta">
-            <span class="profile-pill-name" id="profilePillName">Spartan</span>
-            <span class="profile-pill-sub" id="profilePillSub">ED25519 KEY LINKED</span>
+      <nav class="rail-nav" aria-label="HaloStats Sections">
+        <div class="rail-group-label">Command</div>
+        <button class="nav-link active" data-view="home" type="button">
+          <span class="nav-link-inner">
+            <svg class="nav-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 9.5L10 3l7 6.5V17a1 1 0 0 1-1 1h-4v-5H8v5H4a1 1 0 0 1-1-1V9.5z"/></svg>
+            <span>Home</span>
+          </span>
+          <span class="nav-badge">LIVE</span>
+        </button>
+        <button class="nav-link" data-view="directory" type="button">
+          <span class="nav-link-inner">
+            <svg class="nav-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 16V9m6 7V4m6 12v-5"/></svg>
+            <span>Leaderboards</span>
           </span>
         </button>
-      </div>
-    </div>
-  </header>
+        <button class="nav-link" data-view="lobbies" type="button">
+          <span class="nav-link-inner">
+            <svg class="nav-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="7" cy="7" r="3"/><circle cx="14" cy="8" r="2.2"/><path d="M2 16c0-2.6 2.2-4.5 5-4.5s5 1.9 5 4.5m1-3.5c2.2 0 4 1.4 4 3.5"/></svg>
+            <span>Lobbies &amp; Party</span>
+          </span>
+          <span class="nav-badge" id="lobbiesNavBadge">LFG</span>
+        </button>
 
-  <main class="container main-wrap">
-    <!-- Community directory -->
-    <section id="viewDirectory">
-      <div class="panel dir-hero">
-        <div>
-          <div class="hero-kicker">HALO CE SOCIAL PLATFORM // FABERONLINE v4.5.0</div>
-          <h1>UNSC Service Records &amp; Live Social Hub</h1>
-          <p>
-            Unified desktop &amp; in-game overlay network (<strong>FaberOnline</strong> + <strong>FaberOnlineLite</strong>) across FaberCE, OpenForge, SPV3, Stubbs &amp; Community Editions. No public K/D shaming &mdash; track matches, medals, weapon mastery nameplates, live lobbies &amp; file share with Ed25519 device verification.
-          </p>
-        </div>
-        <div class="hero-stats">
-          <div class="kpi-box">
-            <span class="kpi-lbl">Verified Spartans</span>
-            <span class="kpi-val tabular" id="kpiTotalSpartans">0</span>
+        <div class="rail-group-label">Progression</div>
+        <button class="nav-link" data-view="locker" type="button">
+          <span class="nav-link-inner">
+            <svg class="nav-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 2.5L16.5 6v8L10 17.5 3.5 14V6L10 2.5z"/><circle cx="10" cy="10" r="2.4"/></svg>
+            <span>Spartan Locker</span>
+          </span>
+          <span class="nav-badge gold">S3</span>
+        </button>
+        <button class="nav-link" data-view="challenges" type="button">
+          <span class="nav-link-inner">
+            <svg class="nav-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M7 10.2l2 2 4-4.2"/></svg>
+            <span>Challenges</span>
+          </span>
+          <span class="nav-badge gold">96</span>
+        </button>
+        <button class="nav-link" data-view="events" type="button">
+          <span class="nav-link-inner">
+            <svg class="nav-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4.5" width="14" height="12.5" rx="2"/><path d="M3 8.5h14M7 2.5v4m6-4v4"/></svg>
+            <span>Events</span>
+          </span>
+          <span class="nav-badge" id="eventsNavBadge">SCHED</span>
+        </button>
+
+        <div class="rail-group-label">Community &amp; Forge</div>
+        <button class="nav-link" data-view="fileshare" type="button">
+          <span class="nav-link-inner">
+            <svg class="nav-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="2.5" y="4" width="15" height="12" rx="2"/><circle cx="7" cy="8.2" r="1.4"/><path d="M4 14l4-3.8 3 2.8 2.5-2.2L16 14"/></svg>
+            <span>File Share</span>
+          </span>
+        </button>
+        <button class="nav-link" data-view="packs" type="button">
+          <span class="nav-link-inner">
+            <svg class="nav-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 2.5l7 3.8v7.4L10 17.5l-7-3.8V6.3L10 2.5z"/><path d="M3 6.3l7 3.8 7-3.8M10 10.1v7.4"/></svg>
+            <span>Workshop</span>
+          </span>
+          <span class="nav-badge" id="packsNavBadge">OFPK</span>
+        </button>
+        <button class="nav-link" data-view="comms" type="button">
+          <span class="nav-link-inner">
+            <svg class="nav-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3.5 5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v6.5a2 2 0 0 1-2 2H9l-3.5 3v-3H5.5a2 2 0 0 1-2-2V5z"/></svg>
+            <span>Comms</span>
+          </span>
+        </button>
+
+        <div class="rail-group-label">System</div>
+        <button class="nav-link" data-view="cloud" type="button">
+          <span class="nav-link-inner">
+            <svg class="nav-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 15h8.5a3.5 3.5 0 0 0 .5-6.95A4.8 4.8 0 0 0 5.7 6.8 3.2 3.2 0 0 0 6 15z"/></svg>
+            <span>Cloud &amp; Devices</span>
+          </span>
+          <span class="nav-badge">NEW</span>
+        </button>
+        <button class="nav-link" data-view="philosophy" type="button">
+          <span class="nav-link-inner">
+            <svg class="nav-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 2.5l6.5 2.8v4.9c0 3.7-2.7 6.3-6.5 7.3-3.8-1-6.5-3.6-6.5-7.3V5.3L10 2.5z"/><path d="M10 7.2v3.2m0 2.8h.01"/></svg>
+            <span>How It Works</span>
+          </span>
+        </button>
+      </nav>
+
+      <div class="rail-download-card" id="railDownloadBox">
+        <div class="rail-dl-title">FaberOnline v5.5.0</div>
+        <div class="rail-dl-sub">Desktop Hub &amp; Lite DLL</div>
+        <a href="https://github.com/SutlabSol/FaberSuite/releases" target="_blank" rel="noopener" class="btn-connect rail-dl-btn">Download Hub</a>
+      </div>
+    </aside>
+
+    <!-- Main Column -->
+    <div class="app-main-col">
+      <!-- Slim Sticky Top Command Bar -->
+      <header class="site-header topbar">
+        <div class="topbar-inner">
+          <div class="topbar-left">
+            <button type="button" class="btn-ghost mobile-rail-toggle" id="mobileRailToggle" aria-label="Toggle navigation">&#9776;</button>
+            <form id="playerSearchForm" class="search-wrap" role="search">
+              <input type="text" id="playerSearchInput" placeholder="Search Gamertag, FBR, Key..." autocomplete="off" />
+              <button type="submit">FIND</button>
+            </form>
+            <button type="button" class="cmd-trigger-btn" id="openCmdPaletteBtn" title="Open Command Palette (Ctrl+K)">
+              <span>Quick Jump...</span>
+              <kbd>Ctrl+K</kbd>
+            </button>
           </div>
-          <div class="kpi-box">
-            <span class="kpi-lbl">Combined Career Hours</span>
-            <span class="kpi-val gold tabular" id="kpiTotalHours">0h</span>
-          </div>
-          <div class="kpi-box">
-            <span class="kpi-lbl">Ranked Contenders</span>
-            <span class="kpi-val tabular" id="kpiRankedSpartans">0</span>
-          </div>
-          <div class="kpi-box">
-            <span class="kpi-lbl">Online In-Game</span>
-            <span class="kpi-val emerald tabular" id="kpiOnlineNow">0</span>
-          </div>
-        </div>
-      </div>
 
-      <div class="callout-banner">
-        <div>
-          <strong>Positive-Progression Design:</strong> Public leaderboards emphasize time played, objectives, assists, and medals. Sign in with your Ed25519 profile key or 6-digit code to view your own private Firefight / Social / Ranked K/D split or reset stats anytime.
-        </div>
-        <button class="btn-ghost" id="learnPhilosophyBtn" type="button">How Privacy &amp; Keys Work</button>
-      </div>
-
-      <!-- FaberSuite Multi-Game Switcher Bar -->
-      <div class="suite-game-bar" id="suiteGameBar">
-        <span class="gt-label">SUITE EDITION:</span>
-        <button class="game-pill active" data-suitegame="all" type="button">All Suite Games</button>
-        <button class="game-pill" data-suitegame="faberce" type="button">FaberCE</button>
-        <button class="game-pill" data-suitegame="openforge" type="button">OpenForge Studio</button>
-        <button class="game-pill" data-suitegame="spv3" type="button">Halo SPV3</button>
-        <button class="game-pill" data-suitegame="stubbs" type="button">Stubbs the Zombie</button>
-        <button class="game-pill" data-suitegame="xbox" type="button">Original Xbox</button>
-      </div>
-
-      <div class="callout-banner amber hidden" id="nonScoringNotice">
-        <div>
-          <strong>Display-Only Client Mode:</strong> Original Xbox mode and External Community Clients (<em>OpenCE</em>, <em>Content Evolved</em>, <em>ChupathingyCE</em>) broadcast live FaberOnline presence &amp; chat rooms, but never score ranked stats or suite achievements.
-        </div>
-      </div>
-
-      <div class="controls-row">
-        <div class="mode-tabs" role="tablist">
-          <button class="mode-btn active" data-mode="firefight" type="button">Firefight PvE</button>
-          <button class="mode-btn" data-mode="campaign" type="button">Campaign</button>
-          <button class="mode-btn" data-mode="multiplayer" type="button">Social Playlists</button>
-          <button class="mode-btn" data-mode="custom" type="button">Custom &amp; Fun</button>
-          <button class="mode-btn" data-mode="ranked" type="button">Ranked (Opt-In)</button>
-        </div>
-
-        <div class="filter-tools">
-          <label class="select-chip">
-            <span>Map</span>
-            <select id="mapFilter">
-              <option value="all">All Maps</option>
-              <option value="ff_courtyard">Courtyard</option>
-              <option value="ff_beachhead">Beachhead</option>
-              <option value="ff_holdout">Holdout</option>
-              <option value="ff_glacier">Glacier</option>
-              <option value="ff_corvette">Corvette</option>
-              <option value="ff_outpost">Outpost</option>
-              <option value="ff_waterfront">Waterfront</option>
-              <option value="ff_unearthed">Unearthed</option>
-              <option value="bloodgulch">Blood Gulch</option>
-              <option value="sidewinder">Sidewinder</option>
-              <option value="chillout">Chill Out</option>
-              <option value="hangemhigh">Hang 'Em High</option>
-              <option value="battlecreek">Battle Creek</option>
-            </select>
-          </label>
-          <label class="select-chip">
-            <span>Sort</span>
-            <select id="sortSelect">
-              <option value="primary">Primary Mode Metric</option>
-              <option value="time">Time Played</option>
-              <option value="matches">Matches Completed</option>
-              <option value="medals">Medals Earned</option>
-              <option value="achievements">Achievements (G)</option>
-            </select>
-          </label>
-          <label class="flagged-toggle-label" title="Include unverified or flagged submissions">
-            <input type="checkbox" id="showFlaggedToggle" />
-            <span>Show Flagged</span>
-          </label>
-        </div>
-      </div>
-
-      <!-- Social MP Per-Gametype Filter Strip -->
-      <div class="gametype-strip hidden" id="gtStrip">
-        <span class="gt-label">GAMETYPE COLUMNS:</span>
-        <button class="pill active" data-gt="all" type="button">All Social</button>
-        <button class="pill" data-gt="slayer" type="button">Slayer</button>
-        <button class="pill" data-gt="ctf" type="button">CTF (Captures)</button>
-        <button class="pill" data-gt="oddball" type="button">Oddball (Hold Time)</button>
-        <button class="pill" data-gt="koth" type="button">KOTH (Hill Time)</button>
-        <button class="pill" data-gt="race" type="button">Race (Laps)</button>
-      </div>
-
-      <!-- Sandboxed Notice for Custom/Fun or Ranked -->
-      <div class="callout-banner amber hidden" id="customSandboxNote">
-        <div>
-          <strong>Community Sandbox Isolation:</strong> Infection (Zombies), Gun Game, Forge, and modified-ruleset servers appear strictly here so meme/fun games never touch standard Social playlists or Ranked.
-        </div>
-      </div>
-      <div class="callout-banner gold hidden" id="rankedOptInNote">
-        <div>
-          <strong>Peer-Attested Ranked Only:</strong> Competitive 1&ndash;100 Halo 3 skill progression is strictly opt-in and only counts verified multiplayer lobbies. Social &amp; Custom play never affects Ranked.
-        </div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-head">
-          <h3 id="tableTitle">FIREFIGHT COMMUNITY DIRECTORY</h3>
-          <span class="panel-tag" id="tableCountTag">CLICK ANY SPARTAN FOR FULL RECORD</span>
-        </div>
-        <div class="table-wrap">
-          <table class="spartan-table">
-            <thead id="dirThead"></thead>
-            <tbody id="dirTbody"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- Custom / Modded Recent Activity Feed -->
-      <div class="panel hidden" id="customFeedCard" style="margin-top:18px;">
-        <div class="panel-head">
-          <h3>RECENT CUSTOM, ZOMBIES &amp; FORGE SESSIONS</h3>
-          <span class="panel-tag">ZERO K/D • UNRANKED ACTIVITY LOG</span>
-        </div>
-        <div class="table-wrap">
-          <table class="spartan-table">
-            <thead>
-              <tr>
-                <th>Player</th>
-                <th>Variant &amp; Mode</th>
-                <th>Map</th>
-                <th>Rule Modifiers</th>
-                <th>Duration</th>
-                <th>Medals</th>
-              </tr>
-            </thead>
-            <tbody id="customFeedBody"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-
-    <!-- Service record -->
-    <section id="viewRecord" class="hidden">
-      <div class="sr-top-bar">
-        <button class="btn-ghost" id="backToDirBtn" type="button">&larr; Back to Directory</button>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <span class="panel-tag" id="srViewerModeTag">PUBLIC SERVICE RECORD</span>
-        </div>
-      </div>
-
-      <div class="sr-hero-card" id="srHeroCard">
-        <div class="sr-hero-id">
-          <div class="sr-badge-stack" id="srBadgeStack"></div>
-          <div class="sr-title-group">
-            <h1>
-              <span id="srName">Spartan</span>
-              <span class="key-badge" id="srKeyVerified">ED25519 KEY</span>
-            </h1>
-            <div class="sr-chips" id="srChips"></div>
-          </div>
-        </div>
-        <div class="sr-actions">
-          <button class="btn-ghost" id="srFriendBtn" type="button">+ Friend</button>
-          <button class="btn-ghost" id="srMessageBtn" type="button">Message</button>
-          <button class="btn-ghost" id="srCopyKeyBtn" type="button">Copy Key</button>
-        </div>
-      </div>
-
-      <div class="sr-kpis" id="srKpiRow"></div>
-
-      <div class="sr-subtabs" id="srSubTabs">
-        <button class="sr-tab active" data-srtab="overview" type="button">Overview</button>
-        <button class="sr-tab" data-srtab="playlists" type="button">Playlists &amp; Modes</button>
-        <button class="sr-tab" data-srtab="medals" type="button">Medals &amp; Arsenal</button>
-        <button class="sr-tab" data-srtab="pve" type="button">Campaign &amp; Firefight</button>
-        <button class="sr-tab" data-srtab="achievements" type="button">Achievements (1,000G)</button>
-        <button class="sr-tab private-tab hidden" id="srPrivacyTabBtn" data-srtab="privacy" type="button">Privacy &amp; Reset</button>
-      </div>
-
-      <div id="srTabBody"></div>
-    </section>
-
-    <!-- Challenges -->
-    <section id="viewChallenges" class="hidden">
-      <div class="panel" style="margin-bottom:18px;">
-        <div class="panel-head">
-          <div>
-            <h3>96-CHALLENGE ROTATION (POSITIVE PROGRESSION)</h3>
-            <div style="font-size:0.78rem;color:var(--text-dim);margin-top:2px;">
-              Rewards matches completed, objective hold time, assists, and campaign mastery — 4-period non-repeating deck.
-            </div>
-          </div>
-          <div class="chal-timers-row">
-            <span class="chal-timer-chip">Daily Reset: <strong id="dailyTimerVal">--:--:-- UTC</strong></span>
-            <span class="chal-timer-chip">Weekly Reset: <strong id="weeklyTimerVal">--d --h UTC</strong></span>
-          </div>
-        </div>
-        <div class="panel-body grid-2">
-          <div>
-            <div class="chal-col-title">ACTIVE DAILY DECK (12 SLOTS)</div>
-            <div style="display:flex;flex-direction:column;gap:10px;" id="dailyDeckList"></div>
-          </div>
-          <div>
-            <div class="chal-col-title" style="color:var(--gold);">ACTIVE WEEKLY DECK (12 SLOTS)</div>
-            <div style="display:flex;flex-direction:column;gap:10px;" id="weeklyDeckList"></div>
-          </div>
-        </div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-head">
-          <h3>FULL 96-CHALLENGE POOL BROWSER</h3>
-          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-            <div class="medal-filter-pills" id="chalPoolCats">
-              <button class="pill active" data-chalcat="all" type="button">All (96)</button>
-              <button class="pill" data-chalcat="0" type="button">Campaign</button>
-              <button class="pill" data-chalcat="1" type="button">Firefight</button>
-              <button class="pill" data-chalcat="2" type="button">Multiplayer</button>
-            </div>
-            <input type="text" id="chalPoolSearch" class="pool-search-input" placeholder="Search challenge name or goal..." />
-          </div>
-        </div>
-        <div class="challenges-pool-grid" id="chalPoolGrid"></div>
-      </div>
-    </section>
-
-    <!-- Spartan locker and season explorer -->
-    <section id="viewLocker" class="hidden">
-      <div class="panel" style="margin-bottom:16px;">
-        <div class="panel-head">
-          <div>
-            <h3>SPARTAN LOCKER &amp; PERMANENT SEASONS (161 SEASON ITEMS)</h3>
-            <div style="font-size:0.78rem;color:var(--text-dim);margin-top:2px;">
-              Customize your Spartan / Sangheili Elite Biped, Emblem, Nameplate, Visor Style, Mythic Armor FX, Weapon Skin &amp; Armor Coating &mdash; changes sync automatically to <strong>FaberOnline</strong> &amp; <strong>FaberOnlineLite</strong>.
-            </div>
-          </div>
-          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-            <span class="chal-timer-chip" title="Available HaloStats.cc Season Credits">CREDITS: <strong id="lockerCreditsVal">0 cR</strong></span>
-            <button type="button" class="btn-ghost" id="lockerRefreshBtn">Refresh Locker</button>
-          </div>
-        </div>
-        <div class="panel-body" style="display:flex;flex-direction:column;gap:14px;">
-          <div class="callout-banner amber hidden" id="lockerAuthNotice">
-            <div>
-              <strong>Read-Only Explorer Mode:</strong> Sign in with your FaberOnline account or 6-digit hardware code to unlock Season items with <code>cR</code> and sync equipped cosmetics to your desktop &amp; in-game overlay.
-            </div>
-            <button type="button" class="btn-connect" id="lockerSignInCta">Sign In / Link PC</button>
-          </div>
-          <div class="locker-season-bars" id="lockerSeasonBars"></div>
-        </div>
-      </div>
-
-      <div class="locker-layout">
-        <!-- Sticky Left Column: Live Preview & Emblem Colors -->
-        <aside class="panel locker-preview-wrap">
-          <div class="panel-head">
-            <h3>LIVE SPARTAN IDENTITY</h3>
-            <span class="panel-tag" id="lockerRevTag">REV #0</span>
-          </div>
-          <div class="panel-body" style="display:flex;flex-direction:column;gap:14px;">
-            <div class="locker-preview-card" id="lockerPreviewCard">
-              <div class="locker-preview-inner">
-                <div id="lockerPreviewEmblem"></div>
-                <div style="min-width:0;flex:1;">
-                  <div class="locker-preview-name" id="lockerPreviewTag">Spartan</div>
-                  <div class="locker-preview-sub" id="lockerPreviewSub">UNSC Standard &bull; Australia (AU)</div>
-                </div>
-              </div>
-              <div class="locker-visor-accent" id="lockerPreviewVisorBar"></div>
-            </div>
-
-            <div class="locker-chip-grid" id="lockerActiveChips"></div>
-
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" class="btn-connect" id="lockerSaveBtn" style="flex:1;justify-content:center;">Save &amp; Sync to Desktop</button>
-              <button type="button" class="btn-ghost" id="lockerResetBtn">Reset</button>
-            </div>
-            <div id="lockerSyncStatus" style="font-size:0.78rem;color:var(--text-dim);">Sign in to sync cosmetics across PCs.</div>
-
-            <!-- Emblem Colors & Layer Controls (shown on Emblems tab) -->
-            <div id="lockerEmblemControls" class="locker-emblem-controls">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                <strong style="font-family:var(--font-display);letter-spacing:0.05em;color:var(--cyan-bright);">EMBLEM LAYER &amp; COLORS</strong>
-                <button type="button" class="pill active" id="lockerSecToggleBtn">Secondary Layer: ON</button>
-              </div>
-              <div>
-                <div class="locker-ctl-lbl">Background Shape (0&ndash;15)</div>
-                <div class="locker-bg-pills" id="lockerBgPicker"></div>
-              </div>
-              <div>
-                <div class="locker-ctl-lbl">Primary Color</div>
-                <div class="locker-swatch-row" id="lockerC1Swatches"></div>
-              </div>
-              <div>
-                <div class="locker-ctl-lbl">Secondary Color</div>
-                <div class="locker-swatch-row" id="lockerC2Swatches"></div>
-              </div>
-              <div>
-                <div class="locker-ctl-lbl">Background Color</div>
-                <div class="locker-swatch-row" id="lockerC3Swatches"></div>
-              </div>
-            </div>
-          </div>
-        </aside>
-
-        <!-- Right Column: Category Tabs, Season Filters & Item Grid -->
-        <div class="panel">
-          <div class="panel-head" style="flex-wrap:wrap;gap:10px;">
-            <div class="locker-cat-tabs" id="lockerCatTabs">
-              <button class="sr-tab active" data-lockercat="emblems" type="button">Emblems (196)</button>
-              <button class="sr-tab" data-lockercat="nameplates" type="button">Nameplates</button>
-              <button class="sr-tab" data-lockercat="biped" type="button">Biped &amp; Armor</button>
-              <button class="sr-tab" data-lockercat="visors" type="button">Visors (16)</button>
-              <button class="sr-tab" data-lockercat="fx" type="button">Armor FX (16)</button>
-              <button class="sr-tab" data-lockercat="wskins" type="button">Weapon Skins (16)</button>
-              <button class="sr-tab" data-lockercat="askins" type="button">Armor Skins (16)</button>
-              <button class="sr-tab" data-lockercat="clan" type="button">Clan &amp; Flag</button>
-            </div>
-          </div>
-          <div class="panel-body" style="display:flex;flex-direction:column;gap:12px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-              <div class="medal-filter-pills" id="lockerSeasonFilters">
-                <button class="pill active" data-lseason="all" type="button">All</button>
-                <button class="pill" data-lseason="base" type="button">Base</button>
-                <button class="pill" data-lseason="1" type="button">Season 1</button>
-                <button class="pill" data-lseason="2" type="button">Season 2</button>
-                <button class="pill" data-lseason="3" type="button">Season 3</button>
-                <button class="pill" data-lseason="owned" type="button">Owned Only</button>
-              </div>
-              <input type="text" id="lockerSearchInput" class="pool-search-input" placeholder="Filter items..." />
-            </div>
-            <div id="lockerGrid" class="locker-grid"></div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Events -->
-    <section id="viewEvents" class="hidden">
-      <div class="panel">
-        <div class="panel-head">
-          <h3>LIMITED-TIME SEASONAL EVENTS &amp; EXCLUSIVE NAMEPLATES</h3>
-          <div style="display:flex;gap:8px;align-items:center;">
-            <button class="btn-ghost hidden" id="openAdminEventsBtn" type="button" style="border-color:var(--gold);color:var(--gold);">
-              Admin Window Override
+          <div class="header-right">
+            <button type="button" class="topbar-cr-chip hidden" id="topbarCreditsChip" title="Season Credits Balance">0 cR</button>
+            <button type="button" class="btn-ghost comms-toggle-btn" id="toggleCommsDrawerBtn" title="Toggle Live Comms &amp; Fireteam Drawer">
+              <span>Comms</span>
+              <span class="nav-badge" id="topbarOnlineCount">0</span>
+            </button>
+            <button class="btn-connect" id="connectBtn" type="button">Sign In / Link PC</button>
+            <button class="profile-pill-btn hidden" id="profilePillBtn" type="button" title="Open your connected Spartan Service Record">
+              <span id="profilePillEmblem"></span>
+              <span class="profile-pill-meta">
+                <span class="profile-pill-name" id="profilePillName">Spartan</span>
+                <span class="profile-pill-sub" id="profilePillSub">ED25519 KEY LINKED</span>
+              </span>
             </button>
           </div>
         </div>
-        <div class="panel-body card-grid-4" id="eventsGrid"></div>
-      </div>
-    </section>
+      </header>
 
-    <!-- SharedForge asset packs (GitHub Releases <= 2 GB) -->
-    <section id="viewPacks" class="hidden">
-      <div class="suite-game-bar" id="packsWorkshopSubbar" style="margin-bottom:16px;">
-        <span class="gt-label">WORKSHOP:</span>
-        <button class="game-pill active" data-workshopsub="packs" type="button">Asset Packs (.ofpack)</button>
-        <button class="game-pill" data-workshopsub="themes" type="button">Overlay Themes (.zip)</button>
-      </div>
+      <div class="app-workspace">
+        <main class="main-wrap">
 
-      <div id="packsSubView">
-        <div class="panel" style="margin-bottom:18px;">
-          <div class="panel-head">
-            <h3>SHAREDFORGE COMMUNITY ASSET PACKS (.OFPACK)</h3>
-            <span class="panel-tag">GITHUB RELEASES UP TO 2 GB &bull; SHA-256 VERIFIED &bull; FABERCE &amp; OPENFORGE</span>
-          </div>
-          <div class="panel-body">
-            <div id="packsApprovedGrid" class="card-grid-3" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:14px;"></div>
-          </div>
-        </div>
+          <!-- HOME / COMMAND DASHBOARD -->
+          <section id="viewHome">
+            <div class="panel home-hero">
+              <div class="home-hero-copy">
+                <div class="hero-kicker">UNSC WAYPOINT COMMAND // FABERONLINE v5.5.0</div>
+                <h1>Command Your Halo CE Career, Fireteams &amp; SharedForge Hub</h1>
+                <p>
+                  Unified desktop &amp; in-game overlay network (<strong>FaberOnline</strong> + <strong>FaberOnlineLite</strong>) across <strong>FaberCE</strong>, <strong>Halo SPV3</strong> &amp; <strong>Stubbs</strong>, with dedicated <strong>OpenForge Studio</strong> custom map authoring, live lobbies, Cloud Saves, and Ed25519 device verification.
+                </p>
+                <div class="home-hero-ctas">
+                  <button type="button" class="btn-connect" data-jump-view="lobbies">Browse Live Lobbies &rarr;</button>
+                  <button type="button" class="btn-ghost" data-jump-view="directory">Leaderboards</button>
+                  <button type="button" class="btn-ghost" data-jump-view="locker">Spartan Locker</button>
+                  <button type="button" class="btn-ghost" data-jump-view="packs">OpenForge Workshop</button>
+                </div>
+              </div>
+              <div class="hero-stats">
+                <div class="kpi-box">
+                  <span class="kpi-lbl">Verified Spartans</span>
+                  <span class="kpi-val tabular" id="homeKpiSpartans">0</span>
+                </div>
+                <div class="kpi-box">
+                  <span class="kpi-lbl">Online In-Game</span>
+                  <span class="kpi-val emerald tabular" id="homeKpiOnline">0</span>
+                </div>
+                <div class="kpi-box">
+                  <span class="kpi-lbl">Active Lobbies</span>
+                  <span class="kpi-val gold tabular" id="homeKpiLobbies">0</span>
+                </div>
+                <div class="kpi-box">
+                  <span class="kpi-lbl">Combined Hours</span>
+                  <span class="kpi-val tabular" id="homeKpiHours">0h</span>
+                </div>
+              </div>
+            </div>
 
-        <div id="packsAdminPanel" class="panel hidden" style="margin-bottom:18px;border-color:var(--gold);">
-          <div class="panel-head">
-            <h3 style="color:var(--gold);">ADMIN ASSET PACK REVIEW QUEUE</h3>
-            <span class="panel-tag">APPROVE OR REJECT COMMUNITY .OFPACK SUBMISSIONS</span>
-          </div>
-          <div class="panel-body">
-            <div id="packsPendingList" style="display:flex;flex-direction:column;gap:10px;"></div>
-          </div>
-        </div>
+            <div class="home-ops-grid">
+              <div class="panel home-op-card">
+                <div class="panel-head">
+                  <h3>LIVE LOBBIES</h3>
+                  <button type="button" class="panel-tag clickable-tag" data-jump-view="lobbies">View All &rarr;</button>
+                </div>
+                <div class="panel-body home-op-body" id="homeLobbiesList"></div>
+              </div>
 
-        <div class="panel">
-          <div class="panel-head">
-            <h3>SUBMIT ASSET PACK FOR REVIEW</h3>
-            <span class="panel-tag">HOST .OFPACK VIA GITHUB RELEASES (&lt;= 2 GB)</span>
+              <div class="panel home-op-card">
+                <div class="panel-head">
+                  <h3>FEATURED F10 CAPTURE</h3>
+                  <button type="button" class="panel-tag clickable-tag" data-jump-view="fileshare">Gallery &rarr;</button>
+                </div>
+                <div class="home-featured-wrap" id="homeFeaturedCapture"></div>
+              </div>
+
+              <div class="panel home-op-card">
+                <div class="panel-head">
+                  <h3>DAILY PULSE &amp; EVENTS</h3>
+                  <span class="panel-tag tabular" id="homeDailyTimer">--:-- UTC</span>
+                </div>
+                <div class="panel-body home-op-body" id="homeDailyPulse"></div>
+              </div>
+            </div>
+
+            <div class="panel home-account-strip" id="homeAccountBar"></div>
+          </section>
+
+          <!-- COMMUNITY DIRECTORY / LEADERBOARDS -->
+          <section id="viewDirectory" class="hidden">
+            <div class="panel dir-hero">
+              <div>
+                <div class="hero-kicker">HALO CE LEADERBOARDS // FABERONLINE v5.5.0</div>
+                <h1>UNSC Service Records &amp; Leaderboards</h1>
+                <p>
+                  Positive-progression standings across <strong>FaberCE</strong>, <strong>Halo SPV3</strong>, and <strong>Stubbs the Zombie</strong>. No public K/D shaming &mdash; track matches, objectives, medals, weapon mastery nameplates, and 1,000G achievement tracks with Ed25519 device verification.
+                </p>
+              </div>
+              <div class="hero-stats">
+                <div class="kpi-box">
+                  <span class="kpi-lbl">Verified Spartans</span>
+                  <span class="kpi-val tabular" id="kpiTotalSpartans">0</span>
+                </div>
+                <div class="kpi-box">
+                  <span class="kpi-lbl">Combined Career Hours</span>
+                  <span class="kpi-val gold tabular" id="kpiTotalHours">0h</span>
+                </div>
+                <div class="kpi-box">
+                  <span class="kpi-lbl">Ranked Contenders</span>
+                  <span class="kpi-val tabular" id="kpiRankedSpartans">0</span>
+                </div>
+                <div class="kpi-box">
+                  <span class="kpi-lbl">Online In-Game</span>
+                  <span class="kpi-val emerald tabular" id="kpiOnlineNow">0</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="callout-banner">
+              <div>
+                <strong>Positive-Progression Design:</strong> Public leaderboards emphasize time played, objectives, assists, and medals. Sign in with your Ed25519 profile key or 6-digit code to view your own private Firefight / Social / Ranked K/D split or reset stats anytime.
+              </div>
+              <button class="btn-ghost" id="learnPhilosophyBtn" type="button">How Privacy &amp; Keys Work</button>
+            </div>
+
+            <!-- FaberSuite Playable Game Switcher Bar (OpenForge is Map Studio only — no leaderboard) -->
+            <div class="suite-game-bar" id="suiteGameBar">
+              <span class="gt-label">PLAYABLE EDITION:</span>
+              <button class="game-pill active" data-suitegame="all" type="button">All Suite Games</button>
+              <button class="game-pill" data-suitegame="faberce" type="button">FaberCE</button>
+              <button class="game-pill" data-suitegame="spv3" type="button">Halo SPV3</button>
+              <button class="game-pill" data-suitegame="stubbs" type="button">Stubbs the Zombie</button>
+              <button class="game-pill" data-suitegame="xbox" type="button">Original Xbox</button>
+            </div>
+
+            <div class="callout-banner openforge-note">
+              <div>
+                <strong>OpenForge Studio is Map Making Only:</strong> OpenForge builds custom maps and SharedForge <code>.ofpack</code> packs &mdash; it does not have XP, medals, gamerscore, or a leaderboard. Browse creator packs in <button type="button" class="inline-link-btn" data-jump-view="packs">Workshop</button> or co-build sessions in <button type="button" class="inline-link-btn" data-jump-view="lobbies">Lobbies</button>.
+              </div>
+            </div>
+
+            <div class="callout-banner amber hidden" id="nonScoringNotice">
+              <div>
+                <strong>Display-Only Client Mode:</strong> Original Xbox mode and External Community Clients (<em>OpenCE</em>, <em>Content Evolved</em>, <em>ChupathingyCE</em>) broadcast live FaberOnline presence &amp; chat rooms, but never score ranked stats or suite achievements.
+              </div>
+            </div>
+
+            <div class="controls-row">
+              <div class="mode-tabs" role="tablist">
+                <button class="mode-btn active" data-mode="firefight" type="button">Firefight PvE</button>
+                <button class="mode-btn" data-mode="campaign" type="button">Campaign</button>
+                <button class="mode-btn" data-mode="multiplayer" type="button">Social Playlists</button>
+                <button class="mode-btn" data-mode="custom" type="button">Custom &amp; Fun</button>
+                <button class="mode-btn" data-mode="ranked" type="button">Ranked (Opt-In)</button>
+              </div>
+
+              <div class="filter-tools">
+                <label class="select-chip">
+                  <span>Map</span>
+                  <select id="mapFilter">
+                    <option value="all">All Maps</option>
+                    <option value="ff_courtyard">Courtyard</option>
+                    <option value="ff_beachhead">Beachhead</option>
+                    <option value="ff_holdout">Holdout</option>
+                    <option value="ff_glacier">Glacier</option>
+                    <option value="ff_corvette">Corvette</option>
+                    <option value="ff_outpost">Outpost</option>
+                    <option value="ff_waterfront">Waterfront</option>
+                    <option value="ff_unearthed">Unearthed</option>
+                    <option value="bloodgulch">Blood Gulch</option>
+                    <option value="sidewinder">Sidewinder</option>
+                    <option value="chillout">Chill Out</option>
+                    <option value="hangemhigh">Hang 'Em High</option>
+                    <option value="battlecreek">Battle Creek</option>
+                  </select>
+                </label>
+                <label class="select-chip">
+                  <span>Sort</span>
+                  <select id="sortSelect">
+                    <option value="primary">Primary Mode Metric</option>
+                    <option value="time">Time Played</option>
+                    <option value="matches">Matches Completed</option>
+                    <option value="medals">Medals Earned</option>
+                    <option value="achievements">Achievements (G)</option>
+                  </select>
+                </label>
+                <label class="flagged-toggle-label" title="Include unverified or flagged submissions">
+                  <input type="checkbox" id="showFlaggedToggle" />
+                  <span>Show Flagged</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Social MP Per-Gametype Filter Strip -->
+            <div class="gametype-strip hidden" id="gtStrip">
+              <span class="gt-label">GAMETYPE COLUMNS:</span>
+              <button class="pill active" data-gt="all" type="button">All Social</button>
+              <button class="pill" data-gt="slayer" type="button">Slayer</button>
+              <button class="pill" data-gt="ctf" type="button">CTF (Captures)</button>
+              <button class="pill" data-gt="oddball" type="button">Oddball (Hold Time)</button>
+              <button class="pill" data-gt="koth" type="button">KOTH (Hill Time)</button>
+              <button class="pill" data-gt="race" type="button">Race (Laps)</button>
+            </div>
+
+            <!-- Sandboxed Notice for Custom/Fun or Ranked -->
+            <div class="callout-banner amber hidden" id="customSandboxNote">
+              <div>
+                <strong>Community Sandbox Isolation:</strong> Infection (Zombies), Gun Game, Forge, and modified-ruleset servers appear strictly here so meme/fun games never touch standard Social playlists or Ranked.
+              </div>
+            </div>
+            <div class="callout-banner gold hidden" id="rankedOptInNote">
+              <div>
+                <strong>Peer-Attested Ranked Only:</strong> Competitive 1&ndash;100 Halo 3 skill progression is strictly opt-in and only counts verified multiplayer lobbies. Social &amp; Custom play never affects Ranked.
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <h3 id="tableTitle">FIREFIGHT COMMUNITY DIRECTORY</h3>
+                <span class="panel-tag" id="tableCountTag">CLICK ANY SPARTAN FOR FULL RECORD</span>
+              </div>
+              <div class="table-wrap">
+                <table class="spartan-table">
+                  <thead id="dirThead"></thead>
+                  <tbody id="dirTbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Custom / Modded Recent Activity Feed -->
+            <div class="panel hidden" id="customFeedCard" style="margin-top:18px;">
+              <div class="panel-head">
+                <h3>RECENT CUSTOM, ZOMBIES &amp; FORGE SESSIONS</h3>
+                <span class="panel-tag">ZERO K/D &bull; UNRANKED ACTIVITY LOG</span>
+              </div>
+              <div class="table-wrap">
+                <table class="spartan-table">
+                  <thead>
+                    <tr>
+                      <th>Player</th>
+                      <th>Variant &amp; Mode</th>
+                      <th>Map</th>
+                      <th>Rule Modifiers</th>
+                      <th>Duration</th>
+                      <th>Medals</th>
+                    </tr>
+                  </thead>
+                  <tbody id="customFeedBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <!-- SERVICE RECORD & HEAD-TO-HEAD COMPARE -->
+          <section id="viewRecord" class="hidden">
+            <div class="sr-top-bar">
+              <button class="btn-ghost" id="backToDirBtn" type="button">&larr; Back to Leaderboards</button>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span class="panel-tag" id="srViewerModeTag">PUBLIC SERVICE RECORD</span>
+              </div>
+            </div>
+
+            <div class="sr-hero-card" id="srHeroCard">
+              <div class="sr-hero-id">
+                <div class="sr-badge-stack" id="srBadgeStack"></div>
+                <div class="sr-title-group">
+                  <h1>
+                    <span id="srName">Spartan</span>
+                    <span class="key-badge" id="srKeyVerified">ED25519 KEY</span>
+                  </h1>
+                  <div class="sr-chips" id="srChips"></div>
+                </div>
+              </div>
+              <div class="sr-actions">
+                <button class="btn-connect" id="srCompareBtn" type="button">Compare Spartan</button>
+                <button class="btn-ghost" id="srFriendBtn" type="button">+ Friend</button>
+                <button class="btn-ghost" id="srMessageBtn" type="button">Message</button>
+                <button class="btn-ghost" id="srCopyKeyBtn" type="button">Copy Key</button>
+              </div>
+            </div>
+
+            <!-- Head-to-Head Spartan Compare Panel -->
+            <div class="panel compare-panel hidden" id="srComparePanel">
+              <div class="panel-head">
+                <h3>HEAD-TO-HEAD COMPARISON</h3>
+                <div class="compare-controls">
+                  <label class="select-chip">
+                    <span>Opponent</span>
+                    <select id="srCompareSelect"></select>
+                  </label>
+                </div>
+              </div>
+              <div class="panel-body" id="srCompareBars"></div>
+            </div>
+
+            <div class="sr-kpis" id="srKpiRow"></div>
+
+            <div class="sr-subtabs" id="srSubTabs">
+              <button class="sr-tab active" data-srtab="overview" type="button">Overview</button>
+              <button class="sr-tab" data-srtab="playlists" type="button">Playlists &amp; Modes</button>
+              <button class="sr-tab" data-srtab="medals" type="button">Medals &amp; Arsenal</button>
+              <button class="sr-tab" data-srtab="pve" type="button">Campaign &amp; Firefight</button>
+              <button class="sr-tab" data-srtab="achievements" type="button">Achievements (1,000G)</button>
+              <button class="sr-tab private-tab hidden" id="srPrivacyTabBtn" data-srtab="privacy" type="button">Privacy &amp; Reset</button>
+            </div>
+
+            <div id="srTabBody"></div>
+          </section>
+
+          <!-- CHALLENGES -->
+          <section id="viewChallenges" class="hidden">
+            <div class="panel" style="margin-bottom:18px;">
+              <div class="panel-head">
+                <div>
+                  <h3>96-CHALLENGE ROTATION (POSITIVE PROGRESSION)</h3>
+                  <div style="font-size:0.78rem;color:var(--text-dim);margin-top:2px;">
+                    Rewards matches completed, objective hold time, assists, and campaign mastery &mdash; 4-period non-repeating deck.
+                  </div>
+                </div>
+                <div class="chal-timers-row">
+                  <span class="chal-timer-chip">Daily Reset: <strong id="dailyTimerVal">--:--:-- UTC</strong></span>
+                  <span class="chal-timer-chip">Weekly Reset: <strong id="weeklyTimerVal">--d --h UTC</strong></span>
+                </div>
+              </div>
+              <div class="panel-body grid-2">
+                <div>
+                  <div class="chal-col-title">ACTIVE DAILY DECK (12 SLOTS)</div>
+                  <div style="display:flex;flex-direction:column;gap:10px;" id="dailyDeckList"></div>
+                </div>
+                <div>
+                  <div class="chal-col-title" style="color:var(--gold);">ACTIVE WEEKLY DECK (12 SLOTS)</div>
+                  <div style="display:flex;flex-direction:column;gap:10px;" id="weeklyDeckList"></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <h3>FULL 96-CHALLENGE POOL BROWSER</h3>
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                  <div class="medal-filter-pills" id="chalPoolCats">
+                    <button class="pill active" data-chalcat="all" type="button">All (96)</button>
+                    <button class="pill" data-chalcat="0" type="button">Campaign</button>
+                    <button class="pill" data-chalcat="1" type="button">Firefight</button>
+                    <button class="pill" data-chalcat="2" type="button">Multiplayer</button>
+                  </div>
+                  <input type="text" id="chalPoolSearch" class="pool-search-input" placeholder="Search challenge name or goal..." />
+                </div>
+              </div>
+              <div class="challenges-pool-grid" id="chalPoolGrid"></div>
+            </div>
+          </section>
+
+          <!-- SPARTAN LOCKER & SEASONS -->
+          <section id="viewLocker" class="hidden">
+            <div class="panel" style="margin-bottom:16px;">
+              <div class="panel-head">
+                <div>
+                  <h3>SPARTAN LOCKER &amp; PERMANENT SEASONS (161 SEASON ITEMS)</h3>
+                  <div style="font-size:0.78rem;color:var(--text-dim);margin-top:2px;">
+                    Customize your Spartan / Sangheili Elite Biped, Emblem, Nameplate, Visor Style, Mythic Armor FX, Weapon Skin &amp; Armor Coating &mdash; changes sync automatically to <strong>FaberOnline</strong> &amp; <strong>FaberOnlineLite</strong>.
+                  </div>
+                </div>
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                  <span class="chal-timer-chip" title="Available HaloStats.cc Season Credits">CREDITS: <strong id="lockerCreditsVal">0 cR</strong></span>
+                  <button type="button" class="btn-ghost" id="lockerRefreshBtn">Refresh Locker</button>
+                </div>
+              </div>
+              <div class="panel-body" style="display:flex;flex-direction:column;gap:14px;">
+                <div class="callout-banner amber hidden" id="lockerAuthNotice">
+                  <div>
+                    <strong>Read-Only Explorer Mode:</strong> Sign in with your FaberOnline account or 6-digit hardware code to unlock Season items with <code>cR</code> and sync equipped cosmetics to your desktop &amp; in-game overlay.
+                  </div>
+                  <button type="button" class="btn-connect" id="lockerSignInCta">Sign In / Link PC</button>
+                </div>
+                <div class="locker-season-bars" id="lockerSeasonBars"></div>
+              </div>
+            </div>
+
+            <div class="locker-layout">
+              <!-- Sticky Left Column: Live Preview & Emblem Colors -->
+              <aside class="panel locker-preview-wrap">
+                <div class="panel-head">
+                  <h3>LIVE SPARTAN IDENTITY</h3>
+                  <span class="panel-tag" id="lockerRevTag">REV #0</span>
+                </div>
+                <div class="panel-body" style="display:flex;flex-direction:column;gap:14px;">
+                  <div class="locker-preview-card" id="lockerPreviewCard">
+                    <div class="locker-preview-inner">
+                      <div id="lockerPreviewEmblem"></div>
+                      <div style="min-width:0;flex:1;">
+                        <div class="locker-preview-name" id="lockerPreviewTag">Spartan</div>
+                        <div class="locker-preview-sub" id="lockerPreviewSub">UNSC Standard &bull; Australia (AU)</div>
+                      </div>
+                    </div>
+                    <div class="locker-visor-accent" id="lockerPreviewVisorBar"></div>
+                  </div>
+
+                  <div class="locker-chip-grid" id="lockerActiveChips"></div>
+
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <button type="button" class="btn-connect" id="lockerSaveBtn" style="flex:1;justify-content:center;">Save &amp; Sync to Desktop</button>
+                    <button type="button" class="btn-ghost" id="lockerResetBtn">Reset</button>
+                  </div>
+                  <div id="lockerSyncStatus" style="font-size:0.78rem;color:var(--text-dim);">Sign in to sync cosmetics across PCs.</div>
+
+                  <!-- Emblem Colors & Layer Controls -->
+                  <div id="lockerEmblemControls" class="locker-emblem-controls">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                      <strong style="font-family:var(--font-display);letter-spacing:0.05em;color:var(--cyan-bright);">EMBLEM LAYER &amp; COLORS</strong>
+                      <button type="button" class="pill active" id="lockerSecToggleBtn">Secondary Layer: ON</button>
+                    </div>
+                    <div>
+                      <div class="locker-ctl-lbl">Background Shape (0&ndash;15)</div>
+                      <div class="locker-bg-pills" id="lockerBgPicker"></div>
+                    </div>
+                    <div>
+                      <div class="locker-ctl-lbl">Primary Color</div>
+                      <div class="locker-swatch-row" id="lockerC1Swatches"></div>
+                    </div>
+                    <div>
+                      <div class="locker-ctl-lbl">Secondary Color</div>
+                      <div class="locker-swatch-row" id="lockerC2Swatches"></div>
+                    </div>
+                    <div>
+                      <div class="locker-ctl-lbl">Background Color</div>
+                      <div class="locker-swatch-row" id="lockerC3Swatches"></div>
+                    </div>
+                  </div>
+                </div>
+              </aside>
+
+              <!-- Right Column: Category Tabs, Season Filters & Item Grid -->
+              <div class="panel">
+                <div class="panel-head" style="flex-wrap:wrap;gap:10px;">
+                  <div class="locker-cat-tabs" id="lockerCatTabs">
+                    <button class="sr-tab active" data-lockercat="emblems" type="button">Emblems (196)</button>
+                    <button class="sr-tab" data-lockercat="nameplates" type="button">Nameplates</button>
+                    <button class="sr-tab" data-lockercat="biped" type="button">Biped &amp; Armor</button>
+                    <button class="sr-tab" data-lockercat="visors" type="button">Visors (16)</button>
+                    <button class="sr-tab" data-lockercat="fx" type="button">Armor FX (16)</button>
+                    <button class="sr-tab" data-lockercat="wskins" type="button">Weapon Skins (16)</button>
+                    <button class="sr-tab" data-lockercat="askins" type="button">Armor Skins (16)</button>
+                    <button class="sr-tab" data-lockercat="clan" type="button">Clan &amp; Flag</button>
+                  </div>
+                </div>
+                <div class="panel-body" style="display:flex;flex-direction:column;gap:12px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+                    <div class="medal-filter-pills" id="lockerSeasonFilters">
+                      <button class="pill active" data-lseason="all" type="button">All</button>
+                      <button class="pill" data-lseason="base" type="button">Base</button>
+                      <button class="pill" data-lseason="1" type="button">Season 1</button>
+                      <button class="pill" data-lseason="2" type="button">Season 2</button>
+                      <button class="pill" data-lseason="3" type="button">Season 3</button>
+                      <button class="pill" data-lseason="owned" type="button">Owned Only</button>
+                    </div>
+                    <input type="text" id="lockerSearchInput" class="pool-search-input" placeholder="Filter items..." />
+                  </div>
+                  <div id="lockerGrid" class="locker-grid"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- EVENTS -->
+          <section id="viewEvents" class="hidden">
+            <div class="panel">
+              <div class="panel-head">
+                <h3>LIMITED-TIME SEASONAL EVENTS &amp; EXCLUSIVE NAMEPLATES</h3>
+                <div style="display:flex;gap:8px;align-items:center;">
+                  <button class="btn-ghost hidden" id="openAdminEventsBtn" type="button" style="border-color:var(--gold);color:var(--gold);">
+                    Admin Window Override
+                  </button>
+                </div>
+              </div>
+              <div class="panel-body card-grid-4" id="eventsGrid"></div>
+            </div>
+          </section>
+
+          <!-- SHAREDFORGE WORKSHOP -->
+          <section id="viewPacks" class="hidden">
+            <div class="suite-game-bar" id="packsWorkshopSubbar" style="margin-bottom:16px;">
+              <span class="gt-label">WORKSHOP:</span>
+              <button class="game-pill active" data-workshopsub="packs" type="button">Asset Packs (.ofpack)</button>
+              <button class="game-pill" data-workshopsub="themes" type="button">Overlay Themes (.zip)</button>
+            </div>
+
+            <div id="packsSubView">
+              <div class="panel" style="margin-bottom:18px;">
+                <div class="panel-head">
+                  <h3>SHAREDFORGE COMMUNITY ASSET PACKS (.OFPACK)</h3>
+                  <span class="panel-tag">GITHUB RELEASES UP TO 2 GB &bull; SHA-256 VERIFIED &bull; OPENFORGE &amp; FABERCE</span>
+                </div>
+                <div class="panel-body">
+                  <div id="packsApprovedGrid" class="card-grid-3" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:14px;"></div>
+                </div>
+              </div>
+
+              <div id="packsAdminPanel" class="panel hidden" style="margin-bottom:18px;border-color:var(--gold);">
+                <div class="panel-head">
+                  <h3 style="color:var(--gold);">ADMIN ASSET PACK REVIEW QUEUE</h3>
+                  <span class="panel-tag">APPROVE OR REJECT COMMUNITY .OFPACK SUBMISSIONS</span>
+                </div>
+                <div class="panel-body">
+                  <div id="packsPendingList" style="display:flex;flex-direction:column;gap:10px;"></div>
+                </div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-head">
+                  <h3>SUBMIT ASSET PACK FOR REVIEW</h3>
+                  <span class="panel-tag">HOST .OFPACK VIA GITHUB RELEASES (&lt;= 2 GB)</span>
+                </div>
+                <div class="panel-body">
+                  <p style="font-size:0.84rem;color:var(--text-dim);margin-bottom:12px;">
+                    Upload your compiled <code>.ofpack</code> to a public <strong>GitHub Release</strong> (supporting assets up to 2 GB) and submit the direct HTTPS release link + SHA-256 digest here or directly from <strong>FaberOnline &rarr; 04 Workshop</strong>.
+                  </p>
+                  <form id="submitPackForm" class="submit-grid-form">
+                    <input type="text" id="packSubmitId" placeholder="pack_id (e.g. forerunner_ruins)" required />
+                    <input type="text" id="packSubmitTitle" placeholder="Pack Title" required />
+                    <input type="text" id="packSubmitVersion" placeholder="Version (e.g. 1.0.0)" value="1.0.0" required />
+                    <select id="packSubmitCategory">
+                      <option value="props">Props &amp; Scenery</option>
+                      <option value="weapons">Weapons &amp; Equipment</option>
+                      <option value="vehicles">Vehicles</option>
+                      <option value="structures">Forerunner / UNSC Structures</option>
+                      <option value="misc">Mixed Forge Pack</option>
+                    </select>
+                    <input type="url" id="packSubmitUrl" placeholder="https://github.com/owner/repo/releases/download/v1.0/pack.ofpack" required class="span-all" />
+                    <input type="text" id="packSubmitSha256" placeholder="SHA-256 (64 lowercase hex chars)" required />
+                    <input type="number" id="packSubmitSizeBytes" placeholder="Exact File Size in Bytes (<= 2147483648)" min="1" max="2147483648" required />
+                    <input type="number" id="packSubmitTags" placeholder="Tag Count (optional)" min="0" value="0" />
+                    <input type="text" id="packSubmitDesc" placeholder="Brief description of included Forge assets..." class="span-all" />
+                    <div class="span-all form-submit-row">
+                      <button type="submit" class="btn-ghost" style="border-color:var(--emerald);color:var(--emerald);">Submit Pack for Review</button>
+                      <span id="packSubmitMsg" style="font-size:0.82rem;color:var(--text-dim);"></span>
+                    </div>
+                  </form>
+                  <div id="packsOwnSubmissions" style="margin-top:14px;display:flex;flex-direction:column;gap:8px;"></div>
+                </div>
+              </div>
+            </div>
+
+            <div id="themesSubView" class="hidden">
+              <div class="panel" style="margin-bottom:18px;">
+                <div class="panel-head">
+                  <h3>COMMUNITY OVERLAY THEMES (.ZIP)</h3>
+                  <span class="panel-tag">GITHUB RELEASES &lt;= 15 MB &bull; SHA-256 VERIFIED &bull; ALLOWLIST SAFE</span>
+                </div>
+                <div class="panel-body">
+                  <div id="themesApprovedGrid" class="card-grid-3" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:14px;"></div>
+                </div>
+              </div>
+
+              <div id="themesAdminPanel" class="panel hidden" style="margin-bottom:18px;border-color:var(--gold);">
+                <div class="panel-head">
+                  <h3 style="color:var(--gold);">ADMIN OVERLAY THEME REVIEW QUEUE</h3>
+                  <span class="panel-tag">APPROVE OR REJECT COMMUNITY OVERLAY THEME SUBMISSIONS</span>
+                </div>
+                <div class="panel-body">
+                  <div id="themesPendingList" style="display:flex;flex-direction:column;gap:10px;"></div>
+                </div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-head">
+                  <h3>SUBMIT OVERLAY THEME FOR REVIEW</h3>
+                  <span class="panel-tag">ZIP MUST CONTAIN theme.toml (&lt;= 15 MB, .toml/.png/.ttf/.otf/.txt/.md ONLY)</span>
+                </div>
+                <div class="panel-body">
+                  <p style="font-size:0.84rem;color:var(--text-dim);margin-bottom:12px;">
+                    Package your custom <code>theme.toml</code>, 9-slice <code>.png</code> assets, and fonts into a <code>.zip</code> (&le; 15 MB) on GitHub Releases and submit its direct HTTPS URL and SHA-256 digest below or from <strong>FaberOnline &rarr; 04 Workshop &rarr; Overlay Themes</strong>.
+                  </p>
+                  <form id="submitThemeForm" class="submit-grid-form">
+                    <input type="text" id="themeSubmitId" placeholder="theme_id (e.g. reach_nobles)" required />
+                    <input type="text" id="themeSubmitTitle" placeholder="Theme Title" required />
+                    <input type="text" id="themeSubmitVersion" placeholder="Version (e.g. 1.0.0)" value="1.0.0" required />
+                    <div class="color-picker-chip">
+                      <span style="font-size:0.75rem;color:var(--text-dim);">Colors:</span>
+                      <input type="color" id="themeSubmitPrimary" value="#5EC8FA" title="Primary Color" />
+                      <input type="color" id="themeSubmitAccent" value="#F5A623" title="Accent Color" />
+                    </div>
+                    <input type="url" id="themeSubmitUrl" placeholder="https://github.com/owner/repo/releases/download/v1.0/my_theme.zip" required class="span-all" />
+                    <input type="text" id="themeSubmitSha256" placeholder="SHA-256 (64 lowercase hex chars)" required />
+                    <input type="number" id="themeSubmitSizeBytes" placeholder="Exact ZIP Size in Bytes (<= 15728640)" min="1" max="15728640" required />
+                    <input type="text" id="themeSubmitDesc" placeholder="Brief description of your overlay theme..." class="span-all" />
+                    <div class="span-all form-submit-row">
+                      <button type="submit" class="btn-ghost" style="border-color:var(--cyan-bright);color:var(--cyan-bright);">Submit Overlay Theme for Review</button>
+                      <span id="themeSubmitMsg" style="font-size:0.82rem;color:var(--text-dim);"></span>
+                    </div>
+                  </form>
+                  <div id="themesOwnSubmissions" style="margin-top:14px;display:flex;flex-direction:column;gap:8px;"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- LIVE LOBBIES & FIRETEAM PARTY -->
+          <section id="viewLobbies" class="hidden">
+            <!-- Active Fireteam Party Bar (backed by /api/party) -->
+            <div class="panel fireteam-bar" id="fireteamPartyPanel">
+              <div class="panel-head">
+                <h3>ACTIVE FIRETEAM PARTY (/API/PARTY)</h3>
+                <button type="button" class="btn-ghost" id="refreshPartyBtn">Refresh Party</button>
+              </div>
+              <div class="panel-body" id="fireteamPartyBody"></div>
+            </div>
+
+            <div class="panel" style="margin-bottom:18px;">
+              <div class="panel-head">
+                <h3>LIVE LOBBIES &amp; LFG BEACONS</h3>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                  <span class="panel-tag" id="lobbiesCountTag">0 ACTIVE LOBBIES</span>
+                  <button type="button" class="btn-ghost" id="refreshLobbiesBtn">Refresh</button>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="suite-game-bar" id="lobbiesFilterBar" style="margin-bottom:14px;">
+                  <span class="gt-label">EDITION:</span>
+                  <button class="game-pill active" data-lobbyed="all" type="button">All Editions</button>
+                  <button class="game-pill" data-lobbyed="faberce" type="button">FaberCE</button>
+                  <button class="game-pill" data-lobbyed="openforge" type="button">OpenForge (Co-Build)</button>
+                  <button class="game-pill" data-lobbyed="spv3" type="button">SPV3</button>
+                  <button class="game-pill" data-lobbyed="stubbs" type="button">Stubbs</button>
+                </div>
+                <div id="lobbiesGrid" class="lobbies-grid"></div>
+                <div style="font-family:var(--font-display);font-weight:700;color:var(--gold);letter-spacing:0.06em;margin:18px 0 10px;">LOOKING FOR SPARTANS (LFG BEACONS)</div>
+                <div id="lfgGrid" class="lfg-grid"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- FILE SHARE -->
+          <section id="viewFileshare" class="hidden">
+            <div class="panel" style="margin-bottom:18px;">
+              <div class="panel-head">
+                <h3>COMMUNITY FILE SHARE // F10 SCREENSHOT GALLERY</h3>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                  <span class="panel-tag" id="fileshareCountTag">0 CAPTURES</span>
+                  <button type="button" class="btn-ghost" id="refreshFileshareBtn">Refresh</button>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="suite-game-bar" id="fileshareFilterBar" style="margin-bottom:14px;">
+                  <span class="gt-label">EDITION:</span>
+                  <button class="game-pill active" data-fsed="all" type="button">All</button>
+                  <button class="game-pill" data-fsed="faberce" type="button">FaberCE</button>
+                  <button class="game-pill" data-fsed="openforge" type="button">OpenForge</button>
+                  <button class="game-pill" data-fsed="spv3" type="button">SPV3</button>
+                  <button class="game-pill" data-fsed="stubbs" type="button">Stubbs</button>
+                </div>
+                <div id="fileshareGrid" class="fileshare-grid"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- COMMS -->
+          <section id="viewComms" class="hidden">
+            <div class="grid-2">
+              <div class="panel">
+                <div class="panel-head">
+                  <h3>SPARTAN FRIENDS &amp; PRESENCE</h3>
+                  <span class="panel-tag" id="commsOnlineTag">0 ONLINE IN-GAME</span>
+                </div>
+                <div class="panel-body" style="display:flex;flex-direction:column;gap:14px;">
+                  <form id="addFriendForm" style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <input type="text" id="addFriendInput" placeholder="Enter Gamertag, FBR Code, or ed25519:..." class="inline-input" style="flex:1;min-width:190px;" />
+                    <button type="submit" class="btn-ghost">+ Add Friend</button>
+                  </form>
+                  <div id="commsRequests" style="display:flex;flex-direction:column;gap:8px;"></div>
+                  <div style="font-family:var(--font-display);font-weight:700;color:var(--cyan-bright);letter-spacing:0.06em;">FRIENDS ROSTER</div>
+                  <div id="commsFriends" style="display:flex;flex-direction:column;gap:8px;"></div>
+                  <div style="font-family:var(--font-display);font-weight:700;color:var(--emerald);letter-spacing:0.06em;margin-top:4px;">ACTIVE ONLINE SPARTANS</div>
+                  <div id="commsOnlineList" style="display:flex;flex-direction:column;gap:8px;"></div>
+                </div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-head">
+                  <h3>MULTI-ROOM COMMS ([Alt+F1] FABERONLINE SYNC)</h3>
+                  <select id="commsChatChannel" class="inline-select">
+                    <option value="global">#Global (All)</option>
+                    <option value="faberce">#FaberCE</option>
+                    <option value="openforge">#OpenForge</option>
+                    <option value="spv3">#SPV3</option>
+                    <option value="stubbs">#Stubbs</option>
+                    <option value="xbox">#Original-Xbox</option>
+                    <option value="opence">#OpenCE (Ext)</option>
+                    <option value="content_evolved">#Content-Evolved (Ext)</option>
+                    <option value="chupathingy">#ChupathingyCE (Ext)</option>
+                  </select>
+                </div>
+                <div class="suite-room-pills" id="commsRoomPills">
+                  <button class="pill active" data-room="global" type="button">#Global</button>
+                  <button class="pill" data-room="faberce" type="button">#FaberCE</button>
+                  <button class="pill" data-room="openforge" type="button">#OpenForge</button>
+                  <button class="pill" data-room="spv3" type="button">#SPV3</button>
+                  <button class="pill" data-room="stubbs" type="button">#Stubbs</button>
+                  <button class="pill" data-room="xbox" type="button">#Original-Xbox</button>
+                  <button class="pill" data-room="opence" type="button">#OpenCE</button>
+                  <button class="pill" data-room="content_evolved" type="button">#Content-Evolved</button>
+                  <button class="pill" data-room="chupathingy" type="button">#ChupathingyCE</button>
+                </div>
+                <div class="panel-body" style="display:flex;flex-direction:column;gap:12px;">
+                  <div class="chat-box" id="commsChatBox"></div>
+                  <form id="commsChatForm" style="display:flex;gap:8px;">
+                    <input type="text" id="commsChatInput" placeholder="Connect key to broadcast to in-game &amp; web Spartans..." class="inline-input" style="flex:1;" />
+                    <button type="submit" class="btn-ghost">Broadcast</button>
+                  </form>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- CLOUD SAVES, LINKED PCS & RELEASES -->
+          <section id="viewCloud" class="hidden">
+            <div class="cloud-grid">
+              <div class="panel">
+                <div class="panel-head">
+                  <h3>CROSS-PC CLOUD SAVES (/API/SAVES)</h3>
+                  <div style="display:flex;gap:8px;align-items:center;">
+                    <span class="panel-tag" id="cloudSavesStatus">CHECKING...</span>
+                    <button type="button" class="btn-ghost" id="refreshCloudSavesBtn">Refresh</button>
+                  </div>
+                </div>
+                <div class="panel-body" id="cloudSavesList"></div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-head">
+                  <h3>LINKED ED25519 PCs</h3>
+                  <button type="button" class="btn-connect" id="cloudOpenLinkModalBtn">Link / Sign In PC</button>
+                </div>
+                <div class="panel-body" id="cloudDevicesList"></div>
+              </div>
+            </div>
+
+            <div class="panel" style="margin-top:16px;">
+              <div class="panel-head">
+                <h3>FABERONLINE &amp; FABERONLINELITE RELEASES (/API/LITE-MANIFEST)</h3>
+                <span class="panel-tag">SHA-256 VERIFIED BINARIES</span>
+              </div>
+              <div class="panel-body" id="cloudReleasesBox"></div>
+            </div>
+          </section>
+
+          <!-- PHILOSOPHY / HOW IT WORKS -->
+          <section id="viewPhilosophy" class="hidden">
+            <div class="panel" style="margin-bottom:18px;">
+              <div class="panel-head">
+                <h3>HOW ACCOUNT VERIFICATION &amp; PRIVACY WORK // FABERONLINE v5.5.0</h3>
+                <span class="panel-tag">ZERO PII &bull; ED25519 HARDWARE KEYS &bull; 6-DIGIT LINKING</span>
+              </div>
+              <div class="panel-body card-grid-4">
+                <div class="sub-card emerald-border">
+                  <div style="font-family:var(--font-display);font-weight:700;font-size:1.05rem;color:var(--emerald);margin-bottom:6px;">1. Zero-Email Device Verification</div>
+                  <p style="font-size:0.84rem;color:var(--text-dim);">
+                    No email verification or personal data is collected. On launch, <strong>FaberOnline</strong> &amp; <strong>FaberOnlineLite</strong> derive a local <strong>Ed25519 + HMAC-SHA256</strong> device identity and enroll the public key automatically on first signed sync (<code>Verified Spartan</code>).
+                  </p>
+                </div>
+                <div class="sub-card">
+                  <div style="font-family:var(--font-display);font-weight:700;font-size:1.05rem;color:var(--cyan-bright);margin-bottom:6px;">2. Username/Pass + 6-Digit Code</div>
+                  <p style="font-size:0.84rem;color:var(--text-dim);">
+                    Create an optional handle &amp; password to roam cosmetics, cloud saves &amp; Service Records across PCs. Use a signed one-time <strong>6-digit hardware code</strong> from <em>FaberOnline &rarr; Account</em> or <em>[Alt+F1] FaberOnlineLite</em> to link PCs, sign in passwordlessly, or reset your password.
+                  </p>
+                </div>
+                <div class="sub-card gold-border">
+                  <div style="font-family:var(--font-display);font-weight:700;font-size:1.05rem;color:var(--gold);margin-bottom:6px;">3. Real Progression Unlocks</div>
+                  <p style="font-size:0.84rem;color:var(--text-dim);">
+                    Base-game weapon mastery nameplates (<code>np_16..np_55</code>), career rank badges, achievement nameplates, and emblem backgrounds unlock strictly from your live Career Level, 39 Achievements, and Weapon Kill milestones.
+                  </p>
+                </div>
+                <div class="sub-card amber-border">
+                  <div style="font-family:var(--font-display);font-weight:700;font-size:1.05rem;color:var(--amber);margin-bottom:6px;">4. One-Click Reset &amp; Opt-Out</div>
+                  <p style="font-size:0.84rem;color:var(--text-dim);">
+                    Reset Social MP, Ranked, Firefight, or your full career anytime using a monotonic signed <code>reset_epoch</code>, switch visibility to <em>Unlisted</em> or <em>Private</em>, or toggle <em>Web Telemetry Sync</em> off inside FaberCE.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <footer class="site-footer inline-footer">
+            <div><strong>FABERONLINE (HALOSTATS.CC)</strong> &mdash; UNSC Waypoint Command v5.5.0 (Ed25519 Device Keys &bull; 3,000G Playable Suite + OpenForge Studio).</div>
+            <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;">
+              <span>Overlay: <strong>[Alt+F1] FaberOnline / FaberOnlineLite</strong></span>
+              <a href="https://github.com/SutlabSol/FaberSuite/releases" target="_blank" rel="noopener" style="color:var(--cyan-bright);text-decoration:none;font-weight:600;">Releases v5.5.0 &rarr;</a>
+            </div>
+          </footer>
+        </main>
+
+        <!-- Persistent Right-Hand Live Comms & Fireteam Drawer -->
+        <aside class="comms-drawer hidden" id="liveCommsDrawer" aria-label="Live Comms and Fireteam Drawer">
+          <div class="drawer-head">
+            <span>LIVE COMMS &amp; FIRETEAM</span>
+            <button type="button" class="modal-x" id="closeCommsDrawerBtn" aria-label="Close comms drawer">&times;</button>
           </div>
-          <div class="panel-body">
-            <p style="font-size:0.84rem;color:var(--text-dim);margin-bottom:12px;">
-              Upload your compiled <code>.ofpack</code> to a public <strong>GitHub Release</strong> (supporting assets up to 2 GB) and submit the direct HTTPS release link + SHA-256 digest here or directly from <strong>FaberOnline &rarr; 04 Workshop</strong>.
-            </p>
-            <form id="submitPackForm" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">
-              <input type="text" id="packSubmitId" placeholder="pack_id (e.g. forerunner_ruins)" required style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
-              <input type="text" id="packSubmitTitle" placeholder="Pack Title" required style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
-              <input type="text" id="packSubmitVersion" placeholder="Version (e.g. 1.0.0)" value="1.0.0" required style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
-              <select id="packSubmitCategory" style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;">
-                <option value="props">Props &amp; Scenery</option>
-                <option value="weapons">Weapons &amp; Equipment</option>
-                <option value="vehicles">Vehicles</option>
-                <option value="structures">Forerunner / UNSC Structures</option>
-                <option value="misc">Mixed Forge Pack</option>
+          <div class="drawer-section">
+            <div class="drawer-label">Active Fireteam</div>
+            <div id="drawerPartyMini"></div>
+          </div>
+          <div class="drawer-section">
+            <div class="drawer-label">Online Spartans</div>
+            <div id="drawerOnlineMini" class="drawer-online-list"></div>
+          </div>
+          <div class="drawer-chat-wrap">
+            <div class="drawer-chat-head">
+              <span class="drawer-label" style="margin:0;">Channel</span>
+              <select id="drawerChatRoomSelect" class="inline-select">
+                <option value="global">#Global</option>
+                <option value="faberce">#FaberCE</option>
+                <option value="openforge">#OpenForge</option>
+                <option value="spv3">#SPV3</option>
+                <option value="stubbs">#Stubbs</option>
               </select>
-              <input type="url" id="packSubmitUrl" placeholder="https://github.com/owner/repo/releases/download/v1.0/pack.ofpack" required style="grid-column:1 / -1;background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
-              <input type="text" id="packSubmitSha256" placeholder="SHA-256 (64 lowercase hex chars)" required style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
-              <input type="number" id="packSubmitSizeBytes" placeholder="Exact File Size in Bytes (<= 2147483648)" min="1" max="2147483648" required style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
-              <input type="number" id="packSubmitTags" placeholder="Tag Count (optional)" min="0" value="0" style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
-              <input type="text" id="packSubmitDesc" placeholder="Brief description of included Forge assets..." style="grid-column:1 / -1;background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
-              <div style="grid-column:1 / -1;display:flex;align-items:center;gap:12px;">
-                <button type="submit" class="btn-ghost" style="border-color:var(--emerald);color:var(--emerald);">Submit Pack for Review</button>
-                <span id="packSubmitMsg" style="font-size:0.82rem;color:var(--text-dim);"></span>
-              </div>
-            </form>
-            <div id="packsOwnSubmissions" style="margin-top:14px;display:flex;flex-direction:column;gap:8px;"></div>
-          </div>
-        </div>
-      </div>
-
-      <div id="themesSubView" class="hidden">
-        <div class="panel" style="margin-bottom:18px;">
-          <div class="panel-head">
-            <h3>COMMUNITY OVERLAY THEMES (.ZIP)</h3>
-            <span class="panel-tag">GITHUB RELEASES &lt;= 15 MB &bull; SHA-256 VERIFIED &bull; ALLOWLIST SAFE</span>
-          </div>
-          <div class="panel-body">
-            <div id="themesApprovedGrid" class="card-grid-3" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:14px;"></div>
-          </div>
-        </div>
-
-        <div id="themesAdminPanel" class="panel hidden" style="margin-bottom:18px;border-color:var(--gold);">
-          <div class="panel-head">
-            <h3 style="color:var(--gold);">ADMIN OVERLAY THEME REVIEW QUEUE</h3>
-            <span class="panel-tag">APPROVE OR REJECT COMMUNITY OVERLAY THEME SUBMISSIONS</span>
-          </div>
-          <div class="panel-body">
-            <div id="themesPendingList" style="display:flex;flex-direction:column;gap:10px;"></div>
-          </div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-head">
-            <h3>SUBMIT OVERLAY THEME FOR REVIEW</h3>
-            <span class="panel-tag">ZIP MUST CONTAIN theme.toml (&lt;= 15 MB, .toml/.png/.ttf/.otf/.txt/.md ONLY)</span>
-          </div>
-          <div class="panel-body">
-            <p style="font-size:0.84rem;color:var(--text-dim);margin-bottom:12px;">
-              Package your custom <code>theme.toml</code>, 9-slice <code>.png</code> assets, and fonts into a <code>.zip</code> (&le; 15 MB) on GitHub Releases and submit its direct HTTPS URL and SHA-256 digest below or from <strong>FaberOnline &rarr; 04 Workshop &rarr; Overlay Themes</strong>.
-            </p>
-            <form id="submitThemeForm" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">
-              <input type="text" id="themeSubmitId" placeholder="theme_id (e.g. reach_nobles)" required style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
-              <input type="text" id="themeSubmitTitle" placeholder="Theme Title" required style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
-              <input type="text" id="themeSubmitVersion" placeholder="Version (e.g. 1.0.0)" value="1.0.0" required style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
-              <div style="display:flex;gap:8px;align-items:center;background:#050b16;border:1px solid var(--border);border-radius:6px;padding:6px 10px;">
-                <span style="font-size:0.75rem;color:var(--text-dim);">Colors:</span>
-                <input type="color" id="themeSubmitPrimary" value="#5EC8FA" title="Primary Color" style="width:34px;height:24px;border:none;background:none;" />
-                <input type="color" id="themeSubmitAccent" value="#F5A623" title="Accent Color" style="width:34px;height:24px;border:none;background:none;" />
-              </div>
-              <input type="url" id="themeSubmitUrl" placeholder="https://github.com/owner/repo/releases/download/v1.0/my_theme.zip" required style="grid-column:1 / -1;background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
-              <input type="text" id="themeSubmitSha256" placeholder="SHA-256 (64 lowercase hex chars)" required style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
-              <input type="number" id="themeSubmitSizeBytes" placeholder="Exact ZIP Size in Bytes (<= 15728640)" min="1" max="15728640" required style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
-              <input type="text" id="themeSubmitDesc" placeholder="Brief description of your overlay theme..." style="grid-column:1 / -1;background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
-              <div style="grid-column:1 / -1;display:flex;align-items:center;gap:12px;">
-                <button type="submit" class="btn-ghost" style="border-color:var(--cyan-bright);color:var(--cyan-bright);">Submit Overlay Theme for Review</button>
-                <span id="themeSubmitMsg" style="font-size:0.82rem;color:var(--text-dim);"></span>
-              </div>
-            </form>
-            <div id="themesOwnSubmissions" style="margin-top:14px;display:flex;flex-direction:column;gap:8px;"></div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Comms -->
-    <section id="viewLobbies" class="hidden">
-      <div class="panel" style="margin-bottom:18px;">
-        <div class="panel-head">
-          <h3>LIVE LOBBIES &amp; LFG BEACONS</h3>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <span class="panel-tag" id="lobbiesCountTag">0 ACTIVE LOBBIES</span>
-            <button type="button" class="btn-ghost" id="refreshLobbiesBtn">Refresh</button>
-          </div>
-        </div>
-        <div class="panel-body">
-          <div class="suite-game-bar" id="lobbiesFilterBar" style="margin-bottom:14px;">
-            <span class="gt-label">EDITION:</span>
-            <button class="game-pill active" data-lobbyed="all" type="button">All Editions</button>
-            <button class="game-pill" data-lobbyed="faberce" type="button">FaberCE</button>
-            <button class="game-pill" data-lobbyed="openforge" type="button">OpenForge</button>
-            <button class="game-pill" data-lobbyed="spv3" type="button">SPV3</button>
-            <button class="game-pill" data-lobbyed="stubbs" type="button">Stubbs</button>
-          </div>
-          <div id="lobbiesGrid" class="lobbies-grid"></div>
-          <div style="font-family:var(--font-display);font-weight:700;color:var(--gold);letter-spacing:0.06em;margin:18px 0 10px;">LOOKING FOR SPARTANS (LFG BEACONS)</div>
-          <div id="lfgGrid" class="lfg-grid"></div>
-        </div>
-      </div>
-    </section>
-
-    <section id="viewFileshare" class="hidden">
-      <div class="panel" style="margin-bottom:18px;">
-        <div class="panel-head">
-          <h3>COMMUNITY FILE SHARE // F10 SCREENSHOT GALLERY</h3>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <span class="panel-tag" id="fileshareCountTag">0 CAPTURES</span>
-            <button type="button" class="btn-ghost" id="refreshFileshareBtn">Refresh</button>
-          </div>
-        </div>
-        <div class="panel-body">
-          <div class="suite-game-bar" id="fileshareFilterBar" style="margin-bottom:14px;">
-            <span class="gt-label">EDITION:</span>
-            <button class="game-pill active" data-fsed="all" type="button">All</button>
-            <button class="game-pill" data-fsed="faberce" type="button">FaberCE</button>
-            <button class="game-pill" data-fsed="openforge" type="button">OpenForge</button>
-            <button class="game-pill" data-fsed="spv3" type="button">SPV3</button>
-            <button class="game-pill" data-fsed="stubbs" type="button">Stubbs</button>
-          </div>
-          <div id="fileshareGrid" class="fileshare-grid"></div>
-        </div>
-      </div>
-    </section>
-
-    <section id="viewComms" class="hidden">
-      <div class="grid-2">
-        <div class="panel">
-          <div class="panel-head">
-            <h3>SPARTAN FRIENDS &amp; PRESENCE</h3>
-            <span class="panel-tag" id="commsOnlineTag">0 ONLINE IN-GAME</span>
-          </div>
-          <div class="panel-body" style="display:flex;flex-direction:column;gap:14px;">
-            <form id="addFriendForm" style="display:flex;gap:8px;flex-wrap:wrap;">
-              <input type="text" id="addFriendInput" placeholder="Enter Gamertag, FBR Code, or ed25519:..." style="flex:1;min-width:190px;background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
-              <button type="submit" class="btn-ghost">+ Add Friend</button>
-            </form>
-            <div id="commsRequests" style="display:flex;flex-direction:column;gap:8px;"></div>
-            <div style="font-family:var(--font-display);font-weight:700;color:var(--cyan-bright);letter-spacing:0.06em;">FRIENDS ROSTER</div>
-            <div id="commsFriends" style="display:flex;flex-direction:column;gap:8px;"></div>
-            <div style="font-family:var(--font-display);font-weight:700;color:var(--emerald);letter-spacing:0.06em;margin-top:4px;">ACTIVE ONLINE SPARTANS</div>
-            <div id="commsOnlineList" style="display:flex;flex-direction:column;gap:8px;"></div>
-          </div>
-        </div>
-
-        <div class="panel">
-          <div class="panel-head">
-            <h3>MULTI-ROOM COMMS ([Alt+F1] FABERONLINE SYNC)</h3>
-            <select id="commsChatChannel" style="background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:5px 10px;font-size:0.82rem;">
-              <option value="global">#Global (All)</option>
-              <option value="faberce">#FaberCE</option>
-              <option value="openforge">#OpenForge</option>
-              <option value="spv3">#SPV3</option>
-              <option value="stubbs">#Stubbs</option>
-              <option value="xbox">#Original-Xbox</option>
-              <option value="opence">#OpenCE (Ext)</option>
-              <option value="content_evolved">#Content-Evolved (Ext)</option>
-              <option value="chupathingy">#ChupathingyCE (Ext)</option>
-            </select>
-          </div>
-          <div class="suite-room-pills" id="commsRoomPills">
-            <button class="pill active" data-room="global" type="button">#Global</button>
-            <button class="pill" data-room="faberce" type="button">#FaberCE</button>
-            <button class="pill" data-room="openforge" type="button">#OpenForge</button>
-            <button class="pill" data-room="spv3" type="button">#SPV3</button>
-            <button class="pill" data-room="stubbs" type="button">#Stubbs</button>
-            <button class="pill" data-room="xbox" type="button">#Original-Xbox</button>
-            <button class="pill" data-room="opence" type="button">#OpenCE</button>
-            <button class="pill" data-room="content_evolved" type="button">#Content-Evolved</button>
-            <button class="pill" data-room="chupathingy" type="button">#ChupathingyCE</button>
-          </div>
-          <div class="panel-body" style="display:flex;flex-direction:column;gap:12px;">
-            <div class="chat-box" id="commsChatBox"></div>
-            <form id="commsChatForm" style="display:flex;gap:8px;">
-              <input type="text" id="commsChatInput" placeholder="Connect key to broadcast to in-game & web Spartans..." style="flex:1;background:#050b16;border:1px solid var(--border);border-radius:6px;color:#fff;padding:8px 11px;" />
-              <button type="submit" class="btn-ghost">Broadcast</button>
+            </div>
+            <div class="drawer-chat-box" id="drawerChatBox"></div>
+            <form id="drawerChatForm" class="drawer-chat-form">
+              <input type="text" id="drawerChatInput" class="inline-input" placeholder="Message..." autocomplete="off" />
+              <button type="submit" class="btn-connect" style="padding:6px 11px;">Send</button>
             </form>
           </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Philosophy -->
-    <section id="viewPhilosophy" class="hidden">
-      <div class="panel" style="margin-bottom:18px;">
-        <div class="panel-head">
-          <h3>HOW ACCOUNT VERIFICATION &amp; PRIVACY WORK // FABERONLINE v4.5.0</h3>
-          <span class="panel-tag">ZERO PII • ED25519 HARDWARE KEYS • 6-DIGIT LINKING</span>
-        </div>
-        <div class="panel-body card-grid-4">
-          <div class="sub-card emerald-border">
-            <div style="font-family:var(--font-display);font-weight:700;font-size:1.05rem;color:var(--emerald);margin-bottom:6px;">1. Zero-Email Device Verification</div>
-            <p style="font-size:0.84rem;color:var(--text-dim);">
-              No email verification or personal data is collected. On launch, <strong>FaberOnline</strong> &amp; <strong>FaberOnlineLite</strong> derive a local <strong>Ed25519 + HMAC-SHA256</strong> device identity and enroll the public key automatically on first signed sync (<code>Verified Spartan</code>).
-            </p>
-          </div>
-          <div class="sub-card">
-            <div style="font-family:var(--font-display);font-weight:700;font-size:1.05rem;color:var(--cyan-bright);margin-bottom:6px;">2. Username/Pass + 6-Digit Code</div>
-            <p style="font-size:0.84rem;color:var(--text-dim);">
-              Create an optional handle &amp; password to roam cosmetics, cloud saves &amp; Service Records across PCs. Use a signed one-time <strong>6-digit hardware code</strong> from <em>FaberOnline &rarr; Account</em> or <em>[Alt+F1] FaberOnlineLite</em> to link PCs, sign in passwordlessly, or reset your password.
-            </p>
-          </div>
-          <div class="sub-card gold-border">
-            <div style="font-family:var(--font-display);font-weight:700;font-size:1.05rem;color:var(--gold);margin-bottom:6px;">3. Real Progression Unlocks</div>
-            <p style="font-size:0.84rem;color:var(--text-dim);">
-              Base-game weapon mastery nameplates (<code>np_16..np_55</code>), career rank badges, achievement nameplates, and emblem backgrounds unlock strictly from your live Career Level, 40 Achievements, and Weapon Kill milestones.
-            </p>
-          </div>
-          <div class="sub-card amber-border">
-            <div style="font-family:var(--font-display);font-weight:700;font-size:1.05rem;color:var(--amber);margin-bottom:6px;">4. One-Click Reset &amp; Opt-Out</div>
-            <p style="font-size:0.84rem;color:var(--text-dim);">
-              Reset Social MP, Ranked, Firefight, or your full career anytime using a monotonic signed <code>reset_epoch</code>, switch visibility to <em>Unlisted</em> or <em>Private</em>, or toggle <em>Web Telemetry Sync</em> off inside FaberCE.
-            </p>
-          </div>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <footer class="site-footer">
-    <div class="container footer-inner">
-      <div><strong>FABERONLINE (HALOSTATS.CC)</strong> &mdash; Halo CE Social Platform v4.5.0 (Ed25519 Device Keys &bull; 4,000G Suite Gamerscore).</div>
-      <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;">
-        <span>Desktop &amp; In-Game Overlay: <strong>[Alt+F1] FaberOnline / FaberOnlineLite</strong></span>
-        <a href="https://github.com/SutlabSol/FaberSuite/releases" target="_blank" rel="noopener" style="color:var(--cyan-bright);text-decoration:none;font-weight:600;">Download FaberOnline v4.5.0 &rarr;</a>
+        </aside>
       </div>
     </div>
-  </footer>
+  </div>
+
+  <!-- MODAL: Global Command Palette (Ctrl+K) -->
+  <div class="modal-backdrop hidden" id="cmdPaletteBackdrop">
+    <div class="modal-box cmd-modal-box" role="dialog" aria-modal="true" aria-label="Command Palette">
+      <div class="cmd-input-row">
+        <span class="panel-tag">CTRL+K</span>
+        <input type="text" id="cmdPaletteInput" placeholder="Jump to page, Spartan, lobby, or pack..." autocomplete="off" />
+        <button type="button" class="modal-x" id="closeCmdPaletteBtn" aria-label="Close command palette">&times;</button>
+      </div>
+      <div class="cmd-results" id="cmdPaletteResults"></div>
+    </div>
+  </div>
 
   <!-- MODAL: Account Sign-In, 6-Digit Hardware Code & Ed25519 Verification -->
   <div class="modal-backdrop hidden" id="pairModal">
@@ -827,6 +1102,6 @@
 
   <div class="toast hidden" id="toastEl"></div>
 
-  <script src="app.js?v=5.2.3"></script>
+  <script src="app.js?v=5.5.0"></script>
 </body>
 </html>

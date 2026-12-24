@@ -93,6 +93,8 @@ boolean coop_scripts_any_player_will_do(
 
 	if (!coop_scripts_host())
 		return FALSE;
+	if (object_list_is_players(object_list_index))
+		return object_list_count(object_list_index) > 0;
 	for (object_index = object_list_get_first(object_list_index, &reference_index);
 		object_index != NONE;
 		object_index = object_list_get_next(object_list_index, &reference_index))
@@ -124,7 +126,7 @@ static short players_following(
 	short player_count = 0;
 	short position;
 	short count = 0;
-	short named_players = confluence_is_spv3_map(NULL) ? 1 : NAMED_PLAYERS;
+	short named_players = NAMED_PLAYERS;
 
 	if (unit_index == NONE || !coop_scripts_host())
 		return 0;
@@ -136,24 +138,6 @@ static short players_following(
 	{
 		if (player->unit_index != NONE && player_count < NUMBEROF(players))
 			players[player_count++] = player->unit_index;
-	}
-	/* SPV3 references ONLY player0_global (slot 0 = players[0] in ascending datum order);
-	teammates follow slot 0! Stock Halo reaches player0 (players[count-1]) and player1. */
-	if (player_count == 0)
-		return 0;
-	if (confluence_is_spv3_map(NULL))
-	{
-		if (player_count > 1 && players[0] == unit_index)
-		{
-			for (position = 1; position < player_count && count < maximum_count; position++)
-				unit_indices[count++] = players[position];
-			return count;
-		}
-		if (players[player_count - 1] != unit_index)
-			return 0;
-		for (position = player_count - 2; position >= 0 && count < maximum_count; position--)
-			unit_indices[count++] = players[position];
-		return count;
 	}
 	if (player_count == 0 || players[player_count - 1] != unit_index)
 		return 0;

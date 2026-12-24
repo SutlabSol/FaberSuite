@@ -191,7 +191,7 @@ enum opence_ui_mode
 {
 	_opence_ui_mode_launchpad = 0,
 	_opence_ui_mode_halo_ce = 1,
-	_opence_ui_mode_spv3 = 2,
+	_opence_ui_mode_spv3 = 2, /* reserved: keep _opence_ui_mode_stubbs == 3 */
 	_opence_ui_mode_stubbs = 3,
 	NUMBER_OF_OPENCE_UI_MODES
 };

@@ -410,7 +410,6 @@ symbols in this file:
 #include "mcc_main.h" /* port: port/linux/game/mcc_main.h */
 #include "custom_edition_maps.h" /* port: main_script_map_name, a Custom Edition campaign's maps */
 #include "view_fov.h" /* port: display.fov, before the projection and culling */
-#include "spv3_extractor.h" /* port: port/linux/game/spv3_extractor.h */
 #include "confluence_modes.h" /* port: port/linux/game/confluence_modes.c */
 
 #if defined(HALO_WINDOWS) || defined(HALO_ANDROID) || defined(__linux__)
@@ -993,22 +992,13 @@ static boolean main_script_level_resolve(
 		length -= 4;
 	if (!length || length > 64)
 		return FALSE;
-	if ((spv3_full_ui_active() || stubbs_full_ui_active()) && main_globals.main_menu_scenario_loaded)
+	/* port: Stubbs main menu bare level routing */
+	if (stubbs_full_ui_active() && main_globals.main_menu_scenario_loaded)
 	{
 		char clean[65];
 
 		snprintf(clean, sizeof(clean), "%.*s", (int)length, leaf);
-		if (spv3_full_ui_active() && custom_edition_spv3_map_present(clean))
-		{
-			snprintf(candidate, sizeof(candidate), "%s%s", SPV3_LEVEL_NAME_PREFIX, clean);
-			if (custom_edition_cache_playable(candidate) && strlen(candidate) < size)
-			{
-				csstrncpy(next, candidate, size - 1);
-				next[size - 1] = 0;
-				return TRUE;
-			}
-		}
-		else if (stubbs_full_ui_active() && custom_edition_stubbs_map_present(clean))
+		if (custom_edition_stubbs_map_present(clean))
 		{
 			snprintf(candidate, sizeof(candidate), "%s%s", STUBBS_LEVEL_NAME_PREFIX, clean);
 			if (custom_edition_cache_playable(candidate) && strlen(candidate) < size)
@@ -1028,12 +1018,9 @@ static boolean main_script_level_resolve(
 		if (sep)
 		{
 			size_t prefix_len = (size_t)(sep - current + 1);
-			boolean is_spv3_prefix = prefix_len == strlen(SPV3_LEVEL_NAME_PREFIX) &&
-				!_strnicmp(current, SPV3_LEVEL_NAME_PREFIX, prefix_len);
 			snprintf(candidate, sizeof(candidate), "%.*s%.*s",
 				(int)prefix_len, current, (int)length, leaf);
-			if ((custom_edition_maps_level_campaign(candidate) ||
-				(is_spv3_prefix && custom_edition_cache_playable(candidate))) &&
+			if (custom_edition_maps_level_campaign(candidate) &&
 				strlen(candidate) < size)
 			{
 				csstrncpy(next, candidate, size - 1);
@@ -1076,7 +1063,7 @@ void main_script_map_name(
 	}
 	if (main_globals.main_menu_scenario_loaded)
 	{
-		error(_error_silent, "spv3 ui: launching level %s via map_name", next);
+		error(_error_silent, "custom ui: launching level %s via map_name", next);
 		main_set_map_name(next);
 		return;
 	}
@@ -1324,7 +1311,7 @@ void main_request_ui_mode(
 	char const *ext = getenv("HALO_EXTERNAL_LAUNCHPAD");
 	if (mode == _opence_ui_mode_launchpad && ext && strcmp(ext, "1") == 0)
 		exit(0);
-	if (mode == _opence_ui_mode_spv3 && !custom_edition_spv3_ui_present())
+	if (mode == _opence_ui_mode_spv3)
 		return;
 	if (mode == _opence_ui_mode_stubbs && !custom_edition_stubbs_ui_present())
 		return;
@@ -1362,16 +1349,15 @@ static void main_apply_pending_ui_mode_change(
 	if (main_globals.main_menu_scenario_loaded)
 		main_menu_unload();
 	main_globals.want_to_be_at_main_menu = TRUE;
-	if (main_pending_ui_mode == _opence_ui_mode_spv3)
-		error(_error_silent, "spv3 ui: switching to native SPV3 menu (press F9 or type 'opence_ui' to return)");
-	else if (main_pending_ui_mode == _opence_ui_mode_stubbs)
+	if (main_pending_ui_mode == _opence_ui_mode_stubbs)
 		error(_error_silent, "stubbs ui: switching to native Stubbs menu (press F9 or type 'opence_ui' to return)");
 }
 
 void main_request_ui_mode_switch(
 	boolean spv3_ui)
 {
-	main_request_ui_mode(spv3_ui ? _opence_ui_mode_spv3 : _opence_ui_mode_launchpad);
+	(void)spv3_ui;
+	main_request_ui_mode(_opence_ui_mode_launchpad);
 }
 
 static void screenshot_record(
@@ -1847,7 +1833,7 @@ static boolean main_resolve_custom_ui_bare_map_name(
 	char clean[65];
 	int written;
 
-	if (!map_name || !map_name[0] || (!spv3_full_ui_active() && !stubbs_full_ui_active()) ||
+	if (!map_name || !map_name[0] || !stubbs_full_ui_active() ||
 		custom_edition_level_name(map_name) || mcc_level_name(map_name))
 	{
 		return FALSE;
@@ -1865,9 +1851,7 @@ static boolean main_resolve_custom_ui_bare_map_name(
 	if (!length || length > 64)
 		return FALSE;
 	snprintf(clean, sizeof(clean), "%.*s", (int)length, leaf);
-	if (spv3_full_ui_active() && custom_edition_spv3_map_present(clean))
-		written = snprintf(resolved, size, "%s%s", SPV3_LEVEL_NAME_PREFIX, clean);
-	else if (stubbs_full_ui_active() && custom_edition_stubbs_map_present(clean))
+	if (stubbs_full_ui_active() && custom_edition_stubbs_map_present(clean))
 		written = snprintf(resolved, size, "%s%s", STUBBS_LEVEL_NAME_PREFIX, clean);
 	else
 		return FALSE;

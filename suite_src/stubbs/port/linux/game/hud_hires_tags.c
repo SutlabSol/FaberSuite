@@ -483,14 +483,6 @@ static boolean ce_hud_buttons_stock(struct icon_hud_element_definition const *ic
 		{15,-6,-2,-5,0,0,11}, {16,-6,-2,-5,0,0,12}
 	};
 	if (!custom_edition_cache_tags_loaded()) return TRUE;
-	if (confluence_active_mode() == _confluence_mode_spv3)
-	{
-		if (button < 0 || button >= NUMBEROF(stock) ||
-			icon->sequence_index != stock[button][0] ||
-			icon->text_index != stock[button][6])
-			return FALSE;
-		return TRUE;
-	}
 	if (button < 0 || button >= NUMBEROF(stock) ||
 		icon->sequence_index != stock[button][0] || icon->width_offset != stock[button][1] ||
 		icon->offset.x != stock[button][2] || icon->offset.y != stock[button][3] ||

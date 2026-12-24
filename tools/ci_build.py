@@ -39,7 +39,7 @@ from tools.windows_build import stage_windows_docs  # noqa: E402
 OUTPUTS = {
     # (and the SDL3 the portable build brings, tools/linux_build.py, with its
     # zlib license, as the release carries the other libraries')
-    "linux": ["build/linux/halo", "build/linux/libSDL3.so.0", "build/linux/SDL3-LICENSE.txt"],
+    "linux": ["build/linux/opence", "build/linux/halo", "build/linux/libSDL3.so.0", "build/linux/SDL3-LICENSE.txt"],
     "windows": ["build/windows/FaberOnline.exe", "build/windows/FaberOnlineLite.dll"],
     "faberonline": ["build/windows/FaberOnline.exe", "build/windows/FaberOnlineLite.dll"],
     "fabersuite": ["build/windows/FaberOnline.exe", "build/windows/FaberOnlineLite.dll"],
@@ -73,7 +73,8 @@ def main() -> int:
     parser.add_argument("--zip", action="store_true", help="Also write a release zip archive next to dist/<name>/")
     args = parser.parse_args()
 
-    configure = [sys.executable, "configure.py", "--portable"]
+    android = "on" if args.platform == "android" else "off"
+    configure = [sys.executable, "configure.py", "--portable", f"--android={android}"]
     if args.config == "release":
         configure.append("--release")
     if args.platform in ("faberonline", "fabersuite", "windows") or args.config != "release":
@@ -124,7 +125,7 @@ def main() -> int:
         shutil.rmtree(dist)
     dist.mkdir(parents=True)
     for output in outputs:
-        shutil.copy2(ROOT / output, dist)
+        shutil.copy2(ROOT / output, dist / "OpenCE.apk" if args.platform == "android" else dist)
         print(f"{output} -> {dist.relative_to(ROOT)}", flush=True)
     if args.platform in ("faberonline", "fabersuite", "windows"):
         stage_windows_docs(dist / "Documentation", ROOT)
@@ -254,7 +255,7 @@ def main() -> int:
         shutil.copy2(ROOT / "deploy/init.txt.example", dist / "init.txt.example")
         shutil.copytree(ROOT / "deploy/gametypes", dist / "gametypes")
     if args.platform == "linux":
-        # halo --server's script, and the ways to deploy a server
+        # opence --server's script, and the ways to deploy a server
         # (deploy/: systemd, Docker, Pterodactyl, Kubernetes, other panels)
         shutil.copy2(ROOT / "deploy/halo-server", dist / "halo-server")
         shutil.copytree(ROOT / "deploy", dist / "deploy", ignore=shutil.ignore_patterns("*.zip", "__pycache__"))

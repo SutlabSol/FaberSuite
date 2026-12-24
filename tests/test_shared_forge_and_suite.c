@@ -540,12 +540,29 @@ int main(void)
 	/* Verify config.toml & saves preserved + version recorded */
 	{
 		char ver[64] = "";
+		struct fs_edition_runtime rt_opence[FS_EDITION_COUNT];
+		char opence_zip[512];
 		FILE *f = fopen(cfg_file, "rb"); assert(f != NULL); fclose(f);
 		f = fopen(save_file, "rb"); assert(f != NULL); fclose(f);
 		assert(fs_edition_read_json_version(ext_opence, ver, sizeof(ver)) == 1);
 		assert(strcmp(ver, "build-500") == 0);
+		fs_editions_refresh_status(sf_root, &cfg, rt_opence);
+		assert(rt_opence[FS_ED_OPENCE].exe_present == 1);
+
+		snprintf(opence_zip, sizeof(opence_zip), "%s\\opence_110.zip", sf_root);
+		write_stored_zip(opence_zip, "OpenCE.exe", "MZ_DUMMY_OPENCE_110");
+		assert(fs_zip_validate_and_install_edition(FS_ED_OPENCE, opence_zip, sf_root, "build-616", err, sizeof(err)) == 1);
+		assert(fs_edition_read_json_version(ext_opence, ver, sizeof(ver)) == 1);
+		assert(strcmp(ver, "build-616") == 0);
+		fs_editions_refresh_status(sf_root, &cfg, rt_opence);
+		assert(rt_opence[FS_ED_OPENCE].exe_present == 1);
+
+		assert(fs_edition_uninstall_external(FS_ED_OPENCE, sf_root) == 1);
+		fs_editions_refresh_status(sf_root, &cfg, rt_opence);
+		assert(rt_opence[FS_ED_OPENCE].exe_present == 0);
+		assert(fs_edition_read_json_version(ext_opence, ver, sizeof(ver)) == 0);
 	}
-	printf("[PASS] External ZIP traversal guard, EXE fingerprint & config/save preservation\n");
+	printf("[PASS] External ZIP traversal guard, OpenCE.exe/halo.exe fallback & uninstall + config/save preservation\n");
 
 	/* Xbox .ISO binary O_BINARY + .gitkeep overwrite + progress callback test */
 	{

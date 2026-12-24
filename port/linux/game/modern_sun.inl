@@ -2,6 +2,7 @@
    Reserve the full light-space depth of the BSP so distant cliffs still block
    sunlight. Families at the edge share a receiver-space fade with their old projection. */
 extern int config_boolean(const char *name);
+extern boolean render_sky_sun(short sky_index, real_vector3d *direction, real_rgb_color *color, real *power);
 static long sun_families[MAXIMUM_OBJECTS_PER_MAP];
 static int prepared_families;
 int modern_shadows_sun_casters(void) { return sun_count; }
@@ -43,7 +44,7 @@ static int sun_static_unchanged(const struct sun_cutout_list *list)
         const struct structure_material *m = item->material;
         const void *alpha;
         float uv[8];
-        if (material(shader_definition_get(m->shader.index),m->permutation_index,&alpha,NULL,NULL,uv)!=1 ||
+        if (material(shader_definition_get(m->shader.index),m->permutation_index,0,&alpha,NULL,NULL,uv)!=1 ||
             alpha!=item->texture || memcmp(uv,item->uv,sizeof(uv))) return 0;
     }
     return 1;
@@ -173,7 +174,7 @@ static void sun_prepare(void)
     real_point3d focus, wide_focus, detail_focus, player_focus, far_origin;
     struct object_iterator it;
     struct object_datum *obj;
-    float frame[16], color[3], depth_extent = 1.f;
+    float frame[16], color[3], power, untinted_strength = 0.f, depth_extent = 1.f;
     int ok = 1, reuse, reusable, i;
     short sky;
     prepared_families = 0;
@@ -183,7 +184,7 @@ static void sun_prepare(void)
         !game_engine_allow_dynamic_lighting() || !rasterizer_debug_options.draw_environment_shadows ||
         global_window_parameters.rasterizer_target != 0) return;
     sky = sun_cluster_sky(render.cluster_index);
-    if (!render_sky_sun(sky,&toward,&tint)) return;
+    if (!render_sky_sun(sky,&toward,&tint,&power)) return;
     /* Leave room for camera lead, grid snapping and the filter border. */
     detail_radius = modern_environment_sun_detail_radius();
     detail_extent = modern_sun_detail_extent(detail_radius);
@@ -262,7 +263,7 @@ static void sun_prepare(void)
     reusable = sun_static_unchanged(&sun_cutouts[0]) ? SUN_TILE_NEAR : 0;
     if (sun_static_unchanged(&sun_cutouts[1])) reusable |= SUN_TILE_FAR;
     if (sun_static_unchanged(&sun_cutouts[2])) reusable |= SUN_TILE_DETAIL;
-    reuse = modern_environment_sun_begin(frame,far_origin.n,radius,region,detail,&detail_radius,detail_focus.n,close,contact,reusable,sky,mode == 2);
+    reuse = modern_environment_sun_begin(frame,far_origin.n,radius,region,detail,&detail_radius,detail_focus.n,close,contact,reusable,sky,map_soft_filter);
     if (!reuse) return;
     reach = modern_environment_sun_outer_radius(radius);
     if (reuse != SUN_TILES_CACHED)
@@ -304,13 +305,19 @@ static void sun_prepare(void)
         int player = close[2]>0.f && fabsf(x-close[0])<=close[2]+extent && fabsf(y-close[1])<=close[2]+extent;
         int outer = contact[2]>0.f && fabsf(x-contact[0])<=contact[2]+extent && fabsf(y-contact[1])<=contact[2]+extent;
         modern_environment_sun_detail_caster(radial | (player<<1) | (outside_near ? 4 : 0) | (outer<<3));
-        ok = environmental_casters(it.index,&remaining);
+        ok = environmental_casters(it.index,&remaining,NONE);
         if (z+extent < depth_extent &&
             sun_cluster_sky(obj->object.location.cluster_index) == sky)
             sun_families[prepared_families++] = it.index;
     }
-    for (i=0;i<3;i++) color[i] = .65f*PIN(tint.n[i],0.f,1.f);
-    if (modern_environment_sun_finish(ok,color)) prepared_sky = sky;
+    if (config_boolean("display.sun_colour_tint"))
+        for (i=0;i<3;i++) color[i] = .65f*PIN(tint.n[i],0.f,1.f);
+    else
+    {
+        memset(color,0,sizeof(color));
+        untinted_strength = .65f*PIN(power,0.f,1.f);
+    }
+    if (modern_environment_sun_finish(ok,color,untinted_strength)) prepared_sky = sky;
 }
 
 void modern_shadows_sun_project(void)

@@ -135,6 +135,7 @@ this list to generate the guest's entry points */
 	X(glUniform4fv) \
 	X(glUniform2f) \
 	X(glGenQueries) \
+	X(glDeleteQueries) \
 	X(glBeginQuery) \
 	X(glEndQuery) \
 	X(glGetQueryObjectuiv) \
@@ -155,6 +156,7 @@ the desktop guest builds' desktop renderer (tools/linux_guest_build.py) */
 	X(glGetIntegerv) \
 	X(glGetTexImage) \
 	X(glGetMultisamplefv) \
+	X(glTexStorage2D) \
 	X(glTexStorage2DMultisample) \
 	X(glTextureView) \
 	X(glReadBuffer) \
@@ -173,6 +175,9 @@ the desktop guest builds' desktop renderer (tools/linux_guest_build.py) */
 	X(glClearStencil) \
 	X(glClear) \
 	X(glColorMask) \
+	X(glColorMaski) \
+	X(glDisablei) \
+	X(glClearBufferfv) \
 	X(glDepthMask) \
 	X(glDepthFunc) \
 	X(glStencilFunc) \
@@ -274,6 +279,7 @@ the desktop guest builds' desktop renderer (tools/linux_guest_build.py) */
 	X(glUniform4fv) \
 	X(glUniform2f) \
 	X(glGenQueries) \
+	X(glDeleteQueries) \
 	X(glBeginQuery) \
 	X(glEndQuery) \
 	X(glGetQueryObjectuiv) \
@@ -404,6 +410,7 @@ pointers, sees the declarations without these aliases */
 #define glUniform4fv halo_glUniform4fv
 #define glUniform2f halo_glUniform2f
 #define glGenQueries halo_glGenQueries
+#define glDeleteQueries halo_glDeleteQueries
 #define glBeginQuery halo_glBeginQuery
 #define glEndQuery halo_glEndQuery
 #define glGetQueryObjectuiv halo_glGetQueryObjectuiv
@@ -413,6 +420,7 @@ pointers, sees the declarations without these aliases */
 #define glGetIntegerv halo_glGetIntegerv
 #define glGetTexImage halo_glGetTexImage
 #define glGetMultisamplefv halo_glGetMultisamplefv
+#define glTexStorage2D halo_glTexStorage2D
 #define glTexStorage2DMultisample halo_glTexStorage2DMultisample
 #define glTextureView halo_glTextureView
 #define glReadBuffer halo_glReadBuffer
@@ -431,6 +439,9 @@ pointers, sees the declarations without these aliases */
 #define glClearStencil halo_glClearStencil
 #define glClear halo_glClear
 #define glColorMask halo_glColorMask
+#define glColorMaski halo_glColorMaski
+#define glDisablei halo_glDisablei
+#define glClearBufferfv halo_glClearBufferfv
 #define glDepthMask halo_glDepthMask
 #define glDepthFunc halo_glDepthFunc
 #define glStencilFunc halo_glStencilFunc
@@ -532,6 +543,7 @@ pointers, sees the declarations without these aliases */
 #define glUniform4fv halo_glUniform4fv
 #define glUniform2f halo_glUniform2f
 #define glGenQueries halo_glGenQueries
+#define glDeleteQueries halo_glDeleteQueries
 #define glBeginQuery halo_glBeginQuery
 #define glEndQuery halo_glEndQuery
 #define glGetQueryObjectuiv halo_glGetQueryObjectuiv

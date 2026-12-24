@@ -3429,7 +3429,6 @@ static boolean ui_widget_function_denied(
 	word function_index)
 {
 	extern boolean pc_menu_tag(long tag_index);
-	extern boolean spv3_full_ui_active(void);
 	extern boolean stubbs_full_ui_active(void);
 	static short const main_menu_functions[] =
 	{
@@ -3449,7 +3448,7 @@ static boolean ui_widget_function_denied(
 		return FALSE;
 	if (pc_menu_tag(widget->definition_tag_index))
 		return FALSE;
-	if ((spv3_full_ui_active() || stubbs_full_ui_active()) && main_menu_is_active())
+	if (stubbs_full_ui_active() && main_menu_is_active())
 		return FALSE;
 	if (function_index >= PC_MENU_FUNCTION_BASE && function_index < 0x8000)
 	{
@@ -6111,7 +6110,7 @@ boolean ui_widget_port_cooperative_level_choose(
 	/* (a campaign level, or a Custom Edition campaign map's:
 	port/linux/game/custom_edition_maps.c) */
 	if (!server || !map_name || (!custom_edition_maps_level_campaign(map_name) &&
-		!confluence_is_spv3_map(map_name) && !confluence_is_stubbs_map(map_name)))
+		!confluence_is_stubbs_map(map_name)))
 		return FALSE;
 	csmemset(&variant, 0, sizeof(variant));
 	ustrncpy(variant.human_readable_game_description, L"Co-op",

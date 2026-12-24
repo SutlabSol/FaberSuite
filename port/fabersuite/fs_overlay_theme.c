@@ -417,7 +417,7 @@ int fs_overlay_theme_rescan(struct fs_overlay_theme_mgr *mgr, const char *prefer
 	else if (mgr->active_idx >= 0 && mgr->active_idx < mgr->count)
 		snprintf(want, sizeof(want), "%s", mgr->items[mgr->active_idx].folder);
 	else
-		snprintf(want, sizeof(want), "Halo_CE_Classic");
+		snprintf(want, sizeof(want), "Xbox_360_Classic");
 
 	mgr->count = 0;
 	mgr->active_idx = 0;
@@ -451,16 +451,30 @@ int fs_overlay_theme_rescan(struct fs_overlay_theme_mgr *mgr, const char *prefer
 
 	add_builtin_fallback_if_empty(mgr);
 
-	/* Keep Halo_CE_Classic first if present, then sort remaining alphabetically */
+	/* Keep Xbox_360_Classic first, Halo_CE_Classic second if present */
 	for (i = 0; i < mgr->count; i++)
 	{
-		if (_stricmp(mgr->items[i].folder, "Halo_CE_Classic") == 0 && i != 0)
+		if (_stricmp(mgr->items[i].folder, "Xbox_360_Classic") == 0 && i != 0)
 		{
 			struct fs_overlay_theme_entry tmp = mgr->items[0];
 			mgr->items[0] = mgr->items[i];
 			mgr->items[i] = tmp;
 			mgr->items[0].palette.name = mgr->items[0].name;
 			mgr->items[0].palette.short_name = mgr->items[0].short_name;
+			mgr->items[i].palette.name = mgr->items[i].name;
+			mgr->items[i].palette.short_name = mgr->items[i].short_name;
+			break;
+		}
+	}
+	for (i = 1; i < mgr->count; i++)
+	{
+		if (_stricmp(mgr->items[i].folder, "Halo_CE_Classic") == 0 && i != 1)
+		{
+			struct fs_overlay_theme_entry tmp = mgr->items[1];
+			mgr->items[1] = mgr->items[i];
+			mgr->items[i] = tmp;
+			mgr->items[1].palette.name = mgr->items[1].name;
+			mgr->items[1].palette.short_name = mgr->items[1].short_name;
 			mgr->items[i].palette.name = mgr->items[i].name;
 			mgr->items[i].palette.short_name = mgr->items[i].short_name;
 			break;

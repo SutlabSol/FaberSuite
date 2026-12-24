@@ -108,7 +108,6 @@ static void ensure_game_maps_subfolders(const char *root)
 {
 	static const char *const subfolders[] = {
 		"custom_maps",
-		"spv3_maps",
 		"stubbs_maps"
 	};
 	char sub[MAX_PATH];
@@ -520,7 +519,6 @@ static int translate_elsewhere(const char *cursor, char *resolved, unsigned long
 	static const char *const logs[] = { "debug.txt", "bans.txt", "cheaters.txt" };
 	const char *logs_folder = config_string("paths.logs");
 	const char *custom_maps = config_string("paths.custom_maps");
-	const char *spv3_path = config_string("paths.spv3");
 	unsigned long index;
 
 	while (*cursor == '\\' || *cursor == '/')
@@ -544,31 +542,6 @@ static int translate_elsewhere(const char *cursor, char *resolved, unsigned long
 		snprintf(resolved, size, "%s", custom_maps);
 		trim_separators(resolved);
 		*rest = cursor + 11;
-		return 1;
-	}
-	if (spv3_path[0] && names_match(cursor, "spv3_maps", 9) && (!cursor[9] || cursor[9] == '\\' ||
-		cursor[9] == '/'))
-	{
-		char check[1024];
-		struct posix_file_information info;
-
-		snprintf(resolved, size, "%s", spv3_path);
-		trim_separators(resolved);
-		snprintf(check, sizeof(check), "%s/ui.yelo", resolved);
-		if (posix_stat(check, &info) != 0)
-		{
-			snprintf(check, sizeof(check), "%s/maps/ui.yelo", resolved);
-			if (posix_stat(check, &info) == 0)
-				snprintf(resolved, size, "%s/maps", spv3_path);
-			else if (posix_stat(resolved, &info) == 0 && (info.flags & _posix_file_is_directory))
-			{
-				snprintf(check, sizeof(check), "%s/maps", resolved);
-				if (posix_stat(check, &info) == 0 && (info.flags & _posix_file_is_directory))
-					snprintf(resolved, size, "%s/maps", spv3_path);
-			}
-			trim_separators(resolved);
-		}
-		*rest = cursor + 9;
 		return 1;
 	}
 	return 0;

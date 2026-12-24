@@ -248,6 +248,21 @@ int fs_social_v4_click_fireteam_rail(
 	float x, float y, float w, float h,
 	struct fs_v4_action *out_act);
 
+void fs_social_v4_render_fireteam_blade(
+	struct fs_art_ctx *art,
+	struct fs_cosmetics_ctx *cos_ctx,
+	struct fs_social_v4_state *v4,
+	const struct fs_faberlive_state *live,
+	float x, float y, float w, float h,
+	float mx, float my);
+
+int fs_social_v4_click_fireteam_blade(
+	struct fs_social_v4_state *v4,
+	struct fs_faberlive_state *live,
+	float mx, float my,
+	float x, float y, float w, float h,
+	struct fs_v4_action *out_act);
+
 void fs_social_v4_render_fireteam_dock(
 	struct fs_art_ctx *art,
 	struct fs_cosmetics_ctx *cos_ctx,

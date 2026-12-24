@@ -11,10 +11,10 @@ port/linux/src/ platform modules and port/linux/game/confluence_modes.c.
 #define OPENCONFLUENCE_VERSION "2.34.0"
 
 #define CONFLUENCE_MODE_OPENCE 0
-#define CONFLUENCE_MODE_SPV3   1
+#define CONFLUENCE_MODE_SPV3   1 /* reserved: keep CONFLUENCE_MODE_STUBBS == 2 */
 #define CONFLUENCE_MODE_STUBBS 2
 
-#define CONFLUENCE_NET_VERSION_SPV3   14U
+#define CONFLUENCE_NET_VERSION_SPV3   14U /* reserved */
 #define CONFLUENCE_NET_VERSION_STUBBS 12U
 
 int confluence_active_mode_id(void);

@@ -13,9 +13,8 @@ def code(path):
     return re.sub(r'^#include .*$', '', (ROOT / path).read_text(encoding='utf-8'), flags=re.M)
 
 
-@pytest.mark.parametrize("android", [False, True])
-def test_manual_auto_activity_disconnect_and_split_screen(tmp_path, android):
-    run_c(tmp_path, ("#define HALO_ANDROID 1\n" if android else "") + r'''
+def test_manual_auto_activity_disconnect_and_split_screen(tmp_path):
+    run_c(tmp_path, r'''
 #include <assert.h>
 #include <string.h>
 static int automatic=1, enabled;
@@ -26,36 +25,32 @@ char const *config_string(char const *n){(void)n;return manual;}
 int main(void){
  unsigned char keys[512]={0};
  assert(!keyboard_prompt_enabled(0));enabled=1;
-#ifdef HALO_ANDROID
  assert(!keyboard_prompt_enabled(0));
-#else
- assert(keyboard_prompt_enabled(0));
-#endif
- keyboard_prompt_keys(keys,512,0x100);
- assert(keyboard_prompt_active(0)&&!keyboard_prompt_active(1));
+ keyboard_prompt_keyboard(1);
  assert(keyboard_prompt_enabled(0)&&!keyboard_prompt_enabled(1));
- keyboard_prompt_pad(0,0,0,1);assert(!keyboard_prompt_enabled(0));
- keys[4]=1;keyboard_prompt_keys(keys,512,0);assert(keyboard_prompt_enabled(0));
- keyboard_prompt_pad(1,1,1,1);assert(keyboard_prompt_enabled(0));
- keyboard_prompt_pad(0,1,0,1);assert(!keyboard_prompt_enabled(0));
- keyboard_prompt_keys(keys,512,0);assert(!keyboard_prompt_enabled(0)); /* held key is not fresh input */
- keyboard_prompt_keys(keys,512,2);assert(keyboard_prompt_enabled(0));
- keyboard_prompt_pad(0,0,1,1);assert(!keyboard_prompt_enabled(0));
- keyboard_prompt_keys(keys,512,2);assert(!keyboard_prompt_enabled(0)); /* held mouse too */
- keyboard_prompt_keys(keys,512,0x100);assert(keyboard_prompt_enabled(0));
- keyboard_prompt_pad(0,0,1,1);assert(keyboard_prompt_enabled(0)); /* no stick jitter */
- keyboard_prompt_pad(0,0,0,1);keyboard_prompt_pad(0,0,1,1);assert(!keyboard_prompt_enabled(0));
- keyboard_prompt_pad(0,0,0,0);assert(keyboard_prompt_enabled(0));
+ keyboard_prompt_pad(1,1,1);assert(keyboard_prompt_enabled(0));
+ keyboard_prompt_pad(0,0,1);assert(!keyboard_prompt_enabled(0));
+ assert(!keyboard_prompt_pad_button(0,0)&&keyboard_prompt_pad_button(1,0));
+ keyboard_prompt_pad(0,0x84,1);
+ assert(keyboard_prompt_pad_button(0,2)&&keyboard_prompt_pad_button(0,7));
+ assert(!keyboard_prompt_pad_button(0,8)&&!keyboard_prompt_pad_button(-1,2));
+ keys[4]=1;keyboard_prompt_keys(keys,512,0x100);
+ assert(!keyboard_prompt_active(0)&&!keyboard_prompt_enabled(0));
+ keyboard_prompt_pad(0,0,0);assert(keyboard_prompt_enabled(0));
+ assert(!keyboard_prompt_pad_button(0,2));
+ keyboard_prompt_keyboard(0);assert(!keyboard_prompt_enabled(0));
+ keyboard_prompt_pad(0,0,1);keyboard_prompt_pad(0,0,0);assert(!keyboard_prompt_enabled(0));
+ keyboard_prompt_keyboard(1);assert(keyboard_prompt_enabled(0));
  keyboard_prompt_touch();assert(!keyboard_prompt_enabled(0));
- keyboard_prompt_pad(0,0,0,0);assert(!keyboard_prompt_enabled(0));
- keyboard_prompt_pad(0,1,0,1);keyboard_prompt_pad(0,0,0,0);assert(!keyboard_prompt_enabled(0));
+ keyboard_prompt_pad(0,0,0);assert(!keyboard_prompt_enabled(0));
+ keyboard_prompt_pad(0,1,1);keyboard_prompt_pad(0,0,0);assert(!keyboard_prompt_enabled(0));
  keyboard_prompt_keys(keys,512,0x100);assert(keyboard_prompt_enabled(0));
  enabled=0;assert(!keyboard_prompt_enabled(0));
  automatic=0;assert(!keyboard_prompt_enabled(0));manual="keyboard";
  assert(keyboard_prompt_enabled(0)&&keyboard_prompt_enabled(3));
- keyboard_prompt_pad(0,1,1,1);assert(keyboard_prompt_enabled(0));
+ keyboard_prompt_pad(0,1,1);assert(keyboard_prompt_enabled(0));
  automatic=1;assert(!keyboard_prompt_enabled(0));enabled=1;assert(!keyboard_prompt_enabled(0));
- keys[5]=1;keyboard_prompt_keys(keys,512,0);assert(keyboard_prompt_enabled(0));automatic=0;
+ keys[5]=1;keyboard_prompt_keys(keys,512,0);assert(!keyboard_prompt_enabled(0));automatic=0;
  assert(!keyboard_prompt_enabled(-1)&&!keyboard_prompt_enabled(4));
  manual="ps_modern";assert(!keyboard_prompt_enabled(0));return 0;
 }
@@ -191,7 +186,7 @@ def test_optional_hook_precedes_controller_translation_and_preserves_custom_path
     hook = text.index('keyboard_hud_prompt(', start)
     assert hook < text.index('icon_index = preferences.game_control_to_xbox_buttons', start)
     config = (ROOT/'port/linux/src/port_config.c').read_text(encoding='utf-8')
-    assert '"display.keyboard_glyphs", _config_boolean, "false"' in config
+    assert '"display.keyboard_glyphs", _config_boolean, "true"' in config
 
 
 def test_score_hint_only_rewrites_known_token_with_room(tmp_path):
@@ -236,13 +231,14 @@ struct parse_string_state{int dummy;};
 struct font_header {struct {byte *address;} pixels;};
 struct font_character {short character,bitmap_origin_x,bitmap_origin_y,character_width,bitmap_width,pixels_offset;};
 struct text_hires_glyph {float left,top,right,bottom,u0,v0,u1,v1,advance;};
-static real_rectangle2d measured_ink;static long measured_hires_font;static boolean measured_has_ink;
+static real_rectangle2d measured_ink;static long measured_hires_font;static real measured_hires_spv3_scale=1.0f;static boolean measured_has_ink;
 static void *hires_text_atlas=(void *)1;static real text_scale=1,text_offset_x=2,text_offset_y=3;
 static real text_scale_origin_x=17,text_scale_origin_y=23;
 static int scaled;
 static int covered=1;
 static long draw_string_get_font(void){return 1;}
-static long hires_text_font_get(long f,real s){assert(f==1&&s==1);return 9;}
+static long hires_text_font_get(long f,real s,real *spv3_scale){assert(f==1&&s==1);if(spv3_scale)*spv3_scale=1.0f;return 9;}
+static int text_hires_font_spv3_style(long f,int *force_caps,void *a,void *b){(void)f;(void)a;(void)b;if(force_caps)*force_caps=0;return 0;}
 static int text_hires_covers(long f,unsigned long c){assert(f==9);(void)c;return covered;}
 static int text_hires_glyph(long f,unsigned long c,struct text_hires_glyph *g){
  assert(f==9);(void)c;g->left=1.25f;g->right=7.75f;g->top=-8.5f;g->bottom=.5f;g->advance=8;return 1;}

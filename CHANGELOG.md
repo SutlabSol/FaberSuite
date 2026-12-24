@@ -1,5 +1,110 @@
 # Changelog
 
+## [5.5.0] - FaberOnline v5.5.0
+- **Z-Buffered 3D Armory Preview (`FaberOnline.exe`):**
+  - Replaced painter-sorted affine geometry with a perspective-correct software Z-buffered framebuffer (`384x512` max), removing triangle popping and UV swim on the Spartan-II and Sangheili Elite.
+  - Added mouse-wheel zoom, drag spin inertia, anchored perspective pedestal rings, visor Fresnel reflections, and subtle armor FX accents around the biped.
+  - Fixed truncated labels in `4. BIPED & ARMOR` by stacking the biped name and preset onto two lines and tightening helper copy.
+- **Comms & Global Chat Polish (`FaberOnline.exe`):**
+  - Added multi-line word wrapping (up to 4 lines), styled sender prefixes, vertical scrollbars on chat and friends lists, bottom-pinned scrolling with a `v LATEST` jump pill, unread room badges, and clickable channel roster player actions (`+ ADD` / `FRIEND` / `@MENTION`).
+- **Full Gamepad & Keyboard Overlay Navigation (`FaberOnline.exe`):**
+  - Added D-pad/arrow, `LB`/`RB` (`Q`/`E`), `A` (`Enter`), and `B` (`Esc`) navigation across both the primary Guide Blade and expanded sub-blades (`Friends`, `Chat`, `Customize`, `Themes`, `Stats`/`Profile`), with clear focus highlights.
+- **Modular Refactor & Tooling:**
+  - Split `fs_live_ui.c` into focused modules (`fs_live_ui_internal.h`, `fs_live_ui_customize.c`, `fs_live_ui_social.c`, `fs_live_ui_guide.c`) and `fs_main.c` into `fs_hub_chrome.{h,c}`, `fs_app_internal.h`, `fs_overlay_host.c`, and `fs_hub_modals.c`.
+  - Added `tools/bump_version.py` (`--set`, `--bump`, `--check`) to keep all 10 version files synchronized and `tools/test_faber_v550.py` for automated blade hit-test, self-friend filter, multi-resolution headless dump, and release zip verification.
+
+## [5.4.3] - FaberOnline v5.4.3
+- **Larger Overlay Chat & Menu Typography (`FaberOnline.exe`):**
+  - Scaled up the `[Alt+F1]` curved Halo CE Guide Blade and all sub-blade menus (row titles, badges, gamercard, clock, buttons, prompts, tabs, Friends cards, and `Comms & Global Chat` room pills, message log, input box, and roster) with a raised readability floor so overlay text is easy to read in-game.
+- **Self-Friend Filtering (`FaberOnline.exe`):**
+  - Hidden your own account from `ONLINE SPARTANS`, excluded yourself from the online Spartan counter (appending `(You)` in chat rosters), showed a muted `FRIEND` pill for existing friends instead of `+ ADD`, and blocked adding yourself as a friend both in UI and in `fs_faberlive_friend_add`.
+- **Textured 3D Spartan-II & Sangheili Elite Preview (`FaberOnline.exe`):**
+  - Decoded authentic Halo CE diffuse and multipurpose bitmaps at runtime from local `GAME MAPS/maps/*.map` caches (Xbox `ver=5` and PC/CE `ver=7/609`) with Morton unswizzling, DXT1/3/5 and uncompressed bitmap support, color-change/specular/self-illum armor tinting, armor skin patterns, visor tinting, wrapped UVs, and screen-space back-face culling so both the Spartan-II and Sangheili Elite render properly skinned inside the overlay.
+
+## [5.4.2] - FaberOnline v5.4.2
+- **Fixed rounded-border corner bleed across Hub cards (`FaberOnline.exe`):**
+  - Replaced rectangular vignette gradients and scanlines on the `02 PLAY` hero artwork, custom shortcut hero, `05 SPARTAN` cards, `06 FIRETEAM` squad cards, 3D Spartan preview, and Theme Studio preview with rounded-contour fills, rounded scanlines (`fs_art_draw_rounded_scanlines`), and rounded nameplates (`fs_cosmetics_draw_nameplate_rounded`).
+  - Increased rounded cover texture corner smoothness (`SEGS = 12`), inset hero overlays inside their rounded outline, and added a slightly wider margin between active content and adjacent curved blade tab ears.
+- **Fixed curved blade hover & click hit-testing (`FaberOnline.exe`):**
+  - Replaced straight-rectangle blade hitboxes with `hit_test_hub_blade_spine`, sharing the exact curve and tab-ear geometry used to draw the blades and testing in visual overlap order (outermost to innermost), so hovering or clicking anywhere between a blade's visible edges selects that exact blade.
+- **Unified curved Halo CE overlay for Hub-launched & standalone `FaberCE` / `OpenForge` (`FaberOnline.exe` + `FaberOnlineLite.dll`):**
+  - Stopped `FaberOnlineLite.dll` from opening the legacy Win32 popup on top of `FaberOnline.exe`'s overlay when hosted or when an attached overlay host is active, with increased toggle debounce (`260ms`).
+  - Added silent `--attach-overlay-pid` hosting and `hub_exe_path.txt` registration in `%LOCALAPPDATA%\FaberOnline\runtime\` so standalone `FaberCE` and `OpenForge` launches automatically open the exact same curved SDL3 Halo CE Guide Blade when `FaberOnline.exe` is installed (falling back to the built-in Lite overlay only if `FaberOnline.exe` is absent).
+
+## [5.4.1] - FaberOnline v5.4.1
+- **Dedicated `06 FIRETEAM` Blade (`FaberOnline.exe`):**
+  - Moved Fireteam out of the floating right-side overlay drawer into its own dedicated `06 FIRETEAM` blade with an 8-slot squad roster, party controls, online friends list, and Fireteam comms chat log.
+  - Clicking `FIRETEAM`, pressing `F2` / gamepad `Y`, or choosing Fireteam in the Hub Quick Guide switches straight to `06 FIRETEAM`, so nothing floats over `PLAY` or the right-hand blades.
+- **Smooth Anti-Aliased Curved Blade Edges (`FaberOnline.exe` + Guide Overlay):**
+  - Increased curve tessellation to 96 segments with quintic C² easing and widened tab-ear shoulders, and added a soft `1.8px` alpha-feathered edge fringe along curved blade spines and Guide overlay shells.
+  - Pinned the outermost left and right blade spines flush to the window borders so no dark triangular gap appears beside Blade `01`.
+
+## [5.4.0] - FaberOnline v5.4.0
+- **Curved Xbox 360 Blades 1888 Hub Redesign (`FaberOnline.exe`):**
+  - Replaced straight gap-separated side pillars with sweeping convex curved overlapping brushed-metallic blade spines (`SDL_RenderGeometry`) with procedural horizontal brushed-aluminum grain, stepped upper-middle tab ears, depth-stepped silver-to-pewter shading, and directional cast overlap shadows.
+  - Separated Hub and In-Game Overlay default themes (`ui.hub_theme = "Xbox_360_Classic"`, `ui.overlay_theme = "Halo_CE_Classic"`), moved Fireteam into a collapsible top-bezel drawer so right-side blades anchor edge-to-edge, added a live `HH:MM` bezel clock, harmonized blade-tinted translucent list wells with frosted ivory focus cards & emerald underglow, and added the left-sliding brushed-silver 360 Hub Quick Guide (`[Alt+F1]` or top gamercard).
+- **100% Uniform Curved Halo CE `[Alt+F1]` Guide Blade Overlay (`FaberOnline.exe` + `FaberOnlineLite.dll`):**
+  - Replaced the fullscreen 8-tab Hub overlay and centered Win32 Lite dialog with one uniform left-sliding curved Halo CE cobalt-glass Guide Blade silhouette (curved titanium-cobalt spine with glowing 4-quadrant cyan Halo Ring, live clock, frosted ice-blue Spartan gamercard, 6 uniform rows, recessed quick-utility bar, quick-chat input, frosted `FABERONLINE` badge, and two-stage expandable curved sub-blade) leaving the live game visible & dimmed on the right.
+  - Eliminated `[Alt+F1]` double-popup collisions on `FaberCE` and `OpenForge` via `HALO_FABERONLINE_HOST_OVERLAY=1` while keeping `FaberOnlineLite.dll` active for armor/cosmetics/stats and standalone launches.
+- **Hosted Games Auto-Listing (`halostats.cc` + `faber_social.c`):**
+  - Synced active `social_presence` hosts (`join_address != ""`) straight into `live_lobbies` on heartbeat and inside `GET /api/lobbies`, raised `join_address` limits from `64` to `240` chars, fixed URL-based P2P invite routing in `FaberOnline.exe`, and triggered immediate heartbeat updates when hosting starts or stops.
+
+## [5.3.4] - FaberOnline v5.3.4
+- **UI Crispness, Rounded Corners & Contrast Overhaul (`FaberOnline.exe`):**
+  - Replaced rectangular gloss/gradient overlays with true rounded-contour vector fills, top glosses, bottom vignettes, and rounded nameplate clips so no square corners leak outside blades, pills, buttons, top-bar items, or profile cards.
+  - Upgraded 9-slice rounded box/border/shadow SDF textures from `128x128` to `256x256` with clamped corner scaling, added `2x` supersampled glyph rasterization with stem darkening, switched rotated blade labels to linear filtering, and raised minimum UI font sizes for crisp text at every resolution.
+  - Harmonized top-bar buttons to dark brushed-slate pills with clean status dots instead of solid neon blocks, switched side blades to anodized dark-gunmetal titanium on dark themes (keeping brushed silver on `Xbox_360_Classic`), lifted dark-theme muted text luminance for legibility, and upgraded idle/hover/active button contrast.
+  - Aligned the Spartan Profile right column with `halostats.cc`: `3,000 G` playable suite gamerscore (`FaberCE`, `SPV3`, `Stubbs`) and `OpenForge Studio` shown as `CREATOR TOOL`.
+
+## [5.3.3] - FaberOnline v5.3.3
+- **Monolith Architect Startup Intro (`FaberOnline.exe`):**
+  - Added a 60fps native SDL3 startup sequence that plays while Hub assets, suite editions, and profile data finish loading in the background.
+  - A cyan horizon laser expands the obsidian floor while 4 crystal plasma orbs spin continuously and 3 symmetrical Forerunner monolith tiers self-construct around them with blueprints, fabrication beams, and interlocking outer armor.
+  - Reveals the hex-shield icon beside elevated chrome-and-cyan `FABER` and right-aligned 75%-height `LIVE` mirrored onto the reflective floor, with a procedural Web-Audio-style boot soundscape and architectural lock thuds.
+  - Press any key, mouse button, or gamepad button to skip straight into the Hub; added a persistent `INTRO: ON / SKIP` toggle in Settings (`ui.skip_startup_intro`).
+
+## [5.3.2] - FaberOnline v5.3.2
+- **SPV3.4 (`v3.5.5` / `1fae3b57`) & OpenCE `1.1.0a` (`7cacd085`) Sync:**
+  - Synced `FaberCore.exe` from `OpenCE-Launcher` `spv3.4-opence-1.1.0-testing` (`1fae3b57`, keeping `HALO_PORT_NETWORK_VERSION` at `46`).
+  - Added device-aware menu glyphs, controller shortcuts across PC menus, postgame controller prompts, and updated name-entry keyboard modal (`menu_name_entry.inl`, `menu_button_glyphs.c`, `virtual_keyboard.c`, `xinput_sdl.c`).
+  - Faded Modern dynamic shadows with active camouflage and temporarily limited AMD GPUs from Modern Soft to Modern Hard (`modern_shadows.c`, `modern_shadows_gl.c`, `menu_tags.c`).
+  - Reconstructed invalid tangent frames on MCC BSP materials (`mcc_geometry.c`), preserved all squads and platoons on large MCC maps (`encounters.c`, `mcc_checkpoint.c`), fixed stale MCC Settings controller binding after saving Gamepads (`mcc_ui.c`), respected MCC damage flag 15 on co-op hit reports, and fixed kick jumps in Cursed Halo Again (`mcc_damage.c`, `damage.c`, `network_damage.c`).
+  - Improved touch chat placement under HUD messages (`network_chat.c`, `hud_messaging.c`, `TouchLayout.java`) and Android musl mirror caching (`android_build.py`).
+- **HaloStats.cc Waypoint Command & Rank Insignia Overhaul:**
+  - Deployed UNSC Waypoint Command layout to `https://halostats.cc`, separating **OpenForge Studio** as custom map making only (no leaderboard or gamerscore track), adding Home Command, Fireteam Party Bar, Head-to-Head Compare, Cloud Saves & Devices, Live Comms Drawer, and `Ctrl+K` Command Palette.
+  - Regenerated all 30 MCC Career Rank shields (`mcc_ranks_sheet.png`) and all 42 Skill Rank badges (`h3_ranked_sheet.png`) plus `port/linux/game/mcc_rank_icons_data.h`, and fixed Service Record emblem re-render (`state.view === "record"`).
+
+## [5.3.1] - FaberOnline v5.3.1
+- Upgraded FaberOnline Hub to **Classic 360 Chrome Blades**: sculpted 3D brushed-silver curved side blades, silky radial dome blade backdrops (per-blade multi-color on the default `Xbox_360_Classic` theme, unified theme color when any custom theme is active), glossy dark-slate top bar and Xbox 360 tray action bar with 3D `A`/`B`/`X`/`Y` badges.
+- Overhauled button readability across the entire Hub: always-bold typography, luminous frosted-ivory active plates with jet-black ink, opaque brushed-slate idle buttons with crisp silver rims and shadowed white labels.
+- Added **`00 WELCOME — SIGN IN`** landing screen with DPAPI-encrypted saved device accounts (`saved_accounts.dat`), per-profile mutually exclusive **Auto Sign-In** toggles, 3-tab Sign In / Create Account / 6-Digit Code form, Continue Offline, and top-bar profile Switch Account toggle.
+- Fixed recursive fallback call in `apply_active_hub_theme`.
+
+## [5.3.0] - FaberOnline v5.3.0
+- **SPV3.4 (Confluence Launcher `v3.5.4`) + OpenCE `1.1.0` & Netcode `v46`:**
+  - Synced `FaberCore.exe` to Confluence `OpenCE-Launcher` `v3.5.4` (`2cdb0823`): fixed SSR water slices, moveable scenery ground physics, Lumoria HUD/terminals, Thermal LUT, SPV3 Select Map row styling, `ui.yelo` loading offset callback, skulls UI, Firefight 0-lives Game Over & script suppression, and SPV3 dual-directory (`spv34\` with `spv3_maps\` fallback) scanning.
+  - Merged OpenCE `1.1.0` (`f723d523`): added the **Headhunter** gametype alongside all 30 Ranked playlists and Firefight, new lobby / map-selection / map-vote / roster preview menus, UTF-8 / between-round lobby chat & server OP moderation (`ops.txt`), faster Modern shadows with 2048 cap and smooth map loading, mod high-res HUD support, and `display.nvidia_threading`.
+  - Raised `HALO_PORT_NETWORK_VERSION` to `46` (advertising `44` for compatibility), renumbered `_distributed_message_spv3_coop{,_request}` to `113..114` (leaving `108..112` for lobby chat/status), gated stock capabilities (`0x08`) and preview (`0x10`) flags on non-modded advertisements so modded `0x08`=`SKULLS` / `0x10`=`SKULL_DROPS` never collide, and migrated `ranked_playlist`/`ranked_max_players` in `game_variant_options` from `0x27..0x28` to `0x6E..0x6F` (`PLAYLIST_PROFILE_OPTIONS_VERSION = 4`) so legacy v3 gametype saves upgrade cleanly alongside starting grenades.
+- **Stubbs Dead SPV3 Code Removed (`suite_src/stubbs/`):** Removed unused SPV3 runtime, UI, extractor, and network hooks from `Stubbs.exe` (keeping OpenSauce `.yelo`/Lua and `spv3_inflate` for Stubbs ZIP imports, with all enum IDs reserved). `Stubbs.exe` shrank by `60,928` bytes and passed the `a10_plaza:coop` smoke test.
+
+## [5.2.7] - FaberOnline v5.2.7
+- **Stubbs Mission Scripting Sweep & Build Staging Fix (`suite_src/stubbs/`, `tools/build_suite_subproject.py`):**
+  - Implemented distinct `players_current`, `players_origin`, and `players_nonorigin` HaloScript evaluators (plus co-op follower list support) so Severed Hand and Possession sequences track Stubbs' original body, current proxy, and possessed hosts separately.
+  - Normalized Stubbs raw vitality values (`object_get_health`, `object_set_current_vitality`, `objects_set_current_vitality`, `object_set_maximum_vitality`), fixed `unit_special_attack*` power slot mapping (`2`=hand, `3`=head) and ready charge scaling, made `player_action_test_*` stay latched until `player_action_test_reset`, fixed `ui_map_first_load`, guarded `unit_enter_vehicle_now`, routed `object_activation_add_camera`/`add_object` through `players_compute_combined_pvs` without waking dormant actors, and normalized Stubbs unit vector drift before `unit_verify_vectors` failure logging.
+  - Restored `stage_stubbs()` in `tools/build_suite_subproject.py` so rebuilt `Stubbs.exe` binaries stage cleanly into `build/windows/Suite/Stubbs/`.
+
+## [5.2.6] - FaberOnline v5.2.6
+- **3D Biped Preview Clip-Rect & Depth-Sort Fix (`port/fabersuite/fs_model3d.{h,c}`, `fs_main.c`):** Fixed `SDL_GetRenderClipRect` resetting clipping to `{0,0,0,0}` after loading `characters\cyborg\cyborg` (which blanked out the UI when opening `SPARTAN > CUSTOMIZE > 4. BIPED & ARMOR`), fixed the back-to-front triangle sort direction, and moved zlib streaming buffers off the worker stack onto the heap.
+
+## [5.2.5] - FaberOnline v5.2.5
+- **Stepped 5-Blade Side Tabs & Real-Time 3D Biped Preview (`port/fabersuite/fs_main.c`, `fs_model3d.{h,c}`, `fs_live_ui.c`):** Restored the classic Xbox 360 stepped 5-blade vertical side tabs and non-overlapping frosted top bar (keeping Hub-wide theming, removed `MAP VAULT` / `MOD LOADOUTS`, and the friend-request popup), and added an interactive 3D Spartan-II & Sangheili Elite preview in `4. BIPED & ARMOR` loaded from local `GAME MAPS/` with 3-point Gouraud shading and drag-to-rotate controls.
+
+## [5.2.4] - FaberOnline v5.2.4
+- **OpenCE 1.1.0 (`build-616`) Compatibility (`port/fabersuite/fs_editions.{h,c}`, `source/networking/`):** Added `OpenCE.exe` with `halo.exe` fallback, dual-EXE ZIP/uninstall checks, Windows Job Object process tracking, and modded-host advertisement flag isolation (`HALO_PORT_MODDED_VERSION_MARK` / `HALO_PORT_ADVERTISED_SKULL_DROPS_FLAG`).
+- **Xbox 360–Style Hub Dashboard & Friend Request Popup (`port/fabersuite/`, `web/faberlive/functions/api/social.js`):** Streamlined the Hub to a horizontal 5-tab top bar (removing `MAP VAULT` and `MOD LOADOUTS`), wired live hub-wide theming and Theme Studio live preview, added a 2D color-tinted Spartan/Elite preview in `4. BIPED & ARMOR`, and added an animated bottom-center friend-request popup with sender emblem and accept/decline controls.
+- **Standalone Built-In Overlays Preserved for `FaberCE` & `OpenForge` (`port/fabersuite/fs_editions.c`, `fs_main.c`, `FABERONLINE_CONTRACT.md`):** Restricted `HALO_FABERLIVE_OVERLAY="1"` and `HALO_NAMEPLATE_ENABLED="false"` to `FS_BRIDGE_EXCLUSIVE` embedded editions so `FaberCE` and `OpenForge` keep their built-in Guide Blade, Social Drawer, corner nameplate, and `FaberOnlineLite.dll` overlays (`[Alt+F1]` still opens the Hub overlay; `[Shift+Tab]` defers to the child while hidden; `OpenForge` added to `suppress_auto_heartbeat`).
+- **Multi-Session `halostats.cc` Bearer Tokens & Clear Locker Auth (`web/faberlive/`):** Added the `user_sessions` table (up to 16 concurrent SHA-256-hashed sessions per account, legacy `session_token` fallback + auto-migration, single-session `logout`, and full revocation on password reset) so web, Hub, and game clients no longer log each other out, plus a clear `"Your session has expired. Please sign in again."` prompt on `/api/seasons` unlocks.
+
 ## [5.2.3] - FaberOnline v5.2.3
 - **Cross-Fork Modularization & LTO Link Order (`port/linux/include/faber_game_hooks.h`, `port/linux/game/`, `tools/windows_build.py`):** Ported `OpenForge` (`f51faf28`) fork-agnostic `faber_game_hooks.{h,c}` (`FABER_GAME_HOOKS_VERSION == 1U`) and decoupled `faber_armor.c`, `faber_guide.c`, and `faber_social.c` via fail-safe `faber_hook_*` wrappers; deferred `msvc_comdat.c` to the end of `windows_link` inputs so `-flto=full` builds link cleanly without COMDAT symbol collisions.
 - **File Share Per-User Like Deduplication (`web/faberlive/schema.sql`, `web/faberlive/functions/api/fileshare.js`):** Added the `fileshare_likes` table (`PRIMARY KEY (item_id, player_id)`) and idempotent `INSERT OR IGNORE` tracking in `POST /api/fileshare` (`action=like`) with regression coverage in `tests/test_faberlive_api.mjs` and `tools/test_security_hardening.py`.

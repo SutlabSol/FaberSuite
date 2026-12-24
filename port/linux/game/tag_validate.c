@@ -1637,10 +1637,18 @@ static boolean validate_tag_table(
 		(tag_get): they are the group's, not the map's) */
 		parent_group_tags[0] = group ? group->parent_group_tags[0] : NONE;
 		parent_group_tags[1] = group ? group->parent_group_tags[1] : NONE;
-		if (!group && (instance->group_tag == 'efpg' || instance->group_tag == 'shpg'))
+		if (tag_validate_globals.custom_edition && !group)
 		{
-			parent_group_tags[0] = instance->parent_group_tags[0];
-			parent_group_tags[1] = instance->parent_group_tags[1];
+			if (instance->group_tag == 'efpg')
+			{
+				parent_group_tags[0] = 'efpp';
+				parent_group_tags[1] = NONE;
+			}
+			else if (instance->group_tag == 'shpg')
+			{
+				parent_group_tags[0] = 'shpp';
+				parent_group_tags[1] = NONE;
+			}
 		}
 		if (instance->parent_group_tags[0] != parent_group_tags[0] ||
 			instance->parent_group_tags[1] != parent_group_tags[1])
@@ -1755,8 +1763,20 @@ static boolean validation_begin(
 	boolean custom_edition,
 	char const *map_name)
 {
-	unsigned long needed_words = (tag_cache_size + CLAIM_BITS - 1UL) / CLAIM_BITS;
+	unsigned long needed_words;
 
+	memset(&tag_validate_globals, 0, sizeof(tag_validate_globals));
+	tag_validate_globals.header = tag_header;
+	tag_validate_globals.tag_data_size = tag_data_size;
+	tag_validate_globals.tag_cache_size = tag_cache_size;
+	tag_validate_globals.custom_edition = custom_edition;
+	tag_validate_globals.custom_edition_rebase = custom_edition && (unsigned long)tag_header != 0x40440000UL;
+	snprintf(tag_validate_globals.map_name, sizeof(tag_validate_globals.map_name), "%s", map_name ? map_name : "");
+	validation_new(validation, tag_header, tag_data_size > 0 ? (unsigned long)tag_data_size : 0UL);
+
+	if (tag_cache_size > TAG_VALIDATE_MAXIMUM_TAG_CACHE_SIZE)
+		return FALSE;
+	needed_words = (tag_cache_size + CLAIM_BITS - 1UL) / CLAIM_BITS;
 	if (!needed_words)
 		needed_words = 1UL;
 	if (needed_words > tag_validate_claims_words)
@@ -1769,15 +1789,7 @@ static boolean validation_begin(
 		tag_validate_claims_words = needed_words;
 	}
 
-	memset(&tag_validate_globals, 0, sizeof(tag_validate_globals));
-	tag_validate_globals.header = tag_header;
-	tag_validate_globals.tag_data_size = tag_data_size;
-	tag_validate_globals.tag_cache_size = tag_cache_size;
-	tag_validate_globals.custom_edition = custom_edition;
-	tag_validate_globals.custom_edition_rebase = custom_edition && (unsigned long)tag_header != 0x40440000UL;
-	snprintf(tag_validate_globals.map_name, sizeof(tag_validate_globals.map_name), "%s", map_name);
 	memset(tag_validate_claims, 0, needed_words * sizeof(unsigned long));
-	validation_new(validation, tag_header, (unsigned long)tag_data_size);
 
 	return TRUE;
 }
@@ -1853,7 +1865,8 @@ boolean tag_validate_custom_edition_tags(
 	if (!validation_begin(&validation, tag_header, loaded_size, tag_cache_size, TRUE, map_name))
 	{
 		tag_validate_refuse(&validation, "out of memory allocating validation claims");
-		return FALSE;
+		ok = FALSE;
+		goto out;
 	}
 	for (range_index = 0; range_index < file_range_count && range_index < MAXIMUM_TAG_VALIDATE_FILE_RANGES; range_index++)
 		tag_validate_globals.file_ranges[range_index] = file_ranges[range_index];
@@ -1862,7 +1875,8 @@ boolean tag_validate_custom_edition_tags(
 	if (!schemas_fit())
 	{
 		tag_validate_refuse(&validation, "cannot be checked: a tag schema is wrong");
-		return FALSE;
+		ok = FALSE;
+		goto out;
 	}
 	VALIDATE_MOVE(header->instances);
 	if (tag_cache_size > TAG_VALIDATE_MAXIMUM_TAG_CACHE_SIZE ||
@@ -1874,13 +1888,15 @@ boolean tag_validate_custom_edition_tags(
 		!claim(header->instances, header->tag_count * sizeof(struct tag_validate_instance)))
 	{
 		tag_validate_refuse(&validation, "has a damaged tag header");
-		return FALSE;
+		ok = FALSE;
+		goto out;
 	}
 	/* (no buffers: its models and bsps are given theirs as they are made
 	this build's, custom_edition_geometry.c) */
 	validate_buffers(&validation, NULL, 0, NULL, 0);
 
 	ok = validate_tag_table(&validation, header->instances, header->tag_count);
+out:
 	tag_validate_room_fn = NULL;
 	tag_validate_room_context = NULL;
 	return ok;

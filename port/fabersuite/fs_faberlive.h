@@ -80,6 +80,13 @@ struct fs_friend_request
 	char player_id[24];
 	char gamertag[40];
 	char friend_code[24];
+	int has_emblem;
+	int emblem_fg;
+	int emblem_bg;
+	int emblem_toggle;
+	int emblem_c1;
+	int emblem_c2;
+	int emblem_c3;
 };
 
 struct fs_game_stat_summary
@@ -180,6 +187,7 @@ struct fs_faberlive_state
 	struct fs_friend_entry friends[FS_MAX_FRIENDS];
 	int request_count;
 	struct fs_friend_request requests[FS_MAX_REQUESTS];
+	int poll_seq;
 	int online_player_count;
 	struct fs_friend_entry online_players[FS_MAX_FRIENDS];
 	int message_count;
@@ -274,6 +282,15 @@ void fs_faberlive_auth_reset_password_by_code(struct fs_faberlive_state *st, con
 void fs_faberlive_auth_login_by_code(struct fs_faberlive_state *st, const char *code);
 void fs_faberlive_auth_link_this_pc(struct fs_faberlive_state *st);
 void fs_faberlive_auth_sign_out(struct fs_faberlive_state *st);
+void fs_faberlive_activate_saved_session(
+	struct fs_faberlive_state *st,
+	const char *token,
+	const char *user_id,
+	const char *username,
+	const char *profile_name,
+	const char *primary_device_id,
+	int linked_count,
+	int this_pc_linked);
 void fs_faberlive_cosmetics_set_defaults(struct fs_faberce_cosmetics *c);
 int fs_faberlive_cosmetics_load(const char *suite_root, struct fs_faberce_cosmetics *c);
 int fs_faberlive_cosmetics_save(struct fs_faberlive_state *st);
@@ -325,6 +342,12 @@ void fs_faberlive_set_gamertag(struct fs_faberlive_state *st, const char *gamert
 void fs_faberlive_set_status_mode(struct fs_faberlive_state *st, int mode);
 void fs_faberlive_friend_add(struct fs_faberlive_state *st, const char *target);
 void fs_faberlive_friend_respond(struct fs_faberlive_state *st, const char *from_id, int accept);
+int fs_faberlive_is_self_id(
+	const struct fs_faberlive_state *st,
+	const char *player_id,
+	const char *friend_code,
+	const char *gamertag);
+int fs_faberlive_other_online_count(const struct fs_faberlive_state *st);
 void fs_faberlive_tick(struct fs_faberlive_state *st);
 
 /* Embedded WebView2 [F1] Guide Blade */

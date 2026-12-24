@@ -88,7 +88,6 @@ their handlers open opens.
 #include "halo_menus.h"
 #include "controller_remap.h"
 #include "custom_edition_cache.h"
-#include "spv3_extractor.h"
 #include "content_importer.h"
 #include "mcc_ui.h"
 #include "mcc_pause.h"
@@ -1438,11 +1437,9 @@ static enum confluence_map_list_kind confluence_active_map_list_kind(short kind)
 	enum confluence_mode mode = confluence_active_mode();
 	short parity = kind & 1;
 
-	if (mode == _confluence_mode_spv3)
-		return parity ? _confluence_list_spv3_firefight : _confluence_list_spv3_campaign;
 	if (mode == _confluence_mode_stubbs)
 		return parity ? _confluence_list_stubbs_coop : _confluence_list_stubbs_versus;
-	return _confluence_list_spv3_campaign;
+	return _confluence_list_stubbs_coop;
 }
 
 static boolean confluence_hosting_list_is_coop(enum confluence_map_list_kind lk)
@@ -1722,7 +1719,7 @@ static boolean difficulty_start(short difficulty, short controller)
 		return TRUE;
 	}
 	/* (a campaign level, SPV3/Stubbs level, or a Custom Edition campaign map) */
-	if (!confluence_is_stubbs_map(map_name) && !confluence_is_spv3_map(map_name) &&
+	if (!confluence_is_stubbs_map(map_name) &&
 		!custom_edition_maps_level_campaign(map_name))
 	{
 		map_name = main_get_solo_level_name(0);
@@ -3389,186 +3386,9 @@ static boolean mods_save(void)
 	return TRUE;
 }
 
-/* ---------- SPV3 Content Extractor modal ---------- */
+/* ---------- Content importer formatting helpers ---------- */
 
-static struct
-{
-	boolean probed;
-	boolean found;
-	struct spv3_extract_plan plan;
-	boolean need_rescan_on_done;
-} spv3_extract_ui;
-
-static void spv3_extract_ui_probe(void)
-{
-	char src_dir[512];
-	char dst_dir[512];
-
-	spv3_extract_ui.probed = TRUE;
-	spv3_extract_ui.found = FALSE;
-	memset(&spv3_extract_ui.plan, 0, sizeof(spv3_extract_ui.plan));
-	if (spv3_extract_find_installer(src_dir, sizeof(src_dir)))
-	{
-		spv3_extract_default_dest_dir(dst_dir, sizeof(dst_dir));
-		spv3_extract_ui.found = TRUE;
-		spv3_extract_probe(src_dir, dst_dir, &spv3_extract_ui.plan);
-	}
-}
-
-static boolean spv3_extract_ui_open(struct widget_instance *screen)
-{
-	(void)screen;
-	spv3_extract_reset();
-	spv3_extract_ui_probe();
-	spv3_extract_ui.need_rescan_on_done = FALSE;
-	return TRUE;
-}
-
-static boolean spv3_extract_ui_action(struct widget_instance *widget, boolean *widget_deleted)
-{
-	struct spv3_extract_progress p;
-
-	spv3_extract_poll(&p);
-	if (p.state == SPV3_EXTRACT_DONE)
-	{
-		if (custom_edition_spv3_ui_present())
-		{
-			ui_widget_port_go_back(widget);
-			*widget_deleted = TRUE;
-			main_request_ui_mode(_opence_ui_mode_spv3);
-			return TRUE;
-		}
-		ui_widget_port_go_back(widget);
-		*widget_deleted = TRUE;
-		return TRUE;
-	}
-	if (p.state == SPV3_EXTRACT_RUNNING)
-		return TRUE;
-	if (!spv3_extract_ui.probed)
-		spv3_extract_ui_probe();
-	if (spv3_extract_ui.found && spv3_extract_ui.plan.valid && !spv3_extract_ui.plan.insufficient_space)
-	{
-		spv3_extract_ui.need_rescan_on_done = TRUE;
-		spv3_extract_start(&spv3_extract_ui.plan);
-	}
-	return TRUE;
-}
-
-static boolean spv3_extract_ui_browse(struct widget_instance *widget)
-{
-	struct spv3_extract_progress p;
-	char picked[512];
-
-	(void)widget;
-	spv3_extract_poll(&p);
-	if (p.state == SPV3_EXTRACT_RUNNING)
-		return TRUE;
-	if (platform_pick_file("SPV3 Archive", "zip", NULL, picked, sizeof(picked)))
-	{
-		if (spv3_extract_set_source_dir(picked))
-			spv3_extract_ui_probe();
-		else
-		{
-			spv3_extract_ui.probed = TRUE;
-			spv3_extract_ui.found = FALSE;
-			memset(&spv3_extract_ui.plan, 0, sizeof(spv3_extract_ui.plan));
-			snprintf(spv3_extract_ui.plan.error_message, sizeof(spv3_extract_ui.plan.error_message),
-				"Selected .zip does not contain SPV3 data/manifest.bin");
-		}
-	}
-	return TRUE;
-}
-
-static boolean spv3_extract_ui_browse_folder(struct widget_instance *widget)
-{
-	struct spv3_extract_progress p;
-	char picked[512];
-
-	(void)widget;
-	spv3_extract_poll(&p);
-	if (p.state == SPV3_EXTRACT_RUNNING)
-		return TRUE;
-	if (platform_pick_folder(NULL, picked, sizeof(picked)))
-	{
-		if (spv3_extract_set_source_dir(picked))
-			spv3_extract_ui_probe();
-		else
-		{
-			spv3_extract_ui.probed = TRUE;
-			spv3_extract_ui.found = FALSE;
-			memset(&spv3_extract_ui.plan, 0, sizeof(spv3_extract_ui.plan));
-			snprintf(spv3_extract_ui.plan.error_message, sizeof(spv3_extract_ui.plan.error_message),
-				"Selected folder does not contain manifest.bin or data\\manifest.bin");
-		}
-	}
-	return TRUE;
-}
-
-static boolean spv3_extract_ui_back(struct widget_instance *widget, boolean *widget_deleted)
-{
-	struct spv3_extract_progress p;
-
-	spv3_extract_poll(&p);
-	if (p.state == SPV3_EXTRACT_RUNNING)
-	{
-		spv3_extract_cancel();
-		return TRUE;
-	}
-	ui_widget_port_go_back(widget);
-	*widget_deleted = TRUE;
-	return TRUE;
-}
-
-static void spv3_extract_ui_update(struct widget_instance *screen)
-{
-	struct spv3_extract_progress p;
-	struct widget_instance *button_bar = named(screen, "button_bar", 0);
-	struct widget_instance *action = named(screen, "action", 0);
-	struct widget_instance *browse = named(screen, "browse", 0);
-	struct widget_instance *browse_folder = named(screen, "browse_folder", 0);
-	struct widget_instance *cancel = named(screen, "cancel", 0);
-
-	spv3_extract_poll(&p);
-	if (p.state == SPV3_EXTRACT_DONE && spv3_extract_ui.need_rescan_on_done)
-	{
-		spv3_extract_ui.need_rescan_on_done = FALSE;
-		custom_edition_maps_look_again();
-		spv3_extract_ui_probe();
-		halo_menus_art_invalidate_launchpad();
-	}
-	if (action)
-	{
-		action->visible = (p.state != SPV3_EXTRACT_RUNNING);
-		if (p.state == SPV3_EXTRACT_DONE)
-			text_set(action, custom_edition_spv3_ui_present() ? L"LAUNCH SPV3" : L"DONE");
-		else if (!spv3_extract_ui.found || !spv3_extract_ui.plan.valid)
-			text_set(action, L"NO INSTALLER");
-		else if (spv3_extract_ui.plan.remaining_count == 0)
-			text_set(action, custom_edition_spv3_ui_present() ? L"LAUNCH SPV3" : L"EXTRACTED");
-		else if (spv3_extract_ui.plan.insufficient_space)
-			text_set(action, L"NO SPACE");
-		else
-			text_set(action, L"EXTRACT");
-	}
-	if (browse)
-		browse->visible = (p.state != SPV3_EXTRACT_RUNNING);
-	if (browse_folder)
-		browse_folder->visible = (p.state != SPV3_EXTRACT_RUNNING);
-	if (cancel)
-		text_set(cancel, p.state == SPV3_EXTRACT_RUNNING ? L"CANCEL" : L"BACK");
-	if (p.state == SPV3_EXTRACT_RUNNING && button_bar && cancel && button_bar->focused_child != cancel)
-	{
-		struct widget_instance *child;
-		short idx = 0;
-
-		for (child = button_bar->child; child && child != cancel; child = child->next)
-			idx++;
-		button_bar->focused_child = cancel;
-		button_bar->parameters.list.selected_index = idx;
-	}
-}
-
-static void spv3_format_bar(char *out, size_t cap, int pct)
+static void stubbs_format_bar(char *out, size_t cap, int pct)
 {
 	int filled = (pct * 24 + 50) / 100;
 	int i;
@@ -3583,7 +3403,7 @@ static void spv3_format_bar(char *out, size_t cap, int pct)
 	out[pos] = 0;
 }
 
-static void spv3_shorten_path(char const *path, char *out, size_t cap, size_t max_chars)
+static void stubbs_shorten_path(char const *path, char *out, size_t cap, size_t max_chars)
 {
 	size_t len;
 
@@ -3613,113 +3433,11 @@ static void spv3_shorten_path(char const *path, char *out, size_t cap, size_t ma
 	}
 }
 
-static void spv3_extract_ui_text(struct widget_instance *widget)
-{
-	struct spv3_extract_progress p;
-	char buf[1024];
-	wchar_t wide[1024];
-	char bar_all[32];
-	char bar_file[32];
-	char src_short[96];
-	char dst_short[96];
-	char file_short[72];
-	char status_short[72];
-	int i;
-	size_t used = 0;
-
-	spv3_extract_poll(&p);
-	if (p.state == SPV3_EXTRACT_RUNNING || p.state == SPV3_EXTRACT_DONE ||
-		p.state == SPV3_EXTRACT_CANCELLED || p.state == SPV3_EXTRACT_ERROR)
-	{
-		int pct_all = p.bytes_total ? (int)((p.bytes_done * 100ULL) / p.bytes_total) : (p.state == SPV3_EXTRACT_DONE ? 100 : 0);
-		int pct_file = p.file_bytes_total ? (int)((p.file_bytes_done * 100ULL) / p.file_bytes_total) : 0;
-		char const *raw_status = p.state == SPV3_EXTRACT_ERROR ? p.error_message : p.current_status;
-
-		spv3_shorten_path(p.source_data_dir, src_short, sizeof(src_short), 54);
-		spv3_shorten_path(p.dest_spv3_dir, dst_short, sizeof(dst_short), 54);
-		spv3_shorten_path(p.current_file[0] ? p.current_file : "-", file_short, sizeof(file_short), 24);
-		spv3_shorten_path(raw_status[0] ? raw_status : "-", status_short, sizeof(status_short), 54);
-		spv3_format_bar(bar_all, sizeof(bar_all), pct_all);
-		spv3_format_bar(bar_file, sizeof(bar_file), pct_file);
-		used = (size_t)snprintf(buf, sizeof(buf),
-			"SOURCE:  %s\nDEST:    %s\n"
-			"OVERALL: %s %d%% (%d/%d files, %.2f / %.2f GB)\n"
-			"FILE:    %s  %s %d%% (%.1f / %.1f MB)\n"
-			"STATUS:  %s\n",
-			src_short, dst_short,
-			bar_all, pct_all, p.files_done, p.files_total,
-			(double)p.bytes_done / 1073741824.0, (double)p.bytes_total / 1073741824.0,
-			file_short,
-			bar_file, pct_file,
-			(double)p.file_bytes_done / 1048576.0, (double)p.file_bytes_total / 1048576.0,
-			status_short);
-		for (i = 0; i < p.log_count && used + 140 < sizeof(buf); i++)
-		{
-			char log_short[80];
-			spv3_shorten_path(p.log_lines[i], log_short, sizeof(log_short), 62);
-			used += (size_t)snprintf(buf + used, sizeof(buf) - used, "\n%s", log_short);
-		}
-	}
-	else if (spv3_extract_ui.found && spv3_extract_ui.plan.valid)
-	{
-		spv3_shorten_path(spv3_extract_ui.plan.source_data_dir, src_short, sizeof(src_short), 54);
-		spv3_shorten_path(spv3_extract_ui.plan.dest_spv3_dir, dst_short, sizeof(dst_short), 54);
-		snprintf(buf, sizeof(buf),
-			"SOURCE:  %s\nDEST:    %s\n"
-			"MODE:    Required Maps, Resources, Bink & Lua Only\n\n"
-			"MANIFEST (%d total packages):\n"
-			"  EXTRACT: %d maps + %d resources + %d Bink + %d Lua\n"
-			"  SKIPPED: %d Windows EXE/DLL/PDF + CheApe.map\n"
-			"  PRESENT: %d files   REMAINING: %d files (%.2f GB / %.1f GB free)\n\n"
-			"Writes atomically via .part files and verifies CRC-32.",
-			src_short,
-			dst_short,
-			spv3_extract_ui.plan.total_packages_in_manifest,
-			spv3_extract_ui.plan.maps_count,
-			spv3_extract_ui.plan.resources_count,
-			spv3_extract_ui.plan.bink_count,
-			spv3_extract_ui.plan.lua_count,
-			spv3_extract_ui.plan.skipped_non_runtime,
-			spv3_extract_ui.plan.already_present_count,
-			spv3_extract_ui.plan.remaining_count,
-			(double)spv3_extract_ui.plan.remaining_bytes / 1073741824.0,
-			(double)spv3_extract_ui.plan.disk_free_bytes / 1073741824.0);
-	}
-	else
-	{
-		char dst[512];
-		spv3_extract_default_dest_dir(dst, sizeof(dst));
-		spv3_shorten_path(dst, dst_short, sizeof(dst_short), 46);
-		if (spv3_extract_ui.plan.error_message[0])
-		{
-			snprintf(buf, sizeof(buf),
-				"SPV3 installer error: %s\n\n"
-				"Click PICK .ZIP... to choose spv3.3.0.zip directly,\n"
-				"or PICK FOLDER for an unpacked SPV3/data folder.\n"
-				"Target library: %s",
-				spv3_extract_ui.plan.error_message,
-				dst_short);
-		}
-		else
-		{
-			snprintf(buf, sizeof(buf),
-				"No SPV3 archive or data\\manifest.bin was found automatically.\n\n"
-				"Click PICK .ZIP... to select your spv3.3.0.zip file directly,\n"
-				"or PICK FOLDER for an extracted SPV3\\data folder.\n"
-				"Target library: %s",
-				dst_short);
-		}
-	}
-	mods_wide_text(buf, wide, NUMBEROF(wide));
-	text_set_length(widget, wide, NUMBEROF(wide));
-}
-
 /* ---------- OpenCE Confluence Launchpad & Content Setup ---------- */
 
 enum content_setup_tab
 {
-	CONTENT_TAB_SPV3 = 0,
-	CONTENT_TAB_STUBBS = 1
+	CONTENT_TAB_STUBBS = 0
 };
 
 static struct
@@ -3751,7 +3469,6 @@ static void launchpad_ui_update(struct widget_instance *list)
 	static struct widget_instance *last_list = NULL;
 	static int settle_frames = 0;
 	static unsigned long last_probe = 0;
-	static boolean last_spv3 = FALSE;
 	static boolean last_stubbs = FALSE;
 	static boolean has_baseline = FALSE;
 	unsigned long now = GetTickCount();
@@ -3776,13 +3493,11 @@ static void launchpad_ui_update(struct widget_instance *list)
 	launchpad_sync_button_bar(list);
 	if (!has_baseline || !last_probe || now - last_probe > 1000)
 	{
-		boolean spv3_now = custom_edition_spv3_ui_present();
 		boolean stubbs_now = custom_edition_stubbs_ui_present();
 
 		last_probe = now | 1;
-		if (has_baseline && (spv3_now != last_spv3 || stubbs_now != last_stubbs))
+		if (has_baseline && stubbs_now != last_stubbs)
 			halo_menus_art_invalidate_launchpad();
-		last_spv3 = spv3_now;
 		last_stubbs = stubbs_now;
 		has_baseline = TRUE;
 	}
@@ -3793,20 +3508,6 @@ static boolean launchpad_ui_launch_haloce(void)
 	ui_play_audio_feedback_sound(SOUND_FORWARD);
 	main_request_ui_mode(_opence_ui_mode_halo_ce);
 	return TRUE;
-}
-
-static boolean launchpad_ui_launch_spv3(struct widget_instance *widget, boolean *widget_deleted)
-{
-	boolean ui_widget_port_open(struct widget_instance *widget, char const *name, boolean *widget_deleted);
-
-	if (custom_edition_spv3_ui_present())
-	{
-		ui_play_audio_feedback_sound(SOUND_FORWARD);
-		main_request_ui_mode(_opence_ui_mode_spv3);
-		return TRUE;
-	}
-	content_setup_ui.tab = CONTENT_TAB_SPV3;
-	return ui_widget_port_open(widget, "pc\\main_menu\\spv3_extract\\screen", widget_deleted);
 }
 
 static boolean launchpad_ui_launch_stubbs(struct widget_instance *widget, boolean *widget_deleted)
@@ -3827,7 +3528,6 @@ static boolean content_setup_ui_open(struct widget_instance *screen)
 {
 	(void)screen;
 	content_import_reset();
-	spv3_extract_ui_probe();
 	content_setup_ui.need_rescan_on_done = FALSE;
 	return TRUE;
 }
@@ -3837,8 +3537,6 @@ static boolean content_setup_ui_browse(void)
 	struct content_import_progress p;
 	char picked[512];
 
-	if (content_setup_ui.tab == CONTENT_TAB_SPV3)
-		return spv3_extract_ui_browse(NULL);
 	content_import_poll(&p);
 	if (p.state == CONTENT_IMPORT_RUNNING)
 		return TRUE;
@@ -3854,8 +3552,6 @@ static boolean content_setup_ui_browse_folder(void)
 	struct content_import_progress p;
 	char picked[512];
 
-	if (content_setup_ui.tab == CONTENT_TAB_SPV3)
-		return spv3_extract_ui_browse_folder(NULL);
 	content_import_poll(&p);
 	if (p.state == CONTENT_IMPORT_RUNNING)
 		return TRUE;
@@ -3871,18 +3567,6 @@ static boolean content_setup_ui_action(struct widget_instance *widget, boolean *
 	boolean ui_widget_port_open(struct widget_instance *widget, char const *name, boolean *widget_deleted);
 	struct content_import_progress p;
 	struct content_import_plan const *plan;
-
-	if (content_setup_ui.tab == CONTENT_TAB_SPV3)
-	{
-		if (custom_edition_spv3_ui_present())
-		{
-			ui_widget_port_go_back(widget);
-			*widget_deleted = TRUE;
-			main_request_ui_mode(_opence_ui_mode_spv3);
-			return TRUE;
-		}
-		return ui_widget_port_open(widget, "pc\\main_menu\\spv3_extract\\screen", widget_deleted);
-	}
 
 	content_import_poll(&p);
 	if (p.state == CONTENT_IMPORT_RUNNING)
@@ -3948,7 +3632,7 @@ static void content_setup_ui_update(struct widget_instance *screen)
 		halo_menus_art_invalidate_launchpad();
 	}
 	if (tab_spv3)
-		text_set(tab_spv3, content_setup_ui.tab == CONTENT_TAB_SPV3 ? L"[SPV3 EXTRACTOR]" : L"SPV3 EXTRACTOR");
+		tab_spv3->visible = FALSE;
 	if (tab_stubbs)
 		text_set(tab_stubbs, content_setup_ui.tab == CONTENT_TAB_STUBBS ? L"[STUBBS IMPORTER]" : L"STUBBS IMPORTER");
 
@@ -3967,22 +3651,15 @@ static void content_setup_ui_update(struct widget_instance *screen)
 	if (action)
 	{
 		action->visible = (p.state != CONTENT_IMPORT_RUNNING);
-		if (content_setup_ui.tab == CONTENT_TAB_SPV3)
-		{
-			text_set(action, custom_edition_spv3_ui_present() ? L"LAUNCH SPV3" : L"OPEN EXTRACTOR");
-		}
+		plan = &content_setup_ui.stubbs_plan;
+		if (plan->valid && plan->insufficient_space)
+			text_set(action, L"NO SPACE");
+		else if (plan->valid && plan->remaining_count > 0)
+			text_set(action, L"IMPORT STUBBS");
+		else if (custom_edition_stubbs_ui_present())
+			text_set(action, L"LAUNCH STUBBS");
 		else
-		{
-			plan = &content_setup_ui.stubbs_plan;
-			if (plan->valid && plan->insufficient_space)
-				text_set(action, L"NO SPACE");
-			else if (plan->valid && plan->remaining_count > 0)
-				text_set(action, L"IMPORT STUBBS");
-			else if (custom_edition_stubbs_ui_present())
-				text_set(action, L"LAUNCH STUBBS");
-			else
-				text_set(action, L"OPEN IMPORTER");
-		}
+			text_set(action, L"OPEN IMPORTER");
 	}
 }
 
@@ -3991,9 +3668,7 @@ static void content_setup_ui_text(struct widget_instance *widget)
 	struct content_import_progress p;
 	char buf[1900];
 	wchar_t wide[1900];
-	boolean spv3_ok = custom_edition_spv3_ui_present();
 	boolean stubbs_ok = custom_edition_stubbs_ui_present();
-	long spv3_cnt = custom_edition_spv3_map_count();
 	long stubbs_cnt = custom_edition_stubbs_map_count();
 	size_t used;
 	char dst[512], dst_short[64], src_short[64];
@@ -4001,10 +3676,7 @@ static void content_setup_ui_text(struct widget_instance *widget)
 	content_import_poll(&p);
 	used = (size_t)snprintf(buf, sizeof(buf),
 		"INSTALLED TITLE & CONTENT STATUS:\n"
-		"  OpenCE (Xbox/CE/MCC): READY (Active Vanilla Build)\n"
-		"  SPV3:                 %s (%ld maps)\n"
 		"  Stubbs PC:            %s (%ld maps)\n\n",
-		spv3_ok ? "READY" : "NOT INSTALLED", spv3_cnt,
 		stubbs_ok ? "READY" : "NOT INSTALLED", stubbs_cnt);
 
 	if (p.state == CONTENT_IMPORT_RUNNING)
@@ -4012,8 +3684,8 @@ static void content_setup_ui_text(struct widget_instance *widget)
 		int pct = p.bytes_total ? (int)((p.bytes_done * 100ULL) / p.bytes_total) : 0;
 		char bar[40];
 
-		spv3_format_bar(bar, sizeof(bar), pct);
-		spv3_shorten_path(p.dest_dir, dst_short, sizeof(dst_short), 50);
+		stubbs_format_bar(bar, sizeof(bar), pct);
+		stubbs_shorten_path(p.dest_dir, dst_short, sizeof(dst_short), 50);
 		snprintf(buf + used, sizeof(buf) - used,
 			"IMPORTING TO %s\n"
 			"  Progress: %s %d%% (%d/%d files)\n"
@@ -4022,32 +3694,15 @@ static void content_setup_ui_text(struct widget_instance *widget)
 			p.current_file, (double)p.file_bytes_done / 1048576.0,
 			(double)p.file_bytes_total / 1048576.0);
 	}
-	else if (content_setup_ui.tab == CONTENT_TAB_SPV3)
-	{
-		spv3_extract_default_dest_dir(dst, sizeof(dst));
-		spv3_shorten_path(dst, dst_short, sizeof(dst_short), 50);
-		spv3_shorten_path(spv3_extract_ui.plan.source_data_dir, src_short, sizeof(src_short), 50);
-		snprintf(buf + used, sizeof(buf) - used,
-			"SELECTED: SPV3 EXTRACTOR (Atomic Runtime Extractor)\n"
-			"  Target Library:   %s\n"
-			"  Installer Source: %s\n"
-			"  %s",
-			dst_short,
-			spv3_extract_ui.found ? src_short :
-				(spv3_extract_ui.plan.error_message[0] ? spv3_extract_ui.plan.error_message :
-					"Not auto-detected (use PICK .ZIP... or PICK FOLDER)"),
-			spv3_ok ? "Click LAUNCH SPV3 or OPEN EXTRACTOR to verify files." :
-				"Click PICK .ZIP... (spv3.3.0.zip) or PICK FOLDER (extracted data), then OPEN EXTRACTOR.");
-	}
 	else
 	{
 		struct content_import_plan const *plan = &content_setup_ui.stubbs_plan;
 
 		content_import_default_dest_dir(CONTENT_IMPORT_STUBBS, dst, sizeof(dst));
-		spv3_shorten_path(dst, dst_short, sizeof(dst_short), 50);
+		stubbs_shorten_path(dst, dst_short, sizeof(dst_short), 50);
 		if (plan->valid)
 		{
-			spv3_shorten_path(plan->source_dir, src_short, sizeof(src_short), 50);
+			stubbs_shorten_path(plan->source_dir, src_short, sizeof(src_short), 50);
 			snprintf(buf + used, sizeof(buf) - used,
 				"SELECTED: STUBBS THE ZOMBIE IMPORTER (v5 Native UI + Campaign)\n"
 				"  Source:  %s\n"
@@ -4246,12 +3901,12 @@ static void stubbs_import_ui_text(struct widget_instance *widget)
 		int pct_file = p.file_bytes_total ? (int)((p.file_bytes_done * 100ULL) / p.file_bytes_total) : 0;
 		char const *raw_status = p.state == CONTENT_IMPORT_ERROR ? p.error_message : p.current_status;
 
-		spv3_shorten_path(p.source_dir, src_short, sizeof(src_short), 54);
-		spv3_shorten_path(p.dest_dir, dst_short, sizeof(dst_short), 54);
-		spv3_shorten_path(p.current_file[0] ? p.current_file : "-", file_short, sizeof(file_short), 24);
-		spv3_shorten_path(raw_status[0] ? raw_status : "-", status_short, sizeof(status_short), 54);
-		spv3_format_bar(bar_all, sizeof(bar_all), pct_all);
-		spv3_format_bar(bar_file, sizeof(bar_file), pct_file);
+		stubbs_shorten_path(p.source_dir, src_short, sizeof(src_short), 54);
+		stubbs_shorten_path(p.dest_dir, dst_short, sizeof(dst_short), 54);
+		stubbs_shorten_path(p.current_file[0] ? p.current_file : "-", file_short, sizeof(file_short), 24);
+		stubbs_shorten_path(raw_status[0] ? raw_status : "-", status_short, sizeof(status_short), 54);
+		stubbs_format_bar(bar_all, sizeof(bar_all), pct_all);
+		stubbs_format_bar(bar_file, sizeof(bar_file), pct_file);
 		snprintf(buf, sizeof(buf),
 			"SOURCE:  %s\nDEST:    %s\n"
 			"OVERALL: %s %d%% (%d/%d files, %.2f / %.2f GB)\n"
@@ -4267,8 +3922,8 @@ static void stubbs_import_ui_text(struct widget_instance *widget)
 	}
 	else if (plan->valid)
 	{
-		spv3_shorten_path(plan->source_dir, src_short, sizeof(src_short), 54);
-		spv3_shorten_path(plan->dest_dir, dst_short, sizeof(dst_short), 54);
+		stubbs_shorten_path(plan->source_dir, src_short, sizeof(src_short), 54);
+		stubbs_shorten_path(plan->dest_dir, dst_short, sizeof(dst_short), 54);
 		snprintf(buf, sizeof(buf),
 			"SOURCE:  %s\nDEST:    %s\n"
 			"MODE:    Stubbs the Zombie PC Maps, Audio & UI Only\n\n"
@@ -4289,7 +3944,7 @@ static void stubbs_import_ui_text(struct widget_instance *widget)
 	{
 		char dst[512];
 		content_import_default_dest_dir(CONTENT_IMPORT_STUBBS, dst, sizeof(dst));
-		spv3_shorten_path(dst, dst_short, sizeof(dst_short), 46);
+		stubbs_shorten_path(dst, dst_short, sizeof(dst_short), 46);
 		if (content_setup_ui.stubbs_probed && plan->error_message[0])
 		{
 			snprintf(buf, sizeof(buf),
@@ -4726,43 +4381,6 @@ static void map_difficulty_text(short difficulty, wchar_t *text)
 	string_get("pc\\main_menu\\player_profiles_select\\difficulty_names", difficulty, text);
 }
 
-static short spv3_difficulty_row_to_engine(short row)
-{
-	switch (row)
-	{
-	case 0: return 1; /* Normal */
-	case 1: return 2; /* Heroic */
-	case 2: return 3; /* Legendary */
-	case 3: return 0; /* Noble (uses Easy slot in SPV3) */
-	default: return 1;
-	}
-}
-
-static short spv3_difficulty_engine_to_row(short difficulty)
-{
-	switch (difficulty)
-	{
-	case 1: return 0; /* Normal */
-	case 2: return 1; /* Heroic */
-	case 3: return 2; /* Legendary */
-	case 0: return 3; /* Noble */
-	default: return 0;
-	}
-}
-
-static void spv3_difficulty_text(short row, wchar_t *text)
-{
-	static wchar_t const * const names[4] = { L"Normal", L"Heroic", L"Legendary", L"Noble" };
-	ustrncpy(text, names[PIN(row, 0, 3)], ROW_TEXT_LENGTH - 1);
-	text[ROW_TEXT_LENGTH - 1] = 0;
-}
-
-static wchar_t const *spv3_engine_difficulty_label(short difficulty)
-{
-	static wchar_t const * const labels[4] = { L"Noble", L"Normal", L"Heroic", L"Legendary" };
-	return labels[PIN(difficulty, 0, 3)];
-}
-
 static struct
 {
 	short first, chosen, step, level;
@@ -4943,23 +4561,15 @@ static void map_list_update(struct widget_instance *list)
 		count = map_step_count();
 		entry = map_kind_rows_update(list, &map_list.first, count,
 			map_list.step == MAP_STEP_DIFFICULTIES ?
-				(confluence_active_mode() == _confluence_mode_spv3 ? spv3_difficulty_text : map_difficulty_text) :
+				map_difficulty_text :
 				confluence_current_map_text);
 		if (entry != NONE)
 			map_list.chosen = entry;
 		visible_set(named(description, "mp_map_right_item", 0), map_list.chosen < count);
 		shown = map_list.step == MAP_STEP_DIFFICULTIES ? map_list.level : map_list.chosen;
-		if (confluence_active_mode() == _confluence_mode_spv3 && map_list.step == MAP_STEP_DIFFICULTIES)
-		{
-			map_description_show(description, NONE,
-				(short)(CONFLUENCE_SPV3_DIFFICULTY_DISPLAY_BASE + PIN(map_list.chosen, 0, 3)));
-		}
-		else
-		{
-			map_description_show(description, NONE,
-				map_list.step == MAP_STEP_DIFFICULTIES || map_list.chosen < count ? map_kind_display_index(kind, shown) :
-				NONE);
-		}
+		map_description_show(description, NONE,
+			map_list.step == MAP_STEP_DIFFICULTIES || map_list.chosen < count ? map_kind_display_index(kind, shown) :
+			NONE);
 		profile_name_show(description);
 		return;
 	}
@@ -5032,8 +4642,7 @@ static boolean map_list_choose(struct widget_instance *list, boolean *widget_del
 		if (map_list.step == MAP_STEP_DIFFICULTIES)
 		{
 			char const *map_name = custom_map_level_name(map_list.kind, map_list.level);
-			short difficulty = confluence_active_mode() == _confluence_mode_spv3 ?
-				spv3_difficulty_row_to_engine(chosen) : chosen;
+			short difficulty = chosen;
 
 			if (!ui_widget_port_cooperative_level_choose(map_name, difficulty))
 				return campaign_fail();
@@ -5047,9 +4656,7 @@ static boolean map_list_choose(struct widget_instance *list, boolean *widget_del
 		ui_play_audio_feedback_sound(SOUND_FORWARD);
 		map_list.level = chosen;
 		map_step_open(list, MAP_STEP_DIFFICULTIES,
-			confluence_active_mode() == _confluence_mode_spv3 ?
-				spv3_difficulty_engine_to_row(main_get_difficulty()) :
-				(short)PIN(main_get_difficulty(), 0, NUMBER_OF_GAME_DIFFICULTY_LEVELS - 1));
+			(short)PIN(main_get_difficulty(), 0, NUMBER_OF_GAME_DIFFICULTY_LEVELS - 1));
 		return FALSE;
 	}
 	if (map_kind_mcc(map_list.kind))
@@ -5232,19 +4839,6 @@ static boolean confluence_gametype_allowed_for_mode(long profile_index, enum con
 			gametype_name_eq_ci(name, L"Team Oddball");
 	}
 
-	if (active_mode == _confluence_mode_spv3)
-	{
-		if (gametype_name_has_prefix_ci(name, L"Stubbs") ||
-			gametype_name_has_prefix_ci(name, L"[Stubbs]"))
-			return FALSE;
-		if (!is_builtin)
-		{
-			return gametype_name_has_prefix_ci(name, L"SPV3") ||
-				gametype_name_has_prefix_ci(name, L"[SPV3]");
-		}
-		return FALSE;
-	}
-
 	/* _confluence_mode_opence */
 	if (!is_builtin &&
 		(gametype_name_has_prefix_ci(name, L"Stubbs ") ||
@@ -5277,21 +4871,6 @@ static short filter_gametypes_for_active_mode(long *indices, short count, short 
 			if (indices[i] == last_profile)
 				new_last = new_count;
 			indices[new_count++] = indices[i];
-		}
-	}
-	/* In SPV3, keep built-in Slayer fallback if no custom SPV3 gametypes exist yet. */
-	if (new_count == 0 && mode == _confluence_mode_spv3)
-	{
-		for (i = 0; i < count; i++)
-		{
-			wchar_t name[MAX_GAMENAME];
-			if (playlist_profile_get_display_name(indices[i], name) && gametype_name_eq_ci(name, L"Slayer"))
-			{
-				indices[0] = indices[i];
-				new_count = 1;
-				new_last = 0;
-				break;
-			}
 		}
 	}
 	if (last_io)
@@ -5557,8 +5136,6 @@ ui_widget_port_cooperative_level_choose). A Custom Edition map this machine
 has not is taken to be one: co-op is the only game with no game engine. */
 static boolean game_cooperative(struct network_game const *game)
 {
-	if (game && confluence_is_spv3_map(game->map.name))
-		return !game->variant.game_engine_index;
 	if (game && confluence_is_stubbs_map(game->map.name))
 		return !game->variant.game_engine_index;
 	if (game && mcc_level_name(game->map.name))
@@ -6174,11 +5751,6 @@ static char const *browser_resolve_confluence_map(
 
 	if (!map || !map[0] || strchr(map, '\\') || strchr(map, '/'))
 		return map;
-	if (network_version == CONFLUENCE_NET_VERSION_SPV3)
-	{
-		snprintf(resolved, size, SPV3_LEVEL_NAME_PREFIX "%s", map);
-		return resolved;
-	}
 	if (network_version == CONFLUENCE_NET_VERSION_STUBBS)
 	{
 		snprintf(resolved, size, STUBBS_LEVEL_NAME_PREFIX "%s", map);
@@ -6187,14 +5759,7 @@ static char const *browser_resolve_confluence_map(
 	if (network_version == 0)
 	{
 		mode = confluence_active_mode();
-		if (mode == _confluence_mode_spv3)
-		{
-			snprintf(resolved, size, SPV3_LEVEL_NAME_PREFIX "%s", map);
-			if (confluence_maps_find_display_index(resolved) != NONE ||
-				custom_edition_map_file_present(resolved))
-				return resolved;
-		}
-		else if (mode == _confluence_mode_stubbs)
+		if (mode == _confluence_mode_stubbs)
 		{
 			snprintf(resolved, size, STUBBS_LEVEL_NAME_PREFIX "%s", map);
 			if (confluence_maps_find_display_index(resolved) != NONE ||
@@ -6233,7 +5798,7 @@ static void map_display_name(char const *map_name, wchar_t *text)
 	}
 
 	resolved = browser_resolve_confluence_map(map_name, 0, resolved_buf, sizeof(resolved_buf));
-	if (confluence_is_spv3_map(resolved) || confluence_is_stubbs_map(resolved))
+	if (confluence_is_stubbs_map(resolved))
 	{
 		short di = confluence_maps_find_display_index(resolved);
 		wchar_t const *name = di != NONE ? confluence_maps_name(di) : NULL;
@@ -6639,7 +6204,7 @@ static int lobby_browser_map_state(char const *map)
 	short count;
 
 	resolved = browser_resolve_confluence_map(map, 0, resolved_buf, sizeof(resolved_buf));
-	if (confluence_is_spv3_map(resolved) || confluence_is_stubbs_map(resolved))
+	if (confluence_is_stubbs_map(resolved))
 		return custom_edition_map_file_present(resolved) ? P2P_LOBBY_MAP_INSTALLED : P2P_LOBBY_MAP_MISSING;
 	if (custom_edition_level_name(map))
 	{
@@ -8044,7 +7609,7 @@ static void lobby_map_show(struct widget_instance *description, char const *map_
 		if (!_stricmp(scenario_name(names[index]), scenario_name(map_name)))
 			map = index;
 	}
-	if (confluence_is_spv3_map(map_name) || confluence_is_stubbs_map(map_name))
+	if (confluence_is_stubbs_map(map_name))
 	{
 		short di = confluence_maps_find_display_index(map_name);
 		if (di != NONE)
@@ -8807,11 +8372,6 @@ static void lobby_update(struct widget_instance *list)
 			text_append(name, NUMBEROF(name), L"\r\n");
 		}
 		wchar_t const *mode_line = kind ? kind : engine_names[PIN(game->variant.game_engine_index, 0, 5)];
-		if (!game->variant.game_engine_index && confluence_is_spv3_map(game->map.name) &&
-			game->difficulty >= 0 && game->difficulty < 4)
-		{
-			mode_line = spv3_engine_difficulty_label(game->difficulty);
-		}
 		ustrncpy(gametype, game->variant.human_readable_game_description, NUMBEROF(gametype) - 1);
 		gametype[NUMBEROF(gametype) - 1] = 0;
 		usnprintf(text, NUMBEROF(text) - 1, L"%s%s%s%s\r\n%s\r\n%d of %d players\r\n%s%s", authored ? author : L"",
@@ -10642,26 +10202,6 @@ boolean pc_menu_event_function_invoke(
 		{
 			return mods_save();
 		}
-		else if (!strcmp(name, "port spv3 extract open"))
-		{
-			return spv3_extract_ui_open(widget);
-		}
-		else if (!strcmp(name, "port spv3 extract action"))
-		{
-			return spv3_extract_ui_action(widget, widget_deleted);
-		}
-		else if (!strcmp(name, "port spv3 extract browse"))
-		{
-			return spv3_extract_ui_browse(widget);
-		}
-		else if (!strcmp(name, "port spv3 extract browse folder"))
-		{
-			return spv3_extract_ui_browse_folder(widget);
-		}
-		else if (!strcmp(name, "port spv3 extract back"))
-		{
-			return spv3_extract_ui_back(widget, widget_deleted);
-		}
 		else if (!strcmp(name, "port stubbs import open"))
 		{
 			return stubbs_import_ui_open(widget);
@@ -10699,10 +10239,6 @@ boolean pc_menu_event_function_invoke(
 		{
 			return launchpad_ui_launch_haloce();
 		}
-		else if (!strcmp(name, "port launchpad spv3"))
-		{
-			return launchpad_ui_launch_spv3(widget, widget_deleted);
-		}
 		else if (!strcmp(name, "port launchpad stubbs"))
 		{
 			return launchpad_ui_launch_stubbs(widget, widget_deleted);
@@ -10710,11 +10246,6 @@ boolean pc_menu_event_function_invoke(
 		else if (!strcmp(name, "port content setup open"))
 		{
 			return content_setup_ui_open(widget);
-		}
-		else if (!strcmp(name, "port content setup select spv3"))
-		{
-			content_setup_ui.tab = CONTENT_TAB_SPV3;
-			return TRUE;
 		}
 		else if (!strcmp(name, "port content setup select stubbs"))
 		{
@@ -11043,10 +10574,6 @@ void pc_menu_game_data_function_invoke(
     }
 	else if (!strcmp(name, "port mods update"))
 		mods_update(widget);
-	else if (!strcmp(name, "port spv3 extract update"))
-		spv3_extract_ui_update(widget);
-	else if (!strcmp(name, "port spv3 extract text"))
-		spv3_extract_ui_text(widget);
 	else if (!strcmp(name, "port stubbs import update"))
 		stubbs_import_ui_update(widget);
 	else if (!strcmp(name, "port stubbs import text"))

@@ -98,7 +98,7 @@ static void windows_startup(void)
 	timeBeginPeriod(1);
 	/* Set working directory to the executable's folder (important when
 	launched via opence-genesis:// URI protocol) and write halo.log in the
-	shared OpenCE root folder beside the executable */
+	shared OpenCE root folder beside the executable (next to OpenCE.exe) */
 	if (slash && (size_t)(slash + 1 - path) + sizeof("halo.log") <= sizeof(path))
 	{
 		*slash = '\0';

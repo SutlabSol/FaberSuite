@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define FL_OV_CLASS        "FaberOnlineLiteOverlay"
 #define FL_MSG_SHOW        (WM_APP + 1)
@@ -93,8 +94,9 @@ static int s_prev_stab = 0;
 static int s_tab = 0;       /* 0=Account, 1=Social, 2=Stats */
 static int s_auth_mode = 0; /* 0=SignIn, 1=Register, 2=6-Digit Code/Reset */
 static int s_room_game = 0; /* 0=global, 1=game_id */
-static int s_win_w = 840;
-static int s_win_h = 580;
+static int s_win_w = 880;
+static int s_win_h = 680;
+static int s_guide_w = 330;
 
 static char s_status_line[192] = "Offline Ready - Games & local profiles run with 0 network stalls.";
 static int s_status_err = 0;
@@ -196,6 +198,49 @@ static void fl_draw_brackets(HDC hdc, int x, int y, int w, int h, int arm, COLOR
 	MoveToEx(hdc, r - arm, b, NULL); LineTo(hdc, r, b); LineTo(hdc, r, b - arm);
 	SelectObject(hdc, open);
 	DeleteObject(pen);
+}
+
+static int fl_guide_curve_x(int base_x, int y, int h, int bow, int bump_cy, int bump_r)
+{
+	double t = (h > 1) ? ((double)y / (double)h) : 0.0;
+	double curve = 0.0, dy, bump = 0.0, span;
+	if (t < 0.0) t = 0.0;
+	if (t > 1.0) t = 1.0;
+	/* Lightweight sin approximation (avoid requiring libm link in DLL) */
+	{
+		double u = t * 2.0 - 1.0;
+		curve = (1.0 - u * u) * (double)bow;
+	}
+	span = (double)bump_r * 1.55;
+	dy = (double)(y - bump_cy);
+	if (dy > -span && dy < span)
+	{
+		double u = dy / span;
+		double d = 1.0 - u * u;
+		bump = d * d * (double)bump_r * 0.85;
+	}
+	return base_x + (int)(curve + bump);
+}
+
+static void fl_apply_curved_window_rgn(HWND hwnd, int w, int h)
+{
+	enum { SEGS = 32 };
+	POINT pts[SEGS + 3];
+	int i, bump_cy = (int)(h * 0.26), bump_r = 22, bow = 16;
+	for (i = 0; i <= SEGS; i++)
+	{
+		int y = (h * i) / SEGS;
+		double t = (double)i / (double)SEGS;
+		double u = t * 2.0 - 1.0;
+		int edge = (w - 22) + (int)((1.0 - u * u) * (double)bow);
+		if (y > 46 && y < h - 46)
+			edge = fl_guide_curve_x(w - 22, y, h, bow, bump_cy, bump_r);
+		pts[i].x = edge;
+		pts[i].y = y;
+	}
+	pts[SEGS + 1].x = 0; pts[SEGS + 1].y = h;
+	pts[SEGS + 2].x = 0; pts[SEGS + 2].y = 0;
+	SetWindowRgn(hwnd, CreatePolygonRgn(pts, SEGS + 3, WINDING), TRUE);
 }
 
 /* Async HTTP worker thread. */
@@ -330,11 +375,11 @@ static void fl_sync_control_visibility(void)
 		SetWindowTextA(h_lbl_1, "USERNAME:");
 		SetWindowTextA(h_lbl_2, "PASSWORD:");
 		SetWindowTextA(h_btn_submit, "SIGN IN & LINK THIS PC");
-		MoveWindow(h_lbl_1, 44, 174, 150, 20, TRUE);
-		MoveWindow(h_ed_user, 44, 196, 330, 30, TRUE);
-		MoveWindow(h_lbl_2, 404, 174, 150, 20, TRUE);
-		MoveWindow(h_ed_pass, 404, 196, 330, 30, TRUE);
-		MoveWindow(h_btn_submit, 44, 246, 260, 36, TRUE);
+		MoveWindow(h_lbl_1, 356, 174, 150, 20, TRUE);
+		MoveWindow(h_ed_user, 356, 196, 224, 30, TRUE);
+		MoveWindow(h_lbl_2, 596, 174, 150, 20, TRUE);
+		MoveWindow(h_ed_pass, 596, 196, 224, 30, TRUE);
+		MoveWindow(h_btn_submit, 356, 246, 260, 36, TRUE);
 	}
 	else if (m1)
 	{
@@ -342,13 +387,13 @@ static void fl_sync_control_visibility(void)
 		SetWindowTextA(h_lbl_3, "PROFILE GAMERTAG:");
 		SetWindowTextA(h_lbl_2, "PASSWORD (4+ CHARS):");
 		SetWindowTextA(h_btn_submit, "CREATE HALOSTATS ACCOUNT");
-		MoveWindow(h_lbl_1, 44, 174, 160, 20, TRUE);
-		MoveWindow(h_ed_user, 44, 196, 224, 30, TRUE);
-		MoveWindow(h_lbl_3, 286, 174, 180, 20, TRUE);
-		MoveWindow(h_ed_prof, 286, 196, 224, 30, TRUE);
-		MoveWindow(h_lbl_2, 528, 174, 180, 20, TRUE);
-		MoveWindow(h_ed_pass, 528, 196, 224, 30, TRUE);
-		MoveWindow(h_btn_submit, 44, 246, 276, 36, TRUE);
+		MoveWindow(h_lbl_1, 356, 174, 150, 20, TRUE);
+		MoveWindow(h_ed_user, 356, 196, 150, 30, TRUE);
+		MoveWindow(h_lbl_3, 518, 174, 150, 20, TRUE);
+		MoveWindow(h_ed_prof, 518, 196, 150, 30, TRUE);
+		MoveWindow(h_lbl_2, 680, 174, 146, 20, TRUE);
+		MoveWindow(h_ed_pass, 680, 196, 146, 30, TRUE);
+		MoveWindow(h_btn_submit, 356, 246, 276, 36, TRUE);
 	}
 	else if (m2)
 	{
@@ -356,26 +401,26 @@ static void fl_sync_control_visibility(void)
 		SetWindowTextA(h_lbl_1, "USERNAME (FOR PW RESET):");
 		SetWindowTextA(h_lbl_2, "NEW PASSWORD (FOR RESET):");
 		SetWindowTextA(h_btn_submit, "LOGIN WITH 6-DIGIT CODE");
-		MoveWindow(h_lbl_4, 44, 170, 200, 20, TRUE);
-		MoveWindow(h_ed_code, 44, 192, 180, 30, TRUE);
-		MoveWindow(h_btn_gen, 240, 190, 180, 34, TRUE);
-		MoveWindow(h_btn_copy, 430, 190, 120, 34, TRUE);
-		MoveWindow(h_btn_submit, 44, 236, 236, 34, TRUE);
-		MoveWindow(h_lbl_1, 44, 286, 220, 20, TRUE);
-		MoveWindow(h_ed_user, 44, 308, 260, 30, TRUE);
-		MoveWindow(h_lbl_2, 324, 286, 240, 20, TRUE);
-		MoveWindow(h_ed_pass, 324, 308, 260, 30, TRUE);
-		MoveWindow(h_btn_reset, 600, 306, 192, 34, TRUE);
+		MoveWindow(h_lbl_4, 356, 170, 200, 20, TRUE);
+		MoveWindow(h_ed_code, 356, 192, 160, 30, TRUE);
+		MoveWindow(h_btn_gen, 528, 190, 164, 34, TRUE);
+		MoveWindow(h_btn_copy, 702, 190, 118, 34, TRUE);
+		MoveWindow(h_btn_submit, 356, 236, 236, 34, TRUE);
+		MoveWindow(h_lbl_1, 356, 286, 220, 20, TRUE);
+		MoveWindow(h_ed_user, 356, 308, 220, 30, TRUE);
+		MoveWindow(h_lbl_2, 588, 286, 220, 20, TRUE);
+		MoveWindow(h_ed_pass, 588, 308, 220, 30, TRUE);
+		MoveWindow(h_btn_reset, 356, 354, 192, 34, TRUE);
 	}
 	else if (t0 && signed_in)
 	{
 		SetWindowTextA(h_lbl_4, "LINK / RECOVERY CODE:");
-		MoveWindow(h_lbl_4, 44, 262, 200, 20, TRUE);
-		MoveWindow(h_ed_code, 44, 286, 180, 32, TRUE);
-		MoveWindow(h_btn_gen, 238, 285, 190, 34, TRUE);
-		MoveWindow(h_btn_copy, 438, 285, 118, 34, TRUE);
-		MoveWindow(h_btn_openweb, 44, 342, 220, 36, TRUE);
-		MoveWindow(h_btn_out, 280, 342, 146, 36, TRUE);
+		MoveWindow(h_lbl_4, 356, 262, 200, 20, TRUE);
+		MoveWindow(h_ed_code, 356, 286, 164, 32, TRUE);
+		MoveWindow(h_btn_gen, 530, 285, 168, 34, TRUE);
+		MoveWindow(h_btn_copy, 708, 285, 112, 34, TRUE);
+		MoveWindow(h_btn_openweb, 356, 342, 220, 36, TRUE);
+		MoveWindow(h_btn_out, 590, 342, 146, 36, TRUE);
 	}
 
 	ShowWindow(h_room_glob, t1 ? SW_SHOW : SW_HIDE);
@@ -488,75 +533,103 @@ static void fl_paint_button(const DRAWITEMSTRUCT *dis)
 static void fl_paint_window(HWND hwnd, HDC hdc)
 {
 	RECT cr, r;
-	char buf[256], game_upper[32];
+	char buf[256], game_upper[32], clk_str[16];
 	size_t i;
+	time_t now_t = time(NULL);
+	struct tm *lt = localtime(&now_t);
+	int spine_x = s_guide_w - 22;
+	int bump_cy = (int)(0.26 * (double)s_win_h);
 	GetClientRect(hwnd, &cr);
+	if (lt) snprintf(clk_str, sizeof(clk_str), "%02d:%02d", lt->tm_hour, lt->tm_min);
+	else snprintf(clk_str, sizeof(clk_str), "12:00");
 
-	/* Outer Halo CE Frosted Glass Shell */
+	/* Outer Halo CE Cobalt-Sapphire Curved Guide Blade Shell + Sub-Blade */
 	FillRect(hdc, &cr, s_br_bg);
-	fl_draw_round_rect(hdc, 4, 4, cr.right - 8, cr.bottom - 8, 16, RGB(7, 18, 34), RGB(56, 189, 248), 2);
-	fl_draw_brackets(hdc, 10, 10, cr.right - 20, cr.bottom - 20, 18, RGB(125, 211, 252));
+	fl_draw_round_rect(hdc, -6, 0, s_guide_w, cr.bottom, 16, RGB(7, 22, 48), RGB(74, 192, 255), 2);
+	/* Primary Curved Metallic Cobalt Spine Accent */
+	fl_draw_round_rect(hdc, spine_x, 0, 24, cr.bottom, 12, RGB(18, 48, 86), RGB(124, 214, 255), 2);
+	/* 4-Quadrant Glowing Cyan Ring of Light in Upper Spine */
+	fl_draw_round_rect(hdc, spine_x - 3, bump_cy - 18, 28, 36, 18, RGB(10, 34, 66), RGB(112, 214, 255), 2);
+	fl_draw_round_rect(hdc, spine_x + 3, bump_cy - 12, 16, 24, 12, RGB(18, 62, 108), RGB(166, 234, 255), 2);
 
-	/* Header Strip */
-	fl_draw_round_rect(hdc, 12, 12, cr.right - 24, 52, 10, RGB(11, 27, 50), RGB(40, 110, 168), 1);
-	SetBkMode(hdc, TRANSPARENT);
-	SelectObject(hdc, s_fnt_title);
-	SetTextColor(hdc, RGB(236, 248, 255));
-	SetRect(&r, 26, 16, 360, 44);
-	DrawTextA(hdc, "FABERONLINE LITE", -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-
+	/* Left Primary Guide Blade Top Cap (<GAME> - LITE + HH:MM) */
+	fl_draw_round_rect(hdc, 8, 10, spine_x - 16, 44, 10, RGB(10, 30, 60), RGB(64, 164, 235), 1);
 	for (i = 0; g_fl.game_id[i] && i + 1 < sizeof(game_upper); i++)
 		game_upper[i] = (char)toupper((unsigned char)g_fl.game_id[i]);
 	game_upper[i] = '\0';
-	if (g_fl.runtime_update_staged && g_fl.staged_version[0])
-		snprintf(buf, sizeof(buf), "v%s  //  %s  //  Lite v%s staged for next launch",
-			FL_VERSION_STR,
-			game_upper[0] ? game_upper : "HALO CE",
-			g_fl.staged_version);
-	else
-		snprintf(buf, sizeof(buf), "v%s  //  %s  //  %s",
-			FL_VERSION_STR,
-			game_upper[0] ? game_upper : "HALO CE",
-			g_fl.signed_in ? "HALOSTATS LINKED" : "OFFLINE READY");
-	SelectObject(hdc, s_fnt_reg);
-	SetTextColor(hdc, (g_fl.runtime_update_staged && g_fl.staged_version[0])
-		? RGB(250, 204, 21)
-		: (g_fl.signed_in ? RGB(52, 211, 153) : RGB(148, 190, 224)));
-	SetRect(&r, 26, 42, cr.right - 26, 62);
-	DrawTextA(hdc, buf, -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+	snprintf(buf, sizeof(buf), "%s  -  %s", game_upper[0] ? game_upper : "HALO CE",
+		g_fl.signed_in ? "LIVE" : "LITE");
+	SetBkMode(hdc, TRANSPARENT);
+	SelectObject(hdc, s_fnt_bold);
+	SetTextColor(hdc, g_fl.signed_in ? RGB(112, 235, 182) : RGB(152, 216, 255));
+	SetRect(&r, 18, 14, spine_x - 68, 48);
+	DrawTextA(hdc, buf, -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+	SetTextColor(hdc, RGB(240, 250, 255));
+	SetRect(&r, spine_x - 66, 14, spine_x - 16, 48);
+	DrawTextA(hdc, clk_str, -1, &r, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
-	/* Tab Bar Underline */
-	fl_draw_round_rect(hdc, 20, 116, cr.right - 40, cr.bottom - 156, 12, RGB(10, 24, 46), RGB(34, 96, 150), 1);
+	/* Left Primary Guide Blade Focused Frosted Ice-Blue Gamercard */
+	fl_draw_round_rect(hdc, 14, 66, spine_x - 28, 70, 10, RGB(206, 234, 252), RGB(144, 222, 255), 2);
+	SelectObject(hdc, s_fnt_bold);
+	SetTextColor(hdc, RGB(10, 28, 48));
+	SetRect(&r, 26, 76, spine_x - 24, 102);
+	DrawTextA(hdc, g_fl.gamertag[0] ? g_fl.gamertag : "Spartan", -1, &r, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+	SelectObject(hdc, s_fnt_reg);
+	SetTextColor(hdc, RGB(28, 62, 92));
+	snprintf(buf, sizeof(buf), "%s  -  %s", g_fl.signed_in ? "Online" : "Offline Local", g_fl.player_id);
+	SetRect(&r, 26, 104, spine_x - 24, 128);
+	DrawTextA(hdc, buf, -1, &r, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+
+	/* Left Primary Guide Blade Frosted Footer Plate */
+	fl_draw_round_rect(hdc, 14, cr.bottom - 104, spine_x - 28, 50, 10, RGB(22, 62, 110), RGB(96, 206, 255), 1);
+	SelectObject(hdc, s_fnt_title);
+	SetTextColor(hdc, RGB(236, 248, 255));
+	SetRect(&r, 28, cr.bottom - 98, spine_x - 24, cr.bottom - 70);
+	DrawTextA(hdc, "FABERONLINE", -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+	SelectObject(hdc, s_fnt_reg);
+	SetTextColor(hdc, RGB(154, 222, 255));
+	SetRect(&r, 28, cr.bottom - 72, spine_x - 24, cr.bottom - 56);
+	DrawTextA(hdc, "HALO CE OVERLAY", -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+	/* Right Secondary Sub-Blade Shell */
+	fl_draw_round_rect(hdc, s_guide_w + 8, 28, cr.right - s_guide_w - 30, cr.bottom - 74, 14, RGB(8, 22, 44), RGB(74, 192, 255), 2);
+	fl_draw_brackets(hdc, s_guide_w + 16, 36, cr.right - s_guide_w - 46, cr.bottom - 90, 14, RGB(125, 211, 252));
+
+	SelectObject(hdc, s_fnt_title);
+	SetTextColor(hdc, RGB(236, 248, 255));
+	SetRect(&r, s_guide_w + 26, 46, cr.right - 56, 76);
+	DrawTextA(hdc, s_tab == 0 ? "ACCOUNT & PROFILE" : (s_tab == 1 ? "FRIENDS & COMMS" : "SERVICE RECORD"),
+		-1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
 	if (s_tab == 0)
 	{
 		if (g_fl.signed_in)
 		{
-			fl_draw_round_rect(hdc, 38, 134, cr.right - 76, 114, 10, RGB(13, 33, 62), RGB(52, 211, 153), 1);
+			fl_draw_round_rect(hdc, 356, 134, cr.right - 404, 114, 10, RGB(13, 33, 62), RGB(52, 211, 153), 1);
 			SelectObject(hdc, s_fnt_title);
 			SetTextColor(hdc, RGB(240, 252, 255));
-			SetRect(&r, 56, 144, cr.right - 60, 174);
+			SetRect(&r, 374, 144, cr.right - 410, 174);
 			DrawTextA(hdc, g_fl.gamertag[0] ? g_fl.gamertag : "Spartan", -1, &r, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
 
 			SelectObject(hdc, s_fnt_reg);
 			SetTextColor(hdc, RGB(125, 211, 252));
-			snprintf(buf, sizeof(buf), "@%s   |   Hardware ID: %s   |   Shared via %%LOCALAPPDATA%%\\FaberOnline",
+			snprintf(buf, sizeof(buf), "@%s  |  HW ID: %s",
 				g_fl.username[0] ? g_fl.username : "spartan", g_fl.player_id);
-			SetRect(&r, 56, 180, cr.right - 60, 206);
+			SetRect(&r, 374, 180, cr.right - 410, 206);
 			DrawTextA(hdc, buf, -1, &r, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
 
 			SetTextColor(hdc, RGB(148, 210, 184));
-			SetRect(&r, 56, 208, cr.right - 60, 234);
-			DrawTextA(hdc, "Your sign-in & cosmetics sync across FaberOnline, FaberCE, and OpenForge.", -1, &r, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+			SetRect(&r, 374, 208, cr.right - 410, 234);
+			DrawTextA(hdc, "Shared across FaberOnline, FaberCE & OpenForge.", -1, &r, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
 		}
 		else
 		{
 			SelectObject(hdc, s_fnt_reg);
 			SetTextColor(hdc, RGB(156, 188, 218));
-			SetRect(&r, 44, cr.bottom - 92, cr.right - 44, cr.bottom - 52);
+			SetRect(&r, 356, cr.bottom - 104, cr.right - 46, cr.bottom - 58);
 			snprintf(buf, sizeof(buf),
-				"PC Hardware ID: %s   |   Offline play & LAN games work freely without signing in.\r\n"
-				"Resetting a lost password via 6-digit code requires a previously linked PC.",
+				"PC Hardware ID: %s  |  Offline play works without signing in.\r\n"
+				"6-digit password reset requires a previously linked PC.",
 				g_fl.player_id);
 			DrawTextA(hdc, buf, -1, &r, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
 		}
@@ -565,28 +638,21 @@ static void fl_paint_window(HWND hwnd, HDC hdc)
 	{
 		SelectObject(hdc, s_fnt_bold);
 		SetTextColor(hdc, RGB(125, 211, 252));
-		SetRect(&r, 34, 166, 260, 184);
+		SetRect(&r, 356, 166, 540, 184);
 		DrawTextA(hdc, "ONLINE ROSTER", -1, &r, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
-		SetRect(&r, 316, 166, cr.right - 34, 184);
+		SetRect(&r, 560, 166, cr.right - 40, 184);
 		DrawTextA(hdc, "FABERLIVE CHAT", -1, &r, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
-	}
-	else if (s_tab == 2)
-	{
-		SelectObject(hdc, s_fnt_bold);
-		SetTextColor(hdc, RGB(125, 211, 252));
-		SetRect(&r, 34, 134, 480, 156);
-		DrawTextA(hdc, "HALOSTATS.CC SERVICE RECORD", -1, &r, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
 	}
 
 	/* Bottom Status Bar */
-	fl_draw_round_rect(hdc, 12, cr.bottom - 34, cr.right - 24, 24, 6, RGB(11, 26, 48), RGB(34, 88, 138), 1);
+	fl_draw_round_rect(hdc, 10, cr.bottom - 38, cr.right - 42, 26, 6, RGB(10, 28, 54), RGB(42, 118, 178), 1);
 	SelectObject(hdc, s_fnt_reg);
 	SetTextColor(hdc, s_status_err ? RGB(248, 113, 113) : RGB(125, 211, 252));
-	SetRect(&r, 22, cr.bottom - 32, cr.right - 260, cr.bottom - 12);
+	SetRect(&r, 20, cr.bottom - 36, cr.right - 250, cr.bottom - 14);
 	DrawTextA(hdc, s_status_line, -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-	SetTextColor(hdc, RGB(148, 163, 184));
-	SetRect(&r, cr.right - 256, cr.bottom - 32, cr.right - 22, cr.bottom - 12);
-	DrawTextA(hdc, "[Alt+F1] / [ESC] Close Overlay", -1, &r, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+	SetTextColor(hdc, RGB(182, 212, 236));
+	SetRect(&r, cr.right - 246, cr.bottom - 36, cr.right - 48, cr.bottom - 14);
+	DrawTextA(hdc, "[Alt+F1] / [ESC] Resume", -1, &r, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 }
 
 /* Overlay window procedure and controls. */
@@ -613,50 +679,49 @@ static LRESULT CALLBACK fl_overlay_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPAR
 		s_br_panel = CreateSolidBrush(RGB(10, 24, 46));
 		s_br_edit = CreateSolidBrush(RGB(7, 17, 32));
 
-		(void)fl_mk_ctrl(hwnd, "BUTTON", "WEB GUIDE", WS_VISIBLE | BS_OWNERDRAW, 560, 21, 120, 34, IDC_BTN_WEBGUIDE, s_fnt_bold);
-		(void)fl_mk_ctrl(hwnd, "BUTTON", "RESUME [ESC]", WS_VISIBLE | BS_OWNERDRAW, 690, 21, 126, 34, IDC_BTN_RESUME, s_fnt_bold);
+		h_tab_soc = fl_mk_ctrl(hwnd, "BUTTON", "Friends & Online", WS_VISIBLE | BS_OWNERDRAW, 16, 154, 276, 38, IDC_TAB_SOCIAL, s_fnt_bold);
+		h_tab_stat = fl_mk_ctrl(hwnd, "BUTTON", "Service Record & Stats", WS_VISIBLE | BS_OWNERDRAW, 16, 200, 276, 38, IDC_TAB_STATS, s_fnt_bold);
+		h_tab_acc = fl_mk_ctrl(hwnd, "BUTTON", "Account & Profile", WS_VISIBLE | BS_OWNERDRAW, 16, 246, 276, 38, IDC_TAB_ACCOUNT, s_fnt_bold);
+		(void)fl_mk_ctrl(hwnd, "BUTTON", "WEB GUIDE [F1]", WS_VISIBLE | BS_OWNERDRAW, 16, 304, 276, 36, IDC_BTN_WEBGUIDE, s_fnt_bold);
+		(void)fl_mk_ctrl(hwnd, "BUTTON", "RESUME GAME [ESC]", WS_VISIBLE | BS_OWNERDRAW, 16, 350, 276, 36, IDC_BTN_RESUME, s_fnt_bold);
 
-		h_tab_acc = fl_mk_ctrl(hwnd, "BUTTON", "01 ACCOUNT & PROFILE", WS_VISIBLE | BS_OWNERDRAW, 20, 74, 210, 34, IDC_TAB_ACCOUNT, s_fnt_bold);
-		h_tab_soc = fl_mk_ctrl(hwnd, "BUTTON", "02 FRIENDS & CHAT", WS_VISIBLE | BS_OWNERDRAW, 240, 74, 200, 34, IDC_TAB_SOCIAL, s_fnt_bold);
-		h_tab_stat = fl_mk_ctrl(hwnd, "BUTTON", "03 SERVICE RECORD", WS_VISIBLE | BS_OWNERDRAW, 450, 74, 200, 34, IDC_TAB_STATS, s_fnt_bold);
+		/* Account Controls inside Right Sub-Blade */
+		h_mode_in = fl_mk_ctrl(hwnd, "BUTTON", "SIGN IN", BS_OWNERDRAW, 356, 122, 120, 30, IDC_MODE_SIGNIN, s_fnt_bold);
+		h_mode_reg = fl_mk_ctrl(hwnd, "BUTTON", "CREATE ACCOUNT", BS_OWNERDRAW, 486, 122, 148, 30, IDC_MODE_REGISTER, s_fnt_bold);
+		h_mode_code = fl_mk_ctrl(hwnd, "BUTTON", "6-DIGIT CODE / RESET", BS_OWNERDRAW, 644, 122, 178, 30, IDC_MODE_CODE, s_fnt_bold);
 
-		/* Account Controls */
-		h_mode_in = fl_mk_ctrl(hwnd, "BUTTON", "SIGN IN", BS_OWNERDRAW, 44, 130, 126, 30, IDC_MODE_SIGNIN, s_fnt_bold);
-		h_mode_reg = fl_mk_ctrl(hwnd, "BUTTON", "CREATE ACCOUNT", BS_OWNERDRAW, 180, 130, 156, 30, IDC_MODE_REGISTER, s_fnt_bold);
-		h_mode_code = fl_mk_ctrl(hwnd, "BUTTON", "6-DIGIT CODE / RESET", BS_OWNERDRAW, 346, 130, 186, 30, IDC_MODE_CODE, s_fnt_bold);
+		h_lbl_1 = fl_mk_ctrl(hwnd, "STATIC", "USERNAME:", 0, 356, 174, 160, 20, 0, s_fnt_bold);
+		h_lbl_2 = fl_mk_ctrl(hwnd, "STATIC", "PASSWORD:", 0, 596, 174, 160, 20, 0, s_fnt_bold);
+		h_lbl_3 = fl_mk_ctrl(hwnd, "STATIC", "GAMERTAG:", 0, 518, 174, 160, 20, 0, s_fnt_bold);
+		h_lbl_4 = fl_mk_ctrl(hwnd, "STATIC", "6-DIGIT CODE:", 0, 356, 262, 190, 20, 0, s_fnt_bold);
 
-		h_lbl_1 = fl_mk_ctrl(hwnd, "STATIC", "USERNAME:", 0, 44, 174, 160, 20, 0, s_fnt_bold);
-		h_lbl_2 = fl_mk_ctrl(hwnd, "STATIC", "PASSWORD:", 0, 404, 174, 160, 20, 0, s_fnt_bold);
-		h_lbl_3 = fl_mk_ctrl(hwnd, "STATIC", "GAMERTAG:", 0, 286, 174, 160, 20, 0, s_fnt_bold);
-		h_lbl_4 = fl_mk_ctrl(hwnd, "STATIC", "6-DIGIT CODE:", 0, 44, 262, 190, 20, 0, s_fnt_bold);
+		h_ed_user = fl_mk_ctrl(hwnd, "EDIT", "", ES_AUTOHSCROLL | WS_BORDER, 356, 196, 224, 30, IDC_ED_USER, s_fnt_reg);
+		h_ed_pass = fl_mk_ctrl(hwnd, "EDIT", "", ES_AUTOHSCROLL | ES_PASSWORD | WS_BORDER, 596, 196, 224, 30, IDC_ED_PASS, s_fnt_reg);
+		h_ed_prof = fl_mk_ctrl(hwnd, "EDIT", "", ES_AUTOHSCROLL | WS_BORDER, 518, 196, 150, 30, IDC_ED_PROFILE, s_fnt_reg);
+		h_ed_code = fl_mk_ctrl(hwnd, "EDIT", "", ES_AUTOHSCROLL | ES_UPPERCASE | WS_BORDER, 356, 192, 160, 30, IDC_ED_CODE, s_fnt_mono);
 
-		h_ed_user = fl_mk_ctrl(hwnd, "EDIT", "", ES_AUTOHSCROLL | WS_BORDER, 44, 196, 330, 30, IDC_ED_USER, s_fnt_reg);
-		h_ed_pass = fl_mk_ctrl(hwnd, "EDIT", "", ES_AUTOHSCROLL | ES_PASSWORD | WS_BORDER, 404, 196, 330, 30, IDC_ED_PASS, s_fnt_reg);
-		h_ed_prof = fl_mk_ctrl(hwnd, "EDIT", "", ES_AUTOHSCROLL | WS_BORDER, 286, 196, 224, 30, IDC_ED_PROFILE, s_fnt_reg);
-		h_ed_code = fl_mk_ctrl(hwnd, "EDIT", "", ES_AUTOHSCROLL | ES_UPPERCASE | WS_BORDER, 44, 192, 180, 30, IDC_ED_CODE, s_fnt_mono);
-
-		h_btn_submit = fl_mk_ctrl(hwnd, "BUTTON", "SIGN IN & LINK THIS PC", BS_OWNERDRAW, 44, 246, 260, 36, IDC_BTN_SUBMIT, s_fnt_bold);
-		h_btn_gen = fl_mk_ctrl(hwnd, "BUTTON", "GEN 6-DIGIT CODE", BS_OWNERDRAW, 238, 285, 190, 34, IDC_BTN_GENCODE, s_fnt_bold);
-		h_btn_copy = fl_mk_ctrl(hwnd, "BUTTON", "COPY CODE", BS_OWNERDRAW, 438, 285, 118, 34, IDC_BTN_COPYCODE, s_fnt_bold);
-		h_btn_reset = fl_mk_ctrl(hwnd, "BUTTON", "RESET PASSWORD", BS_OWNERDRAW, 600, 306, 192, 34, IDC_BTN_RESETPW, s_fnt_bold);
-		h_btn_openweb = fl_mk_ctrl(hwnd, "BUTTON", "OPEN HALOSTATS.CC", BS_OWNERDRAW, 44, 342, 220, 36, IDC_BTN_OPEN_WEB, s_fnt_bold);
-		h_btn_out = fl_mk_ctrl(hwnd, "BUTTON", "SIGN OUT", BS_OWNERDRAW, 280, 342, 146, 36, IDC_BTN_SIGNOUT, s_fnt_bold);
+		h_btn_submit = fl_mk_ctrl(hwnd, "BUTTON", "SIGN IN & LINK THIS PC", BS_OWNERDRAW, 356, 246, 260, 36, IDC_BTN_SUBMIT, s_fnt_bold);
+		h_btn_gen = fl_mk_ctrl(hwnd, "BUTTON", "GEN 6-DIGIT CODE", BS_OWNERDRAW, 530, 285, 168, 34, IDC_BTN_GENCODE, s_fnt_bold);
+		h_btn_copy = fl_mk_ctrl(hwnd, "BUTTON", "COPY CODE", BS_OWNERDRAW, 708, 285, 112, 34, IDC_BTN_COPYCODE, s_fnt_bold);
+		h_btn_reset = fl_mk_ctrl(hwnd, "BUTTON", "RESET PASSWORD", BS_OWNERDRAW, 356, 354, 192, 34, IDC_BTN_RESETPW, s_fnt_bold);
+		h_btn_openweb = fl_mk_ctrl(hwnd, "BUTTON", "OPEN HALOSTATS.CC", BS_OWNERDRAW, 356, 342, 220, 36, IDC_BTN_OPEN_WEB, s_fnt_bold);
+		h_btn_out = fl_mk_ctrl(hwnd, "BUTTON", "SIGN OUT", BS_OWNERDRAW, 590, 342, 146, 36, IDC_BTN_SIGNOUT, s_fnt_bold);
 
 		/* Friends & Chat Controls */
-		h_room_glob = fl_mk_ctrl(hwnd, "BUTTON", "#GLOBAL", BS_OWNERDRAW, 34, 128, 120, 30, IDC_ROOM_GLOBAL, s_fnt_bold);
-		h_room_gm = fl_mk_ctrl(hwnd, "BUTTON", "#GAME ROOM", BS_OWNERDRAW, 162, 128, 140, 30, IDC_ROOM_GAME, s_fnt_bold);
-		h_btn_soc_ref = fl_mk_ctrl(hwnd, "BUTTON", "REFRESH FEED", BS_OWNERDRAW, 666, 128, 140, 30, IDC_BTN_SOC_REF, s_fnt_bold);
+		h_room_glob = fl_mk_ctrl(hwnd, "BUTTON", "#GLOBAL", BS_OWNERDRAW, 356, 122, 112, 30, IDC_ROOM_GLOBAL, s_fnt_bold);
+		h_room_gm = fl_mk_ctrl(hwnd, "BUTTON", "#GAME ROOM", BS_OWNERDRAW, 476, 122, 134, 30, IDC_ROOM_GAME, s_fnt_bold);
+		h_btn_soc_ref = fl_mk_ctrl(hwnd, "BUTTON", "REFRESH FEED", BS_OWNERDRAW, 694, 122, 136, 30, IDC_BTN_SOC_REF, s_fnt_bold);
 		h_ed_roster = fl_mk_ctrl(hwnd, "EDIT", s_roster_txt, ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | WS_BORDER,
-			34, 188, 268, 332, IDC_ED_ROSTER, s_fnt_mono);
+			356, 188, 194, 392, IDC_ED_ROSTER, s_fnt_mono);
 		h_ed_chat = fl_mk_ctrl(hwnd, "EDIT", s_chat_txt, ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | WS_BORDER,
-			316, 188, 490, 290, IDC_ED_CHAT_LOG, s_fnt_mono);
-		h_ed_chat_in = fl_mk_ctrl(hwnd, "EDIT", "", ES_AUTOHSCROLL | WS_BORDER, 316, 488, 378, 32, IDC_ED_CHAT_IN, s_fnt_reg);
-		h_btn_chat_send = fl_mk_ctrl(hwnd, "BUTTON", "SEND", BS_OWNERDRAW, 704, 487, 102, 34, IDC_BTN_CHAT_SEND, s_fnt_bold);
+			560, 188, 270, 346, IDC_ED_CHAT_LOG, s_fnt_mono);
+		h_ed_chat_in = fl_mk_ctrl(hwnd, "EDIT", "", ES_AUTOHSCROLL | WS_BORDER, 560, 544, 182, 32, IDC_ED_CHAT_IN, s_fnt_reg);
+		h_btn_chat_send = fl_mk_ctrl(hwnd, "BUTTON", "SEND", BS_OWNERDRAW, 750, 543, 80, 34, IDC_BTN_CHAT_SEND, s_fnt_bold);
 
 		/* Service Record Controls */
-		h_btn_stat_ref = fl_mk_ctrl(hwnd, "BUTTON", "REFRESH STATS", BS_OWNERDRAW, 666, 128, 140, 30, IDC_BTN_STAT_REF, s_fnt_bold);
+		h_btn_stat_ref = fl_mk_ctrl(hwnd, "BUTTON", "REFRESH STATS", BS_OWNERDRAW, 694, 122, 136, 30, IDC_BTN_STAT_REF, s_fnt_bold);
 		h_ed_stats = fl_mk_ctrl(hwnd, "EDIT", s_stats_txt, ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL | WS_BORDER,
-			34, 168, 772, 352, IDC_ED_STATS_BOX, s_fnt_mono);
+			356, 166, 474, 414, IDC_ED_STATS_BOX, s_fnt_mono);
 
 		fl_sync_control_visibility();
 		return 0;
@@ -706,19 +771,20 @@ static LRESULT CALLBACK fl_overlay_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPAR
 		}
 		if (s_host_hwnd && IsWindow(s_host_hwnd) && GetWindowRect(s_host_hwnd, &hr))
 		{
-			sx = hr.left + ((hr.right - hr.left) - s_win_w) / 2;
+			sx = hr.left;
 			sy = hr.top + ((hr.bottom - hr.top) - s_win_h) / 2;
 		}
 		else
 		{
 			RECT wa;
 			SystemParametersInfoA(SPI_GETWORKAREA, 0, &wa, 0);
-			sx = wa.left + ((wa.right - wa.left) - s_win_w) / 2;
+			sx = wa.left;
 			sy = wa.top + ((wa.bottom - wa.top) - s_win_h) / 2;
 		}
 		if (sx < 0) sx = 0;
 		if (sy < 0) sy = 0;
 		fl_sync_control_visibility();
+		fl_apply_curved_window_rgn(hwnd, s_win_w, s_win_h);
 		SetWindowPos(hwnd, HWND_TOPMOST, sx, sy, s_win_w, s_win_h, SWP_SHOWWINDOW);
 		SetForegroundWindow(hwnd);
 		InterlockedExchange(&s_visible, 1);
@@ -999,9 +1065,211 @@ void fl_overlay_shutdown(void)
 	InterlockedExchange(&s_visible, 0);
 }
 
+static DWORD s_last_attach_spawn_ms = 0;
+
+static int fl_is_hub_overlay_hosted(void)
+{
+	const char *host_ov = getenv("HALO_FABERONLINE_HOST_OVERLAY");
+	const char *live_ov = getenv("HALO_FABERLIVE_OVERLAY");
+	if (host_ov && host_ov[0] == '1')
+		return 1;
+	if (live_ov && live_ov[0] == '1')
+		return 1;
+	return 0;
+}
+
+static void fl_signal_hub_overlay(int open_guide)
+{
+	const char *pid_s = getenv("HALO_FABERLIVE_OVERLAY_PID");
+	size_t i, len;
+	char ev_name[96];
+	HANDLE hev;
+	if (!pid_s || !pid_s[0])
+		return;
+	len = strlen(pid_s);
+	if (len < 1 || len > 16)
+		return;
+	for (i = 0; i < len; i++)
+	{
+		if (pid_s[i] < '0' || pid_s[i] > '9')
+			return;
+	}
+	snprintf(ev_name, sizeof(ev_name),
+		open_guide ? "Local\\FaberOnline_OverlayGuide_%s" : "Local\\FaberOnline_OverlayToggle_%s",
+		pid_s);
+	hev = OpenEventA(EVENT_MODIFY_STATE, FALSE, ev_name);
+	if (hev)
+	{
+		SetEvent(hev);
+		CloseHandle(hev);
+	}
+}
+
+static int fl_check_hub_exe(const char *path, char *out, size_t cap)
+{
+	DWORD attr;
+	if (!path || !path[0]) return 0;
+	attr = GetFileAttributesA(path);
+	if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY))
+		return 0;
+	snprintf(out, cap, "%s", path);
+	return 1;
+}
+
+static int fl_strip_path_component(char *path)
+{
+	char *sl = strrchr(path, '\\');
+	char *fs = strrchr(path, '/');
+	if (fs && (!sl || fs > sl)) sl = fs;
+	if (!sl) return 0;
+	*sl = '\0';
+	return 1;
+}
+
+static int fl_find_hub_exe(char *out, size_t cap)
+{
+	char cand[MAX_PATH], dir[MAX_PATH];
+	const char *rt_dir = g_fl.runtime_dir;
+	HMODULE hmod = NULL;
+	int up;
+
+	if (!out || cap < 8) return 0;
+	out[0] = '\0';
+
+	/* 1. Registered hub_exe_path.txt in %LOCALAPPDATA%\FaberOnline\runtime */
+	if (rt_dir && rt_dir[0])
+		snprintf(cand, sizeof(cand), "%s\\hub_exe_path.txt", rt_dir);
+	else
+	{
+		char la[MAX_PATH] = "";
+		if (GetEnvironmentVariableA("LOCALAPPDATA", la, (DWORD)sizeof(la)) > 0)
+			snprintf(cand, sizeof(cand), "%s\\FaberOnline\\runtime\\hub_exe_path.txt", la);
+		else
+			cand[0] = '\0';
+	}
+	if (cand[0])
+	{
+		FILE *fp = fopen(cand, "r");
+		if (fp)
+		{
+			char line[MAX_PATH] = "";
+			if (fgets(line, (int)sizeof(line), fp))
+			{
+				size_t ln = strlen(line);
+				while (ln > 0 && (line[ln - 1] == '\r' || line[ln - 1] == '\n' || line[ln - 1] == ' '))
+					line[--ln] = '\0';
+				fclose(fp);
+				if (fl_check_hub_exe(line, out, cap))
+					return 1;
+			}
+			else
+				fclose(fp);
+		}
+	}
+
+	/* 2. Relative to current host executable directory */
+	if (GetModuleFileNameA(NULL, dir, (DWORD)sizeof(dir)) > 0 && fl_strip_path_component(dir))
+	{
+		for (up = 0; up < 4; up++)
+		{
+			snprintf(cand, sizeof(cand), "%s\\FaberOnline.exe", dir);
+			if (fl_check_hub_exe(cand, out, cap))
+				return 1;
+			if (!fl_strip_path_component(dir))
+				break;
+		}
+	}
+
+	/* 3. Relative to FaberOnlineLite.dll's own location */
+	if (GetModuleHandleExA(
+			GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+			(LPCSTR)&fl_find_hub_exe, &hmod) &&
+		GetModuleFileNameA(hmod, dir, (DWORD)sizeof(dir)) > 0 && fl_strip_path_component(dir))
+	{
+		for (up = 0; up < 3; up++)
+		{
+			snprintf(cand, sizeof(cand), "%s\\FaberOnline.exe", dir);
+			if (fl_check_hub_exe(cand, out, cap))
+				return 1;
+			if (!fl_strip_path_component(dir))
+				break;
+		}
+	}
+	return 0;
+}
+
+static int fl_try_delegate_to_hub_overlay(int tab_index, int auth_mode)
+{
+	DWORD my_pid, now;
+	char ev_name[96], hub_exe[MAX_PATH], slug[32], cmd[MAX_PATH + 128];
+	HANDLE hev;
+	STARTUPINFOA si;
+	PROCESS_INFORMATION pi;
+	size_t i, j = 0;
+	(void)tab_index;
+	(void)auth_mode;
+
+	/* Launched through FaberOnline.exe: never open the legacy Win32 GDI overlay */
+	if (fl_is_hub_overlay_hosted())
+	{
+		int alt_f1 = ((GetAsyncKeyState(VK_MENU) & 0x8000) != 0) && ((GetAsyncKeyState(VK_F1) & 0x8000) != 0);
+		if (!alt_f1)
+			fl_signal_hub_overlay(0);
+		return 1;
+	}
+
+	/* Standalone launch: reuse already-attached FaberOnline.exe host if present */
+	my_pid = GetCurrentProcessId();
+	snprintf(ev_name, sizeof(ev_name), "Local\\FaberOnline_AttachToggle_%lu", (unsigned long)my_pid);
+	hev = OpenEventA(EVENT_MODIFY_STATE, FALSE, ev_name);
+	if (hev)
+	{
+		SetEvent(hev);
+		CloseHandle(hev);
+		return 1;
+	}
+
+	now = GetTickCount();
+	if (s_last_attach_spawn_ms != 0 && (now - s_last_attach_spawn_ms) < 1500UL)
+		return 1;
+
+	/* Otherwise spawn a silent attached FaberOnline.exe Guide Blade host */
+	if (fl_find_hub_exe(hub_exe, sizeof(hub_exe)))
+	{
+		const char *src_slug = g_fl.game_id[0] ? g_fl.game_id : "faberce";
+		for (i = 0; src_slug[i] && j + 1 < sizeof(slug); i++)
+		{
+			char ch = src_slug[i];
+			if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+				(ch >= '0' && ch <= '9') || ch == '_' || ch == '-')
+				slug[j++] = ch;
+		}
+		slug[j] = '\0';
+		if (!slug[0])
+			snprintf(slug, sizeof(slug), "faberce");
+		snprintf(cmd, sizeof(cmd), "\"%s\" --attach-overlay-pid %lu --attach-game %s --attach-open",
+			hub_exe, (unsigned long)my_pid, slug);
+		memset(&si, 0, sizeof(si));
+		si.cb = sizeof(si);
+		si.dwFlags = STARTF_USESHOWWINDOW;
+		si.wShowWindow = SW_HIDE;
+		memset(&pi, 0, sizeof(pi));
+		if (CreateProcessA(hub_exe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
+		{
+			CloseHandle(pi.hThread);
+			CloseHandle(pi.hProcess);
+			s_last_attach_spawn_ms = now;
+			return 1;
+		}
+	}
+	return 0;
+}
+
 int fl_overlay_open(int tab_index, int auth_mode)
 {
 	DWORD now = GetTickCount();
+	if (fl_try_delegate_to_hub_overlay(tab_index, auth_mode))
+		return 1;
 	if (!s_hwnd)
 		fl_overlay_init();
 	if (!s_hwnd)
@@ -1050,9 +1318,27 @@ int fl_overlay_is_visible(void)
 
 void fl_overlay_poll_hotkeys(void)
 {
-	HWND fg = GetForegroundWindow();
+	HWND fg;
 	DWORD fg_pid = 0;
 	int alt_f1, stab;
+	char ev_name[96];
+	HANDLE hev;
+	if (fl_is_hub_overlay_hosted())
+	{
+		s_prev_alt_f1 = 0;
+		s_prev_stab = 0;
+		return;
+	}
+	snprintf(ev_name, sizeof(ev_name), "Local\\FaberOnline_AttachToggle_%lu", (unsigned long)GetCurrentProcessId());
+	hev = OpenEventA(SYNCHRONIZE, FALSE, ev_name);
+	if (hev)
+	{
+		CloseHandle(hev);
+		s_prev_alt_f1 = 0;
+		s_prev_stab = 0;
+		return;
+	}
+	fg = GetForegroundWindow();
 	if (!fg) return;
 	GetWindowThreadProcessId(fg, &fg_pid);
 	if (fg_pid != GetCurrentProcessId())

@@ -99,7 +99,6 @@ machine (their datum identifiers need not be).
 #include "server_director.h"
 #include "confluence_modes.h"
 #include "opensauce_hs.h"
-#include "spv3_coop.h"
 #include "stubbs_gameplay.h"
 
 #include <limits.h>
@@ -6031,14 +6030,13 @@ void network_distributed_handle_message(
 		return;
 	csmemcpy(&header, message, sizeof(header));
 	/* MCC messages never execute in an ordinary OpenCE session, except:
-	   - _distributed_message_mcc_grenades (97) when OpenSauce 4-grenade SPV3 maps are loaded
-	   - _distributed_message_confluence_spv3 (108) strictly on SPV3 maps
-	   - _distributed_message_confluence_stubbs (109) strictly on Stubbs maps */
+	   - _distributed_message_mcc_grenades (97) when OpenSauce 4-grenade maps are loaded
+	   - _distributed_message_confluence_stubbs (109) strictly on Stubbs maps
+	   (IDs 108/111 are reserved for SPV3 and always dropped here). */
 	if (header.type == _distributed_message_confluence_spv3 ||
 		header.type == _distributed_message_confluence_spv3_request)
 	{
-		if (!confluence_is_spv3_map(NULL))
-			return;
+		return;
 	}
 	else if (header.type == _distributed_message_confluence_stubbs ||
 		header.type == _distributed_message_confluence_stubbs_request)
@@ -6095,8 +6093,6 @@ void network_distributed_handle_message(
 	case _distributed_message_pings: entry_size = sizeof(struct distributed_player_ping); break;
 	case _distributed_message_mcc_grenades: entry_size = mcc_network_inventory_entry_size(); break;
 	case _distributed_message_mcc_campaign: entry_size = mcc_network_campaign_entry_size(); break;
-	case _distributed_message_confluence_spv3: entry_size = spv3_coop_entry_size(); break;
-	case _distributed_message_confluence_spv3_request: entry_size = spv3_coop_request_entry_size(); break;
 	case _distributed_message_confluence_stubbs: entry_size = stubbs_gameplay_state_entry_size(); break;
 	case _distributed_message_confluence_stubbs_request: entry_size = stubbs_gameplay_request_entry_size(); break;
 	case _distributed_message_mcc_game_speed:
@@ -6189,7 +6185,6 @@ void network_distributed_handle_message(
 	case _distributed_message_chat_up:
 	case _distributed_message_fire_origins:
 	case _distributed_message_confluence_stubbs_request:
-	case _distributed_message_confluence_spv3_request:
 		if (machine_index == NONE || game_connection() != _game_connection_network_server)
 			return;
 		/* (heard from: the latency meter's connection problem) */
@@ -6335,12 +6330,6 @@ void network_distributed_handle_message(
 		break;
 	case _distributed_message_mcc_grenades:
 		mcc_network_handle_inventories(entries, header.count);
-		break;
-	case _distributed_message_confluence_spv3:
-		spv3_coop_handle_message(entries, header.count);
-		break;
-	case _distributed_message_confluence_spv3_request:
-		spv3_coop_handle_request(machine_index, entries, header.count);
 		break;
 	case _distributed_message_confluence_stubbs:
 		stubbs_gameplay_handle_state(entries, header.count);

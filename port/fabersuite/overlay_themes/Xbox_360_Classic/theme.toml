@@ -1,0 +1,48 @@
+# FaberOnline Default Theme (XBOX 360 CLASSIC)
+schema_version = 1
+
+[meta]
+name = "XBOX 360 CLASSIC"
+short_name = "360 BLADES"
+author = "FaberSuite"
+version = "1.0.0"
+description = "Curved brushed-chrome Xbox 360 blades with emerald & amber washes and frosted ivory focus buttons"
+
+[layout]
+corner_radius = 16.0
+panel_padding = 14.0
+tab_height = 32.0
+overlay_alpha = 244
+scanline_alpha = 4
+use_9slice_bitmaps = false
+
+[fonts]
+regular = ""
+bold = ""
+title = ""
+
+[palette]
+bg = "#13290B"
+chrome = "#18212B"
+panel = "#0D1714"
+surface = "#1C2936"
+border = "#C8D6E5"
+primary = "#65C21F"
+secondary = "#FCD34D"
+text = "#F8FAFC"
+muted = "#CFE0D4"
+accent_ok = "#22C55E"
+accent_warn = "#F5A623"
+accent_err = "#EF4444"
+
+[strings]
+title = "FABERLIVE OVERLAY"
+tab_profile = "PROFILE"
+tab_customize = "CUSTOMIZE"
+tab_friends = "FRIENDS"
+tab_packs = "ASSET PACKS"
+tab_stats = "STATS"
+tab_chat = "CHAT"
+tab_themes = "THEMES"
+close_btn = "CLOSE"
+guide_btn = "WEB GUIDE [F1]"

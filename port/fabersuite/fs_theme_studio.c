@@ -405,7 +405,8 @@ void fs_theme_studio_render(
 		/* Overlay Frame using Draft Colors, Radius & Alpha */
 		fs_art_draw_rounded_box(art, ov_x, ov_y, ov_w, ov_h, rad, DP->bg_r, DP->bg_g, DP->bg_b, oa);
 		if (st->draft.scanline_alpha > 0)
-			fs_art_draw_scanlines(art, ov_x, ov_y, ov_w, ov_h, 3.0f, (unsigned char)(st->draft.scanline_alpha * 5));
+			fs_art_draw_rounded_scanlines(art, ov_x + 1.5f, ov_y + 1.5f, ov_w - 3.0f, ov_h - 3.0f,
+				rad > 1.5f ? rad - 1.5f : rad, 3.0f, (unsigned char)(st->draft.scanline_alpha * 5));
 		fs_art_draw_rounded_outline(art, ov_x, ov_y, ov_w, ov_h, rad, DP->pri_r, DP->pri_g, DP->pri_b, 235);
 		fs_art_draw_ce_brackets(art, ov_x + 5.0f * s, ov_y + 5.0f * s, ov_w - 10.0f * s, ov_h - 10.0f * s, 14.0f * s, 2.0f * s, DP->sec_r, DP->sec_g, DP->sec_b, 210);
 

@@ -2817,16 +2817,7 @@ void ce_lua_on_map_load(char const *scenario_name)
 		roots[root_count] = root_bufs[root_count];
 		root_count++;
 	}
-	if (scenario_name && lua_strnicmp(scenario_name, "spv3_maps\\", 10) == 0)
-	{
-		if (*config_string("paths.spv3"))
-			snprintf(root_bufs[root_count], CE_LUA_PATH_CAP, "%s/lua", config_string("paths.spv3"));
-		else
-			snprintf(root_bufs[root_count], CE_LUA_PATH_CAP, "%s/spv3_maps/lua", platform_data_root());
-		roots[root_count] = root_bufs[root_count];
-		root_count++;
-	}
-	else if (scenario_name && lua_strnicmp(scenario_name, "custom_maps\\", 12) == 0)
+	if (scenario_name && lua_strnicmp(scenario_name, "custom_maps\\", 12) == 0)
 	{
 		if (*config_string("paths.custom_maps"))
 			snprintf(root_bufs[root_count], CE_LUA_PATH_CAP, "%s/lua", config_string("paths.custom_maps"));

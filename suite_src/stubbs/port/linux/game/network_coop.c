@@ -124,7 +124,6 @@ index and tag, since the map placed them at the same index everywhere.
 #include "coop_spectate.h"
 #include "coop_sound_sync.h"
 #include "network_coop.h"
-#include "spv3_coop.h"
 #include "vehicle_riding.h"
 #include "network_distributed.h"
 #include "../src/server_events.h" /* port: port/linux/src/server_events.c */
@@ -3683,7 +3682,6 @@ void network_coop_host_tick(
 	host_send_broken_surfaces();
 	host_send_unit_animations();
 	host_send_events();
-	spv3_coop_host_tick();
 }
 
 /* client, after each tick */

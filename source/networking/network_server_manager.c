@@ -447,6 +447,7 @@ symbols in this file:
 #include "custom_edition_menu.h" /* port: CE-owned widget and session boundaries */
 #include "cseries.h"
 #include "game_modes.h" /* port: port/linux/game/game_modes.c */
+#include "network_lobby.h" /* port: port/linux/game/network_lobby.c */
 #include "bungie_net/common/message_header.h"
 #include "bungie_net/network/transport.h"
 #include "bungie_net/network/transport_address_constants.h"
@@ -498,12 +499,7 @@ boolean network_game_server_has_joinable_slot(struct network_game_server *server
 short network_game_server_advertised_player_count(struct network_game_server *server);
 unsigned long network_client_timeout_milliseconds(void);
 
-/* port: internet play's Discord presence (port/linux/src/p2p.c), and the
-server browser's listing of a public game (p2p_lobby.c) */
-unsigned int network_version_advertised(int mcc);
-void p2p_set_game_player_counts(int count, int maximum);
-void p2p_set_game_listing(const char *name, const char *map, const char *gametype, int engine_type, int kind,
-	int open, int in_progress, int has_teams, int randomized, int modded, unsigned int version);
+#include "../src/p2p.h" /* port: port/linux/src/p2p_lobby.c */
 
 /* ---------- constants */
 
@@ -714,6 +710,8 @@ struct network_game_server
 	and drops any other that arrives meanwhile) */
 	struct network_player waiting_players[MAXIMUM_NETWORK_PLAYER_COUNT];
 	long waiting_player_count;
+	/* port: real clients can use the same machine indices in a network game */
+	boolean bot_players[MAXIMUM_NETWORK_PLAYER_COUNT];
 };
 
 /* the layout follows the session limits (port/linux/include/halo_port_limits.h) */
@@ -858,12 +856,6 @@ void network_afk_machine_joined(long machine_index);
 boolean network_votekick_kept_out(unsigned long address, char const *hardware_id);
 /* port/linux/game/network_voice.c's (voice chat: each machine's key) */
 void network_voice_machine_joined(long machine_index);
-/* port/linux/src/p2p.c's */
-enum
-{
-	P2P_HARDWARE_ID_SIZE = 33,
-};
-void p2p_hardware_id_sanitize(char *destination, int size, const char *source);
 /* console.c's */
 void console_warning(const char *format, ...);
 
@@ -980,6 +972,31 @@ static void network_game_server_player_name_text(
 	text[index] = 0;
 }
 
+/* port: a machine's players can be on the roster while it is still loading.
+Only the host's live roster gives rise to a notice, never a client's copy. */
+void network_game_server_player_presence(
+	struct network_game *game,
+	struct network_player const *player,
+	boolean joined)
+{
+	struct network_game_server *server = global_network_game_server_get();
+	char name[NETWORK_GAME_SERVER_NAME_TEXT_SIZE];
+	char notice[64];
+
+	/* port: release the slot even when the lobby suppresses leave notices */
+	if (!joined && server && game == &server->game &&
+		VALID_INDEX((long)player->player_list_index, MAXIMUM_NETWORK_PLAYER_COUNT))
+		server->bot_players[(long)player->player_list_index] = FALSE;
+
+	if (!server || game != &server->game || server->state != _network_game_server_state_ingame ||
+		network_game_is_splitscreen_local() || !VALID_INDEX((long)player->machine_index, MAXIMUM_NETWORK_MACHINE_COUNT) ||
+		!network_game_server_client_machine_is_loaded(server, &server->client_machines[(long)player->machine_index]))
+		return;
+
+	network_game_server_player_name_text(player, name, sizeof(name));
+	snprintf(notice, sizeof(notice), "%s %s the game", name, joined ? "joined" : "left");
+	network_chat_player_notice(notice, joined ? player->machine_index : NONE);
+}
 /* port: whether a player's name (in ASCII) begins with the text, in either
 case */
 static boolean network_game_server_name_begins_with(
@@ -1575,7 +1592,7 @@ void network_game_server_dispose(
 		network_game_server_memory_do_not_use_directly_in_use);
 	network_game_server_memory_do_not_use_directly_in_use = FALSE;
 
-	p2p_set_game_player_counts(0, 0);
+	p2p_set_game_player_counts(0, 0, -1); /* port: stop reporting this host's population */
 	network_event("network server disposed");
 
 	return;
@@ -1633,11 +1650,46 @@ static void listing_text(char *text, int size, wchar_t const *wide, int length)
 	text[index] = 0;
 }
 
+/* port: whether this round requires version 45's enemy vehicle entry rule. */
+boolean network_game_server_requires_enemy_entry(
+	struct network_game_server *server)
+{
+	if (network_game_server_get_state(server, NULL) == _network_game_server_state_pregame &&
+		!network_game_server_game_is_loading(server))
+		return network_game_port_enemy_vehicle_entry_enabled(&server->game);
+	return TEST_FLAG(server->game.cooperative_flags, _network_game_enemy_vehicle_entry_bit);
+}
+
+/* port: a gametype change can make a previously compatible lobby mixed.
+Remove unsupported connections before building the first settings packet. */
+static void network_game_server_check_enemy_entry(
+	struct network_game_server *server)
+{
+	long index;
+
+	if (!TEST_FLAG(server->game.cooperative_flags, _network_game_enemy_vehicle_entry_bit))
+		return;
+	for (index = 0; index < MAXIMUM_NETWORK_MACHINE_COUNT; index++)
+	{
+		struct network_game_server_client_machine *machine = &server->client_machines[index];
+
+		if (machine->connection && network_game_server_client_machine_is_joined_to_game(server, machine) &&
+			!network_game_server_client_machine_is_local(server, machine) &&
+			!network_game_server_supports(machine->machine_index, HALO_PORT_JOIN_ENEMY_ENTRY))
+			network_game_server_refuse_late_joiner(server, machine, _rejection_code_version_too_old);
+	}
+}
+
 /* port: use the level path for both system link and internet discovery. */
 unsigned int network_game_server_advertised_version(
 	struct network_game_server *server)
 {
-	return network_version_advertised(mcc_level_name(server->game.map.name));
+	unsigned int version = network_version_advertised(mcc_level_name(server->game.map.name));
+
+	/* port: version 45 already negotiates this rule */
+	if (version < 45 && network_game_server_requires_enemy_entry(server))
+		return 45;
+	return version;
 }
 
 /* port: the server browser's listing of the game (shown only if hosted
@@ -1652,7 +1704,8 @@ static void network_game_server_list(
 	char gametype[NUMBEROF(game->variant.human_readable_game_description) + 1];
 	/* port: MCC metadata supplies only the browser's 32-character display label. */
 	char map_title[33];
-	/* port: preserve spv3_maps\ prefix within the 32-char browser listing field */
+	/* port: two map formats can publish the same title; preserve spv3_maps\ prefix within 32-char field */
+	int map_format = network_lobby_map_format(game->map.name);
 	char const *map_label = (spv3_coop_is_spv3_map(game->map.name) && strlen(game->map.name) <= 32) ?
 		game->map.name : tag_name_strip_path(game->map.name);
 	wchar_t const *mcc_title = mcc_server_map_title(game->map.name);
@@ -1689,7 +1742,7 @@ static void network_game_server_list(
 		extern boolean tag_multiplayer_hosted(void);
 
 		/* (a modded game, listed only to builds with the mod: p2p_lobby.c) */
-		p2p_set_game_listing(name, map_label, gametype, game->variant.game_engine_index,
+		p2p_set_game_listing(name, map_label, map_format, gametype, game->variant.game_engine_index,
 			game_modes_kind(&game->variant, &game->variant_options), open, in_progress,
 			game->variant.universal_variant.teams, randomizer_show_prefix(),
 			randomizer_show_prefix() || skulls_hosted() || tag_multiplayer_hosted(),
@@ -1862,7 +1915,7 @@ static void network_game_server_port_bots(
 
 		if (!network_player_is_valid(player))
 			continue;
-		if (bots_machine_is_bot(player->machine_index))
+		if (server->bot_players[slot] && bots_machine_is_bot(player->machine_index))
 		{
 			long idx = player->machine_index - BOTS_FIRST_MACHINE;
 			if (idx >= 0 && idx < BOTS_MAXIMUM)
@@ -1944,6 +1997,7 @@ static void network_game_server_port_bots(
 			joining.player_list_index = NONE;
 			if (!network_game_add_player(&server->game, &joining))
 				break;
+			server->bot_players[(long)joining.player_list_index] = TRUE;
 			network_event("bots: bot %ld joined the lobby (team %ld)", bot_index + 1, team_index);
 			changed = TRUE;
 		}
@@ -2073,6 +2127,8 @@ boolean network_game_server_port_bot_add(
 		snprintf(said, said_size, "the game is full");
 		return FALSE;
 	}
+	if (VALID_INDEX((long)joining.player_list_index, MAXIMUM_NETWORK_PLAYER_COUNT))
+		server->bot_players[(long)joining.player_list_index] = TRUE;
 	if (!network_game_server_send_player_joined_info_ingame(server, &joining))
 		network_event("network_game_server_send_player_joined_info_ingame() failed for bot %ld", bot_index + 1);
 	network_game_server_port_bot_name(&joining, name, (long)sizeof(name));
@@ -2121,6 +2177,8 @@ boolean network_game_server_port_bot_drop(
 		snprintf(said, said_size, "the bot could not leave");
 		return FALSE;
 	}
+	if (VALID_INDEX((long)leaving.player_list_index, MAXIMUM_NETWORK_PLAYER_COUNT))
+		server->bot_players[(long)leaving.player_list_index] = FALSE;
 	remove_player.player = leaving;
 	remove_player.reason = game_time_get() + NETWORK_GAME_PLAYER_QUIT_DELAY;
 	message = create_network_game_message(_message_server_remove_player_ingame, &remove_player, sizeof(remove_player));
@@ -2132,6 +2190,26 @@ boolean network_game_server_port_bot_drop(
 	return TRUE;
 }
 
+/* port: the browser counts each local controller and only the bots
+admitted to the roster, which can be fewer than the host requested */
+static void network_game_server_report_population(
+	struct network_game_server *server)
+{
+	long slot;
+	int humans = 0;
+	int bots = 0;
+
+	for (slot = 0; slot < MAXIMUM_NETWORK_PLAYER_COUNT; slot++)
+	{
+		if (!network_player_is_valid(&server->game.players[slot]))
+			continue;
+		if (server->bot_players[slot])
+			bots++;
+		else
+			humans++;
+	}
+	p2p_set_game_player_counts(humans, server->game.maximum_players, bots);
+}
 boolean network_game_server_idle(
 	struct network_game_server *server)
 {
@@ -2151,9 +2229,7 @@ boolean network_game_server_idle(
 	mcc_ui_network_update_map(server); /* port: apply pending MCC selection after local admission */
 	/* port: the bots of a local or network game (port/linux/game/bots.c) */
 	network_game_server_port_bots(server);
-	/* (what Discord shows of a game hosted for internet play, and the
-	server browser's listing) */
-	p2p_set_game_player_counts(network_game_server_advertised_player_count(server), server->game.maximum_players);
+	network_game_server_report_population(server);
 	network_game_server_list(server);
 
 	if (network_game_server_game_is_valid(server))
@@ -2425,6 +2501,9 @@ boolean network_game_server_start_network_game(
 
 		/* port: the riding decision for this game, made as it starts and sent with its settings (network_coop.c) */
 		network_game_port_vehicle_riding_start(&server->game);
+		/* port: settle enemy vehicle entry before sending the round's settings */
+		network_game_port_enemy_vehicle_entry_start(&server->game);
+		network_game_server_check_enemy_entry(server);
 		/* the settings record goes out in pieces */
 		/* port: once the settings are out, the start is sent once: a machine
 		that missed it (its connection failed, and is closed) is dropped, and
@@ -5964,6 +6043,8 @@ static boolean network_game_server_idle_pregame_tasks(
 
 		/* send the lobby changes collected since the last settings update */
 		network_game_server_flush_game_data_pregame(server);
+		/* port: measure round trips only until the start is sent */
+		network_lobby_host_update(server->game.variant.game_engine_index == game_engine_none);
 
 		for (itr = 0; itr < MAXIMUM_NETWORK_MACHINE_COUNT; itr++)
 		{

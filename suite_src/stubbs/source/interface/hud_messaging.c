@@ -1756,8 +1756,7 @@ void hud_messaging_update(
 									&hud_globals->messaging.button_icons,
 									icon_index,
 									struct icon_hud_element_definition);
-								if (TEST_FLAG(icon->flags, _hud_icon_use_text_bit) &&
-									!(confluence_active_mode() == _confluence_mode_spv3 && icon_index >= 0 && icon_index < 6))
+								if (TEST_FLAG(icon->flags, _hud_icon_use_text_bit))
 								{
 									real_argb_color text_color;
 									wchar_t const *icon_text;

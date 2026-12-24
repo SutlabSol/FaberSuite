@@ -437,6 +437,10 @@ struct render_lighting *object_get_cached_render_lighting(
 	return &lighting_storage;
 }
 
+/* port: SPV3 team-colored VISR MRT class assignment */
+extern void halo_spv3_visr_set_object_class(int class_id);
+extern int spv3_visr_classify_object(long object_index);
+
 void render_objects(
 	void)
 {
@@ -454,6 +458,8 @@ void render_objects(
 	{
 		if (first_person_pass != rasterizer_debug_options.draw_first_person_weapon_first)
 		{
+			/* port: keep player first-person viewmodel unclassified during SPV3 VISR */
+			halo_spv3_visr_set_object_class(0);
 			first_person_weapon_draw();
 		}
 		else
@@ -465,6 +471,7 @@ void render_objects(
 	}
 	while (first_person_pass);
 
+	halo_spv3_visr_set_object_class(0);
 	rasterizer_models_end();
 
 	profile_exit(render_objects_section);
@@ -476,6 +483,8 @@ void render_objects(
 boolean first_person_legs_wanted(long object_index);
 real_matrix4x3 const *first_person_legs_node_matrices(long object_index, real_matrix4x3 const *nodes);
 boolean spv3_ragdoll_adjust_bounding_sphere(long object_index, real_point3d *center, real *radius);
+/* port: port/linux/game/spv3_ragdolls.c */
+short spv3_ragdoll_include_rendered_objects(long *result_indices, short current_count, short maximum_count, boolean (*unmarked)(long), boolean (*mark)(long));
 /* port: port/linux/game/shield_color.c */
 real_rgb_color const *shield_color_colors(long unit_index, real_rgb_color const *colors);
 /* port: port/linux/game/overshield_effect.c */
@@ -765,6 +774,14 @@ static void find_rendered_objects(
 		object_unmarked_function,
 		object_mark_function);
 
+	/* port: include active SPV3 ragdolls whose pose moved into another visible cluster */
+	render_object_globals.rendered_object_count = spv3_ragdoll_include_rendered_objects(
+		render_object_globals.rendered_object_indices,
+		render_object_globals.rendered_object_count,
+		MAXIMUM_RENDERED_OBJECTS,
+		object_unmarked_function,
+		object_mark_function);
+
 	object_marker_end();
 
 	if (render_object_globals.rendered_object_count == MAXIMUM_RENDERED_OBJECTS &&
@@ -790,6 +807,8 @@ static real object_get_level_of_detail_pixels(
 	}
 
 	object_get_bounding_sphere(object_index, &center, &radius);
+	/* port: evaluate LOD pixels at the active SPV3 ragdoll pose */
+	spv3_ragdoll_adjust_bounding_sphere(object_index, &center, &radius);
 
 	return render_frustum_sphere_diameter_in_pixels(&render.frustum, &center, radius);
 }
@@ -798,8 +817,12 @@ static real object_get_level_of_detail_pixels(
 void render_object_model_detail(long object_index, struct model const *model, short *level, short *rules)
 {
 	struct object_datum const *object = object_get(object_index);
+	real_point3d center = object->object.bounding_sphere_center;
+	real radius = object->object.bounding_sphere_radius;
+
+	spv3_ragdoll_adjust_bounding_sphere(object_index, &center, &radius);
 	*level = model_detail_level(model, object_get_level_of_detail_pixels(object_index));
-	*rules = model_detail_rules(model, &object->object.bounding_sphere_center, object->object.bounding_sphere_radius);
+	*rules = model_detail_rules(model, &center, radius);
 }
 
 static void render_object_list(
@@ -860,11 +883,15 @@ static void render_object_list(
 				struct object_definition *definition =
 					object_definition_get(object->definition_index);
 				real level_of_detail_pixels = object_get_level_of_detail_pixels(object_index);
+				real_point3d render_center = object->object.bounding_sphere_center;
+				real render_radius = object->object.bounding_sphere_radius;
 
 				match_assert(
 					"c:\\halo\\SOURCE\\render\\render_objects.c",
 					415,
 					data->lighting);
+				/* port: pass active SPV3 ragdoll centroid and radius to model detail rules */
+				spv3_ragdoll_adjust_bounding_sphere(object_index, &render_center, &render_radius);
 
 				{
 					long draw_model = definition->object.model.index;
@@ -1009,12 +1036,16 @@ static void render_object_list(
 						draw_colors,
 						shown_functions,
 						data->lighting,
-						&object->object.bounding_sphere_center,
-						object->object.bounding_sphere_radius,
+						&render_center,
+						render_radius,
 						&model_effect,
 						object_index,
 						object->object.forced_shader_permutation_index,
-						data->no_planar_fog ? FLAG(_render_model_no_planar_fog_bit) : 0);
+						/* port: record the legs only if the model submits a solid part */
+						(data->no_planar_fog ? FLAG(_render_model_no_planar_fog_bit) : 0) |
+						(legs ? FLAG(_render_model_first_person_legs_bit) : 0) |
+						/* port: the flag's owner can differ from its carrier */
+						model_flag_team_flags(object->definition_index, &object->object));
 
 					if (debug_objects)
 					{
@@ -1031,12 +1062,14 @@ static void render_object_list(
 						draw_colors,
 						object->object.outgoing_function_values,
 						data->lighting,
-						&object->object.bounding_sphere_center,
-						object->object.bounding_sphere_radius,
+						&render_center,
+						render_radius,
 						NULL,
 						object_index,
 						object->object.forced_shader_permutation_index,
-						FLAG(_render_model_shadow_bit));
+						FLAG(_render_model_shadow_bit) |
+						/* port: alpha test the same picture as the visible flag */
+						model_flag_team_flags(object->definition_index, &object->object));
 				}
 				}
 			}
@@ -1682,8 +1715,13 @@ static void process_rendered_objects(
 	{
 		data->object_index =
 			render_object_globals.rendered_object_indices[rendered_object_index];
+		/* port: tag each drawn object with its SPV3 VISR team/type class (non-shadow passes only) */
+		if (!data->shadow)
+			halo_spv3_visr_set_object_class(spv3_visr_classify_object(data->object_index));
 		render_object(data);
 	}
+	if (!data->shadow)
+		halo_spv3_visr_set_object_class(0);
 
 	return;
 }

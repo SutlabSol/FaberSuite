@@ -13,8 +13,8 @@ Any external repo fixing game-specific bugs leaves `FaberOnlineLite.dll` and `ha
 
 | Variable | Value Passed | Required Client Behavior |
 | :--- | :--- | :--- |
-| `HALO_FABERLIVE_OVERLAY` | `"1"` | Set for `FaberOnline`-bridged apps (`FaberCE`, `OpenForge`, `FaberCore`, `Stubbs`). Child **must** keep `FaberOnlineLite.dll` dormant, hide duplicate corner nameplates, and forward Guide hotkeys to host overlay events. |
-| `HALO_FABERLIVE_OVERLAY_PID` | `<uint32 pid>` | Host PID for signaling `Local\FaberOnline_OverlayGuide_<pid>` or `Local\FaberOnline_OverlayToggle_<pid>` (hosts also create legacy `Local\FaberSuite_*` events). Clients **must** validate the PID as `1..16` ASCII decimal digits (`0-9`) before formatting event names. |
+| `HALO_FABERLIVE_OVERLAY` | `"1"` (or unset) | Set to `"1"` for `FS_BRIDGE_EXCLUSIVE` embedded apps (`FaberCore`, `Stubbs`); intentionally left unset for `FS_BRIDGE_FABERONLINE` standalone sister clients (`FaberCE`, `OpenForge`) so they load `FaberOnlineLite.dll` and render their built-in overlays (`FaberOnline.exe` stays accessible via `[Alt+F1]` and defers `[Shift+Tab]` to the child while hidden). Whenever `"1"` is set, the child **must** keep `FaberOnlineLite.dll` dormant, hide duplicate corner nameplates, and forward Guide hotkeys to host overlay events. |
+| `HALO_FABERLIVE_OVERLAY_PID` | `<uint32 pid>` (or unset) | Host PID set alongside `HALO_FABERLIVE_OVERLAY="1"` for signaling `Local\FaberOnline_OverlayGuide_<pid>` or `Local\FaberOnline_OverlayToggle_<pid>` (hosts also create legacy `Local\FaberSuite_*` events). Clients **must** validate the PID as `1..16` ASCII decimal digits (`0-9`) before formatting event names. |
 | `HALO_UPDATE_AUTO` | `"false"` | Honored natively by `OpenCE`, `Content Evolved`, `Chupathingy CE`, `FaberCE`, and `OpenForge` (`port_config.c`) to disable in-game self-update prompts when managed by `FaberOnline`'s **Downloads** tab. |
 | `HALO_DISABLE_SELF_UPDATE` | `"1"` | Explicit opt-out guard checked in `FaberCE` / `OpenForge` `updater.c`. |
 | `HALO_EXTERNAL_LAUNCHPAD` | `"1"` | Instructs `FaberCE` / `FaberCore` to skip internal multi-title launchpad screens and exit cleanly (`exit(0)`) back to `FaberOnline`. |
@@ -25,7 +25,7 @@ Any external repo fixing game-specific bugs leaves `FaberOnlineLite.dll` and `ha
 | `HALO_FABER_IDENTITY_FILE` | `<abs path>` | Shared `device_identity.txt` (`<PLAYER_ID>:<STATS_KEY>`). |
 | `HALO_FABER_GAMERTAG` / `_PROFILE_NAME` / `_PROFILE_FILE` | strings / path | Synchronized profile name & pointer. |
 | `HALO_FABER_COSMETICS_FILE` / `_DIR` | paths | Synchronized equipped cosmetics & `%LOCALAPPDATA%\FaberOnline\cosmetics_cache\`. |
-| `HALO_NAMEPLATE_ENABLED` | `"false"` | Disables child corner nameplate while keeping scoreboard nameplates enabled. |
+| `HALO_NAMEPLATE_ENABLED` | `"false"` (or unset) | Set to `"false"` for `FS_BRIDGE_EXCLUSIVE` embedded apps (`FaberCore`, `Stubbs`) to disable duplicate child corner nameplates while keeping scoreboard nameplates enabled; left unset for `FaberCE` / `OpenForge` so their own corner nameplate setting applies. |
 | `HALO_SPV34_PATH` | `<abs path>` | Canonical SPV3.4 maps folder passed by `FaberOnline.exe` (falls back to legacy `HALO_SPV3_PATH` if absent). |
 
 ---
@@ -52,7 +52,7 @@ Any external repo fixing game-specific bugs leaves `FaberOnlineLite.dll` and `ha
   - `int __cdecl faber_lite_fetch_lobby_armor(const char *gamertags_csv, char *out_buf, size_t cap)` — queries `GET /api/social?action=lobby_armor&lobby_names=...` and emits `<gamertag>|ARMOR:<14 ints>|<vs>:<fx>:<ws>:<as>\n` lines for peer rendering.
   - `int __cdecl faber_lite_set_local_armor(const char *armor_line)` — validates and writes `ARMOR:` into shared `%LOCALAPPDATA%\FaberOnline\cosmetics.txt` (or `HALO_FABER_COSMETICS_FILE`) and triggers `on_cosmetics_updated`.
 - Explicit-path DLL loading (canonical for both `FaberCE` and `OpenForge`): `faber_lite_loader.c` must load `FaberOnlineLite.dll` strictly via explicit paths (`%LOCALAPPDATA%\FaberOnline\runtime\FaberOnlineLite.dll`, then `<exe_dir>\FaberOnlineLite.dll`) using `LoadLibraryExA(..., NULL, LOAD_WITH_ALTERED_SEARCH_PATH)` — never an unqualified `LoadLibraryA("FaberOnlineLite.dll")` CWD fallback.
-- When `HALO_FABERLIVE_OVERLAY=1`: `faber_lite_loader.c` keeps `FaberOnlineLite.dll` unloaded/dormant and forwards UI requests to the `FaberOnline.exe` host event.
+- When `HALO_FABERLIVE_OVERLAY=1` (embedded/host-managed mode): `faber_lite_loader.c` keeps `FaberOnlineLite.dll` unloaded/dormant and forwards UI requests to the `FaberOnline.exe` host event; when unset (standalone or `FS_BRIDGE_FABERONLINE` launch from `FaberOnline.exe`), it loads `FaberOnlineLite.dll` normally.
 - Offline safety: if not signed in or `FaberOnlineLite.dll` is missing, games launch and run locally with zero popups or network stalls.
 
 ---

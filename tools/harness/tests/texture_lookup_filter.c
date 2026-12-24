@@ -24,15 +24,41 @@ static const unsigned char *file_data(const char *name, unsigned long *size)
 }
 #define hud_hires_png_texture(png, size, levels) (*(levels) = 1, next_texture++)
 #define hud_hires_override_texture(asset, levels) (*(levels) = 1, (unsigned int)(asset) + 100)
+#define hud_hires_rgba_texture(rgba, w, h, levels) (*(levels) = 1, next_texture++)
+static unsigned int launchpad_art_texture(const char *name, unsigned long *levels)
+{
+	(void)name;
+	*levels = 1;
+	return next_texture++;
+}
+static int launchpad_is_spv3_theme_active(void) { return 0; }
+static int menu_art_last_spv3_theme = -1;
+static void halo_menus_art_invalidate_themed(void) {}
+static int menu_art_is_color_preserved(const char *name) { (void)name; return 0; }
+static unsigned char *hud_hires_png_decode(const unsigned char *png, unsigned long size, unsigned long *w, unsigned long *h)
+{
+	(void)png;
+	(void)size;
+	(void)w;
+	(void)h;
+	return NULL;
+}
+static void menu_art_apply_spv3_theme(unsigned char *rgba, unsigned long w, unsigned long h)
+{
+	(void)rgba;
+	(void)w;
+	(void)h;
+}
 static char const *platform_data_root(void) { return ""; }
 static unsigned char *launchpad_art_render_spv3_menu_art_rgba(
-	char const *png_name, unsigned char const *orig_rgba, unsigned long w, unsigned long h, char const *data_root)
+	char const *png_name, unsigned char const *orig_rgba, unsigned long w, unsigned long h, char const *data_root,
+	unsigned long *out_w, unsigned long *out_h)
 {
 	(void)png_name;
 	(void)orig_rgba;
-	(void)w;
-	(void)h;
 	(void)data_root;
+	if (out_w) *out_w = w;
+	if (out_h) *out_h = h;
 	return NULL;
 }
 #define render_thread_running() 0

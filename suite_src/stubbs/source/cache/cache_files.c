@@ -141,7 +141,7 @@ symbols in this file:
 #include "cache_file_formats.h" /* port: CUSTOM_EDITION_TAG_CACHE_BYTES */
 #include "map_share.h" /* port: port/linux/game/map_share.c */
 #include "mcc_share.h" /* port: port/linux/game/mcc_share.c */
-#include "spv3_extractor.h" /* port: port/linux/game/spv3_extractor.c */
+#include "confluence_modes.h" /* port: port/linux/game/confluence_modes.c */
 #ifdef HALO_ANDROID
 /* port: geometry the map holds and does not write, drawn on Android from
 GL buffers of its own (port/linux/src/d3d8_gl.c) */
@@ -1293,16 +1293,14 @@ long scenario_tags_load(
 	own maps are (port/linux/game/custom_edition_cache.c). It has no Xbox
 	vertex or index buffers. It is never the game's own map of that file
 	name: a Custom Edition map that cannot load is not played at all. */
-	if (!custom_edition_level_name(scenario_name) && (spv3_full_ui_active() || stubbs_full_ui_active()))
+	/* port: Stubbs native ui.map and stubbs_maps\* routing */
+	if (!custom_edition_level_name(scenario_name) && stubbs_full_ui_active())
 	{
 		char custom_ui_level[128];
-		boolean is_spv3 = spv3_full_ui_active();
-		boolean ui_present = is_spv3 ? custom_edition_spv3_ui_present() : custom_edition_stubbs_ui_present();
-		boolean map_present = is_spv3 ?
-			custom_edition_spv3_map_present(stripped_scenario_name) :
-			custom_edition_stubbs_map_present(stripped_scenario_name);
-		char const *ui_path = is_spv3 ? "spv3_maps\\ui" : "stubbs_maps\\ui";
-		char const *ui_prefix = is_spv3 ? "spv3_maps\\" : "stubbs_maps\\";
+		boolean ui_present = custom_edition_stubbs_ui_present();
+		boolean map_present = custom_edition_stubbs_map_present(stripped_scenario_name);
+		char const *ui_path = "stubbs_maps\\ui";
+		char const *ui_prefix = "stubbs_maps\\";
 
 		if (!csstrcasecmp(stripped_scenario_name, "ui") && ui_present)
 		{

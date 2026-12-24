@@ -32,7 +32,6 @@ custom_maps folder, then a Halo Custom Edition install's maps folder (the
 platform's h:\ drive, when paths.custom_edition names one). */
 #define CUSTOM_EDITION_MAP_DIRECTORY "d:\\custom_maps\\"
 #define CUSTOM_EDITION_INSTALL_MAP_DIRECTORY "h:\\maps\\"
-#define SPV3_MAP_DIRECTORY "d:\\spv3_maps\\"
 #define STUBBS_MAP_DIRECTORY "d:\\stubbs_maps\\"
 
 /* A Custom Edition map's level name is this and its file's name
@@ -41,7 +40,6 @@ never are: a map named as one of them (a30, bloodgulch) stays apart from it,
 in the menus, the loader and network games. The game engine keeps 63
 characters of a level name (game_engine.c, struct game_engine_stage). */
 #define CUSTOM_EDITION_LEVEL_NAME_PREFIX "custom_maps\\"
-#define SPV3_LEVEL_NAME_PREFIX "spv3_maps\\"
 #define STUBBS_LEVEL_NAME_PREFIX "stubbs_maps\\"
 #define CUSTOM_EDITION_MAXIMUM_LEVEL_NAME_LENGTH 63
 
@@ -141,12 +139,6 @@ boolean custom_edition_cache_identify_info(
 boolean custom_edition_folder_has_resource(
 	char const *folder,
 	short resource_type);
-boolean custom_edition_spv3_ui_present(
-	void);
-boolean custom_edition_spv3_map_present(
-	char const *map_name);
-long custom_edition_spv3_map_count(
-	void);
 boolean custom_edition_stubbs_ui_present(
 	void);
 boolean custom_edition_stubbs_map_present(

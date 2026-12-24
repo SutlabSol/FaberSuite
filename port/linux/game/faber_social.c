@@ -1033,8 +1033,8 @@ static void dispatch_social_post(char const *json_body, short kind)
 
 static void send_heartbeat_now(void)
 {
-	char pid[24], gt[32], fc[16], act[80], jaddr[64], ctag[8];
-	char e_gt[64], e_act[160], e_jaddr[128], e_clan[16];
+	char pid[24], gt[32], fc[16], act[80], jaddr[240], ctag[8], mname[48], gmode[32];
+	char e_gt[64], e_act[160], e_jaddr[320], e_clan[16], e_map[96], e_mode[64];
 	short cur = 1, maxp = 1;
 	struct firefight_emblem_info emb;
 	struct faber_armor_loadout lo;
@@ -1043,9 +1043,31 @@ static void send_heartbeat_now(void)
 	short cidx;
 	boolean show_pres = (config_boolean("social.show_presence") != 0);
 	char const *st_wire = faber_social_status_wire_str(s_local_status);
+	char const *raw_scen;
+	char const *slash;
 
+	mname[0] = '\0';
+	gmode[0] = '\0';
 	get_local_identity(pid, sizeof(pid), gt, sizeof(gt), fc, sizeof(fc));
 	build_local_activity(act, sizeof(act), &cur, &maxp, jaddr, sizeof(jaddr));
+	if (jaddr[0] && global_network_game_server_get() != NULL)
+	{
+		if (faber_social_is_main_menu())
+		{
+			snprintf(mname, sizeof(mname), "Lobby");
+			snprintf(gmode, sizeof(gmode), "Multiplayer");
+		}
+		else
+		{
+			raw_scen = (global_scenario_index != NONE) ? tag_get_name(global_scenario_index) : "map";
+			slash = raw_scen ? strrchr(raw_scen, '\\') : NULL;
+			snprintf(mname, sizeof(mname), "%s", slash ? (slash + 1) : (raw_scen ? raw_scen : "map"));
+			if (firefight_active() || faber_hook_firefight_active())
+				snprintf(gmode, sizeof(gmode), "Firefight");
+			else
+				snprintf(gmode, sizeof(gmode), "Multiplayer");
+		}
+	}
 	if (s_local_status == _social_status_offline)
 	{
 		snprintf(act, sizeof(act), "Offline");
@@ -1079,16 +1101,18 @@ static void send_heartbeat_now(void)
 	json_escape(act, e_act, sizeof(e_act));
 	json_escape(jaddr, e_jaddr, sizeof(e_jaddr));
 	json_escape(ctag, e_clan, sizeof(e_clan));
+	json_escape(mname, e_map, sizeof(e_map));
+	json_escape(gmode, e_mode, sizeof(e_mode));
 
 	snprintf(
 		body,
 		sizeof(body),
 		"{\"action\":\"heartbeat\",\"player_id\":\"%s\",\"gamertag\":\"%s\",\"friend_code\":\"%s\","
-		"\"status\":\"%s\",\"active_game\":\"%s\",\"activity\":\"%s\",\"players_cur\":%d,\"players_max\":%d,\"join_address\":\"%s\",\"country_idx\":%d,\"clan_tag\":\"%s\","
+		"\"status\":\"%s\",\"active_game\":\"%s\",\"activity\":\"%s\",\"map_name\":\"%s\",\"gametype\":\"%s\",\"players_cur\":%d,\"players_max\":%d,\"join_address\":\"%s\",\"country_idx\":%d,\"clan_tag\":\"%s\","
 		"\"emblem\":{\"fg\":%d,\"bg\":%d,\"toggle\":%d,\"c1\":%d,\"c2\":%d,\"c3\":%d,\"nameplate\":%d},"
 		"\"armor_loadout\":{\"species\":%d,\"elite_preset\":%d,\"spartan_preset\":%d,"
 		"\"primary_color\":%d,\"secondary_color\":%d,\"visor_color\":%d,\"regions\":[%d,%d,%d,%d,%d,%d,%d,%d]}}",
-		pid, e_gt, fc, st_wire, faber_social_active_game_id(), e_act, (int)cur, (int)maxp, e_jaddr, (int)cidx, e_clan,
+		pid, e_gt, fc, st_wire, faber_social_active_game_id(), e_act, e_map, e_mode, (int)cur, (int)maxp, e_jaddr, (int)cidx, e_clan,
 		(int)emb.foreground, (int)emb.background, emb.secondary_layer ? 1 : 0,
 		(int)emb.primary_color, (int)emb.secondary_color, (int)emb.background_color, (int)emb.nameplate,
 		(int)lo.species, (int)lo.elite_preset, (int)lo.spartan_preset,
@@ -1721,6 +1745,13 @@ void faber_social_update(void)
 	/* Dispatch periodic heartbeat & social poll */
 	if (config_boolean("stats.web_sync"))
 	{
+		static boolean s_prev_hosting = FALSE;
+		boolean now_hosting = (global_network_game_server_get() != NULL) ? TRUE : FALSE;
+		if (now_hosting != s_prev_hosting)
+		{
+			s_prev_hosting = now_hosting;
+			s_last_hb_ms = 0;
+		}
 		if (s_hb_ticket == 0 && (s_last_hb_ms == 0 || (now_ms - s_last_hb_ms) >= SOCIAL_HEARTBEAT_INTERVAL_MS))
 		{
 			s_last_hb_ms = now_ms ? now_ms : 1UL;

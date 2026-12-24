@@ -58,6 +58,8 @@ enum
 	decision for the running game, made as it starts (network_coop.c's
 	network_game_port_vehicle_riding_start) */
 	_network_game_cooperative_vehicle_riding_bit = 3,
+	/* port: players may enter empty seats in vehicles occupied by opponents */
+	_network_game_enemy_vehicle_entry_bit = 4,
 };
 
 struct network_game

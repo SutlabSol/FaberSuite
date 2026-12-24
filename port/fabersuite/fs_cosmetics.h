@@ -4,6 +4,8 @@
 #include <SDL3/SDL.h>
 #include "fs_faberlive.h"
 
+struct fs_art_ctx;
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -179,6 +181,13 @@ void fs_cosmetics_draw_nameplate(
 	struct fs_cosmetics_ctx *ctx,
 	int np_id,
 	float x, float y, float w, float h,
+	unsigned char alpha);
+void fs_cosmetics_draw_nameplate_rounded(
+	struct fs_cosmetics_ctx *ctx,
+	struct fs_art_ctx *art,
+	int np_id,
+	float x, float y, float w, float h,
+	float radius, int top_only,
 	unsigned char alpha);
 
 void fs_cosmetics_color_rgb(int color_idx, unsigned char *r, unsigned char *g, unsigned char *b);

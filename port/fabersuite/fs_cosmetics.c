@@ -1094,6 +1094,73 @@ void fs_cosmetics_draw_nameplate(
 	}
 }
 
+void fs_cosmetics_draw_nameplate_rounded(
+	struct fs_cosmetics_ctx *ctx,
+	struct fs_art_ctx *art,
+	int np_id,
+	float x, float y, float w, float h,
+	float radius, int top_only,
+	unsigned char alpha)
+{
+	int i, empty = -1, lru = 0, is_syn = 0;
+	unsigned long oldest = 0xFFFFFFFFUL;
+	SDL_Texture *tex = NULL;
+
+	if (!ctx || !ctx->renderer) return;
+	if (!art)
+	{
+		fs_cosmetics_draw_nameplate(ctx, np_id, x, y, w, h, alpha);
+		return;
+	}
+	np_id = clamp_c(np_id, 0, FS_NAMEPLATE_MAX_ID);
+
+	for (i = 0; i < FS_NP_CACHE_CAP; i++)
+	{
+		if (ctx->np_cache[i].tex && ctx->np_cache[i].id == np_id)
+		{
+			if (ctx->np_cache[i].is_synthetic && ctx->np_dl_state[np_id] == 2)
+			{
+				SDL_DestroyTexture(ctx->np_cache[i].tex);
+				ctx->np_cache[i].tex = NULL;
+				ctx->np_cache[i].is_synthetic = 0;
+				if (empty < 0) empty = i;
+				break;
+			}
+			ctx->np_cache[i].last_used = ctx->frame_tick;
+			tex = ctx->np_cache[i].tex;
+			break;
+		}
+		if (!ctx->np_cache[i].tex && empty < 0) empty = i;
+		if (ctx->np_cache[i].tex && ctx->np_cache[i].last_used < oldest)
+		{
+			oldest = ctx->np_cache[i].last_used;
+			lru = i;
+		}
+	}
+
+	if (!tex)
+	{
+		tex = build_nameplate_texture(ctx, np_id, &is_syn);
+		if (tex)
+		{
+			int slot = (empty >= 0) ? empty : lru;
+			if (ctx->np_cache[slot].tex) SDL_DestroyTexture(ctx->np_cache[slot].tex);
+			ctx->np_cache[slot].id = np_id;
+			ctx->np_cache[slot].tex = tex;
+			ctx->np_cache[slot].last_used = ctx->frame_tick;
+			ctx->np_cache[slot].is_synthetic = is_syn;
+		}
+	}
+
+	if (tex)
+	{
+		if (top_only)
+			fs_art_draw_rounded_top_texture(art, tex, x, y, w, h, radius, 255, 255, 255, alpha);
+		else
+			fs_art_draw_cover_texture(art, tex, x, y, w, h, radius, 255, 255, 255, alpha);
+	}
+}
+
 void fs_cosmetics_color_rgb(int color_idx, unsigned char *r, unsigned char *g, unsigned char *b)
 {
 	int c = clamp_c(color_idx, 0, FS_HALO_COLOR_COUNT - 1);

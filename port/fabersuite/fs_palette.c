@@ -85,6 +85,8 @@ void fs_palette_rebuild(
 	const struct fs_map_vault_state *vault_opt)
 {
 	int i;
+	(void)loadouts;
+	(void)vault_opt;
 	if (!pal) return;
 	pal->count = 0;
 
@@ -97,23 +99,6 @@ void fs_palette_rebuild(
 		if (!ed) continue;
 		snprintf(title, sizeof(title), "Launch %s  (%s)", ed->title, ed->subtitle);
 		pal_add_item(pal, FS_PAL_EDITION, i, "GAME", title, ready ? "ENTER TO BOOT" : "SETUP", 52, 211, 153);
-	}
-
-	/* 1b. Game Maps from Vault */
-	if (vault_opt && vault_opt->count > 0)
-	{
-		int added_maps = 0;
-		for (i = 0; i < vault_opt->count && added_maps < 16; i++)
-		{
-			const struct fs_map_entry *me = &vault_opt->items[i];
-			char title[128];
-			int prev_n = pal->count;
-			snprintf(title, sizeof(title), "Play Map: %s  (%s | %s)",
-				me->scenario_name, me->scenario_type == 0 ? "Campaign" : "Multiplayer", me->folder_tag);
-			pal_add_item(pal, FS_PAL_MAP, i, "MAP", title,
-				me->is_custom_edition ? "CE .MAP" : "LAUNCH MAP", 56, 189, 248);
-			if (pal->count > prev_n) added_maps++;
-		}
 	}
 
 	/* 2. Live Lobbies */
@@ -129,19 +114,7 @@ void fs_palette_rebuild(
 		}
 	}
 
-	/* 3. Mod Loadouts */
-	if (loadouts)
-	{
-		for (i = 0; i < loadouts->count; i++)
-		{
-			char title[128];
-			snprintf(title, sizeof(title), "Switch Mod Loadout -> %s", loadouts->items[i].name);
-			pal_add_item(pal, FS_PAL_LOADOUT, i, "LOADOUT", title,
-				(i == loadouts->active_idx) ? "ACTIVE" : "PRESET", 245, 166, 35);
-		}
-	}
-
-	/* 4. Online Friends */
+	/* 3. Online Friends */
 	if (live)
 	{
 		for (i = 0; i < live->friend_count && i < 12; i++)
@@ -160,7 +133,7 @@ void fs_palette_rebuild(
 	pal_add_item(pal, FS_PAL_CMD, FS_PAL_CMD_HEALTH, "CMD", "Open System Health & Settings Diagnostics", "SETTINGS", 56, 189, 248);
 	pal_add_item(pal, FS_PAL_CMD, FS_PAL_CMD_HOST, "CMD", "Host a New Custom Lobby on HaloStats.cc", "03 LOBBIES", 52, 211, 153);
 	pal_add_item(pal, FS_PAL_CMD, FS_PAL_CMD_FIRETEAM, "CMD", "Toggle Fireteam Dock / Squad Rail", "[F2]", 52, 211, 153);
-	pal_add_item(pal, FS_PAL_CMD, FS_PAL_CMD_THEME, "CMD", "Cycle [Alt+F1] In-Game Overlay Theme", "[T]", 166, 234, 255);
+	pal_add_item(pal, FS_PAL_CMD, FS_PAL_CMD_THEME, "CMD", "Cycle Hub & Overlay Theme", "[T]", 166, 234, 255);
 
 	if (pal->selected_idx >= pal->count)
 		pal->selected_idx = pal->count > 0 ? (pal->count - 1) : 0;
@@ -233,7 +206,7 @@ void fs_palette_render(
 	/* Search Input Box */
 	fs_art_draw_glass_panel(art, px + 18.0f * s, py + 16.0f * s, pw - 36.0f * s, box_h, 9.0f * s,
 		T->surf_r, T->surf_g, T->surf_b, 248, T->pri_r, T->pri_g, T->pri_b, 225, 1);
-	snprintf(qbuf, sizeof(qbuf), ">  %s", pal->query[0] ? pal->query : "Search editions, maps, lobbies, friends, loadouts...");
+	snprintf(qbuf, sizeof(qbuf), ">  %s", pal->query[0] ? pal->query : "Search editions, lobbies, friends, commands...");
 	fs_art_draw_text(art, pal->query[0] ? FS_FONT_BOLD : FS_FONT_REGULAR, qbuf,
 		px + 32.0f * s, py + 26.0f * s, pal_px(13.5f, s),
 		pal->query[0] ? T->txt_r : T->mut_r, pal->query[0] ? T->txt_g : T->mut_g, pal->query[0] ? T->txt_b : T->mut_b,

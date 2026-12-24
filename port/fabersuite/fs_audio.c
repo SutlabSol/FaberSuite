@@ -65,6 +65,7 @@ int fs_audio_init(struct fs_audio_ctx *audio, int headless)
 		SDL_QuitSubSystem(SDL_INIT_AUDIO);
 		return 0;
 	}
+	audio->intro_stream = (void *)SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
 
 	/* Subtle Halo CE-inspired synthesized hologram UI chimes */
 	synth_tone_cue(&audio->clips[FS_SFX_HOVER],  0.045f, 920.0f,  1180.0f, 1840.0f, 0.14f, 0);
@@ -75,6 +76,8 @@ int fs_audio_init(struct fs_audio_ctx *audio, int headless)
 	synth_tone_cue(&audio->clips[FS_SFX_LAUNCH], 0.260f, 440.0f,   880.0f, 1320.0f, 0.30f, 1);
 
 	SDL_ResumeAudioStreamDevice((SDL_AudioStream *)audio->stream);
+	if (audio->intro_stream)
+		SDL_ResumeAudioStreamDevice((SDL_AudioStream *)audio->intro_stream);
 	audio->initialized = 1;
 	return 1;
 }
@@ -83,6 +86,11 @@ void fs_audio_shutdown(struct fs_audio_ctx *audio)
 {
 	int i;
 	if (!audio) return;
+	if (audio->intro_stream)
+	{
+		SDL_DestroyAudioStream((SDL_AudioStream *)audio->intro_stream);
+		audio->intro_stream = NULL;
+	}
 	if (audio->stream)
 	{
 		SDL_DestroyAudioStream((SDL_AudioStream *)audio->stream);
@@ -139,4 +147,177 @@ void fs_audio_play(struct fs_audio_ctx *audio, int sfx_id)
 			chunk[i] = cl->samples[off + i] * g;
 		SDL_PutAudioStreamData((SDL_AudioStream *)audio->stream, chunk, cnt * (int)sizeof(float));
 	}
+}
+
+static unsigned int intro_rng_next(unsigned int *state)
+{
+	*state = (*state) * 1664525U + 1013904223U;
+	return *state;
+}
+
+static float intro_rng_f(unsigned int *state)
+{
+	return ((float)(intro_rng_next(state) & 0xFFFFFFU) / (float)0x800000U) - 1.0f;
+}
+
+static void mix_intro_tone(
+	float *buf, int total_n, int wave,
+	float f0, float f1, float t_start, float dur,
+	float peak, float attack_s, float lp_hz)
+{
+	int i0 = (int)(t_start * (float)FS_AUDIO_RATE);
+	int n = (int)(dur * (float)FS_AUDIO_RATE);
+	int i;
+	float phase = 0.0f;
+	float lp_state = 0.0f;
+	float lp_a = 1.0f;
+	float atk_n;
+	if (i0 < 0) i0 = 0;
+	if (i0 >= total_n || n <= 0) return;
+	if (i0 + n > total_n) n = total_n - i0;
+	if (lp_hz > 10.0f)
+	{
+		lp_a = 1.0f - expf(-FS_TWO_PI * lp_hz / (float)FS_AUDIO_RATE);
+		if (lp_a < 0.002f) lp_a = 0.002f;
+		if (lp_a > 1.0f) lp_a = 1.0f;
+	}
+	atk_n = attack_s * (float)FS_AUDIO_RATE;
+	if (atk_n < 1.0f) atk_n = 1.0f;
+	if (atk_n > (float)n * 0.45f) atk_n = (float)n * 0.45f;
+
+	for (i = 0; i < n; i++)
+	{
+		float u = (float)i / (float)n;
+		float freq = f0 * powf((f1 > 20.0f ? f1 : 20.0f) / (f0 > 20.0f ? f0 : 20.0f), u);
+		float s, env;
+		phase += freq / (float)FS_AUDIO_RATE;
+		phase -= floorf(phase);
+		if (wave == 1)
+			s = 2.0f * phase - 1.0f; /* sawtooth */
+		else if (wave == 2)
+			s = 4.0f * fabsf(phase - 0.5f) - 1.0f; /* triangle */
+		else
+			s = sinf(phase * FS_TWO_PI); /* sine */
+		if (lp_hz > 10.0f)
+		{
+			lp_state += lp_a * (s - lp_state);
+			s = lp_state;
+		}
+		if ((float)i < atk_n)
+			env = (float)i / atk_n;
+		else
+			env = expf(-((float)i - atk_n) / ((float)n - atk_n + 1.0f) * 3.8f);
+		buf[i0 + i] += s * env * peak;
+	}
+}
+
+static void mix_intro_whoosh(
+	float *buf, int total_n, unsigned int *rng,
+	float t_start, float dur, float f0, float f1, float peak, int lowpass_only)
+{
+	int i0 = (int)(t_start * (float)FS_AUDIO_RATE);
+	int n = (int)(dur * (float)FS_AUDIO_RATE);
+	int i;
+	float lp1 = 0.0f, lp2 = 0.0f;
+	if (i0 < 0) i0 = 0;
+	if (i0 >= total_n || n <= 0) return;
+	if (i0 + n > total_n) n = total_n - i0;
+
+	for (i = 0; i < n; i++)
+	{
+		float u = (float)i / (float)n;
+		float fc = f0 * powf((f1 > 30.0f ? f1 : 30.0f) / (f0 > 30.0f ? f0 : 30.0f), u);
+		float a = 1.0f - expf(-FS_TWO_PI * fc / (float)FS_AUDIO_RATE);
+		float noise = intro_rng_f(rng);
+		float s, env;
+		if (a < 0.002f) a = 0.002f;
+		if (a > 0.98f) a = 0.98f;
+		lp1 += a * (noise - lp1);
+		if (lowpass_only)
+			s = lp1;
+		else
+		{
+			lp2 += (a * 0.45f) * (lp1 - lp2);
+			s = (lp1 - lp2) * 1.45f;
+		}
+		if (u < 0.42f)
+			env = u / 0.42f;
+		else
+			env = expf(-(u - 0.42f) / 0.58f * 4.2f);
+		buf[i0 + i] += s * env * peak;
+	}
+}
+
+void fs_audio_stop_intro(struct fs_audio_ctx *audio)
+{
+	if (!audio || !audio->intro_stream) return;
+	SDL_ClearAudioStream((SDL_AudioStream *)audio->intro_stream);
+}
+
+void fs_audio_play_monolith_intro(struct fs_audio_ctx *audio)
+{
+	const float dur_s = 5.6f;
+	const int total_n = (int)(dur_s * (float)FS_AUDIO_RATE);
+	float *buf;
+	unsigned int rng = 0x51C0FFEEU;
+	int i;
+	float g;
+	static const float k_chimes_t[4] = { 0.55f, 1.05f, 1.55f, 2.02f };
+	static const float k_chimes_f[4] = { 440.0f, 587.33f, 659.25f, 880.0f };
+	static const float k_locks_t[3] = { 1.38f, 1.88f, 2.38f };
+	static const float k_locks_f0[3] = { 120.0f, 108.0f, 96.0f };
+	static const float k_locks_f1[3] = { 62.0f, 54.0f, 46.0f };
+	static const float k_locks_pk[3] = { 0.14f, 0.18f, 0.24f };
+	static const float k_chord_f[6] = { 146.83f, 220.0f, 293.66f, 329.63f, 440.0f, 659.25f };
+
+	if (!audio || !audio->initialized || !audio->intro_stream) return;
+	if (!audio->enabled || audio->muted || audio->volume <= 0.005f) return;
+
+	buf = (float *)calloc((size_t)total_n, sizeof(float));
+	if (!buf) return;
+
+	/* Deep misty PS2-inspired low-pass detuned saw pad + swell */
+	mix_intro_whoosh(buf, total_n, &rng, 0.04f, 2.90f, 140.0f, 880.0f, 0.20f, 1);
+	mix_intro_tone(buf, total_n, 1, 73.42f, 73.42f, 0.04f, 3.40f, 0.15f, 0.85f, 320.0f);
+	mix_intro_tone(buf, total_n, 1, 73.84f, 73.84f, 0.04f, 3.40f, 0.12f, 0.85f, 300.0f);
+	mix_intro_tone(buf, total_n, 1, 110.00f, 110.00f, 0.08f, 3.30f, 0.10f, 1.00f, 410.0f);
+
+	/* Floor matrix laser sweep */
+	mix_intro_whoosh(buf, total_n, &rng, 0.08f, 0.95f, 650.0f, 2600.0f, 0.12f, 0);
+
+	/* 4 glass-tower harmonic chimes (D-add9) */
+	for (i = 0; i < 4; i++)
+	{
+		mix_intro_tone(buf, total_n, 0, k_chimes_f[i], k_chimes_f[i] * 0.997f, k_chimes_t[i], 1.20f, 0.11f, 0.03f, 0.0f);
+		mix_intro_tone(buf, total_n, 2, k_chimes_f[i] * 2.0f, k_chimes_f[i] * 2.0f, k_chimes_t[i], 0.72f, 0.03f, 0.02f, 3800.0f);
+	}
+
+	/* 3 architectural tier-clamp thuds & crisp noise transients */
+	for (i = 0; i < 3; i++)
+	{
+		mix_intro_tone(buf, total_n, 0, k_locks_f0[i], k_locks_f1[i], k_locks_t[i], 0.28f, k_locks_pk[i], 0.01f, 0.0f);
+		mix_intro_whoosh(buf, total_n, &rng, k_locks_t[i], 0.11f, 2200.0f, 680.0f, k_locks_pk[i] * 0.55f, 0);
+	}
+
+	/* Vortex Doppler swoosh -> sub-bass bloom -> cathedral D-add9 chord */
+	mix_intro_whoosh(buf, total_n, &rng, 2.22f, 0.72f, 380.0f, 3900.0f, 0.28f, 0);
+	mix_intro_tone(buf, total_n, 0, 146.83f, 52.0f, 2.84f, 1.40f, 0.42f, 0.014f, 0.0f);
+	mix_intro_whoosh(buf, total_n, &rng, 2.84f, 0.90f, 2400.0f, 260.0f, 0.17f, 1);
+	for (i = 0; i < 6; i++)
+		mix_intro_tone(buf, total_n, 1, k_chord_f[i], k_chord_f[i], 2.88f, 2.70f, 0.068f, 0.14f, 1250.0f + (float)i * 260.0f);
+
+	/* Crisp high shimmer chime on FABER LIVE reveal + subtle tail */
+	mix_intro_whoosh(buf, total_n, &rng, 3.78f, 0.48f, 2900.0f, 5400.0f, 0.085f, 0);
+	mix_intro_tone(buf, total_n, 0, 1174.66f, 1174.66f, 3.86f, 1.60f, 0.055f, 0.04f, 0.0f);
+	mix_intro_tone(buf, total_n, 0, 293.66f, 293.66f, 4.00f, 1.58f, 0.036f, 0.45f, 0.0f);
+	mix_intro_tone(buf, total_n, 0, 440.00f, 440.00f, 4.10f, 1.48f, 0.030f, 0.45f, 0.0f);
+
+	/* Soft limit + apply master Hub volume */
+	g = audio->volume * 0.62f;
+	for (i = 0; i < total_n; i++)
+		buf[i] = tanhf(buf[i]) * g;
+
+	SDL_ClearAudioStream((SDL_AudioStream *)audio->intro_stream);
+	SDL_PutAudioStreamData((SDL_AudioStream *)audio->intro_stream, buf, total_n * (int)sizeof(float));
+	free(buf);
 }

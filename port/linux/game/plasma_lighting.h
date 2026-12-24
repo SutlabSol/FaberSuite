@@ -18,6 +18,7 @@ struct plasma_shadow_source
 	long excluded_wielder;
 	int grounded;
 	int ammo_counter;
+	int exclude_emitter;
 };
 
 long plasma_lighting_shadow_owner(long light, struct plasma_shadow_source *grenade);

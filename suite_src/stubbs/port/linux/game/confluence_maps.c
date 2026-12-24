@@ -41,36 +41,6 @@ struct confluence_map_metadata
 	wchar_t const *desc;
 };
 
-static const struct confluence_map_metadata spv3_campaign_meta[] =
-{
-	{ "spv3a05", 5, L"Discovery", L"SPV3 Campaign\r\nPrologue Co-op\r\n\r\n2-128 Players" },
-	{ "spv3a10", 10, L"Pillar of Autumn", L"SPV3 Campaign\r\nMission Co-op\r\n\r\n2-128 Players" },
-	{ "spv3a30", 20, L"Halo", L"SPV3 Campaign\r\nMission Co-op\r\n\r\n2-128 Players" },
-	{ "spv3a50", 30, L"Truth & Recon.", L"SPV3 Campaign\r\nMission Co-op\r\n\r\n2-128 Players" },
-	{ "spv3b30", 40, L"Silent Cartographer", L"SPV3 Campaign\r\nMission Co-op\r\n\r\n2-128 Players" },
-	{ "spv3b30_evolved", 45, L"SC: Evolved", L"Evolved Mission\r\nSPV3 Co-op\r\n\r\n2-128 Players" },
-	{ "spv3b40", 50, L"Assault Control Rm", L"SPV3 Campaign\r\nMission Co-op\r\n\r\n2-128 Players" },
-	{ "spv3c10", 60, L"343 Guilty Spark", L"SPV3 Campaign\r\nMission Co-op\r\n\r\n2-128 Players" },
-	{ "spv3c20", 70, L"The Library", L"SPV3 Campaign\r\nMission Co-op\r\n\r\n2-128 Players" },
-	{ "spv3c40", 80, L"Two Betrayals", L"SPV3 Campaign\r\nMission Co-op\r\n\r\n2-128 Players" },
-	{ "spv3d20", 90, L"Keyes", L"SPV3 Campaign\r\nMission Co-op\r\n\r\n2-128 Players" },
-	{ "spv3d25", 95, L"None Left Behind", L"SPV3 Bonus\r\nMission Co-op\r\n\r\n2-128 Players" },
-	{ "spv3d30", 97, L"The Commander", L"SPV3 Campaign\r\nMission Co-op\r\n\r\n2-128 Players" },
-	{ "spv3d30_evolved", 98, L"Commander: Evolved", L"Evolved Mission\r\nSPV3 Co-op\r\n\r\n2-128 Players" },
-	{ "spv3d40", 100, L"The Maw", L"SPV3 Finale\r\nWarthog Run\r\n\r\n2-128 Players" },
-	{ "spv3_lumoria_a", 110, L"Lumoria: Chapter I", L"Lumoria Co-op\r\nChapter I\r\n\r\n2-128 Players" },
-	{ "spv3_lumoria_b", 120, L"Lumoria: Chapter II", L"Lumoria Co-op\r\nChapter II\r\n\r\n2-128 Players" },
-	{ "spv3_lumoria_cd", 130, L"Lumoria: Finale", L"Lumoria Co-op\r\nFinale\r\n\r\n2-128 Players" },
-};
-
-static const struct confluence_map_metadata spv3_firefight_meta[] =
-{
-	{ "spv3_engine_spartan", 10, L"Engine (UNSC)", L"Firefight Co-op\r\nUNSC Arsenal\r\n\r\nShared Team Lives" },
-	{ "spv3_engine_flood", 20, L"Engine (Flood)", L"Firefight Co-op\r\nFlood Survival\r\n\r\nShared Team Lives" },
-	{ "spv3_rockslide_spartan", 30, L"Rockslide (UNSC)", L"Firefight Co-op\r\nUNSC Arena\r\n\r\nShared Team Lives" },
-	{ "spv3_rockslide_flood", 40, L"Rockslide (Flood)", L"Firefight Co-op\r\nFlood Survival\r\n\r\nShared Team Lives" },
-};
-
 static const struct confluence_map_metadata stubbs_coop_meta[] =
 {
 	{ "a10_plaza", 10, L"Welcome to Punchbowl", L"Chapter 1 Co-op\r\nPunchbowl Plaza\r\n\r\nZombie Powers" },
@@ -181,39 +151,6 @@ static int compare_map_entry(const void *a, const void *b)
 	return _stricmp(ea->level_name, eb->level_name);
 }
 
-static void spv3_enum_cb(const char *filename, void *context)
-{
-	size_t len;
-	char stem[96];
-	char level[128];
-	const struct confluence_map_metadata *meta;
-
-	(void)context;
-	if (!filename)
-		return;
-	if (!_stricmp(filename, "ui.yelo") || !_stricmp(filename, "ui.map") ||
-		!_stricmp(filename, "bitmaps.map") || !_stricmp(filename, "sounds.map") || !_stricmp(filename, "loc.map"))
-	{
-		return;
-	}
-	len = strlen(filename);
-	if (len <= 5 || _stricmp(filename + len - 5, ".yelo") != 0 || len - 5 >= sizeof(stem))
-		return;
-	memcpy(stem, filename, len - 5);
-	stem[len - 5] = 0;
-	snprintf(level, sizeof(level), "%s%s", SPV3_LEVEL_NAME_PREFIX, stem);
-	if (confluence_is_spv3_firefight_map(level))
-	{
-		meta = find_meta(spv3_firefight_meta, NUMBEROF(spv3_firefight_meta), stem);
-		add_entry(_confluence_list_spv3_firefight, SPV3_LEVEL_NAME_PREFIX, stem, meta);
-	}
-	else
-	{
-		meta = find_meta(spv3_campaign_meta, NUMBEROF(spv3_campaign_meta), stem);
-		add_entry(_confluence_list_spv3_campaign, SPV3_LEVEL_NAME_PREFIX, stem, meta);
-	}
-}
-
 static void stubbs_enum_cb(const char *filename, void *context)
 {
 	size_t len;
@@ -249,9 +186,6 @@ void confluence_maps_scan(void)
 	short k, i;
 
 	memset(&confluence_maps, 0, sizeof(confluence_maps));
-	platform_translate_data_path("d:\\spv3_maps", host_dir, sizeof(host_dir));
-	if (host_dir[0])
-		platform_enum_host_files(host_dir, spv3_enum_cb, NULL);
 	platform_translate_data_path("d:\\stubbs_maps", host_dir, sizeof(host_dir));
 	if (host_dir[0])
 		platform_enum_host_files(host_dir, stubbs_enum_cb, NULL);
@@ -305,29 +239,8 @@ short confluence_maps_display_index(enum confluence_map_list_kind list_kind, sho
 	return confluence_maps.entries[list_kind][entry].display_index;
 }
 
-static wchar_t const * const spv3_difficulty_titles[CONFLUENCE_SPV3_DIFFICULTY_COUNT] =
-{
-	L"Normal",
-	L"Heroic",
-	L"Legendary",
-	L"Noble",
-};
-
-static wchar_t const * const spv3_difficulty_descriptions[CONFLUENCE_SPV3_DIFFICULTY_COUNT] =
-{
-	L"SPV3 Standard\r\nBalanced Combat\r\n\r\nSingleplayer Rules",
-	L"SPV3 Heroic\r\nTactical Challenge\r\n\r\nSingleplayer Rules",
-	L"SPV3 Legendary\r\nBrutal Combat\r\n\r\nSingleplayer Rules",
-	L"SPV3 Noble\r\nExtreme Overhaul\r\n\r\nSingleplayer Rules",
-};
-
 boolean confluence_maps_is_display_index(short display_index)
 {
-	if (display_index >= CONFLUENCE_SPV3_DIFFICULTY_DISPLAY_BASE &&
-		display_index < CONFLUENCE_SPV3_DIFFICULTY_DISPLAY_BASE + CONFLUENCE_SPV3_DIFFICULTY_COUNT)
-	{
-		return TRUE;
-	}
 	return entry_for_display_index(display_index) != NULL;
 }
 
@@ -359,43 +272,20 @@ char const *confluence_maps_level_name(short display_index)
 
 wchar_t *confluence_maps_name(short display_index)
 {
-	struct confluence_map_entry *e;
+	struct confluence_map_entry *e = entry_for_display_index(display_index);
 
-	if (display_index >= CONFLUENCE_SPV3_DIFFICULTY_DISPLAY_BASE &&
-		display_index < CONFLUENCE_SPV3_DIFFICULTY_DISPLAY_BASE + CONFLUENCE_SPV3_DIFFICULTY_COUNT)
-	{
-		return (wchar_t *)spv3_difficulty_titles[display_index - CONFLUENCE_SPV3_DIFFICULTY_DISPLAY_BASE];
-	}
-	e = entry_for_display_index(display_index);
 	return e ? e->display_name : NULL;
 }
 
 wchar_t *confluence_maps_description(short display_index)
 {
-	struct confluence_map_entry *e;
+	struct confluence_map_entry *e = entry_for_display_index(display_index);
 
-	if (display_index >= CONFLUENCE_SPV3_DIFFICULTY_DISPLAY_BASE &&
-		display_index < CONFLUENCE_SPV3_DIFFICULTY_DISPLAY_BASE + CONFLUENCE_SPV3_DIFFICULTY_COUNT)
-	{
-		return (wchar_t *)spv3_difficulty_descriptions[display_index - CONFLUENCE_SPV3_DIFFICULTY_DISPLAY_BASE];
-	}
-	e = entry_for_display_index(display_index);
 	return e ? e->description : NULL;
 }
 
 boolean confluence_maps_is_campaign_display_index(short display_index)
 {
-	if (display_index >= CONFLUENCE_SPV3_DIFFICULTY_DISPLAY_BASE &&
-		display_index < CONFLUENCE_SPV3_DIFFICULTY_DISPLAY_BASE + CONFLUENCE_SPV3_DIFFICULTY_COUNT)
-	{
-		return FALSE;
-	}
-	if (display_index >= CONFLUENCE_SPV3_CAMPAIGN_DISPLAY_BASE &&
-		display_index < CONFLUENCE_SPV3_CAMPAIGN_DISPLAY_BASE + CONFLUENCE_MAPS_PER_LIST)
-		return TRUE;
-	if (display_index >= CONFLUENCE_SPV3_FIREFIGHT_DISPLAY_BASE &&
-		display_index < CONFLUENCE_SPV3_FIREFIGHT_DISPLAY_BASE + CONFLUENCE_MAPS_PER_LIST)
-		return TRUE;
 	if (display_index >= CONFLUENCE_STUBBS_COOP_DISPLAY_BASE &&
 		display_index < CONFLUENCE_STUBBS_COOP_DISPLAY_BASE + CONFLUENCE_MAPS_PER_LIST)
 		return TRUE;
@@ -404,42 +294,6 @@ boolean confluence_maps_is_campaign_display_index(short display_index)
 
 short confluence_maps_preview_frame(short display_index)
 {
-	struct confluence_map_entry *e = entry_for_display_index(display_index);
-	static char const * const spv3_stems[20] = {
-		"spv3a05", "spv3a10", "spv3a30", "spv3a50", "spv3b30", "spv3b30_evolved", "spv3b40",
-		"spv3c10", "spv3c20", "spv3c40", "spv3d20", "spv3d25", "spv3d30", "spv3d30_evolved", "spv3d40",
-		"spv3_lumoria_a", "spv3_lumoria_b", "spv3_lumoria_cd",
-		"spv3_rockslide_spartan", "spv3_engine_spartan"
-	};
-
-	if (display_index >= CONFLUENCE_SPV3_DIFFICULTY_DISPLAY_BASE &&
-		display_index < CONFLUENCE_SPV3_DIFFICULTY_DISPLAY_BASE + CONFLUENCE_SPV3_DIFFICULTY_COUNT)
-	{
-		return (short)(22 + (display_index - CONFLUENCE_SPV3_DIFFICULTY_DISPLAY_BASE));
-	}
-	if (display_index >= CONFLUENCE_SPV3_CAMPAIGN_DISPLAY_BASE &&
-		display_index < CONFLUENCE_SPV3_FIREFIGHT_DISPLAY_BASE + CONFLUENCE_MAPS_PER_LIST)
-	{
-		if (e)
-		{
-			char const *stem = strrchr(e->level_name, '\\');
-			short i;
-
-			stem = stem ? stem + 1 : e->level_name;
-			for (i = 0; i < 18; i++)
-			{
-				if (!_stricmp(stem, spv3_stems[i]))
-					return i;
-			}
-			if (!_strnicmp(stem, "spv3_rockslide", 14))
-				return 18;
-			if (!_strnicmp(stem, "spv3_engine", 11))
-				return 19;
-		}
-		if (display_index >= CONFLUENCE_SPV3_FIREFIGHT_DISPLAY_BASE)
-			return 21;
-		return 20;
-	}
 	if (display_index >= CONFLUENCE_STUBBS_COOP_DISPLAY_BASE &&
 		display_index < CONFLUENCE_STUBBS_COOP_DISPLAY_BASE + CONFLUENCE_MAPS_PER_LIST)
 		return 1;

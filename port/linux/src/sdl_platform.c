@@ -17,8 +17,10 @@ and the debug keyboard that the game's console reads.
 #include "launchpad_art.h"
 #include "launchpad_bridge.h"
 #include "port_config.h"
+#include "keyboard_prompts.h"
 #include "posix.h"
 #include "spv3_extractor.h"
+#include "driver_threading.h"
 #include "p2p.h"
 #include "port_mods.h"
 #include "server_mode.h"
@@ -141,6 +143,17 @@ static BOOL scoreboard_pointer_active;
 #define KEYSTROKE_QUEUE_SIZE 64
 static struct platform_keystroke keystroke_queue[KEYSTROKE_QUEUE_SIZE];
 static unsigned long keystroke_head, keystroke_count;
+#ifdef HALO_WINDOWS
+/* used on the window's thread, like the game's chat editor */
+static BOOL chat_ime_active;
+static char chat_ime_composition[64];
+static struct
+{
+	enum halo_chat_ime_action action;
+	char text[64];
+} chat_ime_queue[KEYSTROKE_QUEUE_SIZE];
+static unsigned int chat_ime_head, chat_ime_count;
+#endif
 
 /* the system's on-screen keyboard shown or hidden as wanted (Steam's, or
 Android's) */
@@ -314,6 +327,21 @@ BOOL platform_sdl_initialize(void)
 			exit(EXIT_SUCCESS);
 	}
 #endif
+#if !defined(HALO_ANDROID) && !defined(HALO_WEB)
+	if (!driver_threading_start())
+	{
+		const char *message = "Another copy of OpenCE is still setting up its graphics driver. Try again shortly.";
+
+		platform_log("%s", message);
+		if (!config_boolean("debug.hidden_window"))
+			SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "OpenCE", message, NULL);
+		exit(EXIT_FAILURE);
+	}
+#endif
+#ifdef HALO_WINDOWS
+	/* the chat draws the composition; Windows still draws the candidates */
+	SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
+#endif
 	SDL_SetHint(SDL_HINT_APP_NAME, "FaberCE");
 #if defined(__linux__) && !defined(HALO_ARM64_GUEST) && !defined(HALO_ANDROID)
 	platform_choose_video_driver();
@@ -366,6 +394,7 @@ BOOL platform_sdl_initialize(void)
 			snprintf(last_failure, sizeof(last_failure), "%s", error);
 			platform_log("SDL_Init failed: %s", error);
 		}
+		driver_threading_context(NULL);
 		return FALSE;
 	}
 	platform_sdl_started = TRUE;
@@ -429,17 +458,24 @@ static int file_exists_nonempty_lp(const char *path)
 int platform_has_xbox_maps(const char *data_root)
 {
 	char maps_dir[512];
+	char maps_path[512];
+	char ui_name[512];
 	char ui_map[512];
+	int sn;
 
 	if (!data_root || !data_root[0])
 		return 0;
 	if (!posix_find_entry_case_insensitive(data_root, "maps", maps_dir, sizeof(maps_dir)))
 		return 0;
-	snprintf(ui_map, sizeof(ui_map), "%s/maps/ui.map", data_root);
-	if (file_exists_nonempty_lp(ui_map))
-		return 1;
-	(void)maps_dir;
-	return 0;
+	sn = snprintf(maps_path, sizeof(maps_path), "%s/%s", data_root, maps_dir);
+	if (sn < 0 || (size_t)sn >= sizeof(maps_path))
+		return 0;
+	if (!posix_find_entry_case_insensitive(maps_path, "ui.map", ui_name, sizeof(ui_name)))
+		return 0;
+	sn = snprintf(ui_map, sizeof(ui_map), "%s/%s", maps_path, ui_name);
+	if (sn < 0 || (size_t)sn >= sizeof(ui_map))
+		return 0;
+	return file_exists_nonempty_lp(ui_map) ? 1 : 0;
 }
 
 static int spv3_dir_valid_lp(const char *dir)
@@ -522,40 +558,119 @@ int platform_has_spv3_maps(const char *data_root, char *resolved_dir, int cap)
 
 static int lp_paths_equal_ci(const char *a, const char *b)
 {
+	size_t la, lb;
+
 	if (!a || !b)
 		return 0;
-	for (;;)
+	la = strlen(a);
+	lb = strlen(b);
+	while (la > 1 && (a[la - 1] == '/' || a[la - 1] == '\\') && !(la == 3 && a[1] == ':'))
+		la--;
+	while (lb > 1 && (b[lb - 1] == '/' || b[lb - 1] == '\\') && !(lb == 3 && b[1] == ':'))
+		lb--;
 	{
-		char ca = *a++;
-		char cb = *b++;
-		if (ca == '\\') ca = '/';
-		if (cb == '\\') cb = '/';
-		while (ca == '/' && *a && (*a == '/' || *a == '\\')) a++;
-		while (cb == '/' && *b && (*b == '/' || *b == '\\')) b++;
-		if (ca >= 'A' && ca <= 'Z') ca += 'a' - 'A';
-		if (cb >= 'A' && cb <= 'Z') cb += 'a' - 'A';
-		if (ca != cb)
-			return 0;
-		if (!ca)
-			return 1;
+		size_t ia = 0, ib = 0;
+
+		for (;;)
+		{
+			char ca = ia < la ? a[ia++] : '\0';
+			char cb = ib < lb ? b[ib++] : '\0';
+			if (ca == '\\') ca = '/';
+			if (cb == '\\') cb = '/';
+			while (ca == '/' && ia < la && (a[ia] == '/' || a[ia] == '\\')) ia++;
+			while (cb == '/' && ib < lb && (b[ib] == '/' || b[ib] == '\\')) ib++;
+			if (ca >= 'A' && ca <= 'Z') ca += 'a' - 'A';
+			if (cb >= 'A' && cb <= 'Z') cb += 'a' - 'A';
+			if (ca != cb)
+				return 0;
+			if (!ca)
+				return 1;
+		}
 	}
 }
+
+#if !defined(HALO_ANDROID) && !defined(HALO_WEB)
+static int lp_path_is_trivial_root(const char *path)
+{
+	if (!path || !path[0])
+		return 1;
+	if ((path[0] == '/' || path[0] == '\\') && !path[1])
+		return 1;
+	if (((path[0] >= 'a' && path[0] <= 'z') || (path[0] >= 'A' && path[0] <= 'Z')) &&
+		path[1] == ':' && (!path[2] || ((path[2] == '/' || path[2] == '\\') && !path[3])))
+		return 1;
+	return 0;
+}
+
+static int lp_remove_tree_depth(const char *path, int depth)
+{
+	struct posix_file_information info;
+
+	if (depth > 32 || lp_path_is_trivial_root(path))
+		return 0;
+	if (posix_is_link(path))
+		return SDL_RemovePath(path) ? 1 : 0;
+	if (posix_stat(path, &info) == 0 && (info.flags & _posix_file_is_directory))
+	{
+		void *dir = posix_directory_open(path);
+		char name[512];
+
+		if (!dir)
+			return 0;
+		while (posix_directory_next(dir, name, sizeof(name)))
+		{
+			char child[512];
+			int sn;
+
+			if (!name[0] || !strcmp(name, ".") || !strcmp(name, "..") ||
+				strchr(name, '/') || strchr(name, '\\'))
+			{
+				posix_directory_close(dir);
+				return 0;
+			}
+			sn = snprintf(child, sizeof(child), "%s/%s", path, name);
+			if (sn < 0 || (size_t)sn >= sizeof(child) || !lp_remove_tree_depth(child, depth + 1))
+			{
+				posix_directory_close(dir);
+				return 0;
+			}
+		}
+		posix_directory_close(dir);
+	}
+	return SDL_RemovePath(path) ? 1 : 0;
+}
+
+static int lp_remove_tree(const char *path)
+{
+	return lp_remove_tree_depth(path, 0);
+}
+#endif
 
 int platform_delete_spv3_maps(const char *data_root, char *note_out, int note_cap)
 {
 	const char *cfg34 = config_string("paths.spv34");
 	const char *cfg3 = config_string("paths.spv3");
 	char local_spv3[512];
+	char local_spv3_maps[512];
+#if !defined(HALO_ANDROID) && !defined(HALO_WEB)
 	char found_entry[512];
 	static const char *const dirs[2] = { "spv34_maps", "spv3_maps" };
 	int i;
+#endif
+	int sn;
 
 	if (note_out && note_cap > 0)
 		note_out[0] = '\0';
 	if (cfg34 && cfg34[0])
 	{
-		snprintf(local_spv3, sizeof(local_spv3), "%s/spv34_maps", data_root ? data_root : "");
-		if (!lp_paths_equal_ci(cfg34, local_spv3))
+		sn = snprintf(local_spv3, sizeof(local_spv3), "%s/spv34_maps", data_root ? data_root : "");
+		if (sn < 0 || (size_t)sn >= sizeof(local_spv3))
+			local_spv3[0] = '\0';
+		sn = snprintf(local_spv3_maps, sizeof(local_spv3_maps), "%s/spv34_maps/maps", data_root ? data_root : "");
+		if (sn < 0 || (size_t)sn >= sizeof(local_spv3_maps))
+			local_spv3_maps[0] = '\0';
+		if ((!local_spv3[0] || !lp_paths_equal_ci(cfg34, local_spv3)) &&
+			(!local_spv3_maps[0] || !lp_paths_equal_ci(cfg34, local_spv3_maps)))
 		{
 			config_write("paths.spv34", "");
 			if (note_out && note_cap > 0)
@@ -565,8 +680,14 @@ int platform_delete_spv3_maps(const char *data_root, char *note_out, int note_ca
 	}
 	if (cfg3 && cfg3[0])
 	{
-		snprintf(local_spv3, sizeof(local_spv3), "%s/spv3_maps", data_root ? data_root : "");
-		if (!lp_paths_equal_ci(cfg3, local_spv3))
+		sn = snprintf(local_spv3, sizeof(local_spv3), "%s/spv3_maps", data_root ? data_root : "");
+		if (sn < 0 || (size_t)sn >= sizeof(local_spv3))
+			local_spv3[0] = '\0';
+		sn = snprintf(local_spv3_maps, sizeof(local_spv3_maps), "%s/spv3_maps/maps", data_root ? data_root : "");
+		if (sn < 0 || (size_t)sn >= sizeof(local_spv3_maps))
+			local_spv3_maps[0] = '\0';
+		if ((!local_spv3[0] || !lp_paths_equal_ci(cfg3, local_spv3)) &&
+			(!local_spv3_maps[0] || !lp_paths_equal_ci(cfg3, local_spv3_maps)))
 		{
 			config_write("paths.spv3", "");
 			if (note_out && note_cap > 0)
@@ -574,13 +695,17 @@ int platform_delete_spv3_maps(const char *data_root, char *note_out, int note_ca
 			return 1;
 		}
 	}
+#if !defined(HALO_ANDROID) && !defined(HALO_WEB)
 	for (i = 0; i < 2; i++)
 	{
 		if (data_root && data_root[0] &&
 			posix_find_entry_case_insensitive(data_root, dirs[i], found_entry, sizeof(found_entry)))
 		{
-			snprintf(local_spv3, sizeof(local_spv3), "%s/%s", data_root, found_entry);
-			if (!SDL_RemovePath(local_spv3))
+			if (!found_entry[0] || !strcmp(found_entry, ".") || !strcmp(found_entry, "..") ||
+				strchr(found_entry, '/') || strchr(found_entry, '\\'))
+				return 0;
+			sn = snprintf(local_spv3, sizeof(local_spv3), "%s/%s", data_root, found_entry);
+			if (sn < 0 || (size_t)sn >= sizeof(local_spv3) || !lp_remove_tree(local_spv3))
 			{
 				if (note_out && note_cap > 0)
 					snprintf(note_out, (size_t)note_cap, "Could not delete %s/ (close active SPV3.4 maps first).", dirs[i]);
@@ -595,6 +720,14 @@ int platform_delete_spv3_maps(const char *data_root, char *note_out, int note_ca
 			return 1;
 		}
 	}
+#else
+	if (data_root && data_root[0])
+	{
+		if (note_out && note_cap > 0)
+			snprintf(note_out, (size_t)note_cap, "Deleting map folders from Launchpad is desktop-only.");
+		return 0;
+	}
+#endif
 	if (cfg34 && cfg34[0])
 	{
 		config_write("paths.spv34", "");
@@ -616,6 +749,7 @@ int platform_delete_xbox_maps(const char *data_root, char *note_out, int note_ca
 {
 	char found_entry[512];
 	char maps_path[512];
+	int sn;
 
 	if (note_out && note_cap > 0)
 		note_out[0] = '\0';
@@ -623,8 +757,11 @@ int platform_delete_xbox_maps(const char *data_root, char *note_out, int note_ca
 		return 0;
 	if (!posix_find_entry_case_insensitive(data_root, "maps", found_entry, sizeof(found_entry)))
 		return 0;
-	snprintf(maps_path, sizeof(maps_path), "%s/%s", data_root, found_entry);
-	if (!SDL_RemovePath(maps_path))
+	if (!found_entry[0] || !strcmp(found_entry, ".") || !strcmp(found_entry, "..") ||
+		strchr(found_entry, '/') || strchr(found_entry, '\\'))
+		return 0;
+	sn = snprintf(maps_path, sizeof(maps_path), "%s/%s", data_root, found_entry);
+	if (sn < 0 || (size_t)sn >= sizeof(maps_path) || !lp_remove_tree(maps_path))
 	{
 		if (note_out && note_cap > 0)
 			snprintf(note_out, (size_t)note_cap, "Could not delete maps/ while Xbox maps are open in-game.");
@@ -816,11 +953,15 @@ BOOL platform_offer_game_data(const char *destination)
 	int chosen = 0;
 
 	/* not for runs nobody is watching */
-	if (config_boolean("debug.hidden_window") || config_real("debug.exit_after") > 0.0 ||
-		!SDL_Init(SDL_INIT_VIDEO))
-	{
+	if (config_boolean("debug.hidden_window") || config_real("debug.exit_after") > 0.0)
 		return FALSE;
-	}
+#ifndef _WIN32
+	/* On Linux even the file picker can load EGL. Windows' file
+	picker needs no OpenGL profile while the player imports data. */
+	driver_threading_start();
+#endif
+	if (!SDL_Init(SDL_INIT_VIDEO))
+		return FALSE;
 	if (!launchpad_pre_run(destination, &chosen))
 	{
 		platform_log("launchpad closed before game data setup: quitting");
@@ -1982,11 +2123,12 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 			return platform_video_initialize(width, height);
 #endif
 		platform_log("SDL_CreateWindow failed: %s", SDL_GetError());
+		driver_threading_context(NULL);
 		return FALSE;
 	}
 #ifndef HALO_ANDROID
 	/* the game's icon, which the desktop shows for the window (on Windows
-	also halo.exe's own, port/windows/halo.rc; a web page has its own; not
+	also OpenCE.exe's own, port/windows/halo.rc; a web page has its own; not
 	a guest's, which reaches no SDL surfaces) */
 #if !defined(HALO_GLES) && !defined(HALO_GUEST)
 	if (platform_window_icon_size)
@@ -2028,13 +2170,28 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 	if (!platform_gl_context)
 	{
 		platform_log("cannot create an OpenGL context: %s", SDL_GetError());
+		driver_threading_context(NULL);
 		return FALSE;
 	}
 	SDL_GL_MakeCurrent(platform_window, platform_gl_context);
 	if (!gl_functions_load())
+	{
+		driver_threading_context(NULL);
 		return FALSE;
+	}
+	driver_threading_context((const char *)glGetString(GL_VENDOR));
 	platform_swap_interval(config_boolean("display.vsync") ? 1 : 0);
 	platform_event_thread = SDL_GetCurrentThreadID();
+#ifdef HALO_WINDOWS
+	/* SDL caches the modes on first use. Asking Windows for them while
+	building the pause menu can stop a direct map load for half a second. */
+	if (!SDL_strcasecmp(config_string("display.menus"), "pc"))
+	{
+		SDL_DisplayID display = SDL_GetDisplayForWindow(platform_window);
+		if (display)
+			SDL_free(SDL_GetFullscreenDisplayModes(display, NULL));
+	}
+#endif
 	platform_log("OpenGL %s on %s", (const char *)glGetString(GL_VERSION), (const char *)glGetString(GL_RENDERER));
 #if defined(__linux__) && !defined(HALO_ANDROID)
 	{
@@ -2054,8 +2211,9 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 		platform_log("display: HDR %s (SDR white %.2f, headroom %.2f), %s window", hdr ? "on" : "off", sdr_white,
 			headroom, platform_float_window ? "floating-point" : "8-bit");
 	}
-	platform_mouse_capture(TRUE);
 #endif
+	/* (init.txt can start a map without ever opening a menu) */
+	platform_mouse_capture(TRUE);
 	return TRUE;
 }
 
@@ -2644,6 +2802,84 @@ static BOOL platform_text_has_invite_link(const char *text)
 
 /* the clipboard's text (the menus' text fields' Ctrl+V), and text put on it
 (the server settings' invite link); 0 if there is none. The main thread's */
+#ifdef HALO_WINDOWS
+int platform_chat_ime_set(int show)
+{
+	if (!platform_window || SDL_GetCurrentThreadID() != platform_event_thread)
+		return FALSE;
+	if (show)
+	{
+		if (!chat_ime_active)
+			chat_ime_active = SDL_StartTextInput(platform_window);
+		return chat_ime_active;
+	}
+	if (chat_ime_active)
+	{
+		chat_ime_active = FALSE;
+		SDL_StopTextInput(platform_window);
+		SDL_FlushEvent(SDL_EVENT_TEXT_INPUT);
+		SDL_FlushEvent(SDL_EVENT_TEXT_EDITING);
+		chat_ime_count = 0;
+		chat_ime_composition[0] = 0;
+	}
+	return FALSE;
+}
+
+static void chat_ime_queue_event(enum halo_chat_ime_action action, char const *text)
+{
+	unsigned int tail;
+
+	if (chat_ime_count == KEYSTROKE_QUEUE_SIZE)
+		return;
+	tail = (chat_ime_head + chat_ime_count) % KEYSTROKE_QUEUE_SIZE;
+	chat_ime_queue[tail].action = action;
+	SDL_strlcpy(chat_ime_queue[tail].text, text ? text : "", sizeof(chat_ime_queue[tail].text));
+	chat_ime_count++;
+}
+
+int platform_chat_ime_next(enum halo_chat_ime_action *action, char *text, int size)
+{
+	if (!chat_ime_count)
+		return FALSE;
+	*action = chat_ime_queue[chat_ime_head].action;
+	SDL_strlcpy(text, chat_ime_queue[chat_ime_head].text, (size_t)size);
+	chat_ime_head = (chat_ime_head + 1) % KEYSTROKE_QUEUE_SIZE;
+	chat_ime_count--;
+	return TRUE;
+}
+
+void platform_chat_ime_preview(char *text, int size)
+{
+	SDL_strlcpy(text, chat_ime_composition, (size_t)size);
+}
+
+static BOOL chat_ime_key(SDL_KeyboardEvent const *key, BOOL composing)
+{
+	enum halo_chat_ime_action action;
+
+	switch (key->scancode)
+	{
+	case SDL_SCANCODE_RETURN:
+	case SDL_SCANCODE_KP_ENTER: action = _chat_ime_submit; break;
+	case SDL_SCANCODE_ESCAPE: action = _chat_ime_cancel; break;
+	case SDL_SCANCODE_TAB: action = _chat_ime_channel; break;
+	case SDL_SCANCODE_BACKSPACE: action = _chat_ime_delete; break;
+	case SDL_SCANCODE_PAGEUP: action = _chat_ime_older; break;
+	case SDL_SCANCODE_PAGEDOWN: action = _chat_ime_newer; break;
+	case SDL_SCANCODE_V:
+		if (!(key->mod & SDL_KMOD_CTRL) || (key->mod & SDL_KMOD_ALT))
+			return FALSE;
+		action = _chat_ime_paste;
+		break;
+	default:
+		return composing && key->scancode == SDL_SCANCODE_GRAVE;
+	}
+	if (!composing && !(key->repeat && (action == _chat_ime_submit || action == _chat_ime_cancel)))
+		chat_ime_queue_event(action, NULL);
+	return TRUE;
+}
+#endif
+
 int platform_clipboard_get(char *text, int size)
 {
 	char *clipboard = SDL_GetClipboardText();
@@ -2870,7 +3106,9 @@ void platform_request_quit(void)
 
 #ifndef HALO_ANDROID
 /* (under input_lock, on the event thread) the scoreboard's pointer on: the
-mouse freed, at the window's middle, and nothing held for the triggers */
+mouse freed, at the middle of the window's bottom edge (below the players'
+names, where a click picks no one), and nothing held for the triggers */
+#define SCOREBOARD_POINTER_START_HEIGHT 0.97f
 static void scoreboard_pointer_start(void)
 {
 	int width, height;
@@ -2882,9 +3120,9 @@ static void scoreboard_pointer_start(void)
 	input_state.mouse_dx = input_state.mouse_dy = 0.0f;
 	platform_mouse_capture(FALSE);
 	SDL_GetWindowSize(platform_window, &width, &height);
-	SDL_WarpMouseInWindow(platform_window, width * 0.5f, height * 0.5f);
+	SDL_WarpMouseInWindow(platform_window, width * 0.5f, height * SCOREBOARD_POINTER_START_HEIGHT);
 	scoreboard_pointer.x = width * 0.5f;
-	scoreboard_pointer.y = height * 0.5f;
+	scoreboard_pointer.y = height * SCOREBOARD_POINTER_START_HEIGHT;
 }
 
 /* ... off: the mouse the aim's again (unless freed: F12, or the menus) */
@@ -3046,6 +3284,7 @@ static void platform_pump_events_headless(void)
 
 void platform_keep_responsive(void)
 {
+#if !defined(HALO_ANDROID) && !defined(HALO_WEB)
 	static Uint64 last_pump_ms;
 	Uint64 now;
 
@@ -3056,6 +3295,7 @@ void platform_keep_responsive(void)
 		return;
 	last_pump_ms = now;
 	SDL_PumpEvents();
+#endif
 }
 
 void platform_pump_events(void)
@@ -3063,6 +3303,10 @@ void platform_pump_events(void)
 	SDL_Event event;
 	static BOOL looked_at_clipboard;
 	BOOL look_at_clipboard = !looked_at_clipboard;
+#ifdef HALO_WINDOWS
+	/* the commit can clear the composition before its key is delivered */
+	BOOL chat_was_composing = chat_ime_composition[0] != 0;
+#endif
 #if !defined(HALO_ANDROID) && !defined(HALO_WEB)
 	BOOL mouse_needs_warp = FALSE;
 #endif
@@ -3082,6 +3326,7 @@ void platform_pump_events(void)
 	platform_show_pending_message();
 #if !defined(HALO_ANDROID) && !defined(HALO_GLES)
 	menu_cursor_fit();
+	keyboard_prompt_keyboard(SDL_HasKeyboard());
 #endif
 #ifndef HALO_ANDROID
 	updater_poll(platform_window);
@@ -3102,6 +3347,19 @@ void platform_pump_events(void)
 	{
 		switch (event.type)
 		{
+#ifdef HALO_WINDOWS
+		case SDL_EVENT_TEXT_EDITING:
+			if (chat_ime_active && event.edit.windowID == SDL_GetWindowID(platform_window))
+			{
+				SDL_strlcpy(chat_ime_composition, event.edit.text ? event.edit.text : "", sizeof(chat_ime_composition));
+				chat_was_composing |= chat_ime_composition[0] != 0;
+			}
+			break;
+		case SDL_EVENT_TEXT_INPUT:
+			if (chat_ime_active && event.text.windowID == SDL_GetWindowID(platform_window))
+				chat_ime_queue_event(_chat_ime_text, event.text.text);
+			break;
+#endif
 		case SDL_EVENT_QUIT:
 			pthread_mutex_unlock(&input_lock);
 			platform_webview_close();
@@ -3165,6 +3423,10 @@ void platform_pump_events(void)
 				binding_captured_input = event.key.scancode;
 				break;
 			}
+#ifdef HALO_WINDOWS
+			if (chat_ime_active && event.key.down && chat_ime_key(&event.key, chat_was_composing))
+				break;
+#endif
 			queue_keystroke(&event.key);
 			/* (Android's back, a gesture or a controller's button too, is no
 			keyboard's) */
@@ -3348,6 +3610,10 @@ void platform_pump_events(void)
 			input_state.mouse_wheel += event.wheel.y;
 			break;
 		case SDL_EVENT_WINDOW_FOCUS_LOST:
+#ifdef HALO_WINDOWS
+			chat_ime_count = 0;
+			chat_ime_composition[0] = 0;
+#endif
 			memset(input_state.keys, 0, sizeof(input_state.keys));
 			ui_editor_keys_pressed = 0;
 			guide_keys_pressed = 0;
@@ -3650,6 +3916,10 @@ static void screen_keyboard_update(void)
 	int requests = SDL_GetAtomicInt(&screen_keyboard_requests);
 	int wanted = SDL_GetAtomicInt(&screen_keyboard_wanted);
 
+#ifdef HALO_WINDOWS
+	if (chat_ime_active)
+		return;
+#endif
 	if (!wanted)
 	{
 		open_time = 0;
@@ -3693,16 +3963,22 @@ static void screen_keyboard_update(void)
 /* ---------- the menus' pointer (the touchscreen)
 
 While a menu is up, taps and drags go to the menus (touch_input.c,
-halo_ui_pointer_update in d3d8_gl.c). */
+halo_ui_pointer_update in d3d8_gl.c). SDL restores relative mouse mode
+on focus. A release by F12 must survive a trip through the menus. */
 void platform_ui_pointer_set_active(BOOL active)
 {
+	BOOL changed;
+
 	pthread_mutex_lock(&input_lock);
-	if ((active != FALSE) != (input_state.ui_pointer != FALSE))
+	changed = (active != FALSE) != (input_state.ui_pointer != FALSE);
+	if (changed)
 	{
 		input_state.ui_pointer = active;
 		touch_input_menu_set_active(active != FALSE);
 	}
 	pthread_mutex_unlock(&input_lock);
+	if (changed)
+		platform_mouse_capture(!active && !input_state.mouse_released);
 }
 
 BOOL platform_ui_pointer_read(struct platform_ui_pointer *pointer)

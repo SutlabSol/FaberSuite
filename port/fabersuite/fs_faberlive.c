@@ -1334,6 +1334,19 @@ static void parse_request_array(const char *js, const jsmntok_t *t, int arr_idx,
 				if (jsmn_eq(js, &t[f], "player_id")) jsmn_copy_str(js, &t[val], rq->player_id, sizeof(rq->player_id));
 				else if (jsmn_eq(js, &t[f], "gamertag")) jsmn_copy_str(js, &t[val], rq->gamertag, sizeof(rq->gamertag));
 				else if (jsmn_eq(js, &t[f], "friend_code")) jsmn_copy_str(js, &t[val], rq->friend_code, sizeof(rq->friend_code));
+				else if (jsmn_eq(js, &t[f], "emblem") && t[val].type == JSMN_OBJECT)
+				{
+					struct fs_faberce_cosmetics tmp_c;
+					fs_faberlive_cosmetics_set_defaults(&tmp_c);
+					parse_emblem_json_obj(js, t, val, &tmp_c);
+					rq->has_emblem = 1;
+					rq->emblem_fg = tmp_c.fg;
+					rq->emblem_bg = tmp_c.bg;
+					rq->emblem_toggle = tmp_c.secondary_layer;
+					rq->emblem_c1 = tmp_c.primary_color;
+					rq->emblem_c2 = tmp_c.secondary_color;
+					rq->emblem_c3 = tmp_c.background_color;
+				}
 				f = jsmn_skip(t, val);
 			}
 			cnt++;
@@ -1724,6 +1737,7 @@ static void apply_poll_json(struct fs_faberlive_state *st, const char *json)
 	memcpy(st->friends, tmp_fr, sizeof(tmp_fr));
 	st->request_count = tmp_rq_n;
 	memcpy(st->requests, tmp_rq, sizeof(tmp_rq));
+	st->poll_seq++;
 	st->online_player_count = tmp_on_n;
 	memcpy(st->online_players, tmp_on, sizeof(tmp_on));
 	if (tmp_msg_n > 0)
@@ -3808,6 +3822,45 @@ void fs_faberlive_auth_sign_out(struct fs_faberlive_state *st)
 #endif
 }
 
+void fs_faberlive_activate_saved_session(
+	struct fs_faberlive_state *st,
+	const char *token,
+	const char *user_id,
+	const char *username,
+	const char *profile_name,
+	const char *primary_device_id,
+	int linked_count,
+	int this_pc_linked)
+{
+	if (!st || !token || !token[0]) return;
+#ifdef _WIN32
+	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+#endif
+	snprintf(st->session_token, sizeof(st->session_token), "%s", token);
+	snprintf(st->account_user_id, sizeof(st->account_user_id), "%s", user_id ? user_id : "");
+	snprintf(st->account_username, sizeof(st->account_username), "%s", username ? username : "");
+	snprintf(st->account_profile_name, sizeof(st->account_profile_name), "%s", profile_name ? profile_name : "");
+	snprintf(st->account_primary_device_id, sizeof(st->account_primary_device_id), "%s", primary_device_id ? primary_device_id : "");
+	st->linked_device_count = linked_count > 0 ? linked_count : 1;
+	st->this_pc_linked = this_pc_linked ? 1 : 0;
+	st->account_signed_in = 1;
+	if (profile_name && profile_name[0])
+		snprintf(st->gamertag, sizeof(st->gamertag), "%s", profile_name);
+	if (primary_device_id && primary_device_id[0])
+		snprintf(st->player_id, sizeof(st->player_id), "%s", primary_device_id);
+	st->auth_busy = 0;
+	st->auth_feedback_ok = 1;
+	snprintf(st->auth_feedback, sizeof(st->auth_feedback), "Signed in as %s",
+		(profile_name && profile_name[0]) ? profile_name : ((username && username[0]) ? username : "Spartan"));
+	save_account_session(st);
+#ifdef _WIN32
+	if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	InterlockedExchange(&st->req_poll, 1);
+	InterlockedExchange(&st->req_profile_stats, 1);
+	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
+#endif
+}
+
 void fs_faberlive_shutdown(struct fs_faberlive_state *st)
 {
 	if (!st) return;
@@ -4072,12 +4125,75 @@ void fs_faberlive_set_status_mode(struct fs_faberlive_state *st, int mode)
 #endif
 }
 
+int fs_faberlive_is_self_id(
+	const struct fs_faberlive_state *st,
+	const char *player_id,
+	const char *friend_code,
+	const char *gamertag)
+{
+	const char *active_pid;
+	if (!st) return 0;
+	active_pid = fs_faberlive_active_profile_id(st);
+	if (player_id && player_id[0])
+	{
+		if (st->player_id[0] && _stricmp(player_id, st->player_id) == 0) return 1;
+		if (active_pid && active_pid[0] && _stricmp(player_id, active_pid) == 0) return 1;
+		if (st->account_primary_device_id[0] && _stricmp(player_id, st->account_primary_device_id) == 0) return 1;
+		if (st->friend_code[0] && _stricmp(player_id, st->friend_code) == 0) return 1;
+	}
+	if (friend_code && friend_code[0])
+	{
+		if (st->friend_code[0] && _stricmp(friend_code, st->friend_code) == 0) return 1;
+		if (st->player_id[0] && _stricmp(friend_code, st->player_id) == 0) return 1;
+		if (active_pid && active_pid[0] && _stricmp(friend_code, active_pid) == 0) return 1;
+	}
+	if (gamertag && gamertag[0])
+	{
+		if (st->gamertag[0] && _stricmp(st->gamertag, "Spartan") != 0 && _stricmp(gamertag, st->gamertag) == 0)
+			return 1;
+		if (st->account_profile_name[0] && _stricmp(st->account_profile_name, "Spartan") != 0 && _stricmp(gamertag, st->account_profile_name) == 0)
+			return 1;
+	}
+	return 0;
+}
+
+int fs_faberlive_other_online_count(const struct fs_faberlive_state *st)
+{
+	int i, cnt = 0;
+	if (!st) return 0;
+	if (st->online_player_count > 0)
+	{
+		for (i = 0; i < st->online_player_count; i++)
+		{
+			const struct fs_friend_entry *fe = &st->online_players[i];
+			if (!fs_faberlive_is_self_id(st, fe->player_id, fe->friend_code, fe->gamertag))
+				cnt++;
+		}
+		return cnt;
+	}
+	if (st->presence_mode != FS_PRES_OFFLINE && st->online_count > 0)
+		return st->online_count - 1;
+	return st->online_count > 0 ? st->online_count : 0;
+}
+
 void fs_faberlive_friend_add(struct fs_faberlive_state *st, const char *target)
 {
+	char trimmed[96];
+	size_t ln;
+	const char *p;
 	if (!st || !target || !target[0]) return;
+	p = target;
+	while (*p == ' ' || *p == '\t') p++;
+	snprintf(trimmed, sizeof(trimmed), "%s", p);
+	ln = strlen(trimmed);
+	while (ln > 0 && (trimmed[ln - 1] == ' ' || trimmed[ln - 1] == '\t' || trimmed[ln - 1] == '\r' || trimmed[ln - 1] == '\n'))
+		trimmed[--ln] = '\0';
+	if (!trimmed[0]) return;
+	if (fs_faberlive_is_self_id(st, trimmed, trimmed, trimmed))
+		return;
 #ifdef _WIN32
 	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
-	snprintf(st->pending_friend_target, sizeof(st->pending_friend_target), "%s", target);
+	snprintf(st->pending_friend_target, sizeof(st->pending_friend_target), "%s", trimmed);
 	if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 	InterlockedExchange(&st->req_friend_add, 1);
 	if (st->worker_event) SetEvent((HANDLE)st->worker_event);

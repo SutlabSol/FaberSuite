@@ -3358,19 +3358,12 @@ void network_game_client_tell_version(
 			"The host is using the lockstep network code, which this version no longer has.\n\n"
 			"Ask the host to update the game.");
 	}
-	else if (theirs == CONFLUENCE_NET_VERSION_SPV3 || ours == CONFLUENCE_NET_VERSION_SPV3)
-	{
-		csprintf(message,
-			theirs == CONFLUENCE_NET_VERSION_SPV3 ?
-			"This host is running SPV3.\n\nOpen SPV3 from the OpenCE Confluence Launchpad to join this game." :
-			"You are in SPV3 mode, but this host is not.\n\nReturn to the OpenCE Confluence Launchpad and select OpenCE or Stubbs to join.");
-	}
 	else if (theirs == CONFLUENCE_NET_VERSION_STUBBS || ours == CONFLUENCE_NET_VERSION_STUBBS)
 	{
 		csprintf(message,
 			theirs == CONFLUENCE_NET_VERSION_STUBBS ?
-			"This host is running Stubbs the Zombie.\n\nOpen Stubbs from the OpenCE Confluence Launchpad to join this game." :
-			"You are in Stubbs mode, but this host is not.\n\nReturn to the OpenCE Confluence Launchpad and select OpenCE or SPV3 to join.");
+			"This host is running Stubbs the Zombie.\n\nOpen Stubbs from FaberOnline to join this game." :
+			"You are in Stubbs mode, but this host is not.\n\nReturn to FaberOnline to join another edition.");
 	}
 	else if (theirs > ours)
 	{

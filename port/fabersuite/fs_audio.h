@@ -29,6 +29,7 @@ struct fs_audio_ctx
 	int muted;
 	float volume;
 	void *stream; /* SDL_AudioStream* */
+	void *intro_stream; /* SDL_AudioStream* for boot intro */
 	unsigned long last_hover_ms;
 	struct fs_sfx_clip clips[FS_SFX_COUNT];
 };
@@ -37,6 +38,8 @@ int fs_audio_init(struct fs_audio_ctx *audio, int headless);
 void fs_audio_shutdown(struct fs_audio_ctx *audio);
 void fs_audio_apply_config(struct fs_audio_ctx *audio, int enabled, int muted, int volume_pct);
 void fs_audio_play(struct fs_audio_ctx *audio, int sfx_id);
+void fs_audio_play_monolith_intro(struct fs_audio_ctx *audio);
+void fs_audio_stop_intro(struct fs_audio_ctx *audio);
 
 #ifdef __cplusplus
 }

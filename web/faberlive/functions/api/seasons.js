@@ -205,6 +205,14 @@ export async function onRequestPost(context) {
     const reqPlayer = String(body.player_id || request.headers.get("X-Faber-Player") || "").trim().toUpperCase();
 
     if (!acc) {
+      const hasSigHdr = Boolean(
+        request.headers.get("X-Faber-Player") ||
+        request.headers.get("X-Faber-Sig") ||
+        request.headers.get("X-Faber-EdSig")
+      );
+      if (bearer && !hasSigHdr) {
+        return jsonResponse({ ok: false, error: "Your session has expired. Please sign in again." }, 401);
+      }
       const verify = await verifyGameClientRequest(request, env, "/api/seasons", rawBody, reqPlayer);
       if (!verify.ok || verify.mode === "legacy" || !reqPlayer) {
         return jsonResponse({ ok: false, error: verify.error || "Bearer account token or signed player headers required." }, verify.status || 401);

@@ -39,6 +39,7 @@ function createMockD1() {
     spartan_profiles: new Map(),
     user_accounts: new Map(),
     user_linked_devices: new Map(),
+    user_sessions: new Map(),
     player_signing_keys: new Map(),
     ed25519_challenges: new Map(),
     match_attestations: new Map(),
@@ -106,6 +107,38 @@ function createMockD1() {
         tables.player_signing_keys.delete(bound[0]);
         return { success: true };
       }
+      if (s.startsWith("INSERT OR REPLACE INTO user_sessions") || s.startsWith("INSERT OR IGNORE INTO user_sessions")) {
+        if (!s.includes("IGNORE") || !tables.user_sessions.has(bound[0])) {
+          tables.user_sessions.set(bound[0], {
+            token_hash: bound[0],
+            user_id: bound[1],
+            label: bound[2],
+            created_at: bound[3],
+            last_used_at: bound[4]
+          });
+        }
+        return { success: true };
+      }
+      if (s.startsWith("DELETE FROM user_sessions WHERE user_id = ?1 AND token_hash NOT IN")) {
+        const uid = bound[0];
+        const mine = Array.from(tables.user_sessions.values())
+          .filter((r) => r.user_id === uid)
+          .sort((a, b) => (b.last_used_at - a.last_used_at) || (b.created_at - a.created_at));
+        for (const extra of mine.slice(16)) {
+          tables.user_sessions.delete(extra.token_hash);
+        }
+        return { success: true };
+      }
+      if (s.startsWith("DELETE FROM user_sessions WHERE token_hash = ?1")) {
+        tables.user_sessions.delete(bound[0]);
+        return { success: true };
+      }
+      if (s.startsWith("DELETE FROM user_sessions WHERE user_id = ?1")) {
+        for (const [k, r] of Array.from(tables.user_sessions.entries())) {
+          if (r.user_id === bound[0]) tables.user_sessions.delete(k);
+        }
+        return { success: true };
+      }
       if (s.startsWith("INSERT INTO user_accounts")) {
         tables.user_accounts.set(bound[0], {
           user_id: bound[0],
@@ -116,6 +149,30 @@ function createMockD1() {
           is_admin: 0,
           created_at: bound[5]
         });
+        return { success: true };
+      }
+      if (s.startsWith("UPDATE user_accounts SET password_hash = ?1, session_token = ''")) {
+        const r = tables.user_accounts.get(bound[1]);
+        if (r) {
+          r.password_hash = bound[0];
+          r.session_token = "";
+        }
+        return { success: true };
+      }
+      if (s.startsWith("UPDATE user_accounts SET password_hash = ?1 WHERE")) {
+        const r = tables.user_accounts.get(bound[1]);
+        if (r) r.password_hash = bound[0];
+        return { success: true };
+      }
+      if (s.startsWith("UPDATE user_accounts SET session_token = '' WHERE session_token = ?1")) {
+        for (const r of tables.user_accounts.values()) {
+          if (r.session_token === bound[0]) r.session_token = "";
+        }
+        return { success: true };
+      }
+      if (s.startsWith("UPDATE user_accounts SET session_token = '' WHERE user_id = ?1")) {
+        const r = tables.user_accounts.get(bound[0]);
+        if (r) r.session_token = "";
         return { success: true };
       }
       if (s.startsWith("UPDATE user_accounts SET session_token = ?1, password_hash = ?2")) {
@@ -511,9 +568,15 @@ function createMockD1() {
         }
         return null;
       }
+      if (s.includes("FROM user_sessions s JOIN user_accounts u")) {
+        const sess = tables.user_sessions.get(bound[0]);
+        if (!sess) return null;
+        const u = tables.user_accounts.get(sess.user_id);
+        return u ? { ...u } : null;
+      }
       if (s.includes("FROM user_accounts WHERE session_token")) {
         for (const u of tables.user_accounts.values()) {
-          if (u.session_token === bound[0]) return { ...u };
+          if (u.session_token && u.session_token === bound[0]) return { ...u };
         }
         return null;
       }
@@ -963,7 +1026,49 @@ const env = { DB };
     env
   });
   assert.equal(rLegLogin.status, 200);
+  const jLeg1 = await rLegLogin.json();
   assert.ok(DB.tables.user_accounts.get(legacyUserId).password_hash.startsWith("pbkdf2_sha256$100000$"));
+
+  // Multi-session concurrency: a second login issues a new token without invalidating the first
+  const rLegLogin2 = await statsApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/stats", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "login", username: "johnsmith", password: "halo1ce" })
+    }),
+    env
+  });
+  assert.equal(rLegLogin2.status, 200);
+  const jLeg2 = await rLegLogin2.json();
+  assert.notEqual(jLeg2.token, jLeg1.token);
+  assert.equal((await security.resolveAccountByToken(env, jLeg1.token))?.user_id, legacyUserId);
+  assert.equal((await security.resolveAccountByToken(env, jLeg2.token))?.user_id, legacyUserId);
+
+  // Single-session logout revokes only the caller's token; expired Bearer on /api/seasons gives a clear 401
+  const rLegLogout1 = await statsApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/stats", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${jLeg1.token}` },
+      body: JSON.stringify({ action: "logout" })
+    }),
+    env
+  });
+  assert.equal(rLegLogout1.status, 200);
+  assert.equal(await security.resolveAccountByToken(env, jLeg1.token), null);
+  assert.equal((await security.resolveAccountByToken(env, jLeg2.token))?.user_id, legacyUserId);
+
+  const rExpUnlock = await seasonsApi.onRequestPost({
+    request: new Request("https://halostats.cc/api/seasons", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${jLeg1.token}` },
+      body: JSON.stringify({ action: "unlock", visor_id: 4 })
+    }),
+    env
+  });
+  assert.equal(rExpUnlock.status, 401);
+  const jExpUnlock = await rExpUnlock.json();
+  assert.match(jExpUnlock.error, /session has expired/i);
+  assert.doesNotMatch(jExpUnlock.error, /Signed request headers/i);
 
   // 5. /api/social auth enforcement, heartbeat signature, chat_send w/ Bearer, update_profile sync, integer flags + sender_emblem
   const unauthSocial = await socialApi.onRequestPost({
