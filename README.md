@@ -1,6 +1,6 @@
 <div align="center">
 
-# FaberOnline — v5.10.0
+# FaberOnline — v5.10.1
 
 **A unified launchpad, overlay, runtime SDK, and community network for Halo: Combat Evolved editions and tools built around [OpenCE](https://github.com/OpenCommunityEdition/OpenCE).**
 
@@ -23,7 +23,7 @@
 
 ## Architecture & Compatibility
 
-**FaberOnline (`v5.10.0`)** pairs the **`FaberOnline.exe`** Halo CE-themed SDL3 launchpad and overlay supervisor with **`FaberOnlineLite.dll` (`v5.10.0`)**, **`FaberCore.exe`**, **`Stubbs.exe`**, and **FaberLive (`halostats.cc`)**, using original branding and cosmetics tracked in [`ASSET_PROVENANCE.json`](ASSET_PROVENANCE.json):
+**FaberOnline (`v5.10.1`)** pairs the **`FaberOnline.exe`** Halo CE-themed SDL3 launchpad and overlay supervisor with **`FaberOnlineLite.dll` (`v5.10.1`)**, **`FaberCore.exe`**, **`Stubbs.exe`**, and **FaberLive (`halostats.cc`)**, using original branding and cosmetics tracked in [`ASSET_PROVENANCE.json`](ASSET_PROVENANCE.json):
 
 - **Shared `GAME MAPS/` Folder with Zero Duplication:** Installed editions, including optional external clients under `External/OpenCE/`, `External/ContentEvolved/`, and `External/ChupathingyCE/`, read from one `GAME MAPS/` directory (`maps`, `custom_maps`, `mcc_maps`, `stubbs_maps`, `yelo_maps`, `spv34_maps`, plus `spv3_maps` fallback).
 - **Hub + Standalone Sibling Model:** `FaberOnline.exe` ships `FaberCore.exe` (Halo CE core & SPV3.4 engine) and `Stubbs.exe`. Standalone sibling editions **FaberCE** ([`SutlabSol/OpenCE-Faber`](https://github.com/SutlabSol/OpenCE-Faber)) and **OpenForge** ([`SutlabSol/OpenForge`](https://github.com/SutlabSol/OpenForge)) can run standalone using `FaberOnlineLite.dll`, or plug into `FaberOnline.exe` via the [`FABERONLINE_CONTRACT.md`](FABERONLINE_CONTRACT.md) bridge.

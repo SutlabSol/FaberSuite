@@ -1248,7 +1248,7 @@ int xiso_extract_title_disc_ex(const char *image_path, const char *destination,
 	unsigned long root_sector, root_size;
 	unsigned long long done = 0;
 	posix_ulong size_low, size_high;
-	int count, i, maps_idx, bink_idx, out_of_memory = 0, succeeded = 0;
+	int count, i, maps_idx, out_of_memory = 0, succeeded = 0;
 	const char *want_exe = (exe_name && exe_name[0]) ? exe_name : "default.xbe";
 
 	memset(&image, 0, sizeof(image));
@@ -1286,16 +1286,25 @@ int xiso_extract_title_disc_ex(const char *image_path, const char *destination,
 		goto done;
 	}
 	count = xiso_walk_table(table, root_size, 0, entries);
+	if (count < 0)
+	{
+		xiso_error(error, error_size, "Out of memory.");
+		goto done;
+	}
+	/* port: extract all root files (runtime DLLs, avatar packs, nxeart) alongside default.xbe/xex */
 	for (i = 0; i < count; i++)
 	{
 		if (xiso_name_is(entries[i].name, (int)strlen(entries[i].name), want_exe))
 			exe_entry = entries[i];
+		if (entries[i].size > 0 &&
+			!xiso_job_list_push(&jobs, entries[i].name, entries[i].sector, entries[i].size))
+		{
+			xiso_error(error, error_size, "Out of memory.");
+			goto done;
+		}
 	}
-	if (exe_entry.size)
-		xiso_job_list_push(&jobs, exe_entry.name, exe_entry.sector, exe_entry.size);
 
-	if (count >= 0)
-		count = xiso_walk_table(table, root_size, 1, entries);
+	count = xiso_walk_table(table, root_size, 1, entries);
 	free(table);
 	table = NULL;
 	if (count < 0)
@@ -1315,16 +1324,22 @@ int xiso_extract_title_disc_ex(const char *image_path, const char *destination,
 		xiso_error(error, error_size, "Out of memory reading maps directory.");
 		goto done;
 	}
-	if (include_bink)
+	/* port: extract all non-system root directories (e.g. waves/ DSP DLLs) and optional bink/ */
+	for (i = 0; i < count; i++)
 	{
-		for (bink_idx = 0; bink_idx < count; bink_idx++)
+		int name_len;
+		if (i == maps_idx)
+			continue;
+		name_len = (int)strlen(entries[i].name);
+		if (xiso_name_is(entries[i].name, name_len, "$SystemUpdate"))
+			continue;
+		if (!include_bink && xiso_name_is(entries[i].name, name_len, "bink"))
+			continue;
+		if (!xiso_collect_dir_recursive(&image, entries[i].sector, entries[i].size,
+			entries[i].name, 1, 0, &jobs, NULL))
 		{
-			if (xiso_name_is(entries[bink_idx].name, (int)strlen(entries[bink_idx].name), "bink"))
-			{
-				xiso_collect_dir_recursive(&image, entries[bink_idx].sector, entries[bink_idx].size,
-					"bink", 1, 0, &jobs, NULL);
-				break;
-			}
+			xiso_error(error, error_size, "Out of memory reading %s directory.", entries[i].name);
+			goto done;
 		}
 	}
 	if (!exe_entry.size)

@@ -1,5 +1,10 @@
 # Changelog
 
+## [5.10.1] - FaberOnline v5.10.1
+- **Fix Xbox 360 ISO Extraction Missing Runtime DLLs & Title Assets:**
+  - Fixed `xiso_extract_title_disc_ex()` in `port/linux/src/xiso.c` to extract all non-empty root files (including `waveShell-Xbox.dll`, `wavesLibDLL.dll`, `AvatarAssetPack`, `AvatarAwards`, and `nxeart`) and all root title directories except `$SystemUpdate` (and `bink/` when excluded), including `waves/` (`L360.dll`, `Q10.dll`).
+  - Resolves `File not found: game:\WaveShell-Xbox.dll` and `XamShowDirtyDiscErrorUI` dirty disc errors when launching Halo: Reach after importing an Xbox 360 `.iso`.
+
 ## [5.10.0] - FaberOnline v5.10.0
 - **Track 2 — Desktop Hub & Overlay Multi-Game `/api/game_hubs` Sync:**
   - Extended `port/fabersuite/fs_faberlive.{h,c}` with `struct fs_suite_hubs_state` (5 playable Halo titles: `faberce`, `faberh2`, `faberh3`, `faberodst`, `faberhr`), 1:1 per-game armor schemas matching `web/faberlive/functions/_lib/mcc_catalog.js`, offline INI persistence (`Suite\FaberLive_data\suite_hubs.ini`), and background WinHTTP `GET`/`POST /api/game_hubs` (`save_global_identity` + isolated `save_game_armor`).
