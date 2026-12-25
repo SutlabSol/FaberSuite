@@ -8,7 +8,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=5.5.0" />
+  <link rel="stylesheet" href="styles.css?v=5.10.0" />
+  <link rel="stylesheet" href="multigame_hubs.css?v=5.10.0" />
 </head>
 <body>
   <div class="bg-grid"></div>
@@ -24,7 +25,7 @@
         <img src="faber_logo.png" alt="FaberOnline" class="brand-logo" />
         <div class="brand-stack">
           <div class="brand-title">FABER<span class="cc">ONLINE</span></div>
-          <div class="brand-sub">HALOSTATS.CC &bull; v5.5.0</div>
+          <div class="brand-sub">HALOSTATS.CC &bull; v5.10.0</div>
         </div>
       </a>
 
@@ -49,6 +50,32 @@
             <span>Lobbies &amp; Party</span>
           </span>
           <span class="nav-badge" id="lobbiesNavBadge">LFG</span>
+        </button>
+
+        <div class="rail-group-label">Game Hubs</div>
+        <button class="nav-link" data-view="hub_ce" type="button">
+          <span class="nav-link-inner"><span class="mg-dot" style="background:#38bdf8;"></span><span>Halo CE</span></span>
+          <span class="nav-badge">CE</span>
+        </button>
+        <button class="nav-link" data-view="hub_h2" type="button">
+          <span class="nav-link-inner"><span class="mg-dot" style="background:#48a8ff;"></span><span>Halo 2</span></span>
+          <span class="nav-badge">1-50</span>
+        </button>
+        <button class="nav-link" data-view="hub_h3" type="button">
+          <span class="nav-link-inner"><span class="mg-dot" style="background:#ebb234;"></span><span>Halo 3</span></span>
+          <span class="nav-badge gold">EXP</span>
+        </button>
+        <button class="nav-link" data-view="hub_odst" type="button">
+          <span class="nav-link-inner"><span class="mg-dot" style="background:#f5c430;"></span><span>Halo 3: ODST</span></span>
+          <span class="nav-badge gold">FF</span>
+        </button>
+        <button class="nav-link" data-view="hub_reach" type="button">
+          <span class="nav-link-inner"><span class="mg-dot" style="background:#78c6e0;"></span><span>Halo: Reach</span></span>
+          <span class="nav-badge">cR</span>
+        </button>
+        <button class="nav-link" data-view="hub_locker" type="button">
+          <span class="nav-link-inner"><span class="mg-dot" style="background:#22c55e;"></span><span>Suite Locker</span></span>
+          <span class="nav-badge">GLOBAL</span>
         </button>
 
         <div class="rail-group-label">Progression</div>
@@ -112,7 +139,7 @@
       </nav>
 
       <div class="rail-download-card" id="railDownloadBox">
-        <div class="rail-dl-title">FaberOnline v5.5.0</div>
+        <div class="rail-dl-title">FaberOnline v5.10.0</div>
         <div class="rail-dl-sub">Desktop Hub &amp; Lite DLL</div>
         <a href="https://github.com/SutlabSol/FaberSuite/releases" target="_blank" rel="noopener" class="btn-connect rail-dl-btn">Download Hub</a>
       </div>
@@ -160,7 +187,7 @@
           <section id="viewHome">
             <div class="panel home-hero">
               <div class="home-hero-copy">
-                <div class="hero-kicker">UNSC WAYPOINT COMMAND // FABERONLINE v5.5.0</div>
+                <div class="hero-kicker">UNSC WAYPOINT COMMAND // FABERONLINE v5.10.0</div>
                 <h1>Command Your Halo CE Career, Fireteams &amp; SharedForge Hub</h1>
                 <p>
                   Unified desktop &amp; in-game overlay network (<strong>FaberOnline</strong> + <strong>FaberOnlineLite</strong>) across <strong>FaberCE</strong>, <strong>Halo SPV3</strong> &amp; <strong>Stubbs</strong>, with dedicated <strong>OpenForge Studio</strong> custom map authoring, live lobbies, Cloud Saves, and Ed25519 device verification.
@@ -218,6 +245,8 @@
               </div>
             </div>
 
+            <div id="homeMultiGameStrip" style="margin-top:18px;margin-bottom:18px;"></div>
+
             <div class="panel home-account-strip" id="homeAccountBar"></div>
           </section>
 
@@ -225,7 +254,7 @@
           <section id="viewDirectory" class="hidden">
             <div class="panel dir-hero">
               <div>
-                <div class="hero-kicker">HALO CE LEADERBOARDS // FABERONLINE v5.5.0</div>
+                <div class="hero-kicker">HALO CE LEADERBOARDS // FABERONLINE v5.10.0</div>
                 <h1>UNSC Service Records &amp; Leaderboards</h1>
                 <p>
                   Positive-progression standings across <strong>FaberCE</strong>, <strong>Halo SPV3</strong>, and <strong>Stubbs the Zombie</strong>. No public K/D shaming &mdash; track matches, objectives, medals, weapon mastery nameplates, and 1,000G achievement tracks with Ed25519 device verification.
@@ -883,7 +912,7 @@
           <section id="viewPhilosophy" class="hidden">
             <div class="panel" style="margin-bottom:18px;">
               <div class="panel-head">
-                <h3>HOW ACCOUNT VERIFICATION &amp; PRIVACY WORK // FABERONLINE v5.5.0</h3>
+                <h3>HOW ACCOUNT VERIFICATION &amp; PRIVACY WORK // FABERONLINE v5.10.0</h3>
                 <span class="panel-tag">ZERO PII &bull; ED25519 HARDWARE KEYS &bull; 6-DIGIT LINKING</span>
               </div>
               <div class="panel-body card-grid-4">
@@ -915,11 +944,19 @@
             </div>
           </section>
 
+          <!-- MULTI-GAME COMPARTMENTALIZED HUBS & PER-GAME LOCKER -->
+          <section id="viewHubCE" class="hidden"></section>
+          <section id="viewHubH2" class="hidden"></section>
+          <section id="viewHubH3" class="hidden"></section>
+          <section id="viewHubODST" class="hidden"></section>
+          <section id="viewHubReach" class="hidden"></section>
+          <section id="viewHubLocker" class="hidden"></section>
+
           <footer class="site-footer inline-footer">
-            <div><strong>FABERONLINE (HALOSTATS.CC)</strong> &mdash; UNSC Waypoint Command v5.5.0 (Ed25519 Device Keys &bull; 3,000G Playable Suite + OpenForge Studio).</div>
+            <div><strong>FABERONLINE (HALOSTATS.CC)</strong> &mdash; UNSC Waypoint Command v5.10.0 (Ed25519 Device Keys &bull; 3,000G Playable Suite + OpenForge Studio).</div>
             <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;">
               <span>Overlay: <strong>[Alt+F1] FaberOnline / FaberOnlineLite</strong></span>
-              <a href="https://github.com/SutlabSol/FaberSuite/releases" target="_blank" rel="noopener" style="color:var(--cyan-bright);text-decoration:none;font-weight:600;">Releases v5.5.0 &rarr;</a>
+              <a href="https://github.com/SutlabSol/FaberSuite/releases" target="_blank" rel="noopener" style="color:var(--cyan-bright);text-decoration:none;font-weight:600;">Releases v5.10.0 &rarr;</a>
             </div>
           </footer>
         </main>
@@ -937,6 +974,27 @@
           <div class="drawer-section">
             <div class="drawer-label">Online Spartans</div>
             <div id="drawerOnlineMini" class="drawer-online-list"></div>
+          </div>
+          <div class="drawer-section" id="drawerMottoSection">
+            <div class="drawer-label">Gamercard Motto</div>
+            <form id="drawerMottoForm" class="drawer-chat-form" style="margin-top:4px;">
+              <input type="text" id="drawerMottoInput" class="inline-input" maxlength="64" placeholder="Set your 64-char motto..." autocomplete="off" />
+              <button type="submit" class="btn-connect" style="padding:5px 10px;">Save</button>
+            </form>
+          </div>
+          <div class="drawer-section" id="drawerMessagesSection">
+            <div class="drawer-chat-head">
+              <span class="drawer-label" style="margin:0;">Direct &amp; Voice Messages</span>
+              <button type="button" class="btn-ghost" id="drawerMsgRefreshBtn" style="padding:3px 8px;font-size:0.72rem;">Refresh</button>
+            </div>
+            <div id="drawerMsgList" class="drawer-online-list" style="max-height:170px;overflow-y:auto;margin-top:6px;"></div>
+            <div id="drawerAudioHost" style="margin-top:6px;"></div>
+            <form id="drawerDmForm" class="drawer-chat-form" style="margin-top:6px;">
+              <input type="text" id="drawerDmToInput" class="inline-input" placeholder="To ID" style="max-width:86px;" autocomplete="off" />
+              <input type="text" id="drawerDmBodyInput" class="inline-input" maxlength="280" placeholder="Direct message..." autocomplete="off" />
+              <button type="submit" class="btn-connect" style="padding:5px 9px;">DM</button>
+            </form>
+            <div id="drawerBlockList" style="margin-top:6px;font-size:0.74rem;color:var(--text-dim);"></div>
           </div>
           <div class="drawer-chat-wrap">
             <div class="drawer-chat-head">
@@ -1102,6 +1160,7 @@
 
   <div class="toast hidden" id="toastEl"></div>
 
-  <script src="app.js?v=5.5.0"></script>
+  <script src="app.js?v=5.10.0"></script>
+  <script src="multigame_hubs.js?v=5.10.0"></script>
 </body>
 </html>

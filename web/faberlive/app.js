@@ -528,7 +528,7 @@ const MCC_NAMEPLATE_THEMES = [
   { name: "[ANIM] Inheritor", bg: "linear-gradient(90deg, rgba(16,38,68,0.95), rgba(52,18,62,0.95))", border: "#88ecff" }
 ];
 
-const COSMETICS_CACHE_VER = "5.5.0";
+const COSMETICS_CACHE_VER = "5.10.0";
 
 const EMBLEM_BASE_24 = [
   "Wolf", "Falcon", "Anvil", "Orbital Compass", "Crossed Sabers", "Sentinel Eye",
@@ -846,7 +846,7 @@ function renderMccRankIconSvg(tourNumber = 1, rankInTour = 1, size = 36) {
   const offX = r * size;
   const offY = t * size;
   const title = `${MCC_RANK_NAMES[r] || "Rookie"} — ${MCC_TOUR_NAMES[t] || "Tour 1"}`;
-  return `<span class="mcc-rank-svg" role="img" aria-label="${title}" title="${title}" style="display:inline-block;width:${size}px;height:${size}px;min-width:${size}px;background-image:url('/mcc_ranks_sheet.png?v=5.5.0');background-repeat:no-repeat;background-size:${bgW}px ${bgH}px;background-position:-${offX}px -${offY}px;vertical-align:middle;flex-shrink:0;"></span>`;
+  return `<span class="mcc-rank-svg" role="img" aria-label="${title}" title="${title}" style="display:inline-block;width:${size}px;height:${size}px;min-width:${size}px;background-image:url('/mcc_ranks_sheet.png?v=5.10.0');background-repeat:no-repeat;background-size:${bgW}px ${bgH}px;background-position:-${offX}px -${offY}px;vertical-align:middle;flex-shrink:0;"></span>`;
 }
 
 function renderH3RankedIconSvg(rankIndex = 0, size = 36) {
@@ -855,7 +855,7 @@ function renderH3RankedIconSvg(rankIndex = 0, size = 36) {
   const bgH = size;
   const offX = idx * size;
   const title = `Halo 3 Ranked: ${H3_RANKED_NAMES[idx] || "Recruit"}`;
-  return `<span class="mcc-rank-svg h3-ranked-svg" role="img" aria-label="${title}" title="${title}" style="display:inline-block;width:${size}px;height:${size}px;min-width:${size}px;background-image:url('/h3_ranked_sheet.png?v=5.5.0');background-repeat:no-repeat;background-size:${bgW}px ${bgH}px;background-position:-${offX}px 0px;vertical-align:middle;flex-shrink:0;"></span>`;
+  return `<span class="mcc-rank-svg h3-ranked-svg" role="img" aria-label="${title}" title="${title}" style="display:inline-block;width:${size}px;height:${size}px;min-width:${size}px;background-image:url('/h3_ranked_sheet.png?v=5.10.0');background-repeat:no-repeat;background-size:${bgW}px ${bgH}px;background-position:-${offX}px 0px;vertical-align:middle;flex-shrink:0;"></span>`;
 }
 
 const s_emblemDataUrlCache = new Map();
@@ -2088,7 +2088,13 @@ function setActiveView(viewName) {
     packs: "viewPacks",
     comms: "viewComms",
     cloud: "viewCloud",
-    philosophy: "viewPhilosophy"
+    philosophy: "viewPhilosophy",
+    hub_ce: "viewHubCE",
+    hub_h2: "viewHubH2",
+    hub_h3: "viewHubH3",
+    hub_odst: "viewHubODST",
+    hub_reach: "viewHubReach",
+    hub_locker: "viewHubLocker"
   };
   Object.entries(viewIds).forEach(([k, id]) => {
     document.getElementById(id)?.classList.toggle("hidden", k !== viewName);
@@ -2112,6 +2118,9 @@ function setActiveView(viewName) {
   }
   if (viewName === "comms") renderCommsView();
   if (viewName === "cloud") { renderCloudView(); fetchCloudSaves(); fetchLiteManifest(); }
+  if (window.FaberMultiGameHubs && typeof window.FaberMultiGameHubs.onViewChange === "function") {
+    window.FaberMultiGameHubs.onViewChange(viewName);
+  }
 }
 
 function openServiceRecord(player, initialTab = "overview") {
@@ -5238,7 +5247,7 @@ function renderCloudView() {
           <div class="release-card">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <strong style="color:#fff;">FaberOnline Hub</strong>
-              <span class="panel-tag">v${escapeHtml(m.hub_version || "5.5.0")}</span>
+              <span class="panel-tag">v${escapeHtml(m.hub_version || "5.10.0")}</span>
             </div>
             <div class="tabular" style="font-size:0.72rem;color:var(--text-muted);word-break:break-all;">SHA-256: ${escapeHtml(String(m.hub_zip_sha256 || "").slice(0, 24))}...</div>
             <a href="${escapeHtml(hubUrl)}" target="_blank" rel="noopener" class="btn-connect" style="text-decoration:none;justify-content:center;margin-top:4px;">Download ZIP</a>
@@ -5246,7 +5255,7 @@ function renderCloudView() {
           <div class="release-card">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <strong style="color:#fff;">FaberOnlineLite.dll</strong>
-              <span class="panel-tag">v${escapeHtml(m.lite_dll_version || "5.5.0")}</span>
+              <span class="panel-tag">v${escapeHtml(m.lite_dll_version || "5.10.0")}</span>
             </div>
             <div class="tabular" style="font-size:0.72rem;color:var(--text-muted);word-break:break-all;">SHA-256: ${escapeHtml(String(m.lite_dll_sha256 || "").slice(0, 24))}...</div>
             <a href="${escapeHtml(dllUrl)}" target="_blank" rel="noopener" class="btn-ghost" style="text-decoration:none;justify-content:center;margin-top:4px;">Download DLL</a>
@@ -5434,3 +5443,158 @@ async function initHaloStats() {
 }
 
 document.addEventListener("DOMContentLoaded", initHaloStats);
+
+/* --- FaberOnline v5.6.0: Direct Messages, 15s Voice Playback, Motto & Blocks --- */
+(function initFaberMessagesDrawer() {
+  let activeAudioUrl = null;
+  function getToken() {
+    return (typeof state !== "undefined" && state.authToken) || localStorage.getItem("hs_session_token") || "";
+  }
+  function getPlayerId() {
+    if (typeof state !== "undefined" && state.currentUser && state.currentUser.primary_device_id) {
+      return state.currentUser.primary_device_id;
+    }
+    return "";
+  }
+  function esc(s) {
+    return String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+  }
+  async function refreshInbox() {
+    const listEl = document.getElementById("drawerMsgList");
+    const blkEl = document.getElementById("drawerBlockList");
+    if (!listEl) return;
+    const tok = getToken();
+    if (!tok) {
+      listEl.innerHTML = `<div style="font-size:0.75rem;color:var(--text-dim);">Sign in to view direct &amp; voice messages.</div>`;
+      if (blkEl) blkEl.innerHTML = "";
+      return;
+    }
+    try {
+      const pid = getPlayerId();
+      const q = pid ? `?player_id=${encodeURIComponent(pid)}` : "";
+      const res = await fetch(`/api/messages${q}`, { headers: { Authorization: `Bearer ${tok}` } });
+      const data = await res.json();
+      if (!data || !data.ok) {
+        listEl.innerHTML = `<div style="font-size:0.75rem;color:var(--text-dim);">Unable to load inbox.</div>`;
+        return;
+      }
+      const rows = data.inbox || [];
+      if (!rows.length) {
+        listEl.innerHTML = `<div style="font-size:0.75rem;color:var(--text-dim);">No direct messages yet.</div>`;
+      } else {
+        listEl.innerHTML = rows.map((m) => {
+          const isVoice = m.kind === "voice";
+          const secs = Math.max(1, Math.round(Number(m.duration_ms || 0) / 1000));
+          const dot = m.read_at ? "" : `<span style="color:#34d399;margin-right:4px;">&bull;</span>`;
+          const playBtn = isVoice
+            ? `<button type="button" class="btn-ghost" data-play-msg="${m.id}" style="padding:2px 6px;font-size:0.68rem;">Play ${secs}s</button>`
+            : "";
+          return `<div style="padding:5px 6px;border-bottom:1px solid rgba(255,255,255,0.08);font-size:0.75rem;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <strong>${dot}${esc(m.from_name)}</strong>
+              <span style="display:flex;gap:4px;">${playBtn}<button type="button" class="btn-ghost" data-del-msg="${m.id}" style="padding:2px 5px;font-size:0.66rem;">&times;</button></span>
+            </div>
+            <div style="color:var(--text-dim);margin-top:2px;">${isVoice ? `[VOICE ${secs}s] ` : ""}${esc(m.body)}</div>
+          </div>`;
+        }).join("");
+      }
+      if (blkEl) {
+        const blks = data.blocks || [];
+        blkEl.innerHTML = blks.length
+          ? `Blocked/Muted (${blks.length}): ` + blks.map((b) =>
+              `<button type="button" class="btn-ghost" data-unblock="${esc(b.target_id)}" style="padding:1px 5px;font-size:0.66rem;margin-left:3px;">${esc(b.target_name)} &times;</button>`
+            ).join("")
+          : "";
+      }
+    } catch (_) {}
+  }
+  async function playVoiceMsg(msgId) {
+    const host = document.getElementById("drawerAudioHost");
+    const tok = getToken();
+    if (!host || !tok) return;
+    try {
+      const pid = getPlayerId();
+      const q = `action=audio&msg_id=${encodeURIComponent(msgId)}${pid ? `&player_id=${encodeURIComponent(pid)}` : ""}`;
+      const res = await fetch(`/api/messages?${q}`, { headers: { Authorization: `Bearer ${tok}` } });
+      if (!res.ok) return;
+      const blob = await res.blob();
+      if (activeAudioUrl) URL.revokeObjectURL(activeAudioUrl);
+      activeAudioUrl = URL.createObjectURL(blob);
+      host.innerHTML = `<audio controls autoplay style="width:100%;height:30px;" src="${activeAudioUrl}"></audio>`;
+      await fetch("/api/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` },
+        body: JSON.stringify({ action: "mark_read", player_id: pid, msg_id: Number(msgId) })
+      });
+    } catch (_) {}
+  }
+  document.addEventListener("DOMContentLoaded", () => {
+    const refBtn = document.getElementById("drawerMsgRefreshBtn");
+    if (refBtn) refBtn.addEventListener("click", refreshInbox);
+    const listEl = document.getElementById("drawerMsgList");
+    if (listEl) {
+      listEl.addEventListener("click", async (ev) => {
+        const playBtn = ev.target.closest("[data-play-msg]");
+        if (playBtn) { await playVoiceMsg(playBtn.getAttribute("data-play-msg")); return; }
+        const delBtn = ev.target.closest("[data-del-msg]");
+        if (delBtn) {
+          const tok = getToken();
+          if (!tok) return;
+          await fetch("/api/messages", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` },
+            body: JSON.stringify({ action: "delete", player_id: getPlayerId(), msg_id: Number(delBtn.getAttribute("data-del-msg")) })
+          });
+          refreshInbox();
+        }
+      });
+    }
+    const blkEl = document.getElementById("drawerBlockList");
+    if (blkEl) {
+      blkEl.addEventListener("click", async (ev) => {
+        const ub = ev.target.closest("[data-unblock]");
+        if (!ub) return;
+        const tok = getToken();
+        if (!tok) return;
+        await fetch("/api/messages", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` },
+          body: JSON.stringify({ action: "unblock", player_id: getPlayerId(), target_id: ub.getAttribute("data-unblock") })
+        });
+        refreshInbox();
+      });
+    }
+    const dmForm = document.getElementById("drawerDmForm");
+    if (dmForm) {
+      dmForm.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const tok = getToken();
+        const toEl = document.getElementById("drawerDmToInput");
+        const bodyEl = document.getElementById("drawerDmBodyInput");
+        if (!tok || !toEl || !bodyEl || !toEl.value.trim() || !bodyEl.value.trim()) return;
+        await fetch("/api/messages", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` },
+          body: JSON.stringify({ action: "send_text", player_id: getPlayerId(), to_id: toEl.value.trim(), body: bodyEl.value.trim() })
+        });
+        bodyEl.value = "";
+        refreshInbox();
+      });
+    }
+    const mottoForm = document.getElementById("drawerMottoForm");
+    if (mottoForm) {
+      mottoForm.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const tok = getToken();
+        const mEl = document.getElementById("drawerMottoInput");
+        if (!tok || !mEl) return;
+        await fetch("/api/social", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` },
+          body: JSON.stringify({ action: "set_motto", player_id: getPlayerId(), motto: mEl.value.trim() })
+        });
+      });
+    }
+    setTimeout(refreshInbox, 1500);
+  });
+})();

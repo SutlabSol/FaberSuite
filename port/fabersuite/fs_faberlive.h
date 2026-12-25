@@ -13,6 +13,50 @@ extern "C" {
 #define FS_MAX_REQUESTS 16
 #define FS_MAX_CHAT_MSGS 64
 #define FS_MAX_INVITES 8
+#define FS_MAX_DMS 48
+#define FS_MAX_BLOCKS 64
+#define FS_MAX_RECENT 32
+#define FS_HUB_GAME_COUNT 5
+
+struct fs_hub_game_armor
+{
+	char species[16];
+	char variant[24];
+	char helmet[24];
+	char attachment[24];
+	char chest[24];
+	char left_shoulder[24];
+	char right_shoulder[24];
+	char character[24];
+	char visor[16];
+	char effect[28];
+	char voice[20];
+	char primary_hex[12];
+	char secondary_hex[12];
+	char trim_hex[12];
+};
+
+struct fs_hub_game_record
+{
+	char game_id[16];
+	int gamerscore;
+	int ach_unlocked;
+	int ach_total;
+	int online_count;
+	int lobby_count;
+	struct fs_hub_game_armor armor;
+};
+
+struct fs_suite_hubs_state
+{
+	int loaded;
+	int busy;
+	int combined_gamerscore;
+	char global_service_tag[8];
+	struct fs_hub_game_record games[FS_HUB_GAME_COUNT];
+	char status_msg[128];
+	int status_ok;
+};
 
 enum fs_presence_mode
 {
@@ -72,7 +116,40 @@ struct fs_friend_entry
 	char active_game[32];
 	char game_detail[64];
 	char status[16];
+	char motto[68];
+	char join_address[240];
+	int joinable;
 	int online;
+};
+
+struct fs_dm_entry
+{
+	long id;
+	char from_id[24];
+	char from_name[40];
+	char to_id[24];
+	int is_voice;
+	char body[280];
+	int duration_ms;
+	long read_at;
+	long created_at;
+};
+
+struct fs_block_entry
+{
+	char target_id[24];
+	char target_name[40];
+	int muted_only;
+	long created_at;
+};
+
+struct fs_recent_player
+{
+	char peer_id[24];
+	char peer_name[40];
+	char game_id[24];
+	char map_mode[64];
+	long last_met_ts;
 };
 
 struct fs_friend_request
@@ -195,6 +272,25 @@ struct fs_faberlive_state
 	int invite_count;
 	struct fs_invite_entry invites[FS_MAX_INVITES];
 	long last_msg_id;
+	char motto[68];
+	int dm_unread_count;
+	int dm_inbox_count;
+	struct fs_dm_entry dm_inbox[FS_MAX_DMS];
+	int dm_sent_count;
+	struct fs_dm_entry dm_sent[24];
+	int block_count;
+	struct fs_block_entry blocks[FS_MAX_BLOCKS];
+	int recent_count;
+	struct fs_recent_player recent_players[FS_MAX_RECENT];
+	int dm_loaded;
+	int dm_poll_seq;
+	char dm_status_msg[128];
+	int dm_status_ok;
+	long pending_audio_msg_id;
+	int pending_audio_duration_ms;
+	unsigned char *pending_audio_ogg;
+	size_t pending_audio_len;
+	int pending_audio_ready;
 	char status_banner[160];
 	struct fs_profile_stats stats;
 
@@ -223,6 +319,7 @@ struct fs_faberlive_state
 	/* FaberCE-only Emblem, Nameplate & Armor Customization */
 	struct fs_faberce_cosmetics cosmetics;
 	struct fs_seasons_state seasons;
+	struct fs_suite_hubs_state hubs;
 
 	int guide_open;
 	int chat_dirty;
@@ -247,11 +344,46 @@ struct fs_faberlive_state
 	volatile long req_auth_code_login;
 	volatile long req_seasons_sync;
 	volatile long req_season_unlock;
+	volatile long req_hubs_sync;
+	volatile long req_hubs_save_global;
+	volatile long req_hubs_save_armor;
+	int pending_armor_game_idx;
 	volatile long req_cloud_sync;
 	volatile long req_cloud_push_mask;
 	volatile long req_profile_rename;
 	volatile long req_invite_ack;
+	volatile long req_messages_poll;
+	volatile long req_dm_send_text;
+	volatile long req_dm_send_voice;
+	volatile long req_dm_fetch_audio;
+	volatile long req_dm_mark_read;
+	volatile long req_dm_delete;
+	volatile long req_set_block;
+	volatile long req_set_motto;
+	volatile long req_invite_send;
+	volatile long req_record_recent;
 	long pending_ack_invite_id;
+	char pending_dm_to_id[24];
+	char pending_dm_body[280];
+	unsigned char *pending_dm_voice_ogg;
+	size_t pending_dm_voice_len;
+	int pending_dm_voice_ms;
+	long pending_fetch_msg_id;
+	long pending_mark_read_id;
+	int pending_mark_read_all;
+	long pending_delete_msg_id;
+	char pending_block_id[24];
+	char pending_block_name[40];
+	int pending_block_mode; /* 0=block, 1=mute_only, 2=unblock */
+	char pending_motto[68];
+	char pending_inv_to_id[24];
+	char pending_inv_game_id[24];
+	char pending_inv_map_mode[64];
+	char pending_inv_join_addr[240];
+	struct fs_recent_player pending_recent[8];
+	int pending_recent_count;
+	unsigned long last_messages_poll_ms;
+	unsigned long last_recent_push_ms;
 	int pending_unlock_np_id;
 	int pending_unlock_kind; /* 0=nameplate, 1=emblem, 2=visor, 3=armor_fx, 4=weapon_skin, 5=armor_skin */
 	char pending_rename_tag[40];
@@ -324,6 +456,14 @@ int fs_faberlive_seasons_save_cache(const char *suite_root, const struct fs_seas
 void fs_faberlive_seasons_sync_async(struct fs_faberlive_state *st);
 void fs_faberlive_season_unlock_async(struct fs_faberlive_state *st, int np_id);
 void fs_faberlive_season_unlock_item_async(struct fs_faberlive_state *st, int kind, int item_id);
+const char *fs_faberlive_hub_game_id(int idx);
+const char *fs_faberlive_hub_game_label(int idx);
+void fs_faberlive_hubs_set_defaults(struct fs_suite_hubs_state *h);
+int fs_faberlive_hubs_load_local(const char *suite_root, struct fs_suite_hubs_state *h);
+int fs_faberlive_hubs_save_local(const char *suite_root, const struct fs_suite_hubs_state *h);
+void fs_faberlive_hubs_sync_async(struct fs_faberlive_state *st);
+void fs_faberlive_hubs_save_global_async(struct fs_faberlive_state *st);
+void fs_faberlive_hubs_save_armor_async(struct fs_faberlive_state *st, int game_idx);
 void fs_faberlive_cloud_sync_async(struct fs_faberlive_state *st);
 void fs_faberlive_cloud_push_scope_async(struct fs_faberlive_state *st, int scope_idx);
 void fs_faberlive_cloud_wait_idle(struct fs_faberlive_state *st, unsigned long timeout_ms);
@@ -336,6 +476,19 @@ void fs_faberlive_set_presence(
 
 void fs_faberlive_poll_async(struct fs_faberlive_state *st);
 void fs_faberlive_ack_invite_async(struct fs_faberlive_state *st, long invite_id);
+void fs_faberlive_messages_poll_async(struct fs_faberlive_state *st);
+void fs_faberlive_send_dm_text(struct fs_faberlive_state *st, const char *to_id, const char *body);
+int fs_faberlive_send_dm_voice(struct fs_faberlive_state *st, const char *to_id, const unsigned char *ogg_data, size_t ogg_len, int duration_ms, const char *caption);
+void fs_faberlive_fetch_dm_audio(struct fs_faberlive_state *st, long msg_id);
+int fs_faberlive_consume_pending_audio(struct fs_faberlive_state *st, long *out_msg_id, unsigned char **out_ogg, size_t *out_len, int *out_duration_ms);
+void fs_faberlive_dm_mark_read(struct fs_faberlive_state *st, long msg_id, int mark_all);
+void fs_faberlive_dm_delete(struct fs_faberlive_state *st, long msg_id);
+void fs_faberlive_set_block(struct fs_faberlive_state *st, const char *target_id, const char *target_name, int mode);
+void fs_faberlive_set_motto(struct fs_faberlive_state *st, const char *motto);
+void fs_faberlive_send_invite(struct fs_faberlive_state *st, const char *to_id, const char *game_id, const char *map_mode, const char *join_address);
+void fs_faberlive_record_recent(struct fs_faberlive_state *st, const char *peer_id, const char *peer_name, const char *game_id, const char *map_mode);
+int fs_faberlive_is_blocked(const struct fs_faberlive_state *st, const char *target_id);
+int fs_faberlive_is_muted(const struct fs_faberlive_state *st, const char *target_id);
 void fs_faberlive_refresh_stats_async(struct fs_faberlive_state *st);
 void fs_faberlive_send_chat(struct fs_faberlive_state *st, int room_idx, const char *text);
 void fs_faberlive_set_gamertag(struct fs_faberlive_state *st, const char *gamertag);

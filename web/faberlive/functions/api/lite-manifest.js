@@ -19,13 +19,13 @@ const STABLE_MANIFEST = {
 
 const TESTING_MANIFEST = {
   channel: "testing",
-  hub_version: "5.5.0",
-  hub_release_tag: "v5.5.0-testing",
-  hub_zip_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v5.5.0-testing/FaberOnline-windows-release.zip",
-  hub_zip_sha256: "595bf4ec1f6725c6017e5368007e38766acdc25b935a4dc2efb361c96c1c7041",
-  lite_dll_version: "5.5.0",
-  lite_dll_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v5.5.0-testing/FaberOnlineLite.dll",
-  lite_dll_sha256: "e24af55cd71ebfe34fd7ef23f3e867f2c912937678a8f5a9aaeb45bfc65ab63f"
+  hub_version: "5.7.3",
+  hub_release_tag: "v5.7.3-testing",
+  hub_zip_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v5.7.3-testing/FaberOnline-windows-release.zip",
+  hub_zip_sha256: "e2d52dc3772caef32a7f9d822baeb46fdf6716decf2f545dbe28b5def0c5f553",
+  lite_dll_version: "5.7.3",
+  lite_dll_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v5.7.3-testing/FaberOnlineLite.dll",
+  lite_dll_sha256: "fb8a0271b3e44bddffd34a376094ae0062b5824d93610a7d22e52ef67764d212"
 };
 
 export async function onRequestOptions() {
@@ -54,7 +54,7 @@ export async function onRequestGet(context) {
     lite_dll_version: active.lite_dll_version,
     lite_dll_url: active.lite_dll_url,
     lite_dll_sha256: active.lite_dll_sha256,
-    cosmetics_version: "5.5.0",
+    cosmetics_version: "5.10.0",
     emblems_fg_url: "https://halostats.cc/emblems_fg_atlas.png",
     emblems_bg_url: "https://halostats.cc/emblems_bg_atlas.png",
     nameplate_url_template: "https://halostats.cc/nameplates/np_{id}.png",

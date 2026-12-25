@@ -27,6 +27,16 @@ void fs_config_set_defaults(struct fs_config *cfg)
 	cfg->show_opence = 0;
 	cfg->show_content_evolved = 0;
 	cfg->show_chupathingy = 0;
+	cfg->show_faberh2 = 1;
+	cfg->show_faberh3 = 1;
+	cfg->show_faberodst = 1;
+	cfg->show_faberhr = 1;
+	snprintf(cfg->h2_content_source, sizeof(cfg->h2_content_source), "auto");
+	snprintf(cfg->h3_content_source, sizeof(cfg->h3_content_source), "auto");
+	snprintf(cfg->odst_content_source, sizeof(cfg->odst_content_source), "auto");
+	snprintf(cfg->hr_content_source, sizeof(cfg->hr_content_source), "auto");
+	cfg->mcc_root_override[0] = '\0';
+	cfg->faber_relay_addr[0] = '\0';
 	cfg->auto_check_updates = 1;
 	snprintf(cfg->update_channel, sizeof(cfg->update_channel), "stable");
 	cfg->show_presence = 1;
@@ -42,6 +52,15 @@ void fs_config_set_defaults(struct fs_config *cfg)
 	cfg->show_armor_fx = 1;
 	cfg->show_weapon_skins = 1;
 	cfg->show_armor_skins = 1;
+	cfg->voice_party_enabled = 1;
+	cfg->voice_mic_device[0] = '\0';
+	cfg->voice_push_to_talk = 1;
+	snprintf(cfg->voice_ptt_key, sizeof(cfg->voice_ptt_key), "V");
+	cfg->voice_vad_threshold = 25;
+	cfg->voice_volume = 85;
+	cfg->voice_channel_mode = 0;
+	cfg->voice_hud_pill = 1;
+	cfg->x360_bloop_toasts = 1;
 	snprintf(cfg->maps_dir, sizeof(cfg->maps_dir), "GAME MAPS");
 	snprintf(cfg->shared_forge_dir, sizeof(cfg->shared_forge_dir), "Suite\\SharedForge");
 	snprintf(cfg->api_base_url, sizeof(cfg->api_base_url), "https://halostats.cc");
@@ -207,6 +226,16 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 	read_bool_key(res.toptab, "visibility.opence", &cfg->show_opence);
 	read_bool_key(res.toptab, "visibility.content_evolved", &cfg->show_content_evolved);
 	read_bool_key(res.toptab, "visibility.chupathingy", &cfg->show_chupathingy);
+	read_bool_key(res.toptab, "visibility.faberh2", &cfg->show_faberh2);
+	read_bool_key(res.toptab, "visibility.faberh3", &cfg->show_faberh3);
+	read_bool_key(res.toptab, "visibility.faberodst", &cfg->show_faberodst);
+	read_bool_key(res.toptab, "visibility.faberhr", &cfg->show_faberhr);
+	read_str_key(res.toptab, "nextgen.h2_source", cfg->h2_content_source, sizeof(cfg->h2_content_source));
+	read_str_key(res.toptab, "nextgen.h3_source", cfg->h3_content_source, sizeof(cfg->h3_content_source));
+	read_str_key(res.toptab, "nextgen.odst_source", cfg->odst_content_source, sizeof(cfg->odst_content_source));
+	read_str_key(res.toptab, "nextgen.hr_source", cfg->hr_content_source, sizeof(cfg->hr_content_source));
+	read_str_key(res.toptab, "nextgen.mcc_root", cfg->mcc_root_override, sizeof(cfg->mcc_root_override));
+	read_str_key(res.toptab, "network.relay_addr", cfg->faber_relay_addr, sizeof(cfg->faber_relay_addr));
 
 	read_bool_key(res.toptab, "updates.auto_check", &cfg->auto_check_updates);
 	read_str_key(res.toptab, "updates.channel", cfg->update_channel, sizeof(cfg->update_channel));
@@ -229,18 +258,35 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 	read_bool_key(res.toptab, "cosmetics.show_armor_fx", &cfg->show_armor_fx);
 	read_bool_key(res.toptab, "cosmetics.show_weapon_skins", &cfg->show_weapon_skins);
 	read_bool_key(res.toptab, "cosmetics.show_armor_skins", &cfg->show_armor_skins);
+	read_bool_key(res.toptab, "voice.party_enabled", &cfg->voice_party_enabled);
+	read_str_key(res.toptab, "voice.mic_device", cfg->voice_mic_device, sizeof(cfg->voice_mic_device));
+	read_bool_key(res.toptab, "voice.push_to_talk", &cfg->voice_push_to_talk);
+	read_str_key(res.toptab, "voice.ptt_key", cfg->voice_ptt_key, sizeof(cfg->voice_ptt_key));
+	read_int_key(res.toptab, "voice.vad_threshold", &cfg->voice_vad_threshold);
+	if (cfg->voice_vad_threshold < 0) cfg->voice_vad_threshold = 0;
+	if (cfg->voice_vad_threshold > 100) cfg->voice_vad_threshold = 100;
+	read_int_key(res.toptab, "voice.volume", &cfg->voice_volume);
+	if (cfg->voice_volume < 0) cfg->voice_volume = 0;
+	if (cfg->voice_volume > 100) cfg->voice_volume = 100;
+	read_int_key(res.toptab, "voice.channel_mode", &cfg->voice_channel_mode);
+	if (cfg->voice_channel_mode < 0 || cfg->voice_channel_mode > 1) cfg->voice_channel_mode = 0;
+	read_bool_key(res.toptab, "voice.hud_pill", &cfg->voice_hud_pill);
+	read_bool_key(res.toptab, "ui.x360_bloop_toasts", &cfg->x360_bloop_toasts);
+	read_bool_key(res.toptab, "ui.big_picture_mode", &cfg->big_picture_mode);
 
 	read_str_key(res.toptab, "paths.maps_dir", cfg->maps_dir, sizeof(cfg->maps_dir));
 	read_str_key(res.toptab, "paths.shared_forge_dir", cfg->shared_forge_dir, sizeof(cfg->shared_forge_dir));
 	read_str_key(res.toptab, "social.api_base_url", cfg->api_base_url, sizeof(cfg->api_base_url));
 	{
-		static const char *const k_link_keys[9] = {
+		static const char *const k_link_keys[13] = {
 			"linked_installs.xbox", "linked_installs.faberce", "linked_installs.openforge",
 			"linked_installs.spv3", "linked_installs.stubbs", "linked_installs.opence",
-			"linked_installs.content_evolved", "linked_installs.chupathingy", "linked_installs.mantlecs"
+			"linked_installs.content_evolved", "linked_installs.chupathingy", "linked_installs.mantlecs",
+			"linked_installs.faberh2", "linked_installs.faberh3", "linked_installs.faberodst",
+			"linked_installs.faberhr"
 		};
 		int li;
-		for (li = 0; li < 9; li++)
+		for (li = 0; li < 13; li++)
 			read_str_key(res.toptab, k_link_keys[li], cfg->linked_exe_path[li], sizeof(cfg->linked_exe_path[li]));
 	}
 
@@ -319,12 +365,14 @@ int fs_config_save(const struct fs_config *cfg, const char *toml_path)
 	write_toml_escaped(f, cfg->hub_theme[0] ? cfg->hub_theme : "Xbox_360_Classic");
 	fprintf(f, "\noverlay_theme = ");
 	write_toml_escaped(f, cfg->overlay_theme[0] ? cfg->overlay_theme : "Halo_CE_Classic");
-	fprintf(f, "\nsound_enabled = %s\nsound_muted = %s\nsound_volume = %d\nsmooth_motion = %s\nskip_startup_intro = %s\nfirst_run_done = %s\n\n",
+	fprintf(f, "\nsound_enabled = %s\nsound_muted = %s\nsound_volume = %d\nsmooth_motion = %s\nskip_startup_intro = %s\nx360_bloop_toasts = %s\nbig_picture_mode = %s\nfirst_run_done = %s\n\n",
 		cfg->ui_sound_enabled ? "true" : "false",
 		cfg->ui_sound_muted ? "true" : "false",
 		cfg->ui_sound_volume,
 		cfg->smooth_motion ? "true" : "false",
 		cfg->skip_startup_intro ? "true" : "false",
+		cfg->x360_bloop_toasts ? "true" : "false",
+		cfg->big_picture_mode ? "true" : "false",
 		cfg->first_run_done ? "true" : "false");
 	fprintf(f, "[visibility]\n");
 	fprintf(f, "# Original Xbox and FaberCE are always visible.\n");
@@ -334,7 +382,20 @@ int fs_config_save(const struct fs_config *cfg, const char *toml_path)
 	fprintf(f, "mantlecs = %s\n", cfg->show_mantlecs ? "true" : "false");
 	fprintf(f, "opence = %s\n", cfg->show_opence ? "true" : "false");
 	fprintf(f, "content_evolved = %s\n", cfg->show_content_evolved ? "true" : "false");
-	fprintf(f, "chupathingy = %s\n\n", cfg->show_chupathingy ? "true" : "false");
+	fprintf(f, "chupathingy = %s\n", cfg->show_chupathingy ? "true" : "false");
+	fprintf(f, "faberh2 = %s\n", cfg->show_faberh2 ? "true" : "false");
+	fprintf(f, "faberh3 = %s\n", cfg->show_faberh3 ? "true" : "false");
+	fprintf(f, "faberodst = %s\n", cfg->show_faberodst ? "true" : "false");
+	fprintf(f, "faberhr = %s\n\n", cfg->show_faberhr ? "true" : "false");
+	fprintf(f, "[nextgen]\nh2_source = \"%s\"\nh3_source = \"%s\"\nodst_source = \"%s\"\nhr_source = \"%s\"\nmcc_root = ",
+		cfg->h2_content_source[0] ? cfg->h2_content_source : "auto",
+		cfg->h3_content_source[0] ? cfg->h3_content_source : "auto",
+		cfg->odst_content_source[0] ? cfg->odst_content_source : "auto",
+		cfg->hr_content_source[0] ? cfg->hr_content_source : "auto");
+	write_toml_escaped(f, cfg->mcc_root_override);
+	fprintf(f, "\n\n[network]\nrelay_addr = ");
+	write_toml_escaped(f, cfg->faber_relay_addr);
+	fprintf(f, "\n\n");
 	fprintf(f, "[tools]\nmantlecs_channel = \"%s\"\n\n",
 		(_stricmp(cfg->mantlecs_channel, "beta") == 0) ? "beta" : "stable");
 	fprintf(f, "[paths]\nmaps_dir = ");
@@ -355,14 +416,23 @@ int fs_config_save(const struct fs_config *cfg, const char *toml_path)
 		cfg->show_armor_fx ? "true" : "false",
 		cfg->show_weapon_skins ? "true" : "false",
 		cfg->show_armor_skins ? "true" : "false");
+	fprintf(f, "[voice]\nparty_enabled = %s\nmic_device = ",
+		cfg->voice_party_enabled ? "true" : "false");
+	write_toml_escaped(f, cfg->voice_mic_device);
+	fprintf(f, "\npush_to_talk = %s\nptt_key = ", cfg->voice_push_to_talk ? "true" : "false");
+	write_toml_escaped(f, cfg->voice_ptt_key[0] ? cfg->voice_ptt_key : "V");
+	fprintf(f, "\nvad_threshold = %d\nvolume = %d\nchannel_mode = %d\nhud_pill = %s\n\n",
+		cfg->voice_vad_threshold, cfg->voice_volume, cfg->voice_channel_mode,
+		cfg->voice_hud_pill ? "true" : "false");
 	fprintf(f, "[linked_installs]\n");
 	{
-		static const char *const k_link_names[9] = {
+		static const char *const k_link_names[13] = {
 			"xbox", "faberce", "openforge", "spv3", "stubbs",
-			"opence", "content_evolved", "chupathingy", "mantlecs"
+			"opence", "content_evolved", "chupathingy", "mantlecs",
+			"faberh2", "faberh3", "faberodst", "faberhr"
 		};
 		int li;
-		for (li = 0; li < 9; li++)
+		for (li = 0; li < 13; li++)
 		{
 			if (cfg->linked_exe_path[li][0])
 			{

@@ -61,6 +61,8 @@ struct fs_chrome_metrics
 
 const struct fs_hub_panel_desc *fs_hub_panel_get(int panel_idx);
 float fs_clampf_val(float v, float lo, float hi);
+void fs_hub_set_big_picture_scale(int enabled);
+int fs_hub_is_big_picture_scale(void);
 float fs_compute_ui_scale(float w, float h);
 int fs_sc_px(float base, float s);
 float fs_blade_curve_x(float t, float bow, int is_right);

@@ -302,6 +302,30 @@ void overlay_update_curved_rgn(struct fs_app *app)
 		}
 	}
 }
+
+void overlay_expand_for_webview(struct fs_app *app)
+{
+	HWND hwnd;
+	int mw, mh, pw = 0, ph = 0;
+	if (!app || !app->overlay_mode || !app->overlay_visible || app->dump_headless)
+		return;
+	hwnd = fs_get_app_hwnd(app->window);
+	if (!hwnd)
+		return;
+	mw = app->ov_mon_w > 0 ? app->ov_mon_w : app->win_w;
+	mh = app->ov_mon_h > 0 ? app->ov_mon_h : app->win_h;
+	SetWindowRgn(hwnd, NULL, TRUE);
+	SDL_SetWindowPosition(app->window, app->ov_mon_x, app->ov_mon_y);
+	SDL_SetWindowSize(app->window, mw, mh);
+	SetWindowPos(hwnd, HWND_TOPMOST, app->ov_mon_x, app->ov_mon_y, mw, mh, SWP_NOACTIVATE | SWP_FRAMECHANGED);
+	if (app->ov_dim_hwnd)
+		SetWindowPos(app->ov_dim_hwnd, hwnd, app->ov_mon_x, app->ov_mon_y, mw, mh, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+	if (SDL_GetWindowSizeInPixels(app->window, &pw, &ph) && pw > 0 && ph > 0)
+	{
+		app->win_w = pw;
+		app->win_h = ph;
+	}
+}
 #endif
 
 void overlay_apply_window_style(struct fs_app *app, int enable_overlay)
@@ -619,14 +643,7 @@ void overlay_poll_hotkeys_and_events(struct fs_app *app)
 	app->prev_gp_guide = guide_dn;
 	app->prev_gp_back_ls = back_ls_dn;
 
-	if (guide_req)
-	{
-		if (app->overlay_visible && fs_faberlive_guide_is_open())
-			overlay_hide(app);
-		else
-			overlay_show(app, 1);
-	}
-	else if (toggle_req)
+	if (guide_req || toggle_req)
 	{
 		if (app->overlay_visible)
 			overlay_hide(app);

@@ -28,17 +28,33 @@ float fs_clampf_val(float v, float lo, float hi)
 	return v;
 }
 
+static int g_big_picture_scale = 0;
+
+void fs_hub_set_big_picture_scale(int enabled)
+{
+	g_big_picture_scale = enabled ? 1 : 0;
+}
+
+int fs_hub_is_big_picture_scale(void)
+{
+	return g_big_picture_scale;
+}
+
 float fs_compute_ui_scale(float w, float h)
 {
 	float sx = w / 1280.0f;
 	float sy = h / 720.0f;
-	return fs_clampf_val(sx < sy ? sx : sy, 0.85f, 1.85f);
+	float s = fs_clampf_val(sx < sy ? sx : sy, 0.88f, 2.10f);
+	if (g_big_picture_scale)
+		s = fs_clampf_val(s * 1.18f, 1.02f, 2.35f);
+	return s;
 }
 
 int fs_sc_px(float base, float s)
 {
 	int v = (int)(base * s + 0.5f);
-	return v < 11 ? 11 : v;
+	int fl = g_big_picture_scale ? 14 : 12;
+	return v < fl ? fl : v;
 }
 
 static float fs_chrome_smoothstep01(float t)
@@ -96,18 +112,28 @@ void fs_compute_chrome_metrics_raw(
 
 	M->btn_search.w = (w >= 1140.0f) ? floorf(138.0f * s) : floorf(88.0f * s);
 	M->btn_search.h = btn_h;
-	M->btn_dl.w = floorf(64.0f * s);        M->btn_dl.h = btn_h;
-	M->btn_audio.w = floorf(74.0f * s);     M->btn_audio.h = btn_h;
-	M->btn_settings.w = floorf(80.0f * s);  M->btn_settings.h = btn_h;
-	M->btn_fireteam.w = floorf(94.0f * s);  M->btn_fireteam.h = btn_h;
+	M->btn_dl.w = floorf(70.0f * s);        M->btn_dl.h = btn_h;
+	M->btn_audio.w = floorf(108.0f * s);    M->btn_audio.h = btn_h;
+	M->btn_settings.w = floorf(84.0f * s);  M->btn_settings.h = btn_h;
+	M->btn_fireteam.w = floorf(100.0f * s); M->btn_fireteam.h = btn_h;
 	M->id_card.w = floorf(214.0f * s);      M->id_card.h = floorf(38.0f * s);
 
 	total_right_w = M->id_card.w + M->btn_search.w + M->btn_dl.w + M->btn_audio.w + M->btn_settings.w + M->btn_fireteam.w + gap * 5.0f + floorf(68.0f * s);
 	cur_x = w - floorf(14.0f * s) - total_right_w;
 	if (cur_x < floorf(270.0f * s))
 	{
-		M->id_card.w = floorf(168.0f * s);
-		M->btn_search.w = floorf(78.0f * s);
+		gap = floorf(5.0f * s);
+		M->id_card.w = floorf(198.0f * s);
+		M->btn_search.w = floorf(92.0f * s);
+		M->btn_audio.w = floorf(104.0f * s);
+		total_right_w = M->id_card.w + M->btn_search.w + M->btn_dl.w + M->btn_audio.w + M->btn_settings.w + M->btn_fireteam.w + gap * 5.0f + floorf(64.0f * s);
+		cur_x = w - floorf(14.0f * s) - total_right_w;
+	}
+	if (cur_x < floorf(256.0f * s))
+	{
+		M->id_card.w = floorf(164.0f * s);
+		M->btn_search.w = floorf(76.0f * s);
+		M->btn_audio.w = floorf(94.0f * s);
 		total_right_w = M->id_card.w + M->btn_search.w + M->btn_dl.w + M->btn_audio.w + M->btn_settings.w + M->btn_fireteam.w + gap * 5.0f + floorf(64.0f * s);
 		cur_x = w - floorf(14.0f * s) - total_right_w;
 	}
@@ -133,7 +159,7 @@ void fs_compute_chrome_metrics_raw(
 	pw = w;
 
 	{
-		float dw = (active_drawer == 2) ? floorf(880.0f * s) : floorf(640.0f * s);
+		float dw = (active_drawer == 2) ? floorf(900.0f * s) : floorf(740.0f * s);
 		if (dw > w - floorf(36.0f * s)) dw = w - floorf(36.0f * s);
 		M->drawer_rect.w = dw;
 		M->drawer_rect.h = ph - floorf(16.0f * s);

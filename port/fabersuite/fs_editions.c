@@ -64,6 +64,30 @@ static const struct fs_edition_desc k_editions[FS_EDITION_COUNT] = {
 		"global", "External\\MantleCS", "Mantle.CS.exe", NULL, "",
 		NULL, NULL, NULL,
 		FS_VER_SEMVER, 1, 0, FS_BRIDGE_NONE
+	},
+	{
+		FS_ED_FABERH2, "faberh2", "HALO 2", "FaberH2 - Xbox ISO & Steam MCC (Suite Placeholder)",
+		"faberh2", "Suite\\FaberH2", "FaberH2.exe", NULL, "--mode faberh2",
+		NULL, NULL, NULL,
+		FS_VER_SEMVER, 0, 1, FS_BRIDGE_EXCLUSIVE
+	},
+	{
+		FS_ED_FABERH3, "faberh3", "HALO 3", "FaberH3 - Xbox 360 ISO & Steam MCC (Suite Placeholder)",
+		"faberh3", "Suite\\FaberH3", "FaberH3.exe", NULL, "--mode faberh3",
+		NULL, NULL, NULL,
+		FS_VER_SEMVER, 0, 1, FS_BRIDGE_EXCLUSIVE
+	},
+	{
+		FS_ED_FABERODST, "faberodst", "HALO 3: ODST", "FaberODST - Xbox 360 ISO & Steam MCC (Suite Placeholder)",
+		"faberodst", "Suite\\FaberODST", "FaberODST.exe", NULL, "--mode faberodst",
+		NULL, NULL, NULL,
+		FS_VER_SEMVER, 0, 1, FS_BRIDGE_EXCLUSIVE
+	},
+	{
+		FS_ED_FABERHR, "faberhr", "HALO: REACH", "FaberHR - Xbox 360 ISO & Steam MCC (Suite Placeholder)",
+		"faberhr", "Suite\\FaberHR", "FaberHR.exe", NULL, "--mode faberhr",
+		NULL, NULL, NULL,
+		FS_VER_SEMVER, 0, 1, FS_BRIDGE_EXCLUSIVE
 	}
 };
 
@@ -105,6 +129,10 @@ int fs_edition_is_visible(int index, const struct fs_config *cfg)
 	case FS_ED_CONTENT_EVOLVED: return cfg->show_content_evolved ? 1 : 0;
 	case FS_ED_CHUPATHINGY: return cfg->show_chupathingy ? 1 : 0;
 	case FS_ED_MANTLECS: return cfg->show_mantlecs ? 1 : 0;
+	case FS_ED_FABERH2: return cfg->show_faberh2 ? 1 : 0;
+	case FS_ED_FABERH3: return cfg->show_faberh3 ? 1 : 0;
+	case FS_ED_FABERODST: return cfg->show_faberodst ? 1 : 0;
+	case FS_ED_FABERHR: return cfg->show_faberhr ? 1 : 0;
 	default: return 0;
 	}
 }
@@ -123,6 +151,10 @@ void fs_edition_set_visible(int index, struct fs_config *cfg, int visible)
 	case FS_ED_CONTENT_EVOLVED: cfg->show_content_evolved = v; break;
 	case FS_ED_CHUPATHINGY: cfg->show_chupathingy = v; break;
 	case FS_ED_MANTLECS: cfg->show_mantlecs = v; break;
+	case FS_ED_FABERH2: cfg->show_faberh2 = v; break;
+	case FS_ED_FABERH3: cfg->show_faberh3 = v; break;
+	case FS_ED_FABERODST: cfg->show_faberodst = v; break;
+	case FS_ED_FABERHR: cfg->show_faberhr = v; break;
 	default: break;
 	}
 }
@@ -458,6 +490,25 @@ void fs_editions_refresh_status(
 			rt->data_ready = (has_xbox_maps && has_stubbs_maps) ? 1 : 0;
 		else if (i == FS_ED_MANTLECS)
 			rt->data_ready = 1;
+		else if (i >= FS_ED_FABERH2 && i <= FS_ED_FABERHR)
+		{
+			char src_buf[16], dir_buf[600];
+			int has_xb = 0, has_mc = 0;
+			fs_resolve_nextgen_content(i, suite_root, cfg, src_buf, sizeof(src_buf), dir_buf, sizeof(dir_buf), &has_xb, &has_mc);
+			/* Placeholder launcher can always open so players can import ISO / detect MCC / test CGNAT */
+			rt->data_ready = 1;
+			rt->installed = rt->exe_present ? 1 : 0;
+			snprintf(rt->installed_version, sizeof(rt->installed_version), "v0.1.0");
+			if (!rt->exe_present)
+				snprintf(rt->status_label, sizeof(rt->status_label), "MISSING EXE");
+			else if (_stricmp(src_buf, "mcc") == 0)
+				snprintf(rt->status_label, sizeof(rt->status_label), "MCC READY");
+			else if (_stricmp(src_buf, "xbox") == 0)
+				snprintf(rt->status_label, sizeof(rt->status_label), "XBOX READY");
+			else
+				snprintf(rt->status_label, sizeof(rt->status_label), "LAUNCHER");
+			continue;
+		}
 		else
 			rt->data_ready = has_xbox_maps ? 1 : 0;
 
@@ -1240,10 +1291,11 @@ static int session_spawn_edition(
 	ensure_dirs_recursive(maps_abs, 0);
 	{
 		static const char *const k_map_subs[] = {
-			"maps", "custom_maps", "mcc_maps", "stubbs_maps", "yelo_maps", "spv34_maps", "spv3_maps"
+			"maps", "custom_maps", "mcc_maps", "stubbs_maps", "yelo_maps", "spv34_maps", "spv3_maps",
+			"halo2_xbox", "halo3_xbox360", "halo3_odst_xbox360", "halo_reach_xbox360"
 		};
 		int si_sub;
-		for (si_sub = 0; si_sub < 7; si_sub++)
+		for (si_sub = 0; si_sub < 11; si_sub++)
 		{
 			char msub[600];
 			snprintf(msub, sizeof(msub), "%s\\%s", maps_abs, k_map_subs[si_sub]);
@@ -1356,9 +1408,38 @@ static int session_spawn_edition(
 	}
 	if (ed_idx == FS_ED_XBOX) SetEnvironmentVariableA("HALO_SUITE_MODE", "xbox");
 	else if (ed_idx == FS_ED_FABERCE) SetEnvironmentVariableA("HALO_SUITE_MODE", "faberce");
+	else if (ed_idx == FS_ED_OPENFORGE) SetEnvironmentVariableA("HALO_SUITE_MODE", "openforge");
 	else if (ed_idx == FS_ED_SPV3) SetEnvironmentVariableA("HALO_SUITE_MODE", "spv3");
 	else if (ed_idx == FS_ED_STUBBS) SetEnvironmentVariableA("HALO_SUITE_MODE", "stubbs");
+	else if (ed_idx == FS_ED_FABERH2) SetEnvironmentVariableA("HALO_SUITE_MODE", "faberh2");
+	else if (ed_idx == FS_ED_FABERH3) SetEnvironmentVariableA("HALO_SUITE_MODE", "faberh3");
+	else if (ed_idx == FS_ED_FABERODST) SetEnvironmentVariableA("HALO_SUITE_MODE", "faberodst");
+	else if (ed_idx == FS_ED_FABERHR) SetEnvironmentVariableA("HALO_SUITE_MODE", "faberhr");
 	else SetEnvironmentVariableA("HALO_SUITE_MODE", NULL);
+
+	if (ed_idx >= FS_ED_FABERH2 && ed_idx <= FS_ED_FABERHR)
+	{
+		char src_buf[16] = "none", res_dir[640] = "", mcc_dir[640] = "", xbox_dir[640] = "";
+		char saves_dir[640], gid_buf[16], tok_buf[32];
+		int has_xb = 0, has_mc = 0;
+		const char *xsub = fs_nextgen_xbox_subdir(ed_idx);
+		fs_resolve_nextgen_content(ed_idx, suite_root, cfg, src_buf, sizeof(src_buf), res_dir, sizeof(res_dir), &has_xb, &has_mc);
+		fs_detect_mcc_game_dir(ed_idx, cfg, mcc_dir, sizeof(mcc_dir));
+		snprintf(xbox_dir, sizeof(xbox_dir), "%s\\%s", maps_abs, xsub ? xsub : "");
+		snprintf(saves_dir, sizeof(saves_dir), "%s\\saves", dir);
+		ensure_dirs_recursive(saves_dir, 0);
+		snprintf(gid_buf, sizeof(gid_buf), "%d", fs_nextgen_master_game_id(ed_idx));
+		snprintf(tok_buf, sizeof(tok_buf), "%08lX%08lX", (unsigned long)GetTickCount(), (unsigned long)GetCurrentProcessId());
+		SetEnvironmentVariableA("HALO_FABER_CONTENT_SOURCE", src_buf);
+		SetEnvironmentVariableA("HALO_FABER_DATA_DIR", res_dir);
+		SetEnvironmentVariableA("HALO_FABER_XBOX_DIR", xbox_dir);
+		SetEnvironmentVariableA("HALO_FABER_MCC_DIR", mcc_dir);
+		SetEnvironmentVariableA("HALO_FABER_SAVES_DIR", saves_dir);
+		SetEnvironmentVariableA("HALO_FABER_MASTER_GAME_ID", gid_buf);
+		SetEnvironmentVariableA("HALO_FABER_RELAY_ADDR", (cfg && cfg->faber_relay_addr[0]) ? cfg->faber_relay_addr : "127.0.0.1:47800");
+		SetEnvironmentVariableA("HALO_FABER_API_URL", (cfg && cfg->api_base_url[0]) ? cfg->api_base_url : "https://halostats.cc");
+		SetEnvironmentVariableA("HALO_FABER_LAUNCH_TOKEN", tok_buf);
+	}
 
 	if (use_args && use_args[0])
 		snprintf(cmd, sizeof(cmd), "\"%s\" %s", exe, use_args);
@@ -1412,6 +1493,9 @@ static void clear_halo_env_vars(void)
 		"HALO_NAMEPLATE_ENABLED", "HALO_NAMEPLATE_CORNER", "HALO_SUITE_MODE",
 		"HALO_COSMETICS_VISORS", "HALO_COSMETICS_ARMOR_FX",
 		"HALO_COSMETICS_WSKINS", "HALO_COSMETICS_ASKINS",
+		"HALO_FABER_CONTENT_SOURCE", "HALO_FABER_DATA_DIR", "HALO_FABER_XBOX_DIR",
+		"HALO_FABER_MCC_DIR", "HALO_FABER_SAVES_DIR", "HALO_FABER_MASTER_GAME_ID",
+		"HALO_FABER_RELAY_ADDR", "HALO_FABER_API_URL", "HALO_FABER_LAUNCH_TOKEN",
 		"HALO_UPDATE_AUTO", "HALO_DISABLE_SELF_UPDATE",
 		"HALO_JOIN_ADDR", "HALO_JOIN_INVITE", "HALO_MAP_LAUNCH"
 	};

@@ -1,4 +1,5 @@
 #include "fs_live_ui_internal.h"
+#include "fs_voice.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -351,15 +352,22 @@ void fs_live_ui_render_guide_overlay(
 			ce_style ? 14 : 44, ce_style ? 48 : 54, ce_style ? 92 : 44, 228,
 			ce_style ? 112 : 120, ce_style ? 210 : 210, ce_style ? 255 : 68, 220,
 			236, 248, 255, 1, lu_px(11.5f, G.s));
-		snprintf(sub_txt, sizeof(sub_txt), "%s  -  %d G",
-			live->presence_mode == FS_PRES_OFFLINE ? "Offline" : (live->presence_mode == FS_PRES_AWAY ? "Away" : "Online"),
-			live->stats.combined_gamerscore);
+		if (live->motto[0])
+			snprintf(sub_txt, sizeof(sub_txt), "%s", live->motto);
+		else
+			snprintf(sub_txt, sizeof(sub_txt), "%s  -  %d G",
+				live->presence_mode == FS_PRES_OFFLINE ? "Offline" : (live->presence_mode == FS_PRES_AWAY ? "Away" : "Online"),
+				live->stats.combined_gamerscore);
 		fs_art_draw_text(art, FS_FONT_BOLD, sub_txt,
-			tx, G.card_rc.y + floorf(42.0f * G.s), lu_px(13.5f, G.s), 26, 56, 84, 240, tw);
+			tx, G.card_rc.y + floorf(42.0f * G.s), lu_px(13.0f, G.s), 26, 56, 84, 240, tw);
 	}
 
 	/* 6 Uniform Guide Menu Rows */
-	snprintf(badges[0], sizeof(badges[0]), "%d", fs_faberlive_other_online_count(live));
+	{
+		int dm_unr = (ui->preview_messages && live->dm_inbox_count == 0) ? 2 : live->dm_unread_count;
+		if (dm_unr > 0) snprintf(badges[0], sizeof(badges[0]), "%d MSG", dm_unr);
+		else snprintf(badges[0], sizeof(badges[0]), "%d", fs_faberlive_other_online_count(live));
+	}
 	{
 		int unr = fs_live_ui_chat_unread_total(ui);
 		if (unr > 0)
@@ -367,7 +375,14 @@ void fs_live_ui_render_guide_overlay(
 		else
 			snprintf(badges[1], sizeof(badges[1]), "%s", fs_faberlive_room_get(live->selected_room)->short_label);
 	}
-	snprintf(badges[2], sizeof(badges[2]), "%d", live->invite_count);
+	{
+		char talk_names[FS_VOICE_MAX_MEMBERS][40];
+		float talk_lvls[FS_VOICE_MAX_MEMBERS];
+		int tn = ui->voice_ref ? fs_voice_get_active_talkers(ui->voice_ref, talk_names, talk_lvls, FS_VOICE_MAX_MEMBERS) : 0;
+		if (tn > 0) snprintf(badges[2], sizeof(badges[2]), "%d VOICE", tn);
+		else if (ui->voice_ref && ui->voice_ref->party_active) snprintf(badges[2], sizeof(badges[2]), "PARTY %d", ui->voice_ref->member_count);
+		else snprintf(badges[2], sizeof(badges[2]), "%d", live->invite_count);
+	}
 	badges[3][0] = '\0';
 	snprintf(badges[4], sizeof(badges[4]), "%d G", live->stats.combined_gamerscore);
 	snprintf(badges[5], sizeof(badges[5]), "%s", ov ? ov->short_name : "HALO CE");
@@ -480,7 +495,7 @@ void fs_live_ui_render_guide_overlay(
 		fs_art_draw_xbox_dot(art, c1, by1, dr, "Y", 234, 179, 8);
 		fs_art_draw_text(art, FS_FONT_BOLD, "Hub", c1 + floorf(16.0f * G.s), by1 - floorf(8.0f * G.s), lu_px(12.5f, G.s), 236, 246, 255, 255, 110.0f * G.s);
 		fs_art_draw_xbox_dot(art, c1, by2, dr, "X", 59, 130, 246);
-		fs_art_draw_text(art, FS_FONT_BOLD, "Web Guide [F1]", c1 + floorf(16.0f * G.s), by2 - floorf(8.0f * G.s), lu_px(12.5f, G.s), 236, 246, 255, 255, 135.0f * G.s);
+		fs_art_draw_text(art, FS_FONT_BOLD, "HaloStats Web", c1 + floorf(16.0f * G.s), by2 - floorf(8.0f * G.s), lu_px(12.5f, G.s), 236, 246, 255, 255, 135.0f * G.s);
 		fs_art_draw_xbox_dot(art, c2, by1, dr, "B", 239, 68, 68);
 		fs_art_draw_text(art, FS_FONT_BOLD, "Resume [ESC]", c2 + floorf(16.0f * G.s), by1 - floorf(8.0f * G.s), lu_px(12.5f, G.s), 236, 246, 255, 255, 135.0f * G.s);
 		fs_art_draw_xbox_dot(art, c2, by2, dr, "A", 34, 197, 94);
@@ -595,6 +610,7 @@ int fs_live_ui_handle_guide_overlay_click(
 			if (act == FS_LIVE_ACT_OPEN_GUIDE) return FS_GUIDE_ACT_WEB_GUIDE;
 			if (act == FS_LIVE_ACT_CLOSE) { ui->guide_sub_open = 0; return FS_GUIDE_ACT_SUB_TOGGLED; }
 			if (act == FS_LIVE_ACT_THEME_CHANGED) return FS_GUIDE_ACT_THEME_CHANGED;
+			if (act == FS_LIVE_ACT_JOIN_FRIEND) return FS_GUIDE_ACT_JOIN_FRIEND;
 			if (act == FS_LIVE_ACT_TOAST) return FS_GUIDE_ACT_TOAST;
 			return FS_GUIDE_ACT_NONE;
 		}
@@ -673,6 +689,13 @@ int fs_live_ui_handle_guide_nav(
 			ui->custom_subtab = (ui->custom_subtab + step + 4) % 4;
 			ui->sub_focus_idx = 0;
 			if (ui->custom_subtab == 2) fs_faberlive_seasons_sync_async(live);
+			return FS_GUIDE_ACT_NONE;
+		}
+		if (ui->active_tab == FS_LIVE_TAB_FRIENDS)
+		{
+			ui->friends_subtab = (ui->friends_subtab + step + 3) % 3;
+			ui->sub_focus_idx = 0;
+			if (ui->friends_subtab > 0) fs_faberlive_messages_poll_async(live);
 			return FS_GUIDE_ACT_NONE;
 		}
 		if (ui->active_tab == FS_LIVE_TAB_CHAT)

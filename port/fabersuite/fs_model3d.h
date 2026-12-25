@@ -8,6 +8,9 @@ extern "C" {
 #endif
 
 void fs_model3d_set_data_root(const char *maps_root);
+void fs_model3d_add_fallback_root(const char *dir);
+void fs_model3d_preload(void);
+void fs_model3d_retry(void);
 void fs_model3d_wait_idle(unsigned long timeout_ms);
 void fs_model3d_shutdown(void);
 

@@ -24,11 +24,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .linux_build import (EXPAT_SOURCES as LINUX_EXPAT_SOURCES, GAME_BASE_FLAGS, MBEDTLS_DIR,
-                          MINIUPNPC_DIR, MONOCYPHER_DIR, MONOCYPHER_SOURCES, OPTIMISATION, PLATFORM_WARNING_FLAGS,
-                          THIRD_PARTY_INCLUDES, TOML_DIR, XDK_INCLUDE, ZLIB_DEFINES, ZLIB_DIR,
-                          ZLIB_SOURCES, _default_faber_build_number, common_third_party_objects, compile_launcher,
-                          configuration_defines, game_defines_and_includes, game_sources, march_flag, mbedtls_sources,
-                          miniupnpc_sources, quote_path, updater_defines, xdk_headers)
+                          MINIUPNPC_DIR, MONOCYPHER_DIR, MONOCYPHER_SOURCES, OPTIMISATION, OPUS_DIR,
+                          PLATFORM_WARNING_FLAGS, THIRD_PARTY_INCLUDES, TOML_DIR, XDK_INCLUDE,
+                          ZLIB_DEFINES, ZLIB_DIR, ZLIB_SOURCES, _default_faber_build_number,
+                          common_third_party_objects, compile_launcher, configuration_defines,
+                          game_defines_and_includes, game_sources, march_flag, mbedtls_sources,
+                          miniupnpc_sources, opus_cflags, opus_sources, quote_path, updater_defines,
+                          xdk_headers)
 from .embed_assets import hud_assets_build, hud_configure_inputs, server_ui_build
 from .ninja_syntax import Writer
 from .server_ui_embed import inputs as server_ui_configure_inputs
@@ -671,6 +673,7 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
         "-Iport/third_party/stb",
         f"-I{quote_path(sdl_include)}",
         f"-I{quote_path(webview2_include)}",
+        f"-I{OPUS_DIR / 'include'}",
         "-Wall",
         "-Wextra",
         "-Wno-unused-parameter",
@@ -717,6 +720,7 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
         f"-I{ZLIB_DIR}",
         f"-I{TOML_DIR}",
         f"-I{MONOCYPHER_DIR}",
+        f"-I{OPUS_DIR / 'include'}",
         "-w",
     ])
     for src in sorted(FABERSUITE_DIR.glob("*.c")):
@@ -755,6 +759,11 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
     for src in (TOML_DIR / "tomlc17.c", *(MONOCYPHER_DIR / m for m in MONOCYPHER_SOURCES)):
         o = fs_obj_dir / (src.stem + ".o")
         n.build(outputs=o, rule="windows_cc", inputs=src, variables={"cflags": fs_third_cflags})
+        fs_objs.append(o)
+    fs_opus_cflags = opus_cflags(abi)
+    for src in opus_sources():
+        o = fs_obj_dir / ("opus_" + src.stem + ".o")
+        n.build(outputs=o, rule="windows_cc", inputs=src, variables={"cflags": fs_opus_cflags})
         fs_objs.append(o)
 
     fs_exe = BUILD / "FaberOnline.exe"
@@ -862,7 +871,8 @@ def stage_suite_fonts_and_faberce(root: Path = Path(".")) -> None:
     import shutil
     build = root / BUILD
     work = root / WORK
-    map_subs = ("maps", "custom_maps", "mcc_maps", "stubbs_maps", "yelo_maps", "spv34_maps", "spv3_maps")
+    map_subs = ("maps", "custom_maps", "mcc_maps", "stubbs_maps", "yelo_maps", "spv34_maps", "spv3_maps",
+                "halo2_xbox", "halo3_xbox360", "halo3_odst_xbox360", "halo_reach_xbox360")
 
     # 0. Keep build/windows/ root & Suite/ spotless (remove retired embedded FaberCE/OpenForge dirs)
     allowed_root = {"FaberOnline.exe", "FaberOnlineLite.dll", "Documentation", "External", "GAME MAPS", "Suite"}

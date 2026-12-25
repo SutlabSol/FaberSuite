@@ -28,6 +28,16 @@ struct fs_config
 	int show_opence;          /* default 0 */
 	int show_content_evolved; /* default 0 */
 	int show_chupathingy;     /* default 0 */
+	int show_faberh2;         /* default 1 */
+	int show_faberh3;         /* default 1 */
+	int show_faberodst;       /* default 1 */
+	int show_faberhr;         /* default 1 */
+	char h2_content_source[16];   /* "auto", "mcc", or "xbox" */
+	char h3_content_source[16];   /* "auto", "mcc", or "xbox" */
+	char odst_content_source[16]; /* "auto", "mcc", or "xbox" */
+	char hr_content_source[16];   /* "auto", "mcc", or "xbox" */
+	char mcc_root_override[512];  /* optional explicit MCC install root */
+	char faber_relay_addr[128];   /* optional CGNAT relay host:port */
 	int auto_check_updates;   /* default 1 */
 	char update_channel[16];  /* "stable" (default) or "testing" */
 	int show_presence;        /* default 1 */
@@ -43,10 +53,20 @@ struct fs_config
 	int show_armor_fx;        /* default 1 */
 	int show_weapon_skins;    /* default 1 */
 	int show_armor_skins;     /* default 1 */
+	int voice_party_enabled;  /* default 1 */
+	char voice_mic_device[128]; /* "" = Default Microphone */
+	int voice_push_to_talk;   /* default 1 */
+	char voice_ptt_key[16];   /* default "V" */
+	int voice_vad_threshold;  /* 0..100, default 25 */
+	int voice_volume;         /* 0..100, default 85 */
+	int voice_channel_mode;   /* 0=Party Chat, 1=Game Chat */
+	int voice_hud_pill;       /* default 1 */
+	int x360_bloop_toasts;    /* default 1 */
+	int big_picture_mode;     /* default 0 */
 	char maps_dir[512];
 	char shared_forge_dir[512];
 	char api_base_url[256];
-	char linked_exe_path[9][512]; /* Linked standalone .exe paths by fs_edition_id */
+	char linked_exe_path[13][512]; /* Linked standalone .exe paths by fs_edition_id */
 };
 
 void fs_config_set_defaults(struct fs_config *cfg);

@@ -39,6 +39,32 @@ static int synth_tone_cue(struct fs_sfx_clip *clip, float dur_s, float f0, float
 	return 1;
 }
 
+static int synth_bloop_cue(struct fs_sfx_clip *clip)
+{
+	/* Iconic warm ascending two-note Xbox 360 notification chime */
+	int n = (int)(0.42f * (float)FS_AUDIO_RATE);
+	int i;
+	float ph1 = 0.0f, ph2 = 0.0f, ph3 = 0.0f;
+	if (n <= 0) return 0;
+	clip->samples = (float *)calloc((size_t)n, sizeof(float));
+	if (!clip->samples) return 0;
+	clip->frame_count = n;
+	for (i = 0; i < n; i++)
+	{
+		float t = (float)i / (float)FS_AUDIO_RATE;
+		float f1 = (t < 0.095f) ? 659.25f : 987.77f; /* E5 -> B5 */
+		float local_t = (t < 0.095f) ? t : (t - 0.095f);
+		float att = (local_t < 0.008f) ? (local_t / 0.008f) : 1.0f;
+		float dec = (t < 0.095f) ? expf(-local_t * 14.0f) : expf(-local_t * 7.8f);
+		float env = att * dec;
+		ph1 += (FS_TWO_PI * f1) / (float)FS_AUDIO_RATE;
+		ph2 += (FS_TWO_PI * (f1 * 2.0f)) / (float)FS_AUDIO_RATE;
+		ph3 += (FS_TWO_PI * (f1 * 1.5f)) / (float)FS_AUDIO_RATE;
+		clip->samples[i] = (sinf(ph1) * 0.72f + sinf(ph2) * 0.16f + sinf(ph3) * 0.12f) * env * 0.34f;
+	}
+	return 1;
+}
+
 int fs_audio_init(struct fs_audio_ctx *audio, int headless)
 {
 	SDL_AudioSpec spec;
@@ -74,6 +100,7 @@ int fs_audio_init(struct fs_audio_ctx *audio, int headless)
 	synth_tone_cue(&audio->clips[FS_SFX_BACK],   0.105f, 760.0f,   430.0f,  860.0f, 0.22f, 0);
 	synth_tone_cue(&audio->clips[FS_SFX_INVITE], 0.240f, 587.3f,   880.0f, 1318.5f, 0.28f, 1);
 	synth_tone_cue(&audio->clips[FS_SFX_LAUNCH], 0.260f, 440.0f,   880.0f, 1320.0f, 0.30f, 1);
+	synth_bloop_cue(&audio->clips[FS_SFX_BLOOP]);
 
 	SDL_ResumeAudioStreamDevice((SDL_AudioStream *)audio->stream);
 	if (audio->intro_stream)

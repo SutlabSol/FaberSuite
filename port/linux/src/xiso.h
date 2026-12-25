@@ -24,4 +24,22 @@ none: maps extracted before the extraction wrote it, whose loading screen's ligh
 it was written. Nothing else of the image is read */
 int xiso_write_missing_loading_picture(const char *image_path, const char *destination);
 
+/* read-only probe of an Xbox / Xbox 360 disc image: identifies default.xbe
+or default.xex, counts .map files inside maps/, and gives a title hint
+("halo_ce", "halo2_xbox", "halo3_xbox360", "halo3_odst_xbox360",
+"halo_reach_xbox360", or "xbox_title") */
+int xiso_probe_disc(const char *image_path, char *out_title_hint, size_t hint_size,
+	char *out_exe_name, size_t exe_size, int *out_map_count,
+	char *error, int error_size);
+
+/* extracts an Xbox / Xbox 360 title disc into <destination>:
+root exe_name (e.g. "default.xbe" or "default.xex"), recursive maps/
+(including maps/fonts/ and maps/info/ when include_fonts is nonzero), and
+optional bink/ folder (when include_bink is nonzero). Atomic via
+<destination>.partial where possible. */
+int xiso_extract_title_disc_ex(const char *image_path, const char *destination,
+	const char *exe_name, int include_bink, int include_fonts,
+	xiso_progress_proc progress, void *context, volatile long *cancel_flag,
+	char *error, int error_size);
+
 #endif

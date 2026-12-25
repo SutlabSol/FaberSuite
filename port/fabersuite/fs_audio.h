@@ -13,7 +13,8 @@ enum fs_sfx_id
 	FS_SFX_BACK = 3,
 	FS_SFX_INVITE = 4,
 	FS_SFX_LAUNCH = 5,
-	FS_SFX_COUNT = 6
+	FS_SFX_BLOOP = 6,
+	FS_SFX_COUNT = 7
 };
 
 struct fs_sfx_clip

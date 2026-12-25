@@ -5,6 +5,10 @@
 #include "fs_config.h"
 #include "fs_editions.h"
 
+struct fs_voice_ctx;
+struct fs_audio_ctx;
+struct fs_faberlive_state;
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -21,7 +25,11 @@ enum fs_setup_job_kind
 	FS_JOB_EXT_DOWNLOAD = 6,
 	FS_JOB_EXT_CHECK = 7,
 	FS_JOB_MANTLECS_INSTALL = 9,
-	FS_JOB_MANTLECS_CHECK = 10
+	FS_JOB_MANTLECS_CHECK = 10,
+	FS_JOB_H2_ISO = 11,
+	FS_JOB_H3_ISO = 12,
+	FS_JOB_ODST_ISO = 13,
+	FS_JOB_HR_ISO = 14
 };
 
 struct fs_setup_state
@@ -35,6 +43,15 @@ struct fs_setup_state
 	int stubbs_maps_count;
 	int yelo_maps_count;
 	int spv3_maps_count;
+	int h2_xbox_ready;
+	int h2_mcc_ready;
+	int h3_xbox_ready;
+	int h3_mcc_ready;
+	int odst_xbox_ready;
+	int odst_mcc_ready;
+	int hr_xbox_ready;
+	int hr_mcc_ready;
+	char mcc_root_path[512];
 
 	void *job_lock;
 	void *job_thread;
@@ -56,8 +73,11 @@ struct fs_setup_state
 	char job_result_msg[256];
 
 	int preview_progress;
-	int view_mode;    /* 0=HEALTH DIAGNOSTICS, 1=ADVANCED IMPORTERS */
+	int view_mode;    /* 0=HEALTH DIAGNOSTICS, 1=ADVANCED IMPORTERS, 2=VOICE & MIC */
 	int health_focus; /* 0..5 focused card for gamepad/keyboard UX */
+	struct fs_voice_ctx *voice_ref;
+	struct fs_audio_ctx *audio_ref;
+	struct fs_faberlive_state *live_ref;
 };
 
 void fs_setup_init(struct fs_setup_state *st);

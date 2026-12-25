@@ -200,35 +200,100 @@ void render_guide_modal_chrome(struct fs_app *app, const struct fs_theme_palette
 	fs_art_pill_button(&app->art, M->btn_guide_ext.x, M->btn_guide_ext.y, M->btn_guide_ext.w, M->btn_guide_ext.h, "OPEN BROWSER",
 		fs_pt_in(app->mx, app->my, M->btn_guide_ext.x, M->btn_guide_ext.y, M->btn_guide_ext.w, M->btn_guide_ext.h),
 		0, T->sec_r, T->sec_g, T->sec_b, bpx);
-	fs_art_pill_button(&app->art, M->btn_guide_close.x, M->btn_guide_close.y, M->btn_guide_close.w, M->btn_guide_close.h, "CLOSE [ESC / F1]",
+	fs_art_pill_button(&app->art, M->btn_guide_close.x, M->btn_guide_close.y, M->btn_guide_close.w, M->btn_guide_close.h,
+		app->overlay_mode ? "CLOSE [ESC]" : "CLOSE [ESC / F1]",
 		fs_pt_in(app->mx, app->my, M->btn_guide_close.x, M->btn_guide_close.y, M->btn_guide_close.w, M->btn_guide_close.h),
 		0, 220, 48, 60, bpx);
 	fs_art_draw_glass_panel(&app->art, M->guide_content.x, M->guide_content.y, M->guide_content.w, M->guide_content.h,
 		8.0f * M->s, T->panel_r, T->panel_g, T->panel_b, 240, T->border_r, T->border_g, T->border_b, 160, 0);
 	fs_art_draw_text(&app->art, FS_FONT_REGULAR,
-		"Embedded HaloStats.cc WebView2 surface  |  Use CLOSE [ESC / F1], press ESC / F1, or click outside this panel to return.",
+		app->overlay_mode
+			? "Embedded HaloStats.cc WebView2 surface  |  Use CLOSE [ESC], press ESC, or click outside this panel to return."
+			: "Embedded HaloStats.cc WebView2 surface  |  Use CLOSE [ESC / F1], press ESC / F1, or click outside this panel to return.",
 		M->guide_content.x + 24.0f * M->s, M->guide_content.y + M->guide_content.h * 0.48f, fs_sc_px(13.0f, M->s),
 		T->mut_r, T->mut_g, T->mut_b, 255, M->guide_content.w - 48.0f * M->s);
+}
+
+void fs_x360_toast_push(struct fs_app *app, const struct fs_x360_toast *t)
+{
+	if (!app || !t) return;
+	if (!app->x360_active)
+	{
+		app->x360_queue[0] = *t;
+		app->x360_q_count = 1;
+		app->x360_active = 1;
+		app->x360_start_ms = fs_now_ms();
+		if (app->cfg.x360_bloop_toasts)
+			fs_audio_play(&app->audio, FS_SFX_BLOOP);
+		return;
+	}
+	if (app->x360_q_count < 6)
+		app->x360_queue[app->x360_q_count++] = *t;
+}
+
+static void x360_toast_pop(struct fs_app *app)
+{
+	if (!app) return;
+	if (app->x360_q_count <= 1)
+	{
+		app->x360_q_count = 0;
+		app->x360_active = 0;
+		return;
+	}
+	memmove(&app->x360_queue[0], &app->x360_queue[1], (size_t)(app->x360_q_count - 1) * sizeof(app->x360_queue[0]));
+	app->x360_q_count--;
+	app->x360_active = 1;
+	app->x360_start_ms = fs_now_ms();
+	if (app->cfg.x360_bloop_toasts)
+		fs_audio_play(&app->audio, FS_SFX_BLOOP);
+}
+
+static unsigned long x360_toast_duration_ms(const struct fs_x360_toast *t)
+{
+	if (!t) return 7500UL;
+	if (t->kind == FS_X360_TOAST_FRIEND_REQ || t->kind == FS_X360_TOAST_GAME_INVITE)
+		return 10000UL;
+	return 7500UL;
 }
 
 void poll_friend_request_popup(struct fs_app *app)
 {
 	struct fs_friend_request rqs[FS_MAX_REQUESTS];
-	int rq_cnt = 0, pseq = 0, i;
+	struct fs_friend_entry frs[FS_MAX_FRIENDS];
+	struct fs_invite_entry invs[FS_MAX_INVITES];
+	struct fs_dm_entry dm0;
+	int rq_cnt = 0, fr_cnt = 0, inv_cnt = 0, dm_cnt = 0, ach_cnt = 0, pseq = 0, dm_seq = 0, i;
 	unsigned long now_ms = fs_now_ms();
 
 	if (!app) return;
-	if (app->fr_popup_active && (now_ms - app->fr_popup_start_ms) >= 10000UL)
-		app->fr_popup_active = 0;
+	if (app->x360_active && !app->preview_bloop)
+	{
+		unsigned long dur = x360_toast_duration_ms(&app->x360_queue[0]);
+		if ((now_ms - app->x360_start_ms) >= dur)
+			x360_toast_pop(app);
+	}
 
+	memset(&dm0, 0, sizeof(dm0));
 #ifdef _WIN32
 	if (app->live.worker_lock) EnterCriticalSection((CRITICAL_SECTION *)app->live.worker_lock);
 #endif
 	pseq = app->live.poll_seq;
+	dm_seq = app->live.dm_poll_seq;
 	rq_cnt = app->live.request_count;
 	if (rq_cnt > FS_MAX_REQUESTS) rq_cnt = FS_MAX_REQUESTS;
-	if (rq_cnt > 0)
-		memcpy(rqs, app->live.requests, (size_t)rq_cnt * sizeof(rqs[0]));
+	if (rq_cnt > 0) memcpy(rqs, app->live.requests, (size_t)rq_cnt * sizeof(rqs[0]));
+
+	fr_cnt = app->live.friend_count;
+	if (fr_cnt > FS_MAX_FRIENDS) fr_cnt = FS_MAX_FRIENDS;
+	if (fr_cnt > 0) memcpy(frs, app->live.friends, (size_t)fr_cnt * sizeof(frs[0]));
+
+	inv_cnt = app->live.invite_count;
+	if (inv_cnt > FS_MAX_INVITES) inv_cnt = FS_MAX_INVITES;
+	if (inv_cnt > 0) memcpy(invs, app->live.invites, (size_t)inv_cnt * sizeof(invs[0]));
+
+	dm_cnt = app->live.dm_inbox_count;
+	if (dm_cnt > 0) dm0 = app->live.dm_inbox[0];
+	ach_cnt = app->live.stats.achievements_unlocked;
 #ifdef _WIN32
 	if (app->live.worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)app->live.worker_lock);
 #endif
@@ -241,43 +306,130 @@ void poll_friend_request_popup(struct fs_app *app)
 		for (i = 0; i < rq_cnt && app->fr_seen_count < FS_MAX_REQUESTS; i++)
 		{
 			if (!rqs[i].player_id[0]) continue;
-			snprintf(app->fr_seen_ids[app->fr_seen_count], sizeof(app->fr_seen_ids[0]), "%s", rqs[i].player_id);
-			app->fr_seen_count++;
+			snprintf(app->fr_seen_ids[app->fr_seen_count++], sizeof(app->fr_seen_ids[0]), "%s", rqs[i].player_id);
 		}
 		app->fr_seen_seeded = 1;
+	}
+	else
+	{
+		for (i = 0; i < rq_cnt; i++)
+		{
+			int j, seen = 0;
+			if (!rqs[i].player_id[0]) continue;
+			for (j = 0; j < app->fr_seen_count; j++)
+			{
+				if (_stricmp(app->fr_seen_ids[j], rqs[i].player_id) == 0) { seen = 1; break; }
+			}
+			if (!seen)
+			{
+				struct fs_x360_toast t;
+				memset(&t, 0, sizeof(t));
+				if (app->fr_seen_count < FS_MAX_REQUESTS)
+					snprintf(app->fr_seen_ids[app->fr_seen_count++], sizeof(app->fr_seen_ids[0]), "%s", rqs[i].player_id);
+				t.kind = FS_X360_TOAST_FRIEND_REQ;
+				snprintf(t.title, sizeof(t.title), "FRIEND REQUEST");
+				snprintf(t.subtitle, sizeof(t.subtitle), "%s", rqs[i].gamertag[0] ? rqs[i].gamertag : rqs[i].player_id);
+				snprintf(t.actor_id, sizeof(t.actor_id), "%s", rqs[i].player_id);
+				t.has_emblem = rqs[i].has_emblem;
+				t.emblem_fg = rqs[i].emblem_fg; t.emblem_bg = rqs[i].emblem_bg; t.emblem_toggle = rqs[i].emblem_toggle;
+				t.emblem_c1 = rqs[i].emblem_c1; t.emblem_c2 = rqs[i].emblem_c2; t.emblem_c3 = rqs[i].emblem_c3;
+				fs_x360_toast_push(app, &t);
+			}
+		}
+	}
+
+	/* Friends coming online */
+	if (!app->online_seen_seeded)
+	{
+		app->online_seen_count = 0;
+		for (i = 0; i < fr_cnt && app->online_seen_count < FS_MAX_FRIENDS; i++)
+		{
+			if (frs[i].online && frs[i].player_id[0])
+				snprintf(app->online_seen_ids[app->online_seen_count++], sizeof(app->online_seen_ids[0]), "%s", frs[i].player_id);
+		}
+		app->online_seen_seeded = 1;
+	}
+	else
+	{
+		int next_cnt = 0;
+		char next_ids[FS_MAX_FRIENDS][24];
+		for (i = 0; i < fr_cnt && next_cnt < FS_MAX_FRIENDS; i++)
+		{
+			int j, was_on = 0;
+			if (!frs[i].online || !frs[i].player_id[0]) continue;
+			snprintf(next_ids[next_cnt++], sizeof(next_ids[0]), "%s", frs[i].player_id);
+			for (j = 0; j < app->online_seen_count; j++)
+			{
+				if (_stricmp(app->online_seen_ids[j], frs[i].player_id) == 0) { was_on = 1; break; }
+			}
+			if (!was_on)
+			{
+				struct fs_x360_toast t;
+				memset(&t, 0, sizeof(t));
+				t.kind = FS_X360_TOAST_FRIEND_ONLINE;
+				snprintf(t.title, sizeof(t.title), "FRIEND ONLINE");
+				snprintf(t.subtitle, sizeof(t.subtitle), "%s", frs[i].gamertag[0] ? frs[i].gamertag : frs[i].player_id);
+				snprintf(t.actor_id, sizeof(t.actor_id), "%s", frs[i].player_id);
+				fs_x360_toast_push(app, &t);
+			}
+		}
+		app->online_seen_count = next_cnt;
+		if (next_cnt > 0) memcpy(app->online_seen_ids, next_ids, (size_t)next_cnt * sizeof(next_ids[0]));
+	}
+
+	/* Seed / notify new invites, voice DMs, and achievements */
+	if (!app->x360_seeded)
+	{
+		for (i = 0; i < inv_cnt; i++)
+			if (invs[i].id > app->last_seen_inv_id) app->last_seen_inv_id = invs[i].id;
+		if (dm_seq > 0 && dm_cnt > 0) app->last_seen_dm_id = dm0.id;
+		app->last_seen_ach_count = ach_cnt;
+		app->x360_seeded = 1;
 		return;
 	}
 
-	for (i = 0; i < rq_cnt; i++)
+	for (i = 0; i < inv_cnt; i++)
 	{
-		int j, seen = 0;
-		if (!rqs[i].player_id[0]) continue;
-		for (j = 0; j < app->fr_seen_count; j++)
+		if (!invs[i].dismissed && invs[i].id > app->last_seen_inv_id)
 		{
-			if (_stricmp(app->fr_seen_ids[j], rqs[i].player_id) == 0)
-			{
-				seen = 1;
-				break;
-			}
+			struct fs_x360_toast t;
+			memset(&t, 0, sizeof(t));
+			app->last_seen_inv_id = invs[i].id;
+			t.kind = FS_X360_TOAST_GAME_INVITE;
+			snprintf(t.title, sizeof(t.title), "GAME INVITE");
+			snprintf(t.subtitle, sizeof(t.subtitle), "%s - %s",
+				invs[i].from_name[0] ? invs[i].from_name : "Friend",
+				invs[i].map_mode[0] ? invs[i].map_mode : "Multiplayer Lobby");
+			snprintf(t.actor_id, sizeof(t.actor_id), "%s", invs[i].from_id);
+			snprintf(t.join_game, sizeof(t.join_game), "%s", invs[i].game_id[0] ? invs[i].game_id : "faberce");
+			snprintf(t.join_addr, sizeof(t.join_addr), "%s", invs[i].join_address);
+			t.ref_id = invs[i].id;
+			fs_x360_toast_push(app, &t);
 		}
-		if (!seen)
-		{
-			if (app->fr_seen_count < FS_MAX_REQUESTS)
-			{
-				snprintf(app->fr_seen_ids[app->fr_seen_count], sizeof(app->fr_seen_ids[0]), "%s", rqs[i].player_id);
-				app->fr_seen_count++;
-			}
-			else
-			{
-				memmove(&app->fr_seen_ids[0], &app->fr_seen_ids[1], (FS_MAX_REQUESTS - 1) * sizeof(app->fr_seen_ids[0]));
-				snprintf(app->fr_seen_ids[FS_MAX_REQUESTS - 1], sizeof(app->fr_seen_ids[0]), "%s", rqs[i].player_id);
-			}
-			app->fr_popup = rqs[i];
-			app->fr_popup_active = 1;
-			app->fr_popup_start_ms = now_ms;
-			fs_audio_play(&app->audio, FS_SFX_INVITE);
-			break;
-		}
+	}
+	if (dm_cnt > 0 && dm0.id > app->last_seen_dm_id && dm0.read_at == 0)
+	{
+		struct fs_x360_toast t;
+		memset(&t, 0, sizeof(t));
+		app->last_seen_dm_id = dm0.id;
+		t.kind = FS_X360_TOAST_VOICE_MSG;
+		snprintf(t.title, sizeof(t.title), dm0.is_voice ? "VOICE MESSAGE" : "NEW MESSAGE");
+		snprintf(t.subtitle, sizeof(t.subtitle), "%s%s",
+			dm0.from_name[0] ? dm0.from_name : "Spartan",
+			dm0.is_voice ? " sent a voice clip" : " sent a message");
+		snprintf(t.actor_id, sizeof(t.actor_id), "%s", dm0.from_id);
+		t.ref_id = dm0.id;
+		fs_x360_toast_push(app, &t);
+	}
+	if (ach_cnt > app->last_seen_ach_count && app->last_seen_ach_count >= 0)
+	{
+		struct fs_x360_toast t;
+		memset(&t, 0, sizeof(t));
+		t.kind = FS_X360_TOAST_ACHIEVEMENT;
+		snprintf(t.title, sizeof(t.title), "ACHIEVEMENT UNLOCKED");
+		snprintf(t.subtitle, sizeof(t.subtitle), "%d Total Unlocked  -  %d G", ach_cnt, app->live.stats.combined_gamerscore);
+		app->last_seen_ach_count = ach_cnt;
+		fs_x360_toast_push(app, &t);
 	}
 }
 
@@ -287,22 +439,23 @@ static int compute_fr_popup_rect(
 	float *ox, float *oy, float *ow, float *oh,
 	float *oexpand, unsigned char *oalpha)
 {
-	unsigned long elapsed;
+	unsigned long elapsed, dur;
 	float expand = 1.0f, alpha = 1.0f, full_w, pill_h, cur_w;
-	if (!app || !app->fr_popup_active) return 0;
-	elapsed = fs_now_ms() - app->fr_popup_start_ms;
-	if (elapsed >= 10000UL) return 0;
+	if (!app || !app->x360_active || app->x360_q_count <= 0) return 0;
+	dur = x360_toast_duration_ms(&app->x360_queue[0]);
+	elapsed = fs_now_ms() - app->x360_start_ms;
+	if (!app->preview_bloop && elapsed >= dur) return 0;
 	if (elapsed < 280UL)
 	{
 		float t = (float)elapsed / 280.0f;
 		expand = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
 	}
-	if (elapsed > 9650UL)
-		alpha = (float)(10000UL - elapsed) / 350.0f;
+	if (!app->preview_bloop && elapsed > dur - 350UL)
+		alpha = (float)(dur - elapsed) / 350.0f;
 	if (alpha < 0.0f) alpha = 0.0f;
 	if (alpha > 1.0f) alpha = 1.0f;
 
-	full_w = floorf(424.0f * s);
+	full_w = floorf(456.0f * s);
 	if (full_w > w - floorf(28.0f * s)) full_w = w - floorf(28.0f * s);
 	pill_h = floorf(64.0f * s);
 	cur_w = floorf(pill_h + (full_w - pill_h) * expand);
@@ -323,55 +476,84 @@ void render_friend_request_popup(
 {
 	float px, py, pw, ph, expand = 1.0f;
 	unsigned char alpha = 255;
+	unsigned char ar = 52, ag = 211, ab = 153;
 	float rad, badge_d, badge_x, badge_y, ems;
-	int fg, bg, tgl, c1, c2, c3;
-	const char *name;
+	const struct fs_x360_toast *t;
 	if (!compute_fr_popup_rect(app, w, h, s, bot_h, &px, &py, &pw, &ph, &expand, &alpha))
 		return;
+	t = &app->x360_queue[0];
+	if (t->kind == FS_X360_TOAST_VOICE_MSG) { ar = 56; ag = 189; ab = 248; }
+	else if (t->kind == FS_X360_TOAST_GAME_INVITE) { ar = 245; ag = 166; ab = 35; }
+	else if (t->kind == FS_X360_TOAST_ACHIEVEMENT) { ar = 250; ag = 204; ab = 21; }
+
 	rad = floorf(ph * 0.5f);
-	fs_art_draw_shadow(&app->art, px, py, pw, ph, 14.0f * s, rad, (unsigned char)(135 * alpha / 255));
+	fs_art_draw_shadow(&app->art, px, py, pw, ph, 14.0f * s, rad, (unsigned char)(140 * alpha / 255));
 	fs_art_draw_glass_panel(&app->art, px, py, pw, ph, rad,
 		T->chrome_r, T->chrome_g, T->chrome_b, (unsigned char)(248 * alpha / 255),
-		52, 211, 153, (unsigned char)(240 * alpha / 255), 1);
+		ar, ag, ab, (unsigned char)(240 * alpha / 255), 1);
 
-	/* Circular glowing Xbox 360 emblem badge */
 	badge_d = floorf(48.0f * s);
 	badge_x = px + floorf(8.0f * s);
 	badge_y = py + floorf((ph - badge_d) * 0.5f);
 	fs_art_draw_rounded_box(&app->art, badge_x, badge_y, badge_d, badge_d, badge_d * 0.5f,
 		10, 22, 38, alpha);
 	fs_art_draw_rounded_outline(&app->art, badge_x, badge_y, badge_d, badge_d, badge_d * 0.5f,
-		52, 211, 153, alpha);
-	fg = app->fr_popup.has_emblem ? app->fr_popup.emblem_fg : 0;
-	bg = app->fr_popup.has_emblem ? app->fr_popup.emblem_bg : 0;
-	tgl = app->fr_popup.has_emblem ? app->fr_popup.emblem_toggle : 0;
-	c1 = app->fr_popup.has_emblem ? app->fr_popup.emblem_c1 : 0;
-	c2 = app->fr_popup.has_emblem ? app->fr_popup.emblem_c2 : 1;
-	c3 = app->fr_popup.has_emblem ? app->fr_popup.emblem_c3 : 2;
+		ar, ag, ab, alpha);
 	ems = badge_d - floorf(8.0f * s);
-	fs_cosmetics_draw_emblem(&app->cosmetics, fg, bg, tgl, c1, c2, c3,
-		badge_x + floorf(4.0f * s), badge_y + floorf(4.0f * s), ems, alpha);
+	if (t->kind == FS_X360_TOAST_FRIEND_REQ || t->kind == FS_X360_TOAST_FRIEND_ONLINE)
+	{
+		fs_cosmetics_draw_emblem(&app->cosmetics,
+			t->has_emblem ? t->emblem_fg : 0, t->has_emblem ? t->emblem_bg : 0,
+			t->has_emblem ? t->emblem_toggle : 0, t->has_emblem ? t->emblem_c1 : 0,
+			t->has_emblem ? t->emblem_c2 : 1, t->has_emblem ? t->emblem_c3 : 2,
+			badge_x + floorf(4.0f * s), badge_y + floorf(4.0f * s), ems, alpha);
+	}
+	else
+	{
+		const char *glyph = (t->kind == FS_X360_TOAST_VOICE_MSG) ? "MSG" : (t->kind == FS_X360_TOAST_GAME_INVITE ? "INV" : "G");
+		fs_art_draw_text(&app->art, FS_FONT_HALO, glyph,
+			badge_x + floorf(t->kind == FS_X360_TOAST_ACHIEVEMENT ? 16.0f : 9.0f) * s,
+			badge_y + floorf(14.0f * s), fs_sc_px(t->kind == FS_X360_TOAST_ACHIEVEMENT ? 18.0f : 12.0f, s),
+			ar, ag, ab, alpha, badge_d);
+	}
 
 	if (expand >= 0.72f)
 	{
 		float tx = badge_x + badge_d + floorf(12.0f * s);
-		float acc_w = floorf(74.0f * s), dec_w = floorf(74.0f * s), bh = floorf(28.0f * s);
+		int has_btns = (t->kind == FS_X360_TOAST_FRIEND_REQ || t->kind == FS_X360_TOAST_GAME_INVITE || t->kind == FS_X360_TOAST_VOICE_MSG);
+		float acc_w = floorf(70.0f * s), dec_w = floorf(70.0f * s), bh = floorf(28.0f * s);
 		float by = py + floorf((ph - bh) * 0.5f);
 		float dec_x = px + pw - floorf(14.0f * s) - dec_w;
 		float acc_x = dec_x - floorf(6.0f * s) - acc_w;
-		float txt_max = acc_x - tx - floorf(8.0f * s);
-		name = app->fr_popup.gamertag[0] ? app->fr_popup.gamertag : app->fr_popup.player_id;
+		float txt_max = (has_btns ? acc_x : (px + pw - floorf(18.0f * s))) - tx - floorf(8.0f * s);
 		if (txt_max > floorf(40.0f * s))
 		{
-			fs_art_draw_text(&app->art, FS_FONT_BOLD, "FRIEND REQUEST",
-				tx, py + floorf(13.0f * s), fs_sc_px(9.5f, s), 52, 211, 153, alpha, txt_max);
-			fs_art_draw_text(&app->art, FS_FONT_BOLD, name,
-				tx, py + floorf(29.0f * s), fs_sc_px(13.0f, s), 255, 255, 255, alpha, txt_max);
+			fs_art_draw_text(&app->art, FS_FONT_BOLD, t->title,
+				tx, py + floorf(13.0f * s), fs_sc_px(10.0f, s), ar, ag, ab, alpha, txt_max);
+			fs_art_draw_text(&app->art, FS_FONT_BOLD, t->subtitle,
+				tx, py + floorf(29.0f * s), fs_sc_px(12.5f, s), 255, 255, 255, alpha, txt_max);
 		}
-		fs_art_pill_button(&app->art, acc_x, by, acc_w, bh, "ACCEPT",
-			fs_pt_in(app->mx, app->my, acc_x, by, acc_w, bh), 1, 34, 197, 94, fs_sc_px(9.5f, s));
-		fs_art_pill_button(&app->art, dec_x, by, dec_w, bh, "DECLINE",
-			fs_pt_in(app->mx, app->my, dec_x, by, dec_w, bh), 0, 148, 163, 184, fs_sc_px(9.5f, s));
+		if (t->kind == FS_X360_TOAST_FRIEND_REQ)
+		{
+			fs_art_pill_button(&app->art, acc_x, by, acc_w, bh, "ACCEPT",
+				fs_pt_in(app->mx, app->my, acc_x, by, acc_w, bh), 1, 34, 197, 94, fs_sc_px(9.5f, s));
+			fs_art_pill_button(&app->art, dec_x, by, dec_w, bh, "DECLINE",
+				fs_pt_in(app->mx, app->my, dec_x, by, dec_w, bh), 0, 148, 163, 184, fs_sc_px(9.5f, s));
+		}
+		else if (t->kind == FS_X360_TOAST_GAME_INVITE)
+		{
+			fs_art_pill_button(&app->art, acc_x, by, acc_w, bh, "JOIN",
+				fs_pt_in(app->mx, app->my, acc_x, by, acc_w, bh), 1, 245, 166, 35, fs_sc_px(9.5f, s));
+			fs_art_pill_button(&app->art, dec_x, by, dec_w, bh, "DISMISS",
+				fs_pt_in(app->mx, app->my, dec_x, by, dec_w, bh), 0, 148, 163, 184, fs_sc_px(9.5f, s));
+		}
+		else if (t->kind == FS_X360_TOAST_VOICE_MSG)
+		{
+			fs_art_pill_button(&app->art, acc_x, by, acc_w, bh, "PLAY",
+				fs_pt_in(app->mx, app->my, acc_x, by, acc_w, bh), 1, 56, 189, 248, fs_sc_px(9.5f, s));
+			fs_art_pill_button(&app->art, dec_x, by, dec_w, bh, "OPEN",
+				fs_pt_in(app->mx, app->my, dec_x, by, dec_w, bh), 0, 148, 163, 184, fs_sc_px(9.5f, s));
+		}
 	}
 }
 
@@ -382,37 +564,125 @@ int handle_friend_request_popup_click(
 {
 	float px, py, pw, ph, expand = 1.0f;
 	float acc_w, dec_w, bh, by, dec_x, acc_x;
+	struct fs_x360_toast t;
 	if (!compute_fr_popup_rect(app, w, h, s, bot_h, &px, &py, &pw, &ph, &expand, NULL))
 		return 0;
 	if (!fs_pt_in(mx, my, px, py, pw, ph))
 		return 0;
 	if (expand < 0.72f)
 		return 1;
-	acc_w = floorf(74.0f * s);
-	dec_w = floorf(74.0f * s);
+	t = app->x360_queue[0];
+	acc_w = floorf(70.0f * s);
+	dec_w = floorf(70.0f * s);
 	bh = floorf(28.0f * s);
 	by = py + floorf((ph - bh) * 0.5f);
 	dec_x = px + pw - floorf(14.0f * s) - dec_w;
 	acc_x = dec_x - floorf(6.0f * s) - acc_w;
-	if (fs_pt_in(mx, my, acc_x, by, acc_w, bh))
+	if (t.kind == FS_X360_TOAST_FRIEND_REQ)
 	{
-		char msg[96];
-		fs_faberlive_friend_respond(&app->live, app->fr_popup.player_id, 1);
-		snprintf(msg, sizeof(msg), "Accepted friend request from %s.",
-			app->fr_popup.gamertag[0] ? app->fr_popup.gamertag : app->fr_popup.player_id);
-		fs_show_toast(app, msg);
-		fs_audio_play(&app->audio, FS_SFX_CLICK);
-		app->fr_popup_active = 0;
-		return 1;
+		if (fs_pt_in(mx, my, acc_x, by, acc_w, bh))
+		{
+			char msg[96];
+			fs_faberlive_friend_respond(&app->live, t.actor_id, 1);
+			snprintf(msg, sizeof(msg), "Accepted friend request from %s.", t.subtitle);
+			fs_show_toast(app, msg);
+			fs_audio_play(&app->audio, FS_SFX_CLICK);
+			x360_toast_pop(app);
+			return 1;
+		}
+		if (fs_pt_in(mx, my, dec_x, by, dec_w, bh))
+		{
+			fs_faberlive_friend_respond(&app->live, t.actor_id, 0);
+			fs_audio_play(&app->audio, FS_SFX_BACK);
+			x360_toast_pop(app);
+			return 1;
+		}
 	}
-	if (fs_pt_in(mx, my, dec_x, by, dec_w, bh))
+	else if (t.kind == FS_X360_TOAST_GAME_INVITE)
 	{
-		fs_faberlive_friend_respond(&app->live, app->fr_popup.player_id, 0);
-		fs_audio_play(&app->audio, FS_SFX_BACK);
-		app->fr_popup_active = 0;
-		return 1;
+		if (fs_pt_in(mx, my, acc_x, by, acc_w, bh))
+		{
+			if (t.ref_id > 0) fs_faberlive_ack_invite_async(&app->live, t.ref_id);
+			fs_launch_join_target(app, t.join_game, t.join_addr);
+			x360_toast_pop(app);
+			return 1;
+		}
+		if (fs_pt_in(mx, my, dec_x, by, dec_w, bh))
+		{
+			if (t.ref_id > 0) fs_faberlive_ack_invite_async(&app->live, t.ref_id);
+			fs_audio_play(&app->audio, FS_SFX_BACK);
+			x360_toast_pop(app);
+			return 1;
+		}
+	}
+	else if (t.kind == FS_X360_TOAST_VOICE_MSG)
+	{
+		if (fs_pt_in(mx, my, acc_x, by, acc_w, bh))
+		{
+			if (t.ref_id > 0)
+			{
+				fs_faberlive_fetch_dm_audio(&app->live, t.ref_id);
+				fs_faberlive_dm_mark_read(&app->live, t.ref_id, 0);
+			}
+			fs_show_toast(app, "Playing voice message...");
+			x360_toast_pop(app);
+			return 1;
+		}
+		if (fs_pt_in(mx, my, dec_x, by, dec_w, bh))
+		{
+			app->hub_panel = FS_PANEL_SPARTAN;
+			app->live_ui.active_tab = FS_LIVE_TAB_FRIENDS;
+			app->live_ui.friends_subtab = 1;
+			x360_toast_pop(app);
+			return 1;
+		}
+	}
+	else
+	{
+		x360_toast_pop(app);
 	}
 	return 1;
+}
+
+void render_talking_hud_pill(
+	struct fs_app *app,
+	float w, float h, float s,
+	int in_overlay)
+{
+	char names[FS_VOICE_MAX_MEMBERS][40];
+	float lvls[FS_VOICE_MAX_MEMBERS];
+	int n, i;
+	char label[160] = "";
+	size_t off = 0;
+	float pw, ph, px, py;
+	(void)h;
+	if (!app || !app->cfg.voice_hud_pill) return;
+	n = fs_voice_get_active_talkers(&app->voice, names, lvls, FS_VOICE_MAX_MEMBERS);
+	if (n <= 0) return;
+
+	for (i = 0; i < n && i < 3 && off + 44 < sizeof(label); i++)
+		off += (size_t)snprintf(label + off, sizeof(label) - off, "%s%s", i > 0 ? ", " : "", names[i]);
+	if (n > 3 && off + 10 < sizeof(label))
+		snprintf(label + off, sizeof(label) - off, " +%d", n - 3);
+
+	ph = floorf(30.0f * s);
+	pw = floorf(74.0f * s) + (float)fs_art_measure_text(&app->art, FS_FONT_BOLD, fs_sc_px(11.0f, s), label);
+	if (pw > floorf(340.0f * s)) pw = floorf(340.0f * s);
+	px = w - pw - floorf(22.0f * s);
+	py = in_overlay ? floorf(18.0f * s) : floorf(66.0f * s);
+
+	fs_art_draw_shadow(&app->art, px, py, pw, ph, 10.0f * s, ph * 0.5f, 110);
+	fs_art_draw_glass_panel(&app->art, px, py, pw, ph, ph * 0.5f,
+		8, 32, 26, 238, 52, 211, 153, 235, 1);
+	for (i = 0; i < 4; i++)
+	{
+		float amp = (n > 0 ? lvls[0] : 0.5f);
+		float bh = floorf((6.0f + amp * (float)(i == 1 || i == 2 ? 12 : 8)) * s);
+		fs_art_draw_rounded_box(&app->art, px + (12.0f + (float)i * 5.5f) * s,
+			py + (ph - bh) * 0.5f, 3.5f * s, bh, 1.5f, 110, 231, 183, 255);
+	}
+	fs_art_draw_text(&app->art, FS_FONT_BOLD, label,
+		px + 38.0f * s, py + floorf(8.0f * s), fs_sc_px(11.0f, s), 209, 250, 229, 255, pw - 50.0f * s);
 }
 
 

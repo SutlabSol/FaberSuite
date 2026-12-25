@@ -1,4 +1,5 @@
 #include "fs_importers.h"
+#include "fs_editions.h"
 #include "xiso.h"
 #include "spv3_extractor.h"
 #include "stubbs_iso.h"
@@ -1648,4 +1649,379 @@ int fs_import_xbox_maps_folder(
 	size_t msg_sz)
 {
 	return fs_import_xbox_maps_folder_ex(source_dir, suite_root, cfg, NULL, NULL, NULL, msg_buf, msg_sz);
+}
+
+/* =========================================================================
+ * Phase 1 (v5.8.0): Dual-Source Next-Gen Importer (Xbox/360 ISO + Steam MCC)
+ * ========================================================================= */
+
+const char *fs_nextgen_xbox_subdir(int edition_idx)
+{
+	switch (edition_idx)
+	{
+	case FS_ED_FABERH2:   return "halo2_xbox";
+	case FS_ED_FABERH3:   return "halo3_xbox360";
+	case FS_ED_FABERODST: return "halo3_odst_xbox360";
+	case FS_ED_FABERHR:   return "halo_reach_xbox360";
+	default:              return NULL;
+	}
+}
+
+const char *fs_nextgen_mcc_relpath(int edition_idx)
+{
+	switch (edition_idx)
+	{
+	case FS_ED_FABERH2:   return "halo2\\h2_maps_win64_dx11";
+	case FS_ED_FABERH3:   return "halo3\\maps";
+	case FS_ED_FABERODST: return "halo3odst\\maps";
+	case FS_ED_FABERHR:   return "haloreach\\maps";
+	default:              return NULL;
+	}
+}
+
+int fs_nextgen_master_game_id(int edition_idx)
+{
+	switch (edition_idx)
+	{
+	case FS_ED_FABERH2:   return 2;
+	case FS_ED_FABERH3:   return 3;
+	case FS_ED_FABERODST: return 4;
+	case FS_ED_FABERHR:   return 5;
+	default:              return 1;
+	}
+}
+
+static const char *nextgen_exe_name(int edition_idx)
+{
+	return (edition_idx == FS_ED_FABERH2) ? "default.xbe" : "default.xex";
+}
+
+static int ng_dir_exists(const char *path)
+{
+#ifdef _WIN32
+	DWORD a = GetFileAttributesA(path);
+	return (a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY)) ? 1 : 0;
+#else
+	(void)path;
+	return 0;
+#endif
+}
+
+static int ng_file_exists(const char *path)
+{
+#ifdef _WIN32
+	DWORD a = GetFileAttributesA(path);
+	return (a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY)) ? 1 : 0;
+#else
+	FILE *f = fopen(path, "rb");
+	if (f) { fclose(f); return 1; }
+	return 0;
+#endif
+}
+
+static int ng_has_any_map(const char *dir)
+{
+#ifdef _WIN32
+	char pat[640];
+	WIN32_FIND_DATAA fd;
+	HANDLE h;
+	int found = 0;
+	snprintf(pat, sizeof(pat), "%s\\*.map", dir);
+	h = FindFirstFileA(pat, &fd);
+	if (h != INVALID_HANDLE_VALUE)
+	{
+		do
+		{
+			if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+			{
+				found = 1;
+				break;
+			}
+		} while (FindNextFileA(h, &fd));
+		FindClose(h);
+	}
+	return found;
+#else
+	(void)dir;
+	return 0;
+#endif
+}
+
+static int ng_try_mcc_library(const char *steam_root, char *out_mcc_root, size_t cap)
+{
+	char cand[640];
+	if (!steam_root || !steam_root[0])
+		return 0;
+	snprintf(cand, sizeof(cand), "%s\\steamapps\\common\\Halo The Master Chief Collection", steam_root);
+	imp_normalize_slash(cand, '\\');
+	if (ng_dir_exists(cand))
+	{
+		snprintf(out_mcc_root, cap, "%s", cand);
+		return 1;
+	}
+	return 0;
+}
+
+static void ng_unescape_vdf_path(const char *in, char *out, size_t cap)
+{
+	size_t i = 0, o = 0;
+	while (in[i] && o + 1 < cap)
+	{
+		if (in[i] == '\\' && in[i + 1] == '\\')
+		{
+			out[o++] = '\\';
+			i += 2;
+		}
+		else
+		{
+			out[o++] = in[i++];
+		}
+	}
+	out[o] = '\0';
+	imp_trim_trailing_seps(out);
+}
+
+int fs_detect_steam_mcc_root(char *out_mcc_root, size_t cap)
+{
+#ifdef _WIN32
+	char roots[4][512];
+	int root_cnt = 0, r;
+	HKEY hk = NULL;
+
+	if (!out_mcc_root || cap == 0)
+		return 0;
+	out_mcc_root[0] = '\0';
+
+	if (RegOpenKeyExA(HKEY_CURRENT_USER, "Software\\Valve\\Steam", 0, KEY_READ, &hk) == ERROR_SUCCESS)
+	{
+		DWORD sz = (DWORD)sizeof(roots[0]);
+		DWORD typ = 0;
+		if (RegQueryValueExA(hk, "SteamPath", NULL, &typ, (LPBYTE)roots[0], &sz) == ERROR_SUCCESS && roots[0][0])
+		{
+			imp_normalize_slash(roots[0], '\\');
+			imp_trim_trailing_seps(roots[0]);
+			root_cnt = 1;
+		}
+		RegCloseKey(hk);
+	}
+	if (root_cnt < 4) snprintf(roots[root_cnt++], sizeof(roots[0]), "C:\\Program Files (x86)\\Steam");
+	if (root_cnt < 4) snprintf(roots[root_cnt++], sizeof(roots[0]), "C:\\Program Files\\Steam");
+
+	for (r = 0; r < root_cnt; r++)
+	{
+		char vdf_path[640];
+		FILE *f;
+		if (ng_try_mcc_library(roots[r], out_mcc_root, cap))
+			return 1;
+		snprintf(vdf_path, sizeof(vdf_path), "%s\\steamapps\\libraryfolders.vdf", roots[r]);
+		f = fopen(vdf_path, "rb");
+		if (f)
+		{
+			char line[1024];
+			while (fgets(line, sizeof(line), f))
+			{
+				const char *k = strstr(line, "\"path\"");
+				const char *q1, *q2;
+				char raw[512], clean[512];
+				size_t len;
+				if (!k) continue;
+				q1 = strchr(k + 6, '"');
+				if (!q1) continue;
+				q1++;
+				q2 = strchr(q1, '"');
+				if (!q2) continue;
+				len = (size_t)(q2 - q1);
+				if (len == 0 || len >= sizeof(raw)) continue;
+				memcpy(raw, q1, len);
+				raw[len] = '\0';
+				ng_unescape_vdf_path(raw, clean, sizeof(clean));
+				if (ng_try_mcc_library(clean, out_mcc_root, cap))
+				{
+					fclose(f);
+					return 1;
+				}
+			}
+			fclose(f);
+		}
+	}
+	return 0;
+#else
+	if (out_mcc_root && cap) out_mcc_root[0] = '\0';
+	return 0;
+#endif
+}
+
+int fs_detect_mcc_game_dir(int edition_idx, const struct fs_config *cfg, char *out_dir, size_t cap)
+{
+	const char *rel = fs_nextgen_mcc_relpath(edition_idx);
+	char mcc_root[600], cand[640], probe[680];
+
+	if (!out_dir || cap == 0 || !rel)
+		return 0;
+	out_dir[0] = '\0';
+
+	if (cfg && cfg->mcc_root_override[0])
+		snprintf(mcc_root, sizeof(mcc_root), "%s", cfg->mcc_root_override);
+	else if (!fs_detect_steam_mcc_root(mcc_root, sizeof(mcc_root)))
+		return 0;
+
+	imp_trim_trailing_seps(mcc_root);
+	snprintf(cand, sizeof(cand), "%s\\%s", mcc_root, rel);
+	if (!ng_dir_exists(cand))
+		return 0;
+	snprintf(probe, sizeof(probe), "%s\\shared.map", cand);
+	if (ng_file_exists(probe) || ng_has_any_map(cand))
+	{
+		snprintf(out_dir, cap, "%s", cand);
+		return 1;
+	}
+	return 0;
+}
+
+static int ng_has_xbox_dir_ready(int edition_idx, const char *suite_root, const struct fs_config *cfg, char *out_dir, size_t cap)
+{
+	const char *sub = fs_nextgen_xbox_subdir(edition_idx);
+	const char *exe = nextgen_exe_name(edition_idx);
+	char maps_root[600], cand[640], exe_probe[680], maps_probe[680];
+
+	if (!sub || !suite_root) return 0;
+	imp_maps_root(suite_root, cfg, maps_root, sizeof(maps_root));
+	snprintf(cand, sizeof(cand), "%s\\%s", maps_root, sub);
+	if (out_dir && cap) snprintf(out_dir, cap, "%s", cand);
+	if (!ng_dir_exists(cand))
+		return 0;
+	snprintf(exe_probe, sizeof(exe_probe), "%s\\%s", cand, exe);
+	snprintf(maps_probe, sizeof(maps_probe), "%s\\maps", cand);
+	if (ng_file_exists(exe_probe) && ng_dir_exists(maps_probe) && ng_has_any_map(maps_probe))
+		return 1;
+	return 0;
+}
+
+static const char *ng_pref_source(int edition_idx, const struct fs_config *cfg)
+{
+	if (!cfg) return "auto";
+	switch (edition_idx)
+	{
+	case FS_ED_FABERH2:   return cfg->h2_content_source;
+	case FS_ED_FABERH3:   return cfg->h3_content_source;
+	case FS_ED_FABERODST: return cfg->odst_content_source;
+	case FS_ED_FABERHR:   return cfg->hr_content_source;
+	default:              return "auto";
+	}
+}
+
+int fs_resolve_nextgen_content(
+	int edition_idx,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	char *out_source,
+	size_t src_cap,
+	char *out_dir,
+	size_t dir_cap,
+	int *out_has_xbox,
+	int *out_has_mcc)
+{
+	char xbox_dir[640] = "", mcc_dir[640] = "";
+	int has_xbox = ng_has_xbox_dir_ready(edition_idx, suite_root, cfg, xbox_dir, sizeof(xbox_dir));
+	int has_mcc = fs_detect_mcc_game_dir(edition_idx, cfg, mcc_dir, sizeof(mcc_dir));
+	const char *pref = ng_pref_source(edition_idx, cfg);
+
+	if (out_has_xbox) *out_has_xbox = has_xbox;
+	if (out_has_mcc) *out_has_mcc = has_mcc;
+	if (out_source && src_cap) out_source[0] = '\0';
+	if (out_dir && dir_cap) out_dir[0] = '\0';
+
+	if (pref && _stricmp(pref, "mcc") == 0 && has_mcc)
+	{
+		if (out_source && src_cap) snprintf(out_source, src_cap, "mcc");
+		if (out_dir && dir_cap) snprintf(out_dir, dir_cap, "%s", mcc_dir);
+		return 1;
+	}
+	if (pref && _stricmp(pref, "xbox") == 0 && has_xbox)
+	{
+		if (out_source && src_cap) snprintf(out_source, src_cap, "xbox");
+		if (out_dir && dir_cap) snprintf(out_dir, dir_cap, "%s", xbox_dir);
+		return 1;
+	}
+	/* auto (or fallback): prefer Steam MCC for zero-copy accessibility, then Xbox/360 ISO */
+	if (has_mcc)
+	{
+		if (out_source && src_cap) snprintf(out_source, src_cap, "mcc");
+		if (out_dir && dir_cap) snprintf(out_dir, dir_cap, "%s", mcc_dir);
+		return 1;
+	}
+	if (has_xbox)
+	{
+		if (out_source && src_cap) snprintf(out_source, src_cap, "xbox");
+		if (out_dir && dir_cap) snprintf(out_dir, dir_cap, "%s", xbox_dir);
+		return 1;
+	}
+	if (out_source && src_cap) snprintf(out_source, src_cap, "none");
+	if (out_dir && dir_cap) snprintf(out_dir, dir_cap, "%s", xbox_dir);
+	return 0;
+}
+
+static void imp_nextgen_xiso_progress(void *ctx_v, const char *file, unsigned long long done, unsigned long long total)
+{
+	struct imp_xiso_ctx *ctx = (struct imp_xiso_ctx *)ctx_v;
+	if (!ctx || !ctx->cb)
+		return;
+	if (file && file[0] && _stricmp(ctx->last_file, file) != 0)
+	{
+		snprintf(ctx->last_file, sizeof(ctx->last_file), "%s", file);
+		ctx->files_seen++;
+	}
+	ctx->last_done = done;
+	ctx->last_total = total;
+	imp_emit_progress(ctx->cb, ctx->user, "Extracting Xbox/360 .ISO...",
+		file ? file : "maps", ctx->files_seen, 0, done, total,
+		(total > 0ULL) ? (float)((double)done / (double)total) : 0.0f);
+}
+
+int fs_import_nextgen_iso_ex(
+	int edition_idx,
+	const char *iso_path,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	volatile long *cancel_flag,
+	char *msg_buf,
+	size_t msg_sz)
+{
+	const char *sub = fs_nextgen_xbox_subdir(edition_idx);
+	const char *exe = nextgen_exe_name(edition_idx);
+	char maps_root[600], dst_dir[640], err[256] = "";
+	struct imp_xiso_ctx ctx;
+
+	if (!sub)
+	{
+		if (msg_buf) snprintf(msg_buf, msg_sz, "Unsupported edition for next-gen ISO import.");
+		return 0;
+	}
+	if (!iso_path || !iso_path[0])
+	{
+		if (msg_buf) snprintf(msg_buf, msg_sz, "No .iso file specified.");
+		return 0;
+	}
+	imp_maps_root(suite_root, cfg, maps_root, sizeof(maps_root));
+	snprintf(dst_dir, sizeof(dst_dir), "%s\\%s", maps_root, sub);
+#ifdef _WIN32
+	imp_ensure_dir_tree(maps_root, 0);
+#endif
+	memset(&ctx, 0, sizeof(ctx));
+	ctx.cb = progress_cb;
+	ctx.user = progress_user;
+	imp_emit_progress(progress_cb, progress_user, "Reading Xbox/360 .ISO disc image...", iso_path, 0, 0, 0ULL, 0ULL, -1.0f);
+	if (xiso_extract_title_disc_ex(iso_path, dst_dir, exe, 1, 1, imp_nextgen_xiso_progress, &ctx, cancel_flag, err, (int)sizeof(err)))
+	{
+		imp_emit_progress(progress_cb, progress_user, "Extracted disc image", exe,
+			ctx.files_seen, ctx.files_seen,
+			ctx.last_total ? ctx.last_total : ctx.last_done,
+			ctx.last_total ? ctx.last_total : ctx.last_done, 1.0f);
+		if (msg_buf) snprintf(msg_buf, msg_sz, "Extracted %s disc into %s", sub, dst_dir);
+		return 1;
+	}
+	if (msg_buf) snprintf(msg_buf, msg_sz, "%s", err[0] ? err : "Failed extracting Xbox/360 .iso image.");
+	return 0;
 }

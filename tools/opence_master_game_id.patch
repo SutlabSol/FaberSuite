@@ -1,0 +1,99 @@
+diff --git a/internal/model/model.go b/internal/model/model.go
+--- a/internal/model/model.go
++++ b/internal/model/model.go
+@@ -95,6 +95,7 @@ type Server struct {
+ 	Open           bool
+ 	Dedicated      bool
+ 	Kind           int
++	GameID         int
+ 	Engine         int
+ 	NetworkVersion int
+ 	Build          string
+diff --git a/internal/store/store.go b/internal/store/store.go
+--- a/internal/store/store.go
++++ b/internal/store/store.go
+@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS servers (
+ 	max_players INTEGER NOT NULL, teams INTEGER NOT NULL, in_progress INTEGER NOT NULL, password INTEGER NOT NULL,
+-	open INTEGER NOT NULL, dedicated INTEGER NOT NULL, kind INTEGER NOT NULL, engine INTEGER NOT NULL,
++	open INTEGER NOT NULL, dedicated INTEGER NOT NULL, kind INTEGER NOT NULL, game_id INTEGER NOT NULL DEFAULT 1, engine INTEGER NOT NULL,
+ 	network_version INTEGER NOT NULL, build TEXT NOT NULL, region TEXT NOT NULL, tunnel_port INTEGER NOT NULL,
+ 	listing BLOB, host_key BLOB, sequence INTEGER NOT NULL, listing_time INTEGER NOT NULL,
+ 	observed TEXT NOT NULL, declared TEXT NOT NULL, publish_address INTEGER NOT NULL, probe_address TEXT NOT NULL,
+@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS servers (
+ CREATE INDEX IF NOT EXISTS servers_publisher ON servers(publisher_id);
+ CREATE INDEX IF NOT EXISTS servers_updated ON servers(updated);
+ CREATE INDEX IF NOT EXISTS servers_host_key ON servers(host_key);
++CREATE INDEX IF NOT EXISTS servers_game_id ON servers(game_id);
+diff --git a/internal/store/servers.go b/internal/store/servers.go
+--- a/internal/store/servers.go
++++ b/internal/store/servers.go
+@@ -8,7 +8,7 @@ import (
+ )
+ 
+ const serverColumns = `id, publisher_id, key_id, instance, name, map, gametype, variant, players, max_players, teams,
+-	in_progress, password, open, dedicated, kind, engine, network_version, build, region, tunnel_port, listing, host_key,
++	in_progress, password, open, dedicated, kind, game_id, engine, network_version, build, region, tunnel_port, listing, host_key,
+ 	sequence, listing_time, observed, declared, publish_address, probe_address, probe, reachable, probed_at, hidden,
+ 	hidden_reason, trusted, closed, serial, created, updated, listing_changed`
+ 
+@@ -16,7 +16,7 @@ func scanServer(row scanner) (*model.Server, error) {
+ 	var v model.Server
+ 	var teams, inProgress, password, open, dedicated, publishAddress, reachable, hidden, trusted, closed int
+ 	err := row.Scan(&v.ID, &v.PublisherID, &v.KeyID, &v.Instance, &v.Name, &v.Map, &v.Gametype, &v.Variant,
+-		&v.Players, &v.MaxPlayers, &teams, &inProgress, &password, &open, &dedicated, &v.Kind, &v.Engine,
++		&v.Players, &v.MaxPlayers, &teams, &inProgress, &password, &open, &dedicated, &v.Kind, &v.GameID, &v.Engine,
+ 		&v.NetworkVersion, &v.Build, &v.Region, &v.TunnelPort, &v.Listing, &v.HostKey, &v.Sequence, &v.ListingTime,
+ 		&v.Observed, &v.Declared, &publishAddress, &v.ProbeAddress, &v.Probe, &reachable, &v.ProbedAt, &hidden,
+ 		&v.HiddenReason, &trusted, &closed, &v.Serial, &v.Created, &v.Updated, &v.ListingChanged)
+diff --git a/internal/api/publish.go b/internal/api/publish.go
+--- a/internal/api/publish.go
++++ b/internal/api/publish.go
+@@ -47,6 +47,7 @@ type PublishBody struct {
+ 	Variant        string
+ 	Dedicated      bool
++	GameID         int
+ 	Build          string
+ 	Region         string
+ 	TunnelPort     int
+@@ -78,10 +79,11 @@ func ParsePublish(body []byte) (*PublishBody, string, error) {
+ 	}
+ 	var listingText, address string
+-	var tunnelPort, protocol float64
++	var tunnelPort, protocol, gameID float64
+ 	var serial float64
+ 	for _, f := range []field{
+ 		{"protocol", &protocol}, {"instance", &p.Instance}, {"listing", &listingText}, {"variant", &p.Variant},
+-		{"dedicated", &p.Dedicated}, {"build", &p.Build}, {"region", &p.Region}, {"tunnel_port", &tunnelPort},
++		{"dedicated", &p.Dedicated}, {"game_id", &gameID}, {"build", &p.Build}, {"region", &p.Region}, {"tunnel_port", &tunnelPort},
+ 		{"address", &address}, {"closed", &p.Closed}, {"serial", &serial},
+ 	} {
+@@ -98,6 +100,15 @@ func ParsePublish(body []byte) (*PublishBody, string, error) {
+ 	if protocol != float64(core.Protocol) {
+ 		return nil, "protocol", fmt.Errorf("protocol is %d", core.Protocol)
+ 	}
++	if !p.Dedicated {
++		return nil, "dedicated", errors.New("public master server lists dedicated servers only (no P2P)")
++	}
++	if gameID == 0 {
++		p.GameID = 1
++	} else if gameID < 1 || gameID > 5 || gameID != float64(int(gameID)) {
++		return nil, "game_id", errors.New("game_id must be an integer 1..5")
++	} else {
++		p.GameID = int(gameID)
++	}
+ 	p.Protocol = core.Protocol
+diff --git a/internal/api/list.go b/internal/api/list.go
+--- a/internal/api/list.go
++++ b/internal/api/list.go
+@@ -52,6 +52,7 @@ func (b *signedBody) compressed() []byte {
+ // ListResponse is the list's body.
+ type ListResponse struct {
+ 	Protocol int              `json:"protocol"`
++	GameID   int              `json:"game_id"`
+ 	Master   peers.MasterInfo `json:"master"`
+ 	Servers  []core.Entry     `json:"servers"`
+ }
++// Note: In list handler, parse optional query param "game_id":
++//   - omitted -> default 1 (Halo CE, preserves 100% compatibility with legacy OpenCE clients)
++//   - 1..5    -> return only entries where entry.GameID == requested
++//   - 0       -> return all games (for unified multi-game browsers such as FaberOnline)

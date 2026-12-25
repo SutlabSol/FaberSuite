@@ -17,6 +17,7 @@
 
 #include "cseries/cseries.h"
 #include "math/real_math.h"
+#include "memory/data.h"
 #include "game/players.h"
 #include "game/game.h"
 #include "game/game_engine.h"
@@ -41,6 +42,7 @@ void platform_log(char const *format, ...);
 #define FABER_ELITE_EXTRACTED_FLAG "Faber_data/cosmetics/elites/extracted_v1.flag"
 #define FABER_ELITE_TAG_PATH "characters\\elite\\elite"
 #define FABER_ELITE_SPECOPS_TAG_PATH "characters\\elite\\elite special"
+#define FABER_ELITE_FP_TAG_PATH "characters\\elite\\fp\\fp"
 #define MAX_PEER_COSMETICS 32
 
 struct faber_peer_cosmetic_entry
@@ -63,10 +65,14 @@ static short s_peer_next = 0;
 static long s_cached_map_scenario = NONE;
 static long s_cached_elite_model = NONE;
 static long s_cached_specops_model = NONE;
+static long s_cached_elite_fp_model = NONE;
 static boolean s_elite_resolve_attempted[2] = { FALSE, FALSE };
+static boolean s_elite_fp_resolve_attempted = FALSE;
 static boolean s_elite_bad_logged[2] = { FALSE, FALSE };
 static short s_elite_to_cyborg_bone[MAXIMUM_NODES_PER_MODEL];
 static short s_specops_to_cyborg_bone[MAXIMUM_NODES_PER_MODEL];
+static real_matrix4x3 s_elite_rel_mat[2][MAXIMUM_NODES_PER_MODEL];
+static long s_bone_map_cyborg_model[2] = { NONE, NONE };
 static boolean s_bone_map_built[2] = { FALSE, FALSE };
 
 /* Preset and metadata tables. */
@@ -383,6 +389,22 @@ static long resolve_elite_model_outside_render(boolean specops)
 	return specops ? resolve_elite_model_outside_render(FALSE) : NONE;
 }
 
+static long resolve_elite_fp_model_outside_render(void)
+{
+	if (!s_elite_fp_resolve_attempted)
+	{
+		long mod;
+
+		s_elite_fp_resolve_attempted = TRUE;
+		mod = tag_loaded(MODELS_GROUP_TAG, FABER_ELITE_FP_TAG_PATH);
+		if (mod == NONE)
+			mod = faber_hook_resolve_engine_tag((uint32_t)MODELS_GROUP_TAG, FABER_ELITE_FP_TAG_PATH, NULL);
+		if (mod != NONE && model_port_ready_for_render(mod))
+			s_cached_elite_fp_model = mod;
+	}
+	return s_cached_elite_fp_model;
+}
+
 void faber_armor_on_map_load(void)
 {
 	boolean need_std = FALSE;
@@ -393,10 +415,14 @@ void faber_armor_on_map_load(void)
 	s_cached_map_scenario = global_scenario_index;
 	s_cached_elite_model = NONE;
 	s_cached_specops_model = NONE;
+	s_cached_elite_fp_model = NONE;
 	s_elite_resolve_attempted[0] = FALSE;
 	s_elite_resolve_attempted[1] = FALSE;
+	s_elite_fp_resolve_attempted = FALSE;
 	s_elite_bad_logged[0] = FALSE;
 	s_elite_bad_logged[1] = FALSE;
+	s_bone_map_cyborg_model[0] = NONE;
+	s_bone_map_cyborg_model[1] = NONE;
 	s_bone_map_built[0] = FALSE;
 	s_bone_map_built[1] = FALSE;
 
@@ -425,6 +451,8 @@ void faber_armor_on_map_load(void)
 		resolve_elite_model_outside_render(FALSE);
 	if (need_spec)
 		resolve_elite_model_outside_render(TRUE);
+	if (need_std || need_spec)
+		resolve_elite_fp_model_outside_render();
 }
 
 /* Loadout getters, setters, and unlock rules. */
@@ -452,7 +480,10 @@ void faber_armor_set_loadout(long profile_index, struct faber_armor_loadout cons
 	{
 		faber_armor_ensure_xbox_elites_extracted(FALSE);
 		if (game_in_progress() && !game_time_menu_scene())
+		{
 			resolve_elite_model_outside_render(s_profile_loadout.elite_preset == _elite_preset_specops);
+			resolve_elite_fp_model_outside_render();
+		}
 	}
 	firefight_stats_force_save(profile_index);
 }
@@ -564,7 +595,10 @@ void faber_armor_load_profile_line(char const *line)
 		{
 			faber_armor_ensure_xbox_elites_extracted(FALSE);
 			if (game_in_progress() && !game_time_menu_scene())
+			{
 				resolve_elite_model_outside_render(s_profile_loadout.elite_preset == _elite_preset_specops);
+				resolve_elite_fp_model_outside_render();
+			}
 		}
 	}
 }
@@ -678,10 +712,32 @@ static boolean resolve_unit_loadout(long object_index, struct faber_armor_loadou
 	if (!unit)
 		return FALSE;
 	player_idx = unit->unit.player_index;
+	lp0 = local_player_get_player_index(0);
+	if (player_idx == NONE)
+		player_idx = obj->object.owner_player_index;
+	if (player_idx == NONE && lp0 != NONE)
+	{
+		struct player_datum *lp = player_try_and_get(lp0);
+		if (lp && lp->dead_unit_index == object_index)
+			player_idx = lp0;
+	}
+	if (player_idx == NONE && player_data)
+	{
+		struct data_iterator it;
+		struct player_datum *cand;
+		data_iterator_new(&it, player_data);
+		while ((cand = (struct player_datum *)data_iterator_next(&it)) != NULL)
+		{
+			if (cand->dead_unit_index == object_index)
+			{
+				player_idx = it.datum_index;
+				break;
+			}
+		}
+	}
 	if (player_idx == NONE)
 		return FALSE;
 
-	lp0 = local_player_get_player_index(0);
 	if (player_idx == lp0)
 	{
 		*out_lo = s_profile_loadout;
@@ -730,10 +786,14 @@ static long resolve_elite_model_for_current_map(boolean specops, long cyborg_mod
 		s_cached_map_scenario = scen;
 		s_cached_elite_model = NONE;
 		s_cached_specops_model = NONE;
+		s_cached_elite_fp_model = NONE;
 		s_elite_resolve_attempted[0] = FALSE;
 		s_elite_resolve_attempted[1] = FALSE;
+		s_elite_fp_resolve_attempted = FALSE;
 		s_elite_bad_logged[0] = FALSE;
 		s_elite_bad_logged[1] = FALSE;
+		s_bone_map_cyborg_model[0] = NONE;
+		s_bone_map_cyborg_model[1] = NONE;
 		s_bone_map_built[0] = FALSE;
 		s_bone_map_built[1] = FALSE;
 	}
@@ -763,13 +823,34 @@ static long resolve_elite_model_for_current_map(boolean specops, long cyborg_mod
 	return specops ? resolve_elite_model_for_current_map(FALSE, cyborg_model_idx) : NONE;
 }
 
+static boolean ci_contains(char const *haystack, char const *needle)
+{
+	size_t nlen;
+	size_t i;
+
+	if (!haystack || !needle || !needle[0])
+		return FALSE;
+	nlen = strlen(needle);
+	for (; *haystack; haystack++)
+	{
+		for (i = 0; i < nlen && haystack[i]; i++)
+		{
+			if (tolower((unsigned char)haystack[i]) != tolower((unsigned char)needle[i]))
+				break;
+		}
+		if (i == nlen)
+			return TRUE;
+	}
+	return FALSE;
+}
+
 static short find_cyborg_bone_match(struct model const *cyborg_m, char const *elite_bone)
 {
 	short i;
 	struct model_node const *cnodes;
 	if (!cyborg_m || !elite_bone)
 		return 0;
-	cnodes = (struct model_node const *)cyborg_m->nodes.address;
+	cnodes = (struct model_node const *)TAG_BLOCK_ADDRESS_AT(&cyborg_m->nodes);
 	if (!cnodes)
 		return 0;
 	for (i = 0; i < (short)cyborg_m->nodes.count; i++)
@@ -778,37 +859,78 @@ static short find_cyborg_bone_match(struct model const *cyborg_m, char const *el
 			return i;
 	}
 	/* Fallback mapping for the 7 extra Elite bones not in 19-bone cyborg */
-	if (strstr(elite_bone, "l horselink")) return find_cyborg_bone_match(cyborg_m, "bip01 l calf");
-	if (strstr(elite_bone, "r horselink")) return find_cyborg_bone_match(cyborg_m, "bip01 r calf");
-	if (strstr(elite_bone, "neck1"))       return find_cyborg_bone_match(cyborg_m, "bip01 neck");
-	if (strstr(elite_bone, "mandible"))    return find_cyborg_bone_match(cyborg_m, "bip01 head");
+	if (ci_contains(elite_bone, "l horselink")) return find_cyborg_bone_match(cyborg_m, "bip01 l calf");
+	if (ci_contains(elite_bone, "r horselink")) return find_cyborg_bone_match(cyborg_m, "bip01 r calf");
+	if (ci_contains(elite_bone, "neck1"))       return find_cyborg_bone_match(cyborg_m, "bip01 neck");
+	if (ci_contains(elite_bone, "mandible"))    return find_cyborg_bone_match(cyborg_m, "bip01 head");
 	return 0;
+}
+
+static short find_model_node_ci(struct model const *m, char const *name)
+{
+	struct model_node const *nodes;
+	short i;
+
+	if (!m || !name || m->nodes.count <= 0)
+		return NONE;
+	nodes = (struct model_node const *)TAG_BLOCK_ADDRESS_AT(&m->nodes);
+	if (!nodes)
+		return NONE;
+	for (i = 0; i < (short)m->nodes.count; i++)
+	{
+		if (_stricmp(nodes[i].name, name) == 0)
+			return i;
+	}
+	return NONE;
 }
 
 static void build_bone_remap_if_needed(short which, long elite_model_idx, long cyborg_model_idx)
 {
 	struct model const *em, *cm;
 	struct model_node const *enodes;
+	struct model_node const *cnodes;
+	short *map_arr;
 	short i;
 
-	if (s_bone_map_built[which] || elite_model_idx == NONE || cyborg_model_idx == NONE)
+	if ((s_bone_map_built[which] && s_bone_map_cyborg_model[which] == cyborg_model_idx) ||
+		elite_model_idx == NONE || cyborg_model_idx == NONE)
 		return;
 	em = (struct model const *)tag_get(MODELS_GROUP_TAG, elite_model_idx);
 	cm = (struct model const *)tag_get(MODELS_GROUP_TAG, cyborg_model_idx);
-	if (!em || !cm || em->nodes.count <= 0)
+	if (!em || !cm || em->nodes.count <= 0 || cm->nodes.count <= 0)
 		return;
-	enodes = (struct model_node const *)em->nodes.address;
-	if (!enodes)
+	enodes = (struct model_node const *)TAG_BLOCK_ADDRESS_AT(&em->nodes);
+	cnodes = (struct model_node const *)TAG_BLOCK_ADDRESS_AT(&cm->nodes);
+	if (!enodes || !cnodes)
 		return;
+	map_arr = (which == 0) ? s_elite_to_cyborg_bone : s_specops_to_cyborg_bone;
+	for (i = 0; i < MAXIMUM_NODES_PER_MODEL; i++)
 	{
-		short *map_arr = (which == 0) ? s_elite_to_cyborg_bone : s_specops_to_cyborg_bone;
-		for (i = 0; i < MAXIMUM_NODES_PER_MODEL; i++)
+		if (i < (short)em->nodes.count)
 		{
-			map_arr[i] = (i < (short)em->nodes.count) ?
-				find_cyborg_bone_match(cm, enodes[i].name) : 0;
+			short cb = find_cyborg_bone_match(cm, enodes[i].name);
+			cb = (short)PIN(cb, 0, (short)(cm->nodes.count - 1));
+			map_arr[i] = cb;
+			if (enodes[i].runtime_default_inverse_matrix.scale > 0.0001f &&
+				cnodes[cb].runtime_default_inverse_matrix.scale > 0.0001f)
+			{
+				real_matrix4x3 elite_rest;
+				matrix4x3_inverse(&enodes[i].runtime_default_inverse_matrix, &elite_rest);
+				matrix4x3_multiply(&cnodes[cb].runtime_default_inverse_matrix, &elite_rest, &s_elite_rel_mat[which][i]);
+			}
+			else
+			{
+				matrix4x3_identity(&s_elite_rel_mat[which][i]);
+			}
 		}
-		s_bone_map_built[which] = TRUE;
+		else
+		{
+			map_arr[i] = 0;
+			matrix4x3_identity(&s_elite_rel_mat[which][i]);
+		}
 	}
+	s_bone_map_built[which] = TRUE;
+	s_bone_map_cyborg_model[which] = cyborg_model_idx;
 }
 
 void faber_armor_render_override(
@@ -875,14 +997,24 @@ void faber_armor_render_override(
 				for (i = 0; i < (short)em->nodes.count; i++)
 				{
 					short cb = (short)PIN(bone_map[i], 0, max_src_bone);
-					dst_mats[i] = src_mats[cb];
-					if (enodes && strstr(enodes[i].name, "mandible"))
+					short parent = enodes ? enodes[i].parent_node_index : NONE;
+					if (src_mats[cb].scale < 0.05f)
 					{
-						/* Offset mandibles cleanly slightly forward along head frame */
-						real_vector3d const *fwd = &dst_mats[i].forward;
-						dst_mats[i].position.x += fwd->i * 0.045f;
-						dst_mats[i].position.y += fwd->j * 0.045f;
-						dst_mats[i].position.z += fwd->k * 0.045f;
+						/* First-person folded upper-body bone: keep collapsed at waist fold point */
+						dst_mats[i] = src_mats[cb];
+					}
+					else
+					{
+						real_matrix4x3 tmp;
+						matrix4x3_multiply(&src_mats[cb], &s_elite_rel_mat[which][i], &tmp);
+						dst_mats[i] = tmp;
+						if (parent >= 0 && parent < i && enodes && dst_mats[parent].scale >= 0.05f)
+						{
+							matrix4x3_transform_point(
+								&dst_mats[parent],
+								&enodes[i].default_translation,
+								&dst_mats[i].position);
+						}
 					}
 				}
 				*in_out_model_index = elite_mod;
@@ -922,6 +1054,211 @@ void faber_armor_render_override(
 		}
 	}
 	*in_out_region_perms = out_region_scratch;
+}
+
+boolean faber_armor_apply_unit_colors(
+	long object_index,
+	real_rgb_color const *base_colors,
+	real_rgb_color *out_color_scratch)
+{
+	struct faber_armor_loadout lo;
+	boolean team_game;
+
+	if (!out_color_scratch || launchpad_active_title() == _launchpad_title_xbox)
+		return FALSE;
+	faber_armor_initialize();
+	if (!resolve_unit_loadout(object_index, &lo))
+		return FALSE;
+
+	team_game = game_engine_has_teams() && !(firefight_active() || faber_hook_firefight_active());
+	if (base_colors)
+		csmemcpy(out_color_scratch, base_colors, sizeof(real_rgb_color) * 4);
+	else
+		csmemset(out_color_scratch, 0, sizeof(real_rgb_color) * 4);
+	if (!team_game)
+		out_color_scratch[0] = player_profile_get_rgb_color((long)lo.primary_color);
+	out_color_scratch[1] = player_profile_get_rgb_color((long)lo.secondary_color);
+	out_color_scratch[2] = player_profile_get_rgb_color((long)lo.visor_color);
+	return TRUE;
+}
+
+long faber_armor_get_custom_fp_hands_model(long object_index)
+{
+	struct faber_armor_loadout lo;
+
+	if (launchpad_active_title() == _launchpad_title_xbox)
+		return NONE;
+	faber_armor_initialize();
+	if (!resolve_unit_loadout(object_index, &lo) || lo.species != _faber_species_elite)
+		return NONE;
+	if (s_cached_map_scenario != global_scenario_index)
+	{
+		s_cached_map_scenario = global_scenario_index;
+		s_cached_elite_model = NONE;
+		s_cached_specops_model = NONE;
+		s_cached_elite_fp_model = NONE;
+		s_elite_resolve_attempted[0] = FALSE;
+		s_elite_resolve_attempted[1] = FALSE;
+		s_elite_fp_resolve_attempted = FALSE;
+		s_elite_bad_logged[0] = FALSE;
+		s_elite_bad_logged[1] = FALSE;
+		s_bone_map_cyborg_model[0] = NONE;
+		s_bone_map_cyborg_model[1] = NONE;
+		s_bone_map_built[0] = FALSE;
+		s_bone_map_built[1] = FALSE;
+	}
+	if (s_cached_elite_fp_model == NONE)
+	{
+		long mod = tag_loaded(MODELS_GROUP_TAG, FABER_ELITE_FP_TAG_PATH);
+		if (mod != NONE && model_port_ready_for_render(mod))
+			s_cached_elite_fp_model = mod;
+	}
+	return (s_cached_elite_fp_model != NONE && model_port_ready_for_render(s_cached_elite_fp_model)) ?
+		s_cached_elite_fp_model : NONE;
+}
+
+boolean faber_armor_fp_hands_override(
+	long object_index,
+	long base_hands_model,
+	void const *base_hands_nodes,
+	long *in_out_model_index,
+	real *in_out_lod_pixels,
+	char const **in_out_region_perms,
+	real_rgb_color const **in_out_colors,
+	void const **in_out_node_matrices,
+	char *out_region_scratch,
+	real_rgb_color *out_color_scratch,
+	void *out_node_scratch)
+{
+	struct faber_armor_loadout lo;
+	long elite_mod;
+	struct model const *em;
+	struct model const *hm;
+	struct model_node const *enodes;
+	real_matrix4x3 const *fp_mats;
+	real_matrix4x3 *dst_mats;
+	real_matrix4x3 R_x90;
+	real_matrix4x3 R_x180;
+	real_matrix4x3 R_id;
+	real_matrix4x3 tucked;
+	short fp_root, fp_l_up, fp_r_up, fp_l_fore, fp_r_fore, fp_l_wrist, fp_r_wrist;
+	short i;
+
+	if (!base_hands_nodes || !in_out_model_index || !in_out_lod_pixels ||
+		!in_out_region_perms || !in_out_colors || !in_out_node_matrices ||
+		!out_region_scratch || !out_color_scratch || !out_node_scratch)
+		return FALSE;
+	if (launchpad_active_title() == _launchpad_title_xbox)
+		return FALSE;
+	faber_armor_initialize();
+	if (!resolve_unit_loadout(object_index, &lo) || lo.species != _faber_species_elite)
+		return FALSE;
+
+	elite_mod = resolve_elite_model_for_current_map(lo.elite_preset == _elite_preset_specops, NONE);
+	if (elite_mod == NONE || !model_port_ready_for_render(elite_mod) || base_hands_model == NONE)
+		return FALSE;
+
+	em = (struct model const *)tag_get(MODELS_GROUP_TAG, elite_mod);
+	hm = (struct model const *)tag_get(MODELS_GROUP_TAG, base_hands_model);
+	if (!em || !hm || em->nodes.count <= 0 || em->nodes.count > MAXIMUM_NODES_PER_MODEL)
+		return FALSE;
+	enodes = (struct model_node const *)TAG_BLOCK_ADDRESS_AT(&em->nodes);
+	if (!enodes)
+		return FALSE;
+
+	fp_root = find_model_node_ci(hm, "frame bone24");
+	if (fp_root == NONE)
+		fp_root = 0;
+	fp_l_up = find_model_node_ci(hm, "frame l upperarm");
+	fp_r_up = find_model_node_ci(hm, "frame r upperarm");
+	fp_l_fore = find_model_node_ci(hm, "frame l forearm");
+	fp_r_fore = find_model_node_ci(hm, "frame r forearm");
+	fp_l_wrist = find_model_node_ci(hm, "frame l wriste");
+	if (fp_l_wrist == NONE)
+		fp_l_wrist = find_model_node_ci(hm, "frame l wrist");
+	fp_r_wrist = find_model_node_ci(hm, "frame r wriste");
+	if (fp_r_wrist == NONE)
+		fp_r_wrist = find_model_node_ci(hm, "frame r wrist");
+	if (fp_l_fore == NONE || fp_r_fore == NONE || fp_l_wrist == NONE || fp_r_wrist == NONE)
+		return FALSE;
+
+	fp_mats = (real_matrix4x3 const *)base_hands_nodes;
+	dst_mats = (real_matrix4x3 *)out_node_scratch;
+
+	csmemset(&R_x90, 0, sizeof(R_x90));
+	R_x90.scale = 1.0f;
+	R_x90.forward.i = 1.0f;
+	R_x90.left.k = -1.0f;
+	R_x90.up.j = 1.0f;
+
+	csmemset(&R_x180, 0, sizeof(R_x180));
+	R_x180.scale = 1.0f;
+	R_x180.forward.i = 1.0f;
+	R_x180.left.j = -1.0f;
+	R_x180.up.k = -1.0f;
+
+	matrix4x3_identity(&R_id);
+
+	tucked = fp_mats[fp_root];
+	tucked.position.x -= fp_mats[fp_root].forward.i * 0.14f;
+	tucked.position.y -= fp_mats[fp_root].forward.j * 0.14f;
+	tucked.position.z -= fp_mats[fp_root].forward.k * 0.14f;
+	tucked.scale = 0.001f;
+
+	for (i = 0; i < (short)em->nodes.count; i++)
+	{
+		dst_mats[i] = tucked;
+		if (fp_l_up != NONE && _stricmp(enodes[i].name, "bip01 l upperarm") == 0)
+		{
+			matrix4x3_multiply(&fp_mats[fp_l_up], &R_x90, &dst_mats[i]);
+			dst_mats[i].scale = fp_mats[fp_l_up].scale * 0.77f;
+		}
+		else if (fp_r_up != NONE && _stricmp(enodes[i].name, "bip01 r upperarm") == 0)
+		{
+			matrix4x3_multiply(&fp_mats[fp_r_up], &R_x90, &dst_mats[i]);
+			dst_mats[i].scale = fp_mats[fp_r_up].scale * 0.77f;
+		}
+		else if (_stricmp(enodes[i].name, "bip01 l forearm") == 0)
+		{
+			matrix4x3_multiply(&fp_mats[fp_l_fore], &R_x90, &dst_mats[i]);
+			dst_mats[i].scale = fp_mats[fp_l_fore].scale * 0.77f;
+		}
+		else if (_stricmp(enodes[i].name, "bip01 r forearm") == 0)
+		{
+			matrix4x3_multiply(&fp_mats[fp_r_fore], &R_x90, &dst_mats[i]);
+			dst_mats[i].scale = fp_mats[fp_r_fore].scale * 0.77f;
+		}
+		else if (_stricmp(enodes[i].name, "bip01 l hand") == 0)
+		{
+			matrix4x3_multiply(&fp_mats[fp_l_wrist], &R_x180, &dst_mats[i]);
+			dst_mats[i].scale = fp_mats[fp_l_wrist].scale * 0.77f;
+		}
+		else if (_stricmp(enodes[i].name, "bip01 r hand") == 0)
+		{
+			matrix4x3_multiply(&fp_mats[fp_r_wrist], &R_id, &dst_mats[i]);
+			dst_mats[i].scale = fp_mats[fp_r_wrist].scale * 0.77f;
+		}
+	}
+
+	csmemset(out_region_scratch, (char)NONE, MAXIMUM_REGIONS_PER_OBJECT);
+	if (em->regions.count > 0 && TAG_BLOCK_ADDRESS_AT(&em->regions))
+	{
+		struct model_region const *regs = (struct model_region const *)TAG_BLOCK_ADDRESS_AT(&em->regions);
+		short rcnt = (short)MIN((long)em->regions.count, (long)MAXIMUM_REGIONS_PER_OBJECT);
+		for (i = 0; i < rcnt; i++)
+		{
+			if (_stricmp(regs[i].name, "arms") == 0 && regs[i].permutations.count > 0)
+				out_region_scratch[i] = (char)PIN((int)lo.region_perms[0], 0, (int)regs[i].permutations.count - 1);
+		}
+	}
+
+	faber_armor_apply_unit_colors(object_index, *in_out_colors, out_color_scratch);
+	*in_out_colors = out_color_scratch;
+	*in_out_model_index = elite_mod;
+	*in_out_lod_pixels = 1000.0f;
+	*in_out_region_perms = out_region_scratch;
+	*in_out_node_matrices = dst_mats;
+	return TRUE;
 }
 
 /* UI metadata helpers. */

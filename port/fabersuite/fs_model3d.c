@@ -104,7 +104,10 @@ struct m3d_tex_cache
 	int bh[M3D_MAX_SHADERS];
 };
 
-static char s_maps_root[512] = "";
+#define M3D_MAX_ROOTS 8
+static char s_roots[M3D_MAX_ROOTS][512];
+static int s_root_count = 0;
+static volatile int s_loader_running = 0;
 static struct m3d_mesh s_meshes[M3D_SLOT_COUNT];
 static int s_states[M3D_SLOT_COUNT] = { M3D_STATE_IDLE, M3D_STATE_IDLE, M3D_STATE_IDLE };
 static struct m3d_tex_cache s_tex_cache[M3D_SLOT_COUNT];
@@ -1431,102 +1434,491 @@ static int load_model_from_map(const char *path, const char *target_tag, int per
 	return ok;
 }
 
-static int try_load_slot(int slot, struct m3d_mesh *out)
+static int ci_starts_with(const char *s, const char *pref)
 {
-	static const char *const k_spartan_maps[] = {
-		"maps\\bloodgulch.map", "maps\\beavercreek.map", "maps\\chillout.map",
-		"maps\\hangemhigh.map", "maps\\a10.map", "custom_maps\\bloodgulch.map"
+	if (!s || !pref) return 0;
+	while (*pref)
+	{
+		if (!*s || tolower((unsigned char)*s) != tolower((unsigned char)*pref))
+			return 0;
+		s++;
+		pref++;
+	}
+	return 1;
+}
+
+static void m3d_norm_dir(const char *in, char *out, size_t cap)
+{
+	size_t n;
+	if (!out || cap == 0) return;
+	out[0] = '\0';
+	if (!in || !in[0]) return;
+	snprintf(out, cap, "%s", in);
+	n = strlen(out);
+	while (n > 0 && (out[n - 1] == '\\' || out[n - 1] == '/' || out[n - 1] == ' '))
+		out[--n] = '\0';
+}
+
+static int m3d_is_ignored_map(const char *fname)
+{
+	if (!fname || !fname[0]) return 1;
+	if (ci_streq(fname, "bitmaps.map") ||
+		ci_streq(fname, "sounds.map") ||
+		ci_streq(fname, "loc.map") ||
+		ci_streq(fname, "ui.map"))
+		return 1;
+	if (ci_starts_with(fname, "cache"))
+		return 1;
+	return 0;
+}
+
+static int load_elite_pair_from_map(
+	const char *path, int need_base, int need_arm,
+	struct m3d_mesh *out_base, struct m3d_mesh *out_arm,
+	int *got_base, int *got_arm)
+{
+	FILE *fp;
+	unsigned char hdr[2048];
+	unsigned long long flen;
+	unsigned int sig, ver, tag_off, tag_sz;
+
+	if (got_base) *got_base = 0;
+	if (got_arm) *got_arm = 0;
+	if (!need_base && !need_arm) return 0;
+
+	fp = fopen(path, "rb");
+	if (!fp) return 0;
+	if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return 0; }
+	flen = (unsigned long long)ftell(fp);
+	if (flen < 2048u || fseek(fp, 0, SEEK_SET) != 0 || fread(hdr, 1, sizeof(hdr), fp) != sizeof(hdr))
+	{
+		fclose(fp);
+		return 0;
+	}
+	sig = rd_u32(hdr + 0);
+	ver = rd_u32(hdr + 4);
+	tag_off = rd_u32(hdr + 16);
+	tag_sz = rd_u32(hdr + 20);
+	if (sig != 0x68656164u) /* 'head' LE */
+	{
+		fclose(fp);
+		return 0;
+	}
+	if (ver == 5u && tag_off >= 2048u && tag_sz >= 40u && tag_sz <= M3D_MAX_TAG_BYTES)
+	{
+		struct m3d_span sp;
+		sp.start = (unsigned long long)(tag_off - 2048u);
+		sp.size = (unsigned long long)tag_sz;
+		sp.buf = NULL;
+		if (xbox_extract_spans(fp, &sp, 1) && sp.buf)
+		{
+			if (need_base && parse_xbox_mode(fp, path, sp.buf, tag_sz, "characters\\elite\\elite", 0, 1, out_base))
+			{
+				if (got_base) *got_base = 1;
+			}
+			if (need_arm && !s_stopping && parse_xbox_mode(fp, path, sp.buf, tag_sz, "characters\\elite\\elite", 1, 1, out_arm))
+			{
+				if (got_arm) *got_arm = 1;
+			}
+			free(sp.buf);
+		}
+	}
+	else if (ver == 7u || ver == 609u)
+	{
+		if (need_base && parse_pc_mod2(fp, path, flen, tag_off, tag_sz, "characters\\elite\\elite", 0, 1, out_base))
+		{
+			if (got_base) *got_base = 1;
+		}
+		if (need_arm && !s_stopping && parse_pc_mod2(fp, path, flen, tag_off, tag_sz, "characters\\elite\\elite", 1, 1, out_arm))
+		{
+			if (got_arm) *got_arm = 1;
+		}
+	}
+	fclose(fp);
+	return ((got_base && *got_base) || (got_arm && *got_arm)) ? 1 : 0;
+}
+
+static int try_load_in_dir(
+	const char *dir, int slot,
+	int need_base, int need_arm,
+	struct m3d_mesh *m0, struct m3d_mesh *m1,
+	int *got0, int *got1, int scan_all)
+{
+	static const char *const k_spartan_files[] = {
+		"bloodgulch.map", "beavercreek.map", "chillout.map", "hangemhigh.map",
+		"sidewinder.map", "damnation.map", "wizard.map", "a10.map"
 	};
-	static const char *const k_elite_maps[] = {
-		"maps\\a10.map", "maps\\a30.map", "maps\\a50.map",
-		"maps\\b30.map", "maps\\b40.map", "custom_maps\\a10.map"
+	static const char *const k_elite_files[] = {
+		"a10.map", "a30.map", "a50.map", "b30.map", "b40.map",
+		"c10.map", "c40.map", "d20.map", "d40.map"
 	};
-	const char *const *cands = (slot == M3D_SLOT_SPARTAN) ? k_spartan_maps : k_elite_maps;
-	int ncand = (int)(sizeof(k_spartan_maps) / sizeof(k_spartan_maps[0]));
-	const char *tag = (slot == M3D_SLOT_SPARTAN) ? "characters\\cyborg\\cyborg" : "characters\\elite\\elite";
-	int perm = (slot == M3D_SLOT_ELITE_ARMORED) ? 1 : 0;
-	int is_el = (slot != M3D_SLOT_SPARTAN) ? 1 : 0;
+	const char *const *files = (slot == M3D_SLOT_SPARTAN) ? k_spartan_files : k_elite_files;
+	int nfiles = (int)((slot == M3D_SLOT_SPARTAN)
+		? (sizeof(k_spartan_files) / sizeof(k_spartan_files[0]))
+		: (sizeof(k_elite_files) / sizeof(k_elite_files[0])));
+	char full[768];
 	int i;
 
-	if (!s_maps_root[0]) return 0;
-	for (i = 0; i < ncand && !s_stopping; i++)
+	if (!dir || !dir[0] || s_stopping) return 0;
+
+	if (!scan_all)
 	{
-		char full[700];
-		snprintf(full, sizeof(full), "%s\\%s", s_maps_root, cands[i]);
-		if (load_model_from_map(full, tag, perm, is_el, out))
-			return 1;
+		for (i = 0; i < nfiles && !s_stopping; i++)
+		{
+			snprintf(full, sizeof(full), "%s\\%s", dir, files[i]);
+			if (slot == M3D_SLOT_SPARTAN)
+			{
+				if (load_model_from_map(full, "characters\\cyborg\\cyborg", 0, 0, m0))
+				{
+					if (got0) *got0 = 1;
+					return 1;
+				}
+			}
+			else
+			{
+				int gb = 0, ga = 0;
+				if (load_elite_pair_from_map(full, need_base, need_arm, m0, m1, &gb, &ga))
+				{
+					if (gb && got0) *got0 = 1;
+					if (ga && got1) *got1 = 1;
+					return 1;
+				}
+			}
+		}
+		return 0;
+	}
+
+#ifdef _WIN32
+	{
+		WIN32_FIND_DATAA fd;
+		HANDLE hf;
+		char pat[768];
+		snprintf(pat, sizeof(pat), "%s\\*.map", dir);
+		hf = FindFirstFileA(pat, &fd);
+		if (hf != INVALID_HANDLE_VALUE)
+		{
+			do
+			{
+				if (s_stopping) break;
+				if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+				if (m3d_is_ignored_map(fd.cFileName)) continue;
+				snprintf(full, sizeof(full), "%s\\%s", dir, fd.cFileName);
+				if (slot == M3D_SLOT_SPARTAN)
+				{
+					if (load_model_from_map(full, "characters\\cyborg\\cyborg", 0, 0, m0))
+					{
+						if (got0) *got0 = 1;
+						FindClose(hf);
+						return 1;
+					}
+				}
+				else
+				{
+					int gb = 0, ga = 0;
+					if (load_elite_pair_from_map(full, need_base, need_arm, m0, m1, &gb, &ga))
+					{
+						if (gb && got0) *got0 = 1;
+						if (ga && got1) *got1 = 1;
+						FindClose(hf);
+						return 1;
+					}
+				}
+			} while (FindNextFileA(hf, &fd));
+			FindClose(hf);
+		}
+	}
+#endif
+	return 0;
+}
+
+static int try_load_slot_roots(
+	const char roots[M3D_MAX_ROOTS][512], int root_cnt,
+	int slot, int need_base, int need_arm,
+	struct m3d_mesh *m0, struct m3d_mesh *m1,
+	int *got0, int *got1)
+{
+	static const char *const k_subdirs[] = {
+		"", "maps", "custom_maps", "mcc_maps", "GAME MAPS\\maps", "GAME MAPS\\custom_maps"
+	};
+	int nsub = (int)(sizeof(k_subdirs) / sizeof(k_subdirs[0]));
+	int pass, r, sd;
+	char dir[768];
+
+	if (got0) *got0 = 0;
+	if (got1) *got1 = 0;
+	for (pass = 0; pass < 2 && !s_stopping; pass++)
+	{
+		for (r = 0; r < root_cnt && !s_stopping; r++)
+		{
+			if (!roots[r][0]) continue;
+			for (sd = 0; sd < nsub && !s_stopping; sd++)
+			{
+				if (k_subdirs[sd][0])
+					snprintf(dir, sizeof(dir), "%s\\%s", roots[r], k_subdirs[sd]);
+				else
+					snprintf(dir, sizeof(dir), "%s", roots[r]);
+				if (try_load_in_dir(dir, slot, need_base, need_arm, m0, m1, got0, got1, pass))
+					return 1;
+			}
+		}
 	}
 	return 0;
 }
 
 #ifdef _WIN32
+static void m3d_ensure_lock(void)
+{
+	if (!s_lock_init)
+	{
+		InitializeCriticalSection(&s_lock);
+		s_lock_init = 1;
+	}
+}
+
 static DWORD WINAPI loader_thread_proc(LPVOID param)
 {
-	int slot;
+	char roots[M3D_MAX_ROOTS][512];
+	int root_cnt = 0;
+	int need_sp = 0, need_eb = 0, need_ea = 0;
 	(void)param;
-	for (slot = 0; slot < M3D_SLOT_COUNT && !s_stopping; slot++)
+
+	s_loader_running = 1;
+	EnterCriticalSection(&s_lock);
+	root_cnt = s_root_count;
+	if (root_cnt > M3D_MAX_ROOTS) root_cnt = M3D_MAX_ROOTS;
+	if (root_cnt > 0)
+		memcpy(roots, s_roots, (size_t)root_cnt * sizeof(roots[0]));
+	need_sp = (s_states[M3D_SLOT_SPARTAN] != M3D_STATE_READY);
+	need_eb = (s_states[M3D_SLOT_ELITE_BASE] != M3D_STATE_READY);
+	need_ea = (s_states[M3D_SLOT_ELITE_ARMORED] != M3D_STATE_READY);
+	LeaveCriticalSection(&s_lock);
+
+	if (need_sp && !s_stopping)
 	{
 		struct m3d_mesh m;
-		int ok;
+		int got = 0;
 		memset(&m, 0, sizeof(m));
-		ok = try_load_slot(slot, &m);
-		if (s_stopping)
+		try_load_slot_roots(roots, root_cnt, M3D_SLOT_SPARTAN, 1, 0, &m, NULL, &got, NULL);
+		if (!s_stopping)
 		{
-			if (ok) free_mesh(&m);
-			break;
+			EnterCriticalSection(&s_lock);
+			if (got)
+			{
+				free_mesh(&s_meshes[M3D_SLOT_SPARTAN]);
+				s_meshes[M3D_SLOT_SPARTAN] = m;
+				s_states[M3D_SLOT_SPARTAN] = M3D_STATE_READY;
+			}
+			else if (s_states[M3D_SLOT_SPARTAN] != M3D_STATE_READY)
+			{
+				s_states[M3D_SLOT_SPARTAN] = M3D_STATE_UNAVAILABLE;
+			}
+			LeaveCriticalSection(&s_lock);
 		}
-		EnterCriticalSection(&s_lock);
-		free_mesh(&s_meshes[slot]);
-		if (ok)
+		else if (got)
 		{
-			s_meshes[slot] = m;
-			s_states[slot] = M3D_STATE_READY;
+			free_mesh(&m);
+		}
+	}
+
+	if ((need_eb || need_ea) && !s_stopping)
+	{
+		struct m3d_mesh mb, ma;
+		int gb = 0, ga = 0;
+		memset(&mb, 0, sizeof(mb));
+		memset(&ma, 0, sizeof(ma));
+		try_load_slot_roots(roots, root_cnt, M3D_SLOT_ELITE_BASE, need_eb, need_ea, &mb, &ma, &gb, &ga);
+		if (!s_stopping)
+		{
+			EnterCriticalSection(&s_lock);
+			if (gb)
+			{
+				free_mesh(&s_meshes[M3D_SLOT_ELITE_BASE]);
+				s_meshes[M3D_SLOT_ELITE_BASE] = mb;
+				s_states[M3D_SLOT_ELITE_BASE] = M3D_STATE_READY;
+			}
+			else if (need_eb && s_states[M3D_SLOT_ELITE_BASE] != M3D_STATE_READY)
+			{
+				s_states[M3D_SLOT_ELITE_BASE] = M3D_STATE_UNAVAILABLE;
+			}
+			if (ga)
+			{
+				free_mesh(&s_meshes[M3D_SLOT_ELITE_ARMORED]);
+				s_meshes[M3D_SLOT_ELITE_ARMORED] = ma;
+				s_states[M3D_SLOT_ELITE_ARMORED] = M3D_STATE_READY;
+			}
+			else if (need_ea && s_states[M3D_SLOT_ELITE_ARMORED] != M3D_STATE_READY)
+			{
+				s_states[M3D_SLOT_ELITE_ARMORED] = M3D_STATE_UNAVAILABLE;
+			}
+			LeaveCriticalSection(&s_lock);
 		}
 		else
 		{
-			s_states[slot] = M3D_STATE_UNAVAILABLE;
+			if (gb) free_mesh(&mb);
+			if (ga) free_mesh(&ma);
 		}
-		LeaveCriticalSection(&s_lock);
 	}
+
+	s_loader_running = 0;
 	return 0;
 }
 #endif
 
 static void ensure_loader_started(void)
 {
-	if (s_started || s_stopping || !s_maps_root[0]) return;
-	s_started = 1;
 #ifdef _WIN32
-	if (!s_lock_init)
+	int i, any_needed = 0;
+	if (s_stopping || s_root_count <= 0) return;
+	if (s_started) return;
+	m3d_ensure_lock();
+	EnterCriticalSection(&s_lock);
+	for (i = 0; i < M3D_SLOT_COUNT; i++)
 	{
-		InitializeCriticalSection(&s_lock);
-		s_lock_init = 1;
-	}
-	{
-		int i;
-		EnterCriticalSection(&s_lock);
-		for (i = 0; i < M3D_SLOT_COUNT; i++)
+		if (s_states[i] != M3D_STATE_READY)
+		{
 			s_states[i] = M3D_STATE_LOADING;
-		LeaveCriticalSection(&s_lock);
+			any_needed = 1;
+		}
 	}
+	LeaveCriticalSection(&s_lock);
+	if (!any_needed) return;
+	s_started = 1;
 	s_thread = CreateThread(NULL, 0, loader_thread_proc, NULL, 0, NULL);
 	if (!s_thread)
 	{
-		int i;
 		EnterCriticalSection(&s_lock);
 		for (i = 0; i < M3D_SLOT_COUNT; i++)
-			s_states[i] = M3D_STATE_UNAVAILABLE;
+		{
+			if (s_states[i] != M3D_STATE_READY)
+				s_states[i] = M3D_STATE_UNAVAILABLE;
+		}
 		LeaveCriticalSection(&s_lock);
+		s_started = 0;
+	}
+	else
+	{
+		SetThreadPriority(s_thread, THREAD_PRIORITY_BELOW_NORMAL);
 	}
 #endif
 }
 
 void fs_model3d_set_data_root(const char *maps_root)
 {
-	if (maps_root && maps_root[0])
-		snprintf(s_maps_root, sizeof(s_maps_root), "%s", maps_root);
+	char norm[512];
+	int i, need_retry = 0;
+	m3d_norm_dir(maps_root, norm, sizeof(norm));
+#ifdef _WIN32
+	m3d_ensure_lock();
+	EnterCriticalSection(&s_lock);
+	if (norm[0])
+	{
+		snprintf(s_roots[0], sizeof(s_roots[0]), "%s", norm);
+		if (s_root_count < 1) s_root_count = 1;
+	}
+	for (i = 0; i < M3D_SLOT_COUNT; i++)
+	{
+		if (s_states[i] == M3D_STATE_UNAVAILABLE) need_retry = 1;
+	}
+	LeaveCriticalSection(&s_lock);
+#else
+	if (norm[0])
+	{
+		snprintf(s_roots[0], sizeof(s_roots[0]), "%s", norm);
+		if (s_root_count < 1) s_root_count = 1;
+	}
+	(void)i;
+#endif
+	if (need_retry)
+		fs_model3d_retry();
+}
+
+void fs_model3d_add_fallback_root(const char *dir)
+{
+	char norm[512];
+	int i, exists = 0, need_retry = 0;
+	m3d_norm_dir(dir, norm, sizeof(norm));
+	if (!norm[0]) return;
+#ifdef _WIN32
+	m3d_ensure_lock();
+	EnterCriticalSection(&s_lock);
+	for (i = 0; i < s_root_count; i++)
+	{
+		if (ci_streq(s_roots[i], norm))
+		{
+			exists = 1;
+			break;
+		}
+	}
+	if (!exists && s_root_count < M3D_MAX_ROOTS)
+		snprintf(s_roots[s_root_count++], sizeof(s_roots[0]), "%s", norm);
+	for (i = 0; i < M3D_SLOT_COUNT; i++)
+	{
+		if (s_states[i] == M3D_STATE_UNAVAILABLE) need_retry = 1;
+	}
+	LeaveCriticalSection(&s_lock);
+#else
+	for (i = 0; i < s_root_count; i++)
+	{
+		if (ci_streq(s_roots[i], norm)) { exists = 1; break; }
+	}
+	if (!exists && s_root_count < M3D_MAX_ROOTS)
+		snprintf(s_roots[s_root_count++], sizeof(s_roots[0]), "%s", norm);
+#endif
+	if (!exists && need_retry)
+		fs_model3d_retry();
+}
+
+void fs_model3d_preload(void)
+{
+	ensure_loader_started();
+}
+
+void fs_model3d_retry(void)
+{
+#ifdef _WIN32
+	int i, need = 0;
+	if (s_stopping || s_root_count <= 0 || s_loader_running) return;
+	m3d_ensure_lock();
+	EnterCriticalSection(&s_lock);
+	for (i = 0; i < M3D_SLOT_COUNT; i++)
+	{
+		if (s_states[i] == M3D_STATE_UNAVAILABLE || s_states[i] == M3D_STATE_IDLE)
+			need = 1;
+	}
+	if (need)
+	{
+		for (i = 0; i < M3D_SLOT_COUNT; i++)
+		{
+			if (s_states[i] != M3D_STATE_READY)
+				s_states[i] = M3D_STATE_LOADING;
+		}
+	}
+	LeaveCriticalSection(&s_lock);
+	if (!need) return;
+	if (s_thread)
+	{
+		WaitForSingleObject(s_thread, 200);
+		CloseHandle(s_thread);
+		s_thread = NULL;
+	}
+	s_started = 1;
+	s_thread = CreateThread(NULL, 0, loader_thread_proc, NULL, 0, NULL);
+	if (!s_thread)
+	{
+		EnterCriticalSection(&s_lock);
+		for (i = 0; i < M3D_SLOT_COUNT; i++)
+		{
+			if (s_states[i] != M3D_STATE_READY)
+				s_states[i] = M3D_STATE_UNAVAILABLE;
+		}
+		LeaveCriticalSection(&s_lock);
+		s_started = 0;
+	}
 	else
-		s_maps_root[0] = '\0';
+	{
+		SetThreadPriority(s_thread, THREAD_PRIORITY_BELOW_NORMAL);
+	}
+#endif
 }
 
 void fs_model3d_wait_idle(unsigned long timeout_ms)
@@ -1570,6 +1962,8 @@ void fs_model3d_shutdown(void)
 	s_fb_h = 0;
 	s_has_viewport = 0;
 	s_started = 0;
+	s_loader_running = 0;
+	s_root_count = 0;
 	s_stopping = 0;
 }
 

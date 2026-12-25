@@ -2,11 +2,14 @@
 #define FS_SOCIAL_V4_H
 
 #include "fs_art.h"
+#include "fs_config.h"
 #include "fs_cosmetics.h"
 #include "fs_editions.h"
 #include "fs_faberlive.h"
 #include "fs_pack_workshop.h"
 #include "fs_downloads.h"
+
+struct fs_voice_ctx;
 
 #ifdef __cplusplus
 extern "C" {
@@ -53,6 +56,9 @@ struct fs_party_member
 	int emblem_fg;
 	int emblem_bg;
 	int ready;
+	char voice_ep[64];
+	char voice_lan_ep[64];
+	int voice_muted;
 };
 
 struct fs_challenge_entry
@@ -111,6 +117,7 @@ struct fs_social_v4_state
 	int last_seen_launch_nonce;
 	int launch_nonce_initialized;
 	char party_join_token[240];
+	char party_voice_key_hex[68];
 	char party_required_packs[8][48];
 	int party_required_pack_count;
 	int party_member_count;
@@ -171,13 +178,16 @@ struct fs_social_v4_state
 	volatile long stop_flag;
 	volatile long req_refresh;
 	volatile long req_claim_idx;
-	volatile long req_post_kind; /* 1=lfg, 2=host, 3=party_create, 4=party_ready, 5=party_leave, 6=party_launch, 7=party_join, 8=host_close, 9=set_edition, 10=kick */
+	volatile long req_post_kind; /* 1=lfg, 2=host, 3=party_create, 4=party_ready, 5=party_leave, 6=party_launch, 7=party_join, 8=host_close, 9=set_edition, 10=kick, 11=voice_signal */
 	char post_p1[64];
 	char post_p2[128];
 	char post_p3[64];
 	char post_p4[240];
 	unsigned long last_poll_ms;
 	char status_msg[160];
+	struct fs_voice_ctx *voice_ref;
+	struct fs_config *cfg_ref;
+	char toml_path[600];
 };
 
 /* Shared signed HTTP helper reused by fs_fileshare.c */
@@ -197,6 +207,11 @@ void fs_social_v4_init(struct fs_social_v4_state *v4, const char *api_base_url, 
 void fs_social_v4_shutdown(struct fs_social_v4_state *v4);
 void fs_social_v4_seed_preview(struct fs_social_v4_state *v4);
 void fs_social_v4_tick(struct fs_social_v4_state *v4, struct fs_faberlive_state *live);
+void fs_social_v4_voice_signal_async(
+	struct fs_social_v4_state *v4,
+	const char *stun_ep,
+	const char *lan_ep,
+	int muted);
 
 void fs_social_v4_render_community(
 	struct fs_art_ctx *art,

@@ -612,6 +612,247 @@ done:
 	free(data);
 }
 
+/* ---------- recursive multi-title helpers (Halo 2 / Halo 3 / ODST / Reach) */
+
+#define XISO_TITLE_MAX_DEPTH 6
+#define XISO_TITLE_MAX_FILES 2048
+
+struct xiso_file_job
+{
+	char rel_path[512];
+	unsigned long sector;
+	unsigned long size;
+};
+
+struct xiso_job_list
+{
+	struct xiso_file_job *items;
+	int count;
+	int cap;
+	unsigned long long total_bytes;
+};
+
+static int xiso_str_ends_with_ci(const char *s, const char *suffix)
+{
+	size_t sl, xl, i;
+
+	if (!s || !suffix)
+		return 0;
+	sl = strlen(s);
+	xl = strlen(suffix);
+	if (sl < xl)
+		return 0;
+	for (i = 0; i < xl; i++)
+	{
+		if (xiso_lower((unsigned char)s[sl - xl + i]) != xiso_lower((unsigned char)suffix[i]))
+			return 0;
+	}
+	return 1;
+}
+
+static int xiso_job_list_push(struct xiso_job_list *list, const char *rel_path,
+	unsigned long sector, unsigned long size)
+{
+	struct xiso_file_job *grown;
+	int next_cap;
+
+	if (list->count >= XISO_TITLE_MAX_FILES)
+		return 1;
+	if (list->count >= list->cap)
+	{
+		next_cap = list->cap ? list->cap * 2 : 64;
+		if (next_cap > XISO_TITLE_MAX_FILES)
+			next_cap = XISO_TITLE_MAX_FILES;
+		grown = realloc(list->items, (size_t)next_cap * sizeof(*list->items));
+		if (!grown)
+			return 0;
+		list->items = grown;
+		list->cap = next_cap;
+	}
+	snprintf(list->items[list->count].rel_path, sizeof(list->items[list->count].rel_path), "%s", rel_path);
+	list->items[list->count].sector = sector;
+	list->items[list->count].size = size;
+	list->total_bytes += size;
+	list->count++;
+	return 1;
+}
+
+static int xiso_collect_dir_recursive(struct xiso_image *image, unsigned long sector, unsigned long size,
+	const char *rel_prefix, int include_fonts, int depth, struct xiso_job_list *jobs, int *out_map_count)
+{
+	unsigned char *table;
+	struct xiso_entry *files;
+	struct xiso_entry *dirs;
+	int file_count, dir_count, i, out_of_memory = 0, ok = 1;
+	char rel[512];
+
+	if (depth > XISO_TITLE_MAX_DEPTH)
+		return 1;
+	table = xiso_read_table(image, sector, size, &out_of_memory);
+	if (!table)
+		return out_of_memory ? 0 : 1;
+	files = malloc(sizeof(*files) * XISO_MAXIMUM_ENTRIES);
+	dirs = malloc(sizeof(*dirs) * XISO_MAXIMUM_ENTRIES);
+	if (!files || !dirs)
+	{
+		free(dirs);
+		free(files);
+		free(table);
+		return 0;
+	}
+	file_count = xiso_walk_table(table, size, 0, files);
+	dir_count = xiso_walk_table(table, size, 1, dirs);
+	free(table);
+	if (file_count < 0 || dir_count < 0)
+	{
+		free(dirs);
+		free(files);
+		return 0;
+	}
+	for (i = 0; i < file_count; i++)
+	{
+		if (rel_prefix && rel_prefix[0])
+			snprintf(rel, sizeof(rel), "%s/%s", rel_prefix, files[i].name);
+		else
+			snprintf(rel, sizeof(rel), "%s", files[i].name);
+		if (out_map_count && xiso_str_ends_with_ci(files[i].name, ".map"))
+			(*out_map_count)++;
+		if (jobs && !xiso_job_list_push(jobs, rel, files[i].sector, files[i].size))
+		{
+			ok = 0;
+			break;
+		}
+	}
+	if (ok)
+	{
+		for (i = 0; i < dir_count; i++)
+		{
+			if (!include_fonts && xiso_name_is(dirs[i].name, (int)strlen(dirs[i].name), "fonts"))
+				continue;
+			if (rel_prefix && rel_prefix[0])
+				snprintf(rel, sizeof(rel), "%s/%s", rel_prefix, dirs[i].name);
+			else
+				snprintf(rel, sizeof(rel), "%s", dirs[i].name);
+			if (!xiso_collect_dir_recursive(image, dirs[i].sector, dirs[i].size,
+				rel, include_fonts, depth + 1, jobs, out_map_count))
+			{
+				ok = 0;
+				break;
+			}
+		}
+	}
+	free(dirs);
+	free(files);
+	return ok;
+}
+
+static void xiso_make_parent_dirs(const char *file_path)
+{
+	char tmp[XISO_MAXIMUM_PATH];
+	size_t i;
+
+	snprintf(tmp, sizeof(tmp), "%s", file_path);
+	for (i = 0; tmp[i]; i++)
+	{
+		if (tmp[i] == '/' || tmp[i] == '\\')
+		{
+			char ch = tmp[i];
+			if (i > 2 || (i > 0 && tmp[i - 1] != ':'))
+			{
+				tmp[i] = '\0';
+				posix_make_directory(tmp);
+				tmp[i] = ch;
+			}
+		}
+	}
+}
+
+static void xiso_remove_tree(const char *path)
+{
+	void *dir;
+	char name[260];
+	char *child;
+	struct posix_file_information info;
+
+	dir = posix_directory_open(path);
+	if (!dir)
+	{
+		rmdir(path);
+		return;
+	}
+	child = malloc(XISO_MAXIMUM_PATH);
+	if (child)
+	{
+		while (posix_directory_next(dir, name, sizeof(name)))
+		{
+			if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
+				continue;
+			if (snprintf(child, XISO_MAXIMUM_PATH, "%s/%s", path, name) >= XISO_MAXIMUM_PATH)
+				continue;
+			if (posix_stat(child, &info) == 0 && (info.flags & _posix_file_is_directory))
+				xiso_remove_tree(child);
+			else
+			{
+				posix_set_read_only(child, 0);
+				remove(child);
+			}
+		}
+		free(child);
+	}
+	posix_directory_close(dir);
+	rmdir(path);
+}
+
+static void xiso_guess_title_hint(const struct xiso_job_list *jobs, const char *exe_name,
+	char *out_hint, size_t hint_size)
+{
+	int i;
+	int is_xex = xiso_name_is(exe_name, (int)strlen(exe_name), "default.xex");
+	int has_h2 = 0, has_h3 = 0, has_odst = 0, has_reach = 0, has_ce = 0;
+
+	for (i = 0; i < jobs->count; i++)
+	{
+		const char *r = jobs->items[i].rel_path;
+		if (xiso_str_ends_with_ci(r, "01a_tutorial.map") ||
+			xiso_str_ends_with_ci(r, "01b_spacestation.map") ||
+			xiso_str_ends_with_ci(r, "zanzibar.map") ||
+			xiso_str_ends_with_ci(r, "lockout.map") ||
+			xiso_str_ends_with_ci(r, "coagulation.map"))
+			has_h2 = 1;
+		if (xiso_str_ends_with_ci(r, "005_intro.map") ||
+			xiso_str_ends_with_ci(r, "010_jungle.map") ||
+			xiso_str_ends_with_ci(r, "100_citadel.map") ||
+			xiso_str_ends_with_ci(r, "riverworld.map") ||
+			xiso_str_ends_with_ci(r, "guardian.map"))
+			has_h3 = 1;
+		if (xiso_str_ends_with_ci(r, "h100.map") ||
+			xiso_str_ends_with_ci(r, "c100.map") ||
+			xiso_str_ends_with_ci(r, "sc100.map") ||
+			xiso_str_ends_with_ci(r, "l200.map"))
+			has_odst = 1;
+		if (xiso_str_ends_with_ci(r, "m05.map") ||
+			xiso_str_ends_with_ci(r, "m10.map") ||
+			xiso_str_ends_with_ci(r, "ff10_prototype.map") ||
+			xiso_str_ends_with_ci(r, "20_sword_slayer.map"))
+			has_reach = 1;
+		if (xiso_str_ends_with_ci(r, "ui.map") && !is_xex)
+			has_ce = 1;
+	}
+	if (is_xex)
+	{
+		if (has_reach) snprintf(out_hint, hint_size, "halo_reach_xbox360");
+		else if (has_odst) snprintf(out_hint, hint_size, "halo3_odst_xbox360");
+		else if (has_h3) snprintf(out_hint, hint_size, "halo3_xbox360");
+		else snprintf(out_hint, hint_size, "xbox360_title");
+	}
+	else
+	{
+		if (has_h2) snprintf(out_hint, hint_size, "halo2_xbox");
+		else if (has_ce) snprintf(out_hint, hint_size, "halo_ce");
+		else snprintf(out_hint, hint_size, "xbox_title");
+	}
+}
+
 /* ---------- public code */
 
 int xiso_extract_maps_ex(const char *image_path, const char *destination, xiso_progress_proc progress, void *context,
@@ -896,6 +1137,264 @@ int xiso_write_missing_loading_picture(const char *image_path, const char *desti
 	free(maps_path);
 	close(image.descriptor);
 	return written;
+}
+
+int xiso_probe_disc(const char *image_path, char *out_title_hint, size_t hint_size,
+	char *out_exe_name, size_t exe_size, int *out_map_count,
+	char *error, int error_size)
+{
+	struct xiso_image image;
+	struct xiso_entry *entries = NULL;
+	struct xiso_job_list jobs;
+	unsigned char *table = NULL;
+	unsigned long root_sector, root_size;
+	posix_ulong size_low, size_high;
+	int count, i, maps_idx, map_count = 0, out_of_memory = 0, ok = 0;
+	char found_exe[64];
+
+	if (out_title_hint && hint_size) out_title_hint[0] = '\0';
+	if (out_exe_name && exe_size) out_exe_name[0] = '\0';
+	if (out_map_count) *out_map_count = 0;
+
+	memset(&image, 0, sizeof(image));
+	memset(&jobs, 0, sizeof(jobs));
+	found_exe[0] = '\0';
+
+	image.descriptor = open(image_path, O_RDONLY | O_LARGEFILE | O_CLOEXEC | O_BINARY);
+	if (image.descriptor < 0)
+	{
+		xiso_error(error, error_size, "Could not open %s.", image_path);
+		return 0;
+	}
+	image.size = ~0ULL;
+	if (posix_seek(image.descriptor, 0, 0, SEEK_END, &size_low, &size_high) == 0)
+		image.size = (unsigned long long)size_high << 32 | size_low;
+
+	entries = malloc(sizeof(*entries) * XISO_MAXIMUM_ENTRIES);
+	if (!entries)
+	{
+		xiso_error(error, error_size, "Out of memory.");
+		goto done;
+	}
+	if (!xiso_find_volume(&image, &root_sector, &root_size))
+	{
+		xiso_error(error, error_size, "This is not an Xbox or Xbox 360 disc image.");
+		goto done;
+	}
+	table = xiso_read_table(&image, root_sector, root_size, &out_of_memory);
+	if (!table)
+	{
+		xiso_error(error, error_size, out_of_memory ? "Out of memory." : "The disc image's file system is damaged.");
+		goto done;
+	}
+	count = xiso_walk_table(table, root_size, 0, entries);
+	for (i = 0; i < count; i++)
+	{
+		if (xiso_name_is(entries[i].name, (int)strlen(entries[i].name), "default.xex"))
+		{
+			snprintf(found_exe, sizeof(found_exe), "%s", entries[i].name);
+			break;
+		}
+		if (!found_exe[0] && xiso_name_is(entries[i].name, (int)strlen(entries[i].name), "default.xbe"))
+			snprintf(found_exe, sizeof(found_exe), "%s", entries[i].name);
+	}
+	if (count >= 0)
+		count = xiso_walk_table(table, root_size, 1, entries);
+	free(table);
+	table = NULL;
+	if (count < 0)
+	{
+		xiso_error(error, error_size, "Out of memory.");
+		goto done;
+	}
+	maps_idx = xiso_maps_folder(entries, count);
+	if (maps_idx < count)
+	{
+		if (!xiso_collect_dir_recursive(&image, entries[maps_idx].sector, entries[maps_idx].size,
+			"maps", 1, 0, &jobs, &map_count))
+		{
+			xiso_error(error, error_size, "Out of memory reading maps directory.");
+			goto done;
+		}
+	}
+	if (out_exe_name && exe_size)
+		snprintf(out_exe_name, exe_size, "%s", found_exe);
+	if (out_map_count)
+		*out_map_count = map_count;
+	if (out_title_hint && hint_size)
+		xiso_guess_title_hint(&jobs, found_exe, out_title_hint, hint_size);
+	ok = 1;
+
+done:
+	free(jobs.items);
+	free(table);
+	free(entries);
+	close(image.descriptor);
+	return ok;
+}
+
+int xiso_extract_title_disc_ex(const char *image_path, const char *destination,
+	const char *exe_name, int include_bink, int include_fonts,
+	xiso_progress_proc progress, void *context, volatile long *cancel_flag,
+	char *error, int error_size)
+{
+	struct xiso_image image;
+	struct xiso_entry *entries = NULL;
+	struct xiso_entry exe_entry;
+	struct xiso_job_list jobs;
+	unsigned char *table = NULL;
+	unsigned char *buffer = NULL;
+	char *partial_dir = NULL, *file_path = NULL;
+	unsigned long root_sector, root_size;
+	unsigned long long done = 0;
+	posix_ulong size_low, size_high;
+	int count, i, maps_idx, bink_idx, out_of_memory = 0, succeeded = 0;
+	const char *want_exe = (exe_name && exe_name[0]) ? exe_name : "default.xbe";
+
+	memset(&image, 0, sizeof(image));
+	memset(&exe_entry, 0, sizeof(exe_entry));
+	memset(&jobs, 0, sizeof(jobs));
+
+	image.descriptor = open(image_path, O_RDONLY | O_LARGEFILE | O_CLOEXEC | O_BINARY);
+	if (image.descriptor < 0)
+	{
+		xiso_error(error, error_size, "Could not open %s.", image_path);
+		return 0;
+	}
+	image.size = ~0ULL;
+	if (posix_seek(image.descriptor, 0, 0, SEEK_END, &size_low, &size_high) == 0)
+		image.size = (unsigned long long)size_high << 32 | size_low;
+
+	entries = malloc(sizeof(*entries) * XISO_MAXIMUM_ENTRIES);
+	buffer = malloc(XISO_COPY_CHUNK);
+	partial_dir = malloc(XISO_MAXIMUM_PATH);
+	file_path = malloc(XISO_MAXIMUM_PATH);
+	if (!entries || !buffer || !partial_dir || !file_path)
+	{
+		xiso_error(error, error_size, "Out of memory.");
+		goto done;
+	}
+	if (!xiso_find_volume(&image, &root_sector, &root_size))
+	{
+		xiso_error(error, error_size, "This is not an Xbox or Xbox 360 disc image.");
+		goto done;
+	}
+	table = xiso_read_table(&image, root_sector, root_size, &out_of_memory);
+	if (!table)
+	{
+		xiso_error(error, error_size, out_of_memory ? "Out of memory." : "The disc image's file system is damaged.");
+		goto done;
+	}
+	count = xiso_walk_table(table, root_size, 0, entries);
+	for (i = 0; i < count; i++)
+	{
+		if (xiso_name_is(entries[i].name, (int)strlen(entries[i].name), want_exe))
+			exe_entry = entries[i];
+	}
+	if (exe_entry.size)
+		xiso_job_list_push(&jobs, exe_entry.name, exe_entry.sector, exe_entry.size);
+
+	if (count >= 0)
+		count = xiso_walk_table(table, root_size, 1, entries);
+	free(table);
+	table = NULL;
+	if (count < 0)
+	{
+		xiso_error(error, error_size, "Out of memory.");
+		goto done;
+	}
+	maps_idx = xiso_maps_folder(entries, count);
+	if (maps_idx >= count)
+	{
+		xiso_error(error, error_size, "The disc image has no maps folder.");
+		goto done;
+	}
+	if (!xiso_collect_dir_recursive(&image, entries[maps_idx].sector, entries[maps_idx].size,
+		"maps", include_fonts, 0, &jobs, NULL))
+	{
+		xiso_error(error, error_size, "Out of memory reading maps directory.");
+		goto done;
+	}
+	if (include_bink)
+	{
+		for (bink_idx = 0; bink_idx < count; bink_idx++)
+		{
+			if (xiso_name_is(entries[bink_idx].name, (int)strlen(entries[bink_idx].name), "bink"))
+			{
+				xiso_collect_dir_recursive(&image, entries[bink_idx].sector, entries[bink_idx].size,
+					"bink", 1, 0, &jobs, NULL);
+				break;
+			}
+		}
+	}
+	if (!exe_entry.size)
+	{
+		xiso_error(error, error_size, "The disc image is missing %s.", want_exe);
+		goto done;
+	}
+	for (i = 0; i < jobs.count; i++)
+	{
+		if (jobs.items[i].size &&
+			xiso_sector_offset(&image, jobs.items[i].sector) + jobs.items[i].size > image.size)
+		{
+			xiso_error(error, error_size, "Could not read %s from the disc image (is it complete?).",
+				jobs.items[i].rel_path);
+			goto done;
+		}
+	}
+
+	if (snprintf(partial_dir, XISO_MAXIMUM_PATH, "%s.partial", destination) >= XISO_MAXIMUM_PATH)
+	{
+		xiso_error(error, error_size, "Destination path too long.");
+		goto done;
+	}
+	xiso_remove_tree(partial_dir);
+	posix_make_directory(partial_dir);
+
+	for (i = 0; i < jobs.count; i++)
+	{
+		struct xiso_entry ent;
+		if (cancel_flag && *cancel_flag)
+		{
+			xiso_remove_tree(partial_dir);
+			xiso_error(error, error_size, "Xbox ISO extraction cancelled.");
+			goto done;
+		}
+		if (snprintf(file_path, XISO_MAXIMUM_PATH, "%s/%s", partial_dir, jobs.items[i].rel_path) >= XISO_MAXIMUM_PATH)
+		{
+			xiso_error(error, error_size, "Path too long: %s", jobs.items[i].rel_path);
+			goto done;
+		}
+		xiso_make_parent_dirs(file_path);
+		memset(&ent, 0, sizeof(ent));
+		snprintf(ent.name, sizeof(ent.name), "%s", jobs.items[i].rel_path);
+		ent.sector = jobs.items[i].sector;
+		ent.size = jobs.items[i].size;
+		if (!xiso_copy_file(&image, &ent, file_path, buffer, &done, jobs.total_bytes, progress, context,
+			cancel_flag, error, error_size))
+		{
+			if (cancel_flag && *cancel_flag)
+				xiso_remove_tree(partial_dir);
+			goto done;
+		}
+	}
+	xiso_remove_tree(destination);
+	if (rename(partial_dir, destination) != 0)
+	{
+		xiso_error(error, error_size, "Could not finalize extracted folder %s.", destination);
+		goto done;
+	}
+	succeeded = 1;
+
+done:
+	free(jobs.items);
+	free(table);
+	free(file_path);
+	free(partial_dir);
+	free(buffer);
+	free(entries);
+	close(image.descriptor);
+	return succeeded;
 }
 
 #endif

@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "protocol_version": 1,
+  "upstream_repo": "OpenCommunityEdition/opence-master-server",
+  "dedicated_only": true,
+  "default_game_id": 1,
+  "allow_all_query_id": 0,
+  "games": [
+    { "game_id": 1, "slug": "faberce",   "name": "Halo: Combat Evolved", "clients": ["OpenCE", "FaberCE", "OpenForge", "ChupathingyCE"] },
+    { "game_id": 2, "slug": "faberh2",   "name": "Halo 2",               "clients": ["OpenH2", "FaberH2"] },
+    { "game_id": 3, "slug": "faberh3",   "name": "Halo 3",               "clients": ["OpenH3", "FaberH3"] },
+    { "game_id": 4, "slug": "faberodst", "name": "Halo 3: ODST",         "clients": ["OpenODST", "FaberODST"] },
+    { "game_id": 5, "slug": "faberhr",   "name": "Halo: Reach",          "clients": ["OpenReach", "FaberHR"] }
+  ],
+  "p2p_policy": "Player-hosted and CGNAT P2P sessions MUST NOT be published to the public master server; use halostats.cc/api/lobbies + FaberTunnel (Direct -> UDP Hole Punch -> Encrypted Relay)."
+}

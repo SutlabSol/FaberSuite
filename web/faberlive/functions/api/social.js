@@ -35,6 +35,10 @@ import {
   getUnlocksAndLedger,
   resolveOwnerKey
 } from "../_lib/seasons_ledger.js";
+import {
+  ensureMessagesSchema,
+  isBlockedBy
+} from "./messages.js";
 
 const MEM_SOCIAL = {
   presence: MEM_STORE.presence, // shared with stats.js
@@ -303,6 +307,7 @@ async function ensureSocialTables(db) {
     "ALTER TABLE social_presence ADD COLUMN active_game TEXT DEFAULT 'faberce'",
     "ALTER TABLE social_presence ADD COLUMN game_detail TEXT DEFAULT ''",
     "ALTER TABLE social_presence ADD COLUMN cosmetics_rev INTEGER DEFAULT 0",
+    "ALTER TABLE social_presence ADD COLUMN motto TEXT DEFAULT ''",
     "ALTER TABLE social_messages ADD COLUMN clan_tag TEXT DEFAULT ''",
     "ALTER TABLE social_messages ADD COLUMN room TEXT DEFAULT 'global'",
     "ALTER TABLE social_invites ADD COLUMN game_id TEXT DEFAULT 'faberce'"
@@ -427,6 +432,7 @@ function buildRemoteProfile(playerId, spartanPayload, presRow) {
     gamertag: String((presRow && presRow.gamertag) || p.gamertag || "Spartan"),
     friend_code: String((presRow && presRow.friend_code) || p.friend_code || `FBR-${playerId.slice(-4)}`),
     clan_tag: String((presRow && presRow.clan_tag) || p.clan_tag || ""),
+    motto: String((presRow && presRow.motto) || p.motto || ""),
     activity: online ? String((presRow && presRow.activity) || (status === "away" ? "Away" : "Online")) : "Offline",
     active_game: online ? normalizePresenceGame((presRow && presRow.active_game) || "faberce") : "",
     game_detail: online ? String((presRow && presRow.game_detail) || "") : "",
@@ -614,6 +620,7 @@ export async function onRequestGet(context) {
         status: statusStr,
         status_code: statusCode,
         clan_tag: pr ? String(pr.clan_tag || "") : "",
+        motto: pr ? String(pr.motto || "") : "",
         join_address: addr,
         online: isOnline,
         joinable: (isOnline && rawStatus === "online" && addr && pCur < pMax) ? 1 : 0,
@@ -642,7 +649,12 @@ export async function onRequestGet(context) {
       }
 
       let myJoinAddr = "";
+      let blockedSet = new Set();
       if (canReadPrivate) {
+        await ensureMessagesSchema(db);
+        const blkRes = await db.prepare("SELECT target_id FROM social_blocks WHERE owner_id = ?1 AND muted_only = 0").bind(playerId).all();
+        for (const b of blkRes.results || []) blockedSet.add(String(b.target_id || "").toUpperCase());
+
         const me = await db.prepare("SELECT join_address, cosmetics_rev FROM social_presence WHERE player_id = ?1").bind(playerId).first();
         myJoinAddr = me ? String(me.join_address || "") : "";
         selfCosmeticsRev = me ? Number(me.cosmetics_rev || 0) : 0;
@@ -685,13 +697,14 @@ export async function onRequestGet(context) {
         ).bind(since, myJoinAddr, playerId, effectiveClan, reqRoom).all();
         messages = (msgRes.results || [])
           .filter((m) => Number(m.channel) !== 4 || m.sender_id === playerId || friendIds.has(String(m.sender_id || "").toUpperCase()))
+          .filter((m) => !blockedSet.has(String(m.sender_id || "").toUpperCase()))
           .slice(0, 48)
           .reverse();
 
         const invRes = await db.prepare(
           "SELECT id, from_id, from_name, game_id, map_mode, join_address FROM social_invites WHERE to_id = ?1 AND acked = 0 ORDER BY id DESC LIMIT 5"
         ).bind(playerId).all();
-        invites = invRes.results || [];
+        invites = (invRes.results || []).filter((iv) => !blockedSet.has(String(iv.from_id || "").toUpperCase()));
       } else {
         const msgRes = await db.prepare(
           `SELECT id, channel, room, sender_id, sender_name, target_id, country_idx, clan_tag, body, join_code, ts
@@ -758,7 +771,14 @@ export async function onRequestGet(context) {
       const myPres = canReadPrivate ? (MEM_SOCIAL.presence.get(playerId) || null) : null;
       selfCosmeticsRev = myPres ? Number(myPres.cosmetics_rev || 0) : 0;
       const effectiveClan = canReadPrivate ? (clanTag || String((myPres && myPres.clan_tag) || "").toUpperCase()) : "";
+      const blockedSet = new Set();
+      if (canReadPrivate) {
+        for (const b of MEM_STORE.socialBlocks.values()) {
+          if (b.owner_id === playerId && Number(b.muted_only || 0) === 0) blockedSet.add(b.target_id);
+        }
+      }
       messages = MEM_SOCIAL.messages
+        .filter((m) => !blockedSet.has(String(m.sender_id || "").toUpperCase()))
         .filter((m) =>
           m.id > since && (
             m.channel === 0 ||
@@ -777,7 +797,9 @@ export async function onRequestGet(context) {
           };
         });
       if (canReadPrivate) {
-        invites = MEM_SOCIAL.invites.filter((iv) => iv.to_id === playerId && !iv.acked).slice(-5);
+        invites = MEM_SOCIAL.invites
+          .filter((iv) => iv.to_id === playerId && !iv.acked && !blockedSet.has(String(iv.from_id || "").toUpperCase()))
+          .slice(-5);
       }
       if (lobbyCsv) {
         lobbyCosmetics.push(...(await resolveLobbyCosmetics(null, lobbyCsv)));
@@ -824,6 +846,24 @@ export async function onRequestPost(context) {
       return jsonResponse({ ok: false, error: authRes.error }, authRes.status || 401);
     }
 
+    if (action === "set_motto") {
+      if (!playerId) return jsonResponse({ ok: false, error: "player_id required" }, 400);
+      const motto = String(body.motto || "").trim().slice(0, 64);
+      if (db) {
+        await db.prepare(
+          `INSERT INTO social_presence (player_id, gamertag, motto, last_seen_ts)
+           VALUES (?1, ?2, ?3, ?4)
+           ON CONFLICT(player_id) DO UPDATE SET motto = excluded.motto, last_seen_ts = excluded.last_seen_ts`
+        ).bind(playerId, gamertag, motto, t).run();
+      } else {
+        const cur = MEM_SOCIAL.presence.get(playerId) || { player_id: playerId, gamertag, last_seen_ts: t };
+        cur.motto = motto;
+        cur.last_seen_ts = t;
+        MEM_SOCIAL.presence.set(playerId, cur);
+      }
+      return jsonResponse({ ok: true, motto });
+    }
+
     if (action === "heartbeat") {
       if (!playerId) return jsonResponse({ ok: false, error: "player_id required" }, 400);
       const friendCode = String(body.friend_code || `FBR-${playerId.slice(-4)}`).trim().slice(0, 16);
@@ -838,11 +878,13 @@ export async function onRequestPost(context) {
       const activeGame = (presStatus === "offline") ? "" : normalizePresenceGame(body.active_game || "faberce");
       const gameDetail = (presStatus === "offline") ? "" : String(body.game_detail || "").trim().slice(0, 96);
       const reqRev = Math.max(0, Math.floor(Number(body.cosmetics_rev || 0)));
+      const hasMotto = body.motto !== undefined;
+      const reqMotto = hasMotto ? String(body.motto || "").trim().slice(0, 64) : "";
 
       let existing = null;
       if (db) {
         existing = await db.prepare(
-          "SELECT cosmetics_rev, emblem_json, armor_json, clan_tag, country_idx FROM social_presence WHERE player_id = ?1"
+          "SELECT cosmetics_rev, emblem_json, armor_json, clan_tag, country_idx, motto FROM social_presence WHERE player_id = ?1"
         ).bind(playerId).first();
       } else {
         existing = MEM_SOCIAL.presence.get(playerId) || null;
@@ -860,13 +902,14 @@ export async function onRequestPost(context) {
         : sanitizeArmor(body.armor_loadout);
       const finalClan = serverNewer ? String((existing && existing.clan_tag) || "") : clanTag;
       const finalCIdx = serverNewer ? Number((existing && existing.country_idx) || 0) : cIdx;
+      const finalMotto = hasMotto ? reqMotto : String((existing && existing.motto) || "");
       const emblemJson = JSON.stringify(finalEmblemObj);
       const armorJson = JSON.stringify(finalArmorObj);
 
       if (db) {
         await db.prepare(
-          `INSERT INTO social_presence (player_id, gamertag, friend_code, activity, presence_status, join_address, players_cur, players_max, country_idx, clan_tag, active_game, game_detail, emblem_json, armor_json, cosmetics_rev, last_seen_ts)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+          `INSERT INTO social_presence (player_id, gamertag, friend_code, activity, presence_status, join_address, players_cur, players_max, country_idx, clan_tag, motto, active_game, game_detail, emblem_json, armor_json, cosmetics_rev, last_seen_ts)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
            ON CONFLICT(player_id) DO UPDATE SET
              gamertag = excluded.gamertag,
              friend_code = excluded.friend_code,
@@ -877,6 +920,7 @@ export async function onRequestPost(context) {
              players_max = excluded.players_max,
              country_idx = excluded.country_idx,
              clan_tag = excluded.clan_tag,
+             motto = excluded.motto,
              active_game = excluded.active_game,
              game_detail = excluded.game_detail,
              emblem_json = excluded.emblem_json,
@@ -884,7 +928,7 @@ export async function onRequestPost(context) {
              cosmetics_rev = excluded.cosmetics_rev,
              last_seen_ts = excluded.last_seen_ts`
         )
-          .bind(playerId, gamertag, friendCode, activity, presStatus, joinAddr, pCur, pMax, finalCIdx, finalClan, activeGame, gameDetail, emblemJson, armorJson, effectiveRev, t)
+          .bind(playerId, gamertag, friendCode, activity, presStatus, joinAddr, pCur, pMax, finalCIdx, finalClan, finalMotto, activeGame, gameDetail, emblemJson, armorJson, effectiveRev, t)
           .run();
 
         if (!serverNewer && ((body.emblem && typeof body.emblem === "object") || (body.armor_loadout && typeof body.armor_loadout === "object") || body.country_idx !== undefined || body.clan_tag !== undefined)) {
@@ -906,7 +950,7 @@ export async function onRequestPost(context) {
       } else {
         MEM_SOCIAL.presence.set(playerId, {
           player_id: playerId, gamertag, friend_code: friendCode, activity, presence_status: presStatus, join_address: joinAddr,
-          players_cur: pCur, players_max: pMax, country_idx: finalCIdx, clan_tag: finalClan, active_game: activeGame, game_detail: gameDetail,
+          players_cur: pCur, players_max: pMax, country_idx: finalCIdx, clan_tag: finalClan, motto: finalMotto, active_game: activeGame, game_detail: gameDetail,
           emblem_json: emblemJson, armor_json: armorJson, cosmetics_rev: effectiveRev, last_seen_ts: t
         });
       }
@@ -1161,6 +1205,10 @@ export async function onRequestPost(context) {
         if (!targetId || targetId === playerId) {
           return jsonResponse({ ok: false, error: "Target Spartan not found online or recently synced." }, 404);
         }
+        await ensureMessagesSchema(db);
+        if (await isBlockedBy(db, targetId, playerId)) {
+          return jsonResponse({ ok: false, error: "Cannot send friend request to this Spartan." }, 403);
+        }
         const [a, b] = pairKey(playerId, targetId);
         await db.prepare(
           `INSERT INTO social_friends (user_a, user_b, status, requester_id, created_at)
@@ -1181,6 +1229,9 @@ export async function onRequestPost(context) {
           }
         }
         if (!targetId || targetId === playerId) return jsonResponse({ ok: false, error: "Target not found" }, 404);
+        if (await isBlockedBy(null, targetId, playerId)) {
+          return jsonResponse({ ok: false, error: "Cannot send friend request to this Spartan." }, 403);
+        }
         const [a, b] = pairKey(playerId, targetId);
         MEM_SOCIAL.friends.set(`${a}|${b}`, { user_a: a, user_b: b, status: "pending", requester_id: playerId, created_at: t });
       }
@@ -1233,8 +1284,12 @@ export async function onRequestPost(context) {
       const toId = String(body.to_id || "").trim().toUpperCase();
       const gameId = normalizeGameId(body.game_id || "faberce");
       const mapMode = String(body.map_mode || "FaberCE Lobby").trim().slice(0, 80);
-      const joinAddr = String(body.join_address || "").trim().slice(0, 64);
+      const joinAddr = String(body.join_address || "").trim().slice(0, 240);
       if (!playerId || !toId) return jsonResponse({ ok: false, error: "to_id required" }, 400);
+      if (db) await ensureMessagesSchema(db);
+      if (await isBlockedBy(db, toId, playerId)) {
+        return jsonResponse({ ok: false, error: "Recipient is not accepting invites from you." }, 403);
+      }
       if (db) {
         await db.prepare(
           "INSERT INTO social_invites (from_id, from_name, to_id, game_id, map_mode, join_address, acked, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7)"

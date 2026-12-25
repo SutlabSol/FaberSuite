@@ -1,4 +1,5 @@
 #include "fs_downloads.h"
+#include "fs_hub_chrome.h"
 #include "fs_importers.h"
 #include "fs_updater.h"
 #include "fs_version.h"
@@ -25,18 +26,24 @@ static int dl_pt_in(float mx, float my, float x, float y, float w, float h)
 
 static float dl_scale(float w, float h)
 {
-	float sx = w / 1140.0f;
-	float sy = h / 560.0f;
+	float sx = w / 920.0f;
+	float sy = h / 540.0f;
 	float s = (sx < sy) ? sx : sy;
-	if (s < 0.78f) s = 0.78f;
-	if (s > 1.50f) s = 1.50f;
+	if (s < 0.92f) s = 0.92f;
+	if (s > 1.85f) s = 1.85f;
+	if (fs_hub_is_big_picture_scale())
+	{
+		s *= 1.14f;
+		if (s > 2.10f) s = 2.10f;
+	}
 	return s;
 }
 
 static int dl_px(float base, float s)
 {
-	int v = (int)(base * s + 0.5f);
-	return v < 9 ? 9 : v;
+	int v = (int)(base * 1.18f * s + 0.5f);
+	int fl = fs_hub_is_big_picture_scale() ? 15 : 13;
+	return v < fl ? fl : v;
 }
 
 static void dl_fmt_bytes(unsigned long long b, char *out, size_t cap)
@@ -77,14 +84,14 @@ static void compute_dl_layout(float x, float y, float w, float h, struct fs_dl_l
 	L->ban_x = x;
 	L->ban_y = y;
 	L->ban_w = w;
-	L->ban_h = floorf(114.0f * s);
+	L->ban_h = floorf(122.0f * s);
 
-	L->btn_chk_w = floorf(184.0f * s);
-	L->btn_chk_h = floorf(28.0f * s);
+	L->btn_chk_w = floorf(192.0f * s);
+	L->btn_chk_h = floorf(30.0f * s);
 	L->btn_chk_x = x + floorf(14.0f * s);
 	L->btn_chk_y = y + L->ban_h - L->btn_chk_h - floorf(10.0f * s);
 
-	L->btn_all_w = floorf(142.0f * s);
+	L->btn_all_w = floorf(152.0f * s);
 	L->btn_all_h = L->btn_chk_h;
 	L->btn_all_x = L->btn_chk_x + L->btn_chk_w + floorf(8.0f * s);
 	L->btn_all_y = L->btn_chk_y;
@@ -92,7 +99,7 @@ static void compute_dl_layout(float x, float y, float w, float h, struct fs_dl_l
 	L->act_x = x;
 	L->act_y = L->ban_y + L->ban_h + gap;
 	L->act_w = w;
-	L->act_h = floorf(100.0f * s);
+	L->act_h = floorf(108.0f * s);
 
 	L->btn_can_w = floorf(96.0f * s);
 	L->btn_can_h = floorf(28.0f * s);
@@ -1101,8 +1108,8 @@ void fs_downloads_render(
 		L.left_x + 14.0f * L.s, L.left_y + 11.0f * L.s, dl_px(12.5f, L.s), T->sec_r, T->sec_g, T->sec_b, 255, L.left_w - 28.0f * L.s);
 	{
 		float ry0 = L.left_y + 38.0f * L.s;
-		float row_h = floorf(42.0f * L.s);
-		float rgap = floorf(5.0f * L.s);
+		float row_h = floorf(56.0f * L.s);
+		float rgap = floorf(6.0f * L.s);
 		int max_rows = (int)((L.left_h - 48.0f * L.s) / (row_h + rgap));
 		int drawn = 0, skipped = 0;
 
@@ -1317,8 +1324,8 @@ int fs_downloads_handle_click(
 
 	/* Left list clicks */
 	ry0 = L.left_y + 38.0f * L.s;
-	row_h = floorf(42.0f * L.s);
-	rgap = floorf(5.0f * L.s);
+	row_h = floorf(56.0f * L.s);
+	rgap = floorf(6.0f * L.s);
 	max_rows = (int)((L.left_h - 48.0f * L.s) / (row_h + rgap));
 	if (max_rows < 1) max_rows = 1;
 

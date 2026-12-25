@@ -4,6 +4,8 @@
  * (https://halostats.cc).
  */
 
+import { MCC_ACHIEVEMENT_POINTS } from "./mcc_catalog.js";
+
 export const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -20,24 +22,32 @@ export const MEM_STORE = {
   accountsByToken: new Map(),  // session_token -> account obj
   presence: new Map(),         // player_id -> presence row
   gameProfiles: new Map(),     // "PID|game_id" -> { player_id, game_id, stats_json, gamerscore, unlocked_json, pinned_json, updated_at }
+  gameArmor: new Map(),        // "PID|game_id" -> { player_id, game_id, armor_json, updated_at }
+  globalIdentities: new Map(), // player_id -> { player_id, identity_json, updated_at }
   ed25519Challenges: new Map(), // nonce -> { nonce, expires_at }
   profileMetrics: new Map(),   // player_id -> { total_challenges, mcc_rank_steps, combined_gamerscore, total_matches }
   seasonsWallets: new Map(),   // owner_id -> wallet row
   seasonsLedger: new Map(),    // grant_key -> ledger row
   seasonsUnlocks: new Map(),   // "owner_id|item_id" -> unlock row
   cloudSaves: new Map(),       // "owner_id|scope" -> meta row
-  cloudSaveChunks: new Map()   // "owner_id|scope|chunk_index" -> data_b64
+  cloudSaveChunks: new Map(),  // "owner_id|scope|chunk_index" -> data_b64
+  socialBlocks: new Map(),     // "owner_id|target_id" -> block/mute row
+  directMessages: [],          // direct text + voice message rows
+  recentPlayers: new Map(),    // "owner_id|peer_id" -> recent player row
+  nextDmId: 1
 };
 
-export const FIRST_PARTY_GAME_IDS = ["faberce", "openforge", "spv3", "stubbs"];
+export const FIRST_PARTY_GAME_IDS = ["faberce", "openforge", "spv3", "stubbs", "faberh2", "faberh3", "faberodst", "faberhr"];
 export const EXTERNAL_GAME_IDS = ["opence", "content_evolved", "chupathingy", "mantlecs", "custom"];
 export const NON_SCORING_GAME_IDS = [...EXTERNAL_GAME_IDS, "xbox", "original_xbox"];
 export const VALID_PRESENCE_GAMES = [
   "faberonline", "fabersuite", "xbox", "faberce", "openforge", "spv3", "stubbs",
+  "faberh2", "faberh3", "faberodst", "faberhr",
   "opence", "content_evolved", "chupathingy", "mantlecs", "custom"
 ];
 export const VALID_CHAT_ROOMS = [
   "global", "faberce", "openforge", "spv3", "stubbs", "xbox",
+  "faberh2", "faberh3", "faberodst", "faberhr",
   "opence", "content_evolved", "chupathingy", "mantlecs", "custom"
 ];
 
@@ -47,6 +57,10 @@ export function normalizeGameId(raw) {
   if (s === "openforge" || s === "forge_studio") return "openforge";
   if (s === "spv3") return "spv3";
   if (s === "stubbs" || s === "confluence_stubbs") return "stubbs";
+  if (s === "faberh2" || s === "halo2" || s === "h2") return "faberh2";
+  if (s === "faberh3" || s === "halo3" || s === "h3") return "faberh3";
+  if (s === "faberodst" || s === "halo3odst" || s === "odst") return "faberodst";
+  if (s === "faberhr" || s === "haloreach" || s === "reach") return "faberhr";
   if (s === "opence") return "opence";
   if (s === "content_evolved" || s === "contentevolved") return "content_evolved";
   if (s === "chupathingy" || s === "chupathingyce") return "chupathingy";
@@ -793,7 +807,11 @@ export const ACHIEVEMENT_CATALOGS = {
     st_lab: 40, st_police: 40, st_militia: 40, st_depot: 40, st_rodeo: 40,
     st_cityhall: 60, st_brains_500: 100, st_possess_50: 100, st_normal: 140,
     st_insane: 200
-  }
+  },
+  faberh2: MCC_ACHIEVEMENT_POINTS.faberh2,
+  faberh3: MCC_ACHIEVEMENT_POINTS.faberh3,
+  faberodst: MCC_ACHIEVEMENT_POINTS.faberodst,
+  faberhr: MCC_ACHIEVEMENT_POINTS.faberhr
 };
 
 export function recomputeAchievementsForGame(gameId, achMap) {

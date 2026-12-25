@@ -2851,6 +2851,8 @@ void unit_died(
 		object_set_garbage(unit_index, TRUE);
 		if (unit->unit.player_index != NONE)
 		{
+			/* port: preserve owner_player_index on dead player corpses for Elite/armor death-cam rendering */
+			unit->object.owner_player_index = unit->unit.player_index;
 			player_died(unit->unit.player_index);
 			unit->unit.player_index = NONE;
 		}

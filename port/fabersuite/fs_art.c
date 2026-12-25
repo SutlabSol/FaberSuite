@@ -706,7 +706,11 @@ int fs_art_init(struct fs_art_ctx *art, SDL_Renderer *renderer, const char *suit
 		"card_opence.jpg",
 		"card_content_evolved.jpg",
 		"card_chupathingy.jpg",
-		"card_mantlecs.jpg"
+		"card_mantlecs.jpg",
+		"card_faberh2.jpg",
+		"card_faberh3.jpg",
+		"card_faberodst.jpg",
+		"card_faberhr.jpg"
 	};
 	static const char *const k_preset_files[6] = {
 		"presets\\preset_forerunner.jpg",
@@ -2905,6 +2909,10 @@ void fs_art_edition_accent(int edition_idx, unsigned char *r, unsigned char *g, 
 	case FS_ED_CONTENT_EVOLVED: *r = 249; *g = 115; *b = 22;  break; /* Evolved Flame */
 	case FS_ED_CHUPATHINGY:     *r = 234; *g = 179; *b = 8;   break; /* Puma Gold */
 	case FS_ED_MANTLECS:        *r = 56;  *g = 189; *b = 248; break; /* Sculpt Cyan */
+	case FS_ED_FABERH2:         *r = 72;  *g = 168; *b = 255; break; /* Delta Halo Steel Blue */
+	case FS_ED_FABERH3:         *r = 235; *g = 178; *b = 52;  break; /* Chief Gold */
+	case FS_ED_FABERODST:       *r = 245; *g = 196; *b = 48;  break; /* VISR Amber */
+	case FS_ED_FABERHR:         *r = 120; *g = 198; *b = 224; break; /* Noble Slate Teal */
 	default:                    *r = 56;  *g = 189; *b = 248; break;
 	}
 }

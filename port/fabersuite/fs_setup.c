@@ -1,6 +1,10 @@
 #include "fs_setup.h"
+#include "fs_audio.h"
+#include "fs_faberlive.h"
+#include "fs_hub_chrome.h"
 #include "fs_importers.h"
 #include "fs_updater.h"
+#include "fs_voice.h"
 #include "shared_forge_packs.h"
 
 #include <stdio.h>
@@ -216,6 +220,22 @@ static DWORD WINAPI setup_worker_proc(LPVOID param)
 			_stricmp(args->cfg.mantlecs_channel, "beta") == 0 ? 1 : 0,
 			0, &args->rt_item, setup_worker_progress_cb, st, &st->job_cancel, msg, sizeof(msg));
 		break;
+	case FS_JOB_H2_ISO:
+		ok = fs_import_nextgen_iso_ex(FS_ED_FABERH2, args->source_path, args->suite_root, &args->cfg,
+			setup_worker_progress_cb, st, &st->job_cancel, msg, sizeof(msg));
+		break;
+	case FS_JOB_H3_ISO:
+		ok = fs_import_nextgen_iso_ex(FS_ED_FABERH3, args->source_path, args->suite_root, &args->cfg,
+			setup_worker_progress_cb, st, &st->job_cancel, msg, sizeof(msg));
+		break;
+	case FS_JOB_ODST_ISO:
+		ok = fs_import_nextgen_iso_ex(FS_ED_FABERODST, args->source_path, args->suite_root, &args->cfg,
+			setup_worker_progress_cb, st, &st->job_cancel, msg, sizeof(msg));
+		break;
+	case FS_JOB_HR_ISO:
+		ok = fs_import_nextgen_iso_ex(FS_ED_FABERHR, args->source_path, args->suite_root, &args->cfg,
+			setup_worker_progress_cb, st, &st->job_cancel, msg, sizeof(msg));
+		break;
 	default:
 		break;
 	}
@@ -389,6 +409,15 @@ void fs_setup_refresh_counts(struct fs_setup_state *st, const char *suite_root, 
 		snprintf(sub, sizeof(sub), "%s\\spv3_maps\\maps", maps_root);
 		st->spv3_maps_count = count_maps_in_dir(sub);
 	}
+	{
+		char src_buf[16], dir_buf[600];
+		if (!fs_detect_steam_mcc_root(st->mcc_root_path, sizeof(st->mcc_root_path)))
+			st->mcc_root_path[0] = '\0';
+		fs_resolve_nextgen_content(FS_ED_FABERH2, suite_root, cfg, src_buf, sizeof(src_buf), dir_buf, sizeof(dir_buf), &st->h2_xbox_ready, &st->h2_mcc_ready);
+		fs_resolve_nextgen_content(FS_ED_FABERH3, suite_root, cfg, src_buf, sizeof(src_buf), dir_buf, sizeof(dir_buf), &st->h3_xbox_ready, &st->h3_mcc_ready);
+		fs_resolve_nextgen_content(FS_ED_FABERODST, suite_root, cfg, src_buf, sizeof(src_buf), dir_buf, sizeof(dir_buf), &st->odst_xbox_ready, &st->odst_mcc_ready);
+		fs_resolve_nextgen_content(FS_ED_FABERHR, suite_root, cfg, src_buf, sizeof(src_buf), dir_buf, sizeof(dir_buf), &st->hr_xbox_ready, &st->hr_mcc_ready);
+	}
 	st->map_counts_valid = 1;
 }
 
@@ -418,8 +447,9 @@ struct fs_setup_layout
 
 static int su_px(float base, float s)
 {
-	int v = (int)(base * s + 0.5f);
-	return v < 9 ? 9 : v;
+	int v = (int)(base * 1.12f * s + 0.5f);
+	int fl = fs_hub_is_big_picture_scale() ? 14 : 12;
+	return v < fl ? fl : v;
 }
 
 static void compute_setup_layout(float x, float y, float w, float h, struct fs_setup_layout *L)
@@ -456,7 +486,7 @@ static void compute_setup_layout(float x, float y, float w, float h, struct fs_s
 
 	L->tx = L->right_x + 14.0f * s;
 	L->ty = L->sec1_y + 36.0f * s;
-	L->toggle_row_h = (L->sec1_h - 42.0f * s) / 7.0f;
+	L->toggle_row_h = (L->sec1_h - 42.0f * s) / (float)(FS_EDITION_COUNT - FS_ED_OPENFORGE);
 
 	L->row_base_y = L->sec2_y + 34.0f * s;
 	L->row_step = (L->sec2_h - 38.0f * s) / 4.0f;
@@ -588,6 +618,18 @@ int fs_setup_start_import_job(
 	case FS_JOB_STUBBS_ISO:
 		if (!fs_pick_file_dialog("Stubbs PC Disc Image (*.iso)\0*.iso\0All Files (*.*)\0*.*\0", "Select Stubbs the Zombie PC .ISO", picked, sizeof(picked))) return 0;
 		return start_async_job(st, FS_JOB_STUBBS_ISO, -1, "EXTRACTING STUBBS PC .ISO", picked, suite_root, cfg, NULL);
+	case FS_JOB_H2_ISO:
+		if (!fs_pick_file_dialog("Xbox ISO (*.iso;*.xiso)\0*.iso;*.xiso\0All Files (*.*)\0*.*\0", "Select Halo 2 Original Xbox .ISO", picked, sizeof(picked))) return 0;
+		return start_async_job(st, FS_JOB_H2_ISO, FS_ED_FABERH2, "EXTRACTING HALO 2 XBOX .ISO", picked, suite_root, cfg, NULL);
+	case FS_JOB_H3_ISO:
+		if (!fs_pick_file_dialog("Xbox 360 ISO (*.iso;*.xiso)\0*.iso;*.xiso\0All Files (*.*)\0*.*\0", "Select Halo 3 Xbox 360 .ISO", picked, sizeof(picked))) return 0;
+		return start_async_job(st, FS_JOB_H3_ISO, FS_ED_FABERH3, "EXTRACTING HALO 3 X360 .ISO", picked, suite_root, cfg, NULL);
+	case FS_JOB_ODST_ISO:
+		if (!fs_pick_file_dialog("Xbox 360 ISO (*.iso;*.xiso)\0*.iso;*.xiso\0All Files (*.*)\0*.*\0", "Select Halo 3: ODST Xbox 360 .ISO", picked, sizeof(picked))) return 0;
+		return start_async_job(st, FS_JOB_ODST_ISO, FS_ED_FABERODST, "EXTRACTING ODST X360 .ISO", picked, suite_root, cfg, NULL);
+	case FS_JOB_HR_ISO:
+		if (!fs_pick_file_dialog("Xbox 360 ISO (*.iso;*.xiso)\0*.iso;*.xiso\0All Files (*.*)\0*.*\0", "Select Halo: Reach Xbox 360 .ISO", picked, sizeof(picked))) return 0;
+		return start_async_job(st, FS_JOB_HR_ISO, FS_ED_FABERHR, "EXTRACTING REACH X360 .ISO", picked, suite_root, cfg, NULL);
 	default:
 		return 0;
 	}
@@ -670,24 +712,189 @@ int fs_setup_handle_click(
 		return 1;
 	}
 
-	/* View Mode Switcher (6-Card Health Diagnostics vs Advanced Importers) */
+	/* 3-Pill Header Mode Switcher: HEALTH | VOICE & MIC | IMPORTERS (aligned right; outer drawer owns CLOSE [ESC]) */
 	{
-		float mw = 172.0f * L.s;
-		float mxx = x + w - L.pad - 116.0f * L.s - 8.0f * L.s - mw;
-		if (pt_in(mx, my, mxx, y + 13.0f * L.s, mw, 28.0f * L.s))
+		float right_edge = x + w - L.pad;
+		float gap = 6.0f * L.s;
+		float w_imp = 104.0f * L.s, w_vc = 114.0f * L.s, w_hl = 92.0f * L.s;
+		float x_imp = right_edge - w_imp;
+		float x_vc = x_imp - gap - w_vc;
+		float x_hl = x_vc - gap - w_hl;
+		if (pt_in(mx, my, x_hl, y + 13.0f * L.s, w_hl, 28.0f * L.s)) { st->view_mode = 0; return 1; }
+		if (pt_in(mx, my, x_vc, y + 13.0f * L.s, w_vc, 28.0f * L.s))
 		{
-			st->view_mode ^= 1;
+			st->view_mode = 2;
+			if (st->voice_ref) fs_voice_refresh_mics(st->voice_ref);
 			return 1;
 		}
+		if (pt_in(mx, my, x_imp, y + 13.0f * L.s, w_imp, 28.0f * L.s)) { st->view_mode = 1; return 1; }
+	}
+
+	if (st->view_mode == 2)
+	{
+		float gy = L.theme_y + 4.0f * L.s;
+		float gh = h - (gy - y) - 46.0f * L.s;
+		float gap = 14.0f * L.s;
+		float cw = (L.inner_w - gap) * 0.5f;
+		float lx = L.left_x, rx = L.left_x + cw + gap;
+		float pad = 16.0f * L.s;
+		float bh = 30.0f * L.s;
+		struct fs_voice_ctx *vc = st->voice_ref;
+		int changed = 0;
+
+		/* Left Card: Microphone & Capture */
+		if (pt_in(mx, my, lx + pad, gy + 48.0f * L.s, cw - pad * 2.0f, bh))
+		{
+			cfg->voice_party_enabled = !cfg->voice_party_enabled;
+			snprintf(st->status_msg, sizeof(st->status_msg), "Party Voice %s.", cfg->voice_party_enabled ? "enabled" : "disabled");
+			changed = 1;
+		}
+		/* Mic device < PREV / NEXT > / REFRESH */
+		else if (pt_in(mx, my, lx + pad, gy + 114.0f * L.s, 72.0f * L.s, bh) ||
+				 pt_in(mx, my, lx + pad + 80.0f * L.s, gy + 114.0f * L.s, 72.0f * L.s, bh))
+		{
+			if (vc && vc->mic_count > 0)
+			{
+				int cur = 0, mi, step = pt_in(mx, my, lx + pad, gy + 114.0f * L.s, 72.0f * L.s, bh) ? -1 : 1;
+				for (mi = 0; mi < vc->mic_count; mi++)
+				{
+					if (cfg->voice_mic_device[0] && _stricmp(cfg->voice_mic_device, vc->mic_names[mi]) == 0)
+					{ cur = mi; break; }
+				}
+				cur = (cur + step + vc->mic_count) % vc->mic_count;
+				snprintf(cfg->voice_mic_device, sizeof(cfg->voice_mic_device), "%s", vc->mic_names[cur]);
+				snprintf(st->status_msg, sizeof(st->status_msg), "Selected mic: %s", cfg->voice_mic_device);
+				changed = 1;
+			}
+			else
+			{
+				snprintf(st->status_msg, sizeof(st->status_msg), "No capture devices detected.");
+				st->status_ok = 0;
+			}
+		}
+		else if (pt_in(mx, my, lx + cw - pad - 108.0f * L.s, gy + 114.0f * L.s, 108.0f * L.s, bh))
+		{
+			if (vc) fs_voice_refresh_mics(vc);
+			snprintf(st->status_msg, sizeof(st->status_msg), "Detected %d microphone(s).", vc ? vc->mic_count : 0);
+			st->status_ok = 1;
+			return 1;
+		}
+		/* Capture mode PTT / Open Mic */
+		else if (pt_in(mx, my, lx + pad, gy + 178.0f * L.s, cw - pad * 2.0f, bh))
+		{
+			cfg->voice_push_to_talk = !cfg->voice_push_to_talk;
+			snprintf(st->status_msg, sizeof(st->status_msg), "Capture mode: %s.", cfg->voice_push_to_talk ? "Push-to-Talk [V]" : "Open Mic (VAD)");
+			changed = 1;
+		}
+		/* VAD threshold - / + */
+		else if (pt_in(mx, my, lx + cw - pad - 96.0f * L.s, gy + 224.0f * L.s, 44.0f * L.s, 26.0f * L.s))
+		{
+			cfg->voice_vad_threshold -= 5;
+			if (cfg->voice_vad_threshold < 5) cfg->voice_vad_threshold = 5;
+			snprintf(st->status_msg, sizeof(st->status_msg), "VAD threshold: %d%%", cfg->voice_vad_threshold);
+			changed = 1;
+		}
+		else if (pt_in(mx, my, lx + cw - pad - 46.0f * L.s, gy + 224.0f * L.s, 44.0f * L.s, 26.0f * L.s))
+		{
+			cfg->voice_vad_threshold += 5;
+			if (cfg->voice_vad_threshold > 90) cfg->voice_vad_threshold = 90;
+			snprintf(st->status_msg, sizeof(st->status_msg), "VAD threshold: %d%%", cfg->voice_vad_threshold);
+			changed = 1;
+		}
+		/* Mic loopback test */
+		else if (pt_in(mx, my, lx + pad, gy + gh - 52.0f * L.s, cw - pad * 2.0f, 34.0f * L.s))
+		{
+			if (vc)
+			{
+				fs_voice_set_mic_test(vc, vc->mic_test ? 0 : 1);
+				snprintf(st->status_msg, sizeof(st->status_msg), vc->mic_test ? "Mic loopback test active — speak to check levels." : "Mic test stopped.");
+				st->status_ok = 1;
+			}
+			return 1;
+		}
+		/* Right Card: Playback, Channels & 360 Notifications */
+		else if (pt_in(mx, my, rx + cw - pad - 96.0f * L.s, gy + 52.0f * L.s, 44.0f * L.s, 26.0f * L.s))
+		{
+			cfg->voice_volume -= 10;
+			if (cfg->voice_volume < 10) cfg->voice_volume = 10;
+			snprintf(st->status_msg, sizeof(st->status_msg), "Master voice volume: %d%%", cfg->voice_volume);
+			changed = 1;
+		}
+		else if (pt_in(mx, my, rx + cw - pad - 46.0f * L.s, gy + 52.0f * L.s, 44.0f * L.s, 26.0f * L.s))
+		{
+			cfg->voice_volume += 10;
+			if (cfg->voice_volume > 100) cfg->voice_volume = 100;
+			snprintf(st->status_msg, sizeof(st->status_msg), "Master voice volume: %d%%", cfg->voice_volume);
+			changed = 1;
+		}
+		else if (pt_in(mx, my, rx + pad, gy + 122.0f * L.s, cw - pad * 2.0f, bh))
+		{
+			cfg->voice_channel_mode = !cfg->voice_channel_mode;
+			snprintf(st->status_msg, sizeof(st->status_msg), "Default voice channel: %s.", cfg->voice_channel_mode ? "Game Chat" : "Party Chat");
+			changed = 1;
+		}
+		else if (pt_in(mx, my, rx + pad, gy + 168.0f * L.s, cw - pad * 2.0f, bh))
+		{
+			cfg->voice_hud_pill = !cfg->voice_hud_pill;
+			snprintf(st->status_msg, sizeof(st->status_msg), "\"Who's Talking\" HUD pill %s.", cfg->voice_hud_pill ? "enabled" : "hidden");
+			changed = 1;
+		}
+		else if (pt_in(mx, my, rx + pad, gy + 214.0f * L.s, cw - pad * 2.0f, bh))
+		{
+			cfg->x360_bloop_toasts = !cfg->x360_bloop_toasts;
+			snprintf(st->status_msg, sizeof(st->status_msg), "Xbox 360 Bloop notifications %s.", cfg->x360_bloop_toasts ? "enabled" : "muted");
+			changed = 1;
+		}
+		else if (pt_in(mx, my, rx + pad, gy + gh - 52.0f * L.s, cw - pad * 2.0f, 34.0f * L.s))
+		{
+			if (st->audio_ref) fs_audio_play(st->audio_ref, FS_SFX_BLOOP);
+			snprintf(st->status_msg, sizeof(st->status_msg), "Played classic Xbox 360 Bloop notification chime.");
+			st->status_ok = 1;
+			return 1;
+		}
+
+		if (changed)
+		{
+			if (toml_path && toml_path[0]) fs_config_save(cfg, toml_path);
+			if (vc) fs_voice_apply_config(vc, cfg);
+			st->status_ok = 1;
+			return 1;
+		}
+		return 0;
 	}
 
 	if (st->view_mode == 0)
 	{
 		float gy = L.theme_y + 4.0f * L.s;
-		float gh = h - (gy - y) - 44.0f * L.s;
+		float diag_h = 34.0f * L.s;
+		float diag_y = y + h - 42.0f * L.s - diag_h;
+		float gh = diag_y - gy - 10.0f * L.s;
 		float gap = 10.0f * L.s;
 		float cw = (L.inner_w - gap * 2.0f) / 3.0f;
 		float ch = (gh - gap) * 0.5f;
+		/* Identity Diagnostics strip buttons */
+		if (st->live_ref)
+		{
+			float bk_w = 148.0f * L.s, br_w = 128.0f * L.s;
+			float br_x = L.left_x + L.inner_w - br_w - 8.0f * L.s;
+			float bk_x = br_x - bk_w - 8.0f * L.s;
+			if (pt_in(mx, my, bk_x, diag_y + 4.0f * L.s, bk_w, diag_h - 8.0f * L.s))
+			{
+				SDL_SetClipboardText(st->live_ref->ed25519_pubkey);
+				snprintf(st->status_msg, sizeof(st->status_msg), "Copied Ed25519 public key to clipboard.");
+				st->status_ok = 1;
+				return 1;
+			}
+			if (pt_in(mx, my, br_x, diag_y + 4.0f * L.s, br_w, diag_h - 8.0f * L.s))
+			{
+				if (fs_faberlive_restore_pc_hardware_identity(st->live_ref))
+					snprintf(st->status_msg, sizeof(st->status_msg), "Restored PC Hardware Identity: %s", st->live_ref->player_id);
+				else
+					snprintf(st->status_msg, sizeof(st->status_msg), "Failed to restore PC Hardware Identity.");
+				st->status_ok = 1;
+				return 1;
+			}
+		}
 		for (i = 0; i < 6; i++)
 		{
 			int col = i % 3, row = i / 3;
@@ -912,22 +1119,164 @@ void fs_setup_render(
 	/* Glass Modal frame */
 	fs_art_draw_glass_panel(art, x, y, w, h, 14.0f * L.s, T->chrome_r, T->chrome_g, T->chrome_b, 246, T->pri_r, T->pri_g, T->pri_b, 200, 1);
 	fs_art_draw_ce_brackets(art, x + 6.0f * L.s, y + 6.0f * L.s, w - 12.0f * L.s, h - 12.0f * L.s, 18.0f * L.s, 2.0f * L.s, T->sec_r, T->sec_g, T->sec_b, 180);
-	fs_art_draw_text(art, FS_FONT_HALO, st->view_mode == 0 ? "SYSTEM HEALTH DIAGNOSTICS" : "SYSTEM, MAPS & VISIBILITY",
-		x + L.pad, y + 12.0f * L.s, su_px(21.0f, L.s), T->pri_r, T->pri_g, T->pri_b, 255, w - 380.0f * L.s);
+	fs_art_draw_text(art, FS_FONT_HALO,
+		st->view_mode == 2 ? "VOICE & MICROPHONE SETTINGS" :
+		(st->view_mode == 0 ? "SYSTEM HEALTH DIAGNOSTICS" : "SYSTEM, MAPS & VISIBILITY"),
+		x + L.pad, y + 12.0f * L.s, su_px(20.0f, L.s), T->pri_r, T->pri_g, T->pri_b, 255, w - 450.0f * L.s);
 	{
-		float mw = 172.0f * L.s;
-		float mxx = x + w - L.pad - 116.0f * L.s - 8.0f * L.s - mw;
-		fs_art_pill_button(art, mxx, y + 13.0f * L.s, mw, 28.0f * L.s,
-			st->view_mode == 0 ? "ADVANCED IMPORTERS ->" : "<- HEALTH DASHBOARD",
-			pt_in(mx, my, mxx, y + 13.0f * L.s, mw, 28.0f * L.s), st->view_mode == 1, 79, 209, 197, su_px(10.0f, L.s));
+		float right_edge = x + w - L.pad;
+		float gap = 6.0f * L.s;
+		float w_imp = 104.0f * L.s, w_vc = 114.0f * L.s, w_hl = 92.0f * L.s;
+		float x_imp = right_edge - w_imp;
+		float x_vc = x_imp - gap - w_vc;
+		float x_hl = x_vc - gap - w_hl;
+		fs_art_pill_button(art, x_hl, y + 13.0f * L.s, w_hl, 28.0f * L.s, "HEALTH",
+			pt_in(mx, my, x_hl, y + 13.0f * L.s, w_hl, 28.0f * L.s), st->view_mode == 0, 52, 211, 153, su_px(10.0f, L.s));
+		fs_art_pill_button(art, x_vc, y + 13.0f * L.s, w_vc, 28.0f * L.s, "VOICE & MIC",
+			pt_in(mx, my, x_vc, y + 13.0f * L.s, w_vc, 28.0f * L.s), st->view_mode == 2, 56, 189, 248, su_px(10.0f, L.s));
+		fs_art_pill_button(art, x_imp, y + 13.0f * L.s, w_imp, 28.0f * L.s, "IMPORTERS",
+			pt_in(mx, my, x_imp, y + 13.0f * L.s, w_imp, 28.0f * L.s), st->view_mode == 1, 79, 209, 197, su_px(10.0f, L.s));
 	}
-	fs_art_pill_button(art, x + w - L.pad - 116.0f * L.s, y + 13.0f * L.s, 116.0f * L.s, 28.0f * L.s, "CLOSE [ESC]",
-		pt_in(mx, my, x + w - L.pad - 116.0f * L.s, y + 13.0f * L.s, 116.0f * L.s, 28.0f * L.s), 0, T->pri_r, T->pri_g, T->pri_b, su_px(11.0f, L.s));
+
+	if (st->view_mode == 2 && !fs_setup_is_busy(st) && !st->preview_progress)
+	{
+		float gy = L.theme_y + 4.0f * L.s;
+		float gh = h - (gy - y) - 46.0f * L.s;
+		float gap = 14.0f * L.s;
+		float cw = (L.inner_w - gap) * 0.5f;
+		float lx = L.left_x, rx = L.left_x + cw + gap;
+		float pad = 16.0f * L.s;
+		float bh = 30.0f * L.s;
+		struct fs_voice_ctx *vc = st->voice_ref;
+		float mic_lvl = vc ? fs_voice_get_input_level(vc) : 0.0f;
+		char mic_lbl[160], buf[96];
+		int seg;
+
+		/* Left Card: Microphone & Capture */
+		fs_art_draw_glass_panel(art, lx, gy, cw, gh, 12.0f * L.s,
+			T->panel_r, T->panel_g, T->panel_b, 238, 56, 189, 248, 195, 0);
+		fs_art_draw_text(art, FS_FONT_BOLD, "MICROPHONE & CAPTURE",
+			lx + pad, gy + 14.0f * L.s, su_px(14.5f, L.s), 56, 189, 248, 255, cw - pad * 2.0f);
+
+		snprintf(buf, sizeof(buf), "PARTY VOICE: %s", (cfg && cfg->voice_party_enabled) ? "ENABLED" : "DISABLED");
+		fs_art_button(art, lx + pad, gy + 48.0f * L.s, cw - pad * 2.0f, bh, buf,
+			pt_in(mx, my, lx + pad, gy + 48.0f * L.s, cw - pad * 2.0f, bh),
+			(cfg && cfg->voice_party_enabled), 52, 211, 153, su_px(11.0f, L.s));
+
+		if (cfg && cfg->voice_mic_device[0])
+			snprintf(mic_lbl, sizeof(mic_lbl), "Input: %s", cfg->voice_mic_device);
+		else if (vc && vc->mic_count > 0)
+			snprintf(mic_lbl, sizeof(mic_lbl), "Input: %s (Default)", vc->mic_names[0]);
+		else
+			snprintf(mic_lbl, sizeof(mic_lbl), "Input: System Default Microphone");
+		fs_art_draw_text(art, FS_FONT_BOLD, mic_lbl,
+			lx + pad, gy + 90.0f * L.s, su_px(11.5f, L.s), T->txt_r, T->txt_g, T->txt_b, 255, cw - pad * 2.0f);
+		fs_art_pill_button(art, lx + pad, gy + 114.0f * L.s, 72.0f * L.s, bh, "< PREV",
+			pt_in(mx, my, lx + pad, gy + 114.0f * L.s, 72.0f * L.s, bh), 0, 56, 189, 248, su_px(10.0f, L.s));
+		fs_art_pill_button(art, lx + pad + 80.0f * L.s, gy + 114.0f * L.s, 72.0f * L.s, bh, "NEXT >",
+			pt_in(mx, my, lx + pad + 80.0f * L.s, gy + 114.0f * L.s, 72.0f * L.s, bh), 0, 56, 189, 248, su_px(10.0f, L.s));
+		fs_art_pill_button(art, lx + cw - pad - 108.0f * L.s, gy + 114.0f * L.s, 108.0f * L.s, bh, "REFRESH MICS",
+			pt_in(mx, my, lx + cw - pad - 108.0f * L.s, gy + 114.0f * L.s, 108.0f * L.s, bh), 0, T->pri_r, T->pri_g, T->pri_b, su_px(9.5f, L.s));
+
+		snprintf(buf, sizeof(buf), "MODE: %s", (cfg && cfg->voice_push_to_talk) ? "PUSH-TO-TALK [V]" : "OPEN MIC (VOICE ACTIVITY)");
+		fs_art_button(art, lx + pad, gy + 178.0f * L.s, cw - pad * 2.0f, bh, buf,
+			pt_in(mx, my, lx + pad, gy + 178.0f * L.s, cw - pad * 2.0f, bh),
+			(cfg && cfg->voice_push_to_talk), 56, 189, 248, su_px(10.5f, L.s));
+
+		snprintf(buf, sizeof(buf), "VAD Sensitivity Threshold: %d%%", cfg ? cfg->voice_vad_threshold : 25);
+		fs_art_draw_text(art, FS_FONT_BOLD, buf,
+			lx + pad, gy + 228.0f * L.s, su_px(11.5f, L.s), T->sec_r, T->sec_g, T->sec_b, 255, cw - pad * 2.0f - 108.0f * L.s);
+		fs_art_pill_button(art, lx + cw - pad - 96.0f * L.s, gy + 224.0f * L.s, 44.0f * L.s, 26.0f * L.s, "-",
+			pt_in(mx, my, lx + cw - pad - 96.0f * L.s, gy + 224.0f * L.s, 44.0f * L.s, 26.0f * L.s), 0, 56, 189, 248, su_px(13.0f, L.s));
+		fs_art_pill_button(art, lx + cw - pad - 46.0f * L.s, gy + 224.0f * L.s, 44.0f * L.s, 26.0f * L.s, "+",
+			pt_in(mx, my, lx + cw - pad - 46.0f * L.s, gy + 224.0f * L.s, 44.0f * L.s, 26.0f * L.s), 0, 56, 189, 248, su_px(13.0f, L.s));
+
+		/* 24-segment Live Input Level Meter */
+		{
+			float my_bar = gy + gh - 96.0f * L.s;
+			float mw = cw - pad * 2.0f;
+			float sgap = 3.0f * L.s;
+			float sw = (mw - sgap * 23.0f) / 24.0f;
+			float display_lvl = (vc && vc->mic_test) ? mic_lvl : (mic_lvl > 0.01f ? mic_lvl : 0.28f);
+			fs_art_draw_text(art, FS_FONT_BOLD, "LIVE INPUT LEVEL",
+				lx + pad, my_bar - 20.0f * L.s, su_px(10.5f, L.s), T->mut_r, T->mut_g, T->mut_b, 240, mw);
+			fs_art_draw_rounded_box(art, lx + pad - 3.0f * L.s, my_bar - 3.0f * L.s, mw + 6.0f * L.s, 24.0f * L.s, 6.0f * L.s, 8, 16, 26, 230);
+			for (seg = 0; seg < 24; seg++)
+			{
+				float frac = (float)(seg + 1) / 24.0f;
+				int lit = display_lvl >= frac * 0.90f;
+				unsigned char sr = seg >= 20 ? 239 : (seg >= 14 ? 245 : 52);
+				unsigned char sg = seg >= 20 ? 68 : (seg >= 14 ? 166 : 211);
+				unsigned char sb = seg >= 20 ? 68 : (seg >= 14 ? 35 : 153);
+				fs_art_draw_rounded_box(art, lx + pad + (float)seg * (sw + sgap), my_bar, sw, 18.0f * L.s, 2.0f,
+					lit ? sr : 42, lit ? sg : 54, lit ? sb : 68, lit ? 255 : 150);
+			}
+		}
+		fs_art_button(art, lx + pad, gy + gh - 52.0f * L.s, cw - pad * 2.0f, 34.0f * L.s,
+			(vc && vc->mic_test) ? "STOP MIC LOOPBACK TEST" : "START MIC LOOPBACK TEST",
+			pt_in(mx, my, lx + pad, gy + gh - 52.0f * L.s, cw - pad * 2.0f, 34.0f * L.s),
+			(vc && vc->mic_test), (vc && vc->mic_test) ? 239 : 52, (vc && vc->mic_test) ? 68 : 211, (vc && vc->mic_test) ? 68 : 153, su_px(11.0f, L.s));
+
+		/* Right Card: Playback, Channels & 360 Notifications */
+		fs_art_draw_glass_panel(art, rx, gy, cw, gh, 12.0f * L.s,
+			T->panel_r, T->panel_g, T->panel_b, 238, 245, 166, 35, 195, 0);
+		fs_art_draw_text(art, FS_FONT_BOLD, "PLAYBACK, CHANNELS & 360 TOASTS",
+			rx + pad, gy + 14.0f * L.s, su_px(14.0f, L.s), 245, 166, 35, 255, cw - pad * 2.0f);
+
+		snprintf(buf, sizeof(buf), "Master Voice Volume: %d%%", cfg ? cfg->voice_volume : 85);
+		fs_art_draw_text(art, FS_FONT_BOLD, buf,
+			rx + pad, gy + 56.0f * L.s, su_px(12.0f, L.s), T->txt_r, T->txt_g, T->txt_b, 255, cw - pad * 2.0f - 108.0f * L.s);
+		fs_art_pill_button(art, rx + cw - pad - 96.0f * L.s, gy + 52.0f * L.s, 44.0f * L.s, 26.0f * L.s, "-",
+			pt_in(mx, my, rx + cw - pad - 96.0f * L.s, gy + 52.0f * L.s, 44.0f * L.s, 26.0f * L.s), 0, 245, 166, 35, su_px(13.0f, L.s));
+		fs_art_pill_button(art, rx + cw - pad - 46.0f * L.s, gy + 52.0f * L.s, 44.0f * L.s, 26.0f * L.s, "+",
+			pt_in(mx, my, rx + cw - pad - 46.0f * L.s, gy + 52.0f * L.s, 44.0f * L.s, 26.0f * L.s), 0, 245, 166, 35, su_px(13.0f, L.s));
+		{
+			float vw = cw - pad * 2.0f;
+			float vf = (float)(cfg ? cfg->voice_volume : 85) / 100.0f;
+			if (vf < 0.0f) vf = 0.0f;
+			if (vf > 1.0f) vf = 1.0f;
+			fs_art_draw_rounded_box(art, rx + pad, gy + 88.0f * L.s, vw, 12.0f * L.s, 6.0f * L.s, T->surf_r, T->surf_g, T->surf_b, 240);
+			fs_art_draw_visor_bar(art, rx + pad + 2.0f, gy + 90.0f * L.s, (vw - 4.0f) * vf, 8.0f * L.s, 245, 166, 35, 255);
+		}
+
+		snprintf(buf, sizeof(buf), "DEFAULT CHANNEL: %s", (cfg && cfg->voice_channel_mode) ? "GAME CHAT" : "PARTY CHAT");
+		fs_art_button(art, rx + pad, gy + 122.0f * L.s, cw - pad * 2.0f, bh, buf,
+			pt_in(mx, my, rx + pad, gy + 122.0f * L.s, cw - pad * 2.0f, bh),
+			!(cfg && cfg->voice_channel_mode), 167, 139, 250, su_px(11.0f, L.s));
+
+		snprintf(buf, sizeof(buf), "\"WHO'S TALKING\" HUD PILL: %s", (cfg && cfg->voice_hud_pill) ? "ON" : "OFF");
+		fs_art_button(art, rx + pad, gy + 168.0f * L.s, cw - pad * 2.0f, bh, buf,
+			pt_in(mx, my, rx + pad, gy + 168.0f * L.s, cw - pad * 2.0f, bh),
+			(cfg && cfg->voice_hud_pill), 52, 211, 153, su_px(11.0f, L.s));
+
+		snprintf(buf, sizeof(buf), "XBOX 360 BLOOP TOASTS: %s", (cfg && cfg->x360_bloop_toasts) ? "ON" : "OFF");
+		fs_art_button(art, rx + pad, gy + 214.0f * L.s, cw - pad * 2.0f, bh, buf,
+			pt_in(mx, my, rx + pad, gy + 214.0f * L.s, cw - pad * 2.0f, bh),
+			(cfg && cfg->x360_bloop_toasts), 52, 211, 153, su_px(11.0f, L.s));
+
+		fs_art_draw_text(art, FS_FONT_REGULAR,
+			"Party Voice uses Opus + Monocypher AEAD encrypted UDP with STUN traversal and Leader Relay fallback.",
+			rx + pad, gy + 266.0f * L.s, su_px(11.0f, L.s), T->mut_r, T->mut_g, T->mut_b, 235, cw - pad * 2.0f);
+
+		fs_art_button(art, rx + pad, gy + gh - 52.0f * L.s, cw - pad * 2.0f, 34.0f * L.s, "TEST BLOOP CHIME",
+			pt_in(mx, my, rx + pad, gy + gh - 52.0f * L.s, cw - pad * 2.0f, 34.0f * L.s),
+			1, 245, 166, 35, su_px(11.0f, L.s));
+
+		fs_art_draw_glass_panel(art, L.left_x, y + h - 38.0f * L.s, L.inner_w, 28.0f * L.s, 8.0f * L.s,
+			T->panel_r, T->panel_g, T->panel_b, 240,
+			st->status_ok ? 52 : T->sec_r, st->status_ok ? 211 : T->sec_g, st->status_ok ? 153 : T->sec_b, 185, 0);
+		fs_art_draw_text(art, FS_FONT_REGULAR,
+			st->status_msg[0] ? st->status_msg : "Voice & Bloop settings save immediately to FaberSuite.toml.",
+			L.left_x + 12.0f * L.s, y + h - 31.0f * L.s, su_px(11.5f, L.s), T->txt_r, T->txt_g, T->txt_b, 255, L.inner_w - 24.0f * L.s);
+		return;
+	}
 
 	if (st->view_mode == 0 && !fs_setup_is_busy(st) && !st->preview_progress)
 	{
 		float gy = L.theme_y + 4.0f * L.s;
-		float gh = h - (gy - y) - 44.0f * L.s;
+		float diag_h = 34.0f * L.s;
+		float diag_y = y + h - 42.0f * L.s - diag_h;
+		float gh = diag_y - gy - 10.0f * L.s;
 		float gap = 10.0f * L.s;
 		float cw = (L.inner_w - gap * 2.0f) / 3.0f;
 		float ch = (gh - gap) * 0.5f;
@@ -1048,6 +1397,25 @@ void fs_setup_render(
 			}
 			else
 				fs_art_button(art, cx + 10.0f * L.s, by, cw - 20.0f * L.s, 27.0f * L.s, "+ ADD CUSTOM .EXE", pt_in(mx, my, cx + 10.0f * L.s, by, cw - 20.0f * L.s, 27.0f * L.s), 0, 245, 166, 35, su_px(10.0f, L.s));
+		}
+
+		/* Identity Diagnostics strip (moved off main Spartan Profile card) */
+		{
+			char id_txt[160];
+			float bk_w = 148.0f * L.s, br_w = 128.0f * L.s;
+			float br_x = L.left_x + L.inner_w - br_w - 8.0f * L.s;
+			float bk_x = br_x - bk_w - 8.0f * L.s;
+			fs_art_draw_glass_panel(art, L.left_x, diag_y, L.inner_w, diag_h, 8.0f * L.s,
+				T->panel_r, T->panel_g, T->panel_b, 236, T->border_r, T->border_g, T->border_b, 170, 0);
+			snprintf(id_txt, sizeof(id_txt), "IDENTITY DIAGNOSTICS   |   Device ID: %s",
+				(st->live_ref && st->live_ref->player_id[0]) ? st->live_ref->player_id : "local-device");
+			fs_art_draw_text(art, FS_FONT_REGULAR, id_txt,
+				L.left_x + 12.0f * L.s, diag_y + 9.0f * L.s, su_px(11.0f, L.s),
+				T->mut_r, T->mut_g, T->mut_b, 245, bk_x - L.left_x - 20.0f * L.s);
+			fs_art_pill_button(art, bk_x, diag_y + 4.0f * L.s, bk_w, diag_h - 8.0f * L.s, "COPY ED25519 KEY",
+				pt_in(mx, my, bk_x, diag_y + 4.0f * L.s, bk_w, diag_h - 8.0f * L.s), 0, 52, 211, 153, su_px(9.5f, L.s));
+			fs_art_pill_button(art, br_x, diag_y + 4.0f * L.s, br_w, diag_h - 8.0f * L.s, "RESTORE HW ID",
+				pt_in(mx, my, br_x, diag_y + 4.0f * L.s, br_w, diag_h - 8.0f * L.s), 0, T->sec_r, T->sec_g, T->sec_b, su_px(9.5f, L.s));
 		}
 
 		fs_art_draw_glass_panel(art, L.left_x, y + h - 38.0f * L.s, L.inner_w, 28.0f * L.s, 8.0f * L.s,

@@ -266,7 +266,7 @@ static void compute_profile_boxes(const struct fs_live_layout *L, struct profile
 	P->left_w = floorf(L->cw * 0.54f);
 	P->right_x = L->cx + P->left_w + floorf(14.0f * s);
 	P->right_w = L->cw - P->left_w - floorf(14.0f * s);
-	P->hero_h = floorf(226.0f * s);
+	P->hero_h = floorf(262.0f * s);
 	P->auth_y = L->cy + P->hero_h + floorf(12.0f * s);
 	P->auth_h = L->ch - P->hero_h - floorf(12.0f * s);
 
@@ -275,30 +275,30 @@ static void compute_profile_boxes(const struct fs_live_layout *L, struct profile
 	P->em_y = L->cy + floorf(16.0f * s);
 	P->info_x = P->em_x + P->em_sz + floorf(16.0f * s);
 	P->info_w = P->left_w - P->em_sz - floorf(48.0f * s);
-	P->bar_y = P->em_y + P->em_sz + floorf(16.0f * s);
+	P->bar_y = P->em_y + P->em_sz + floorf(50.0f * s);
 
 	P->btn_edit_tag = (SDL_FRect){ P->info_x + P->info_w - floorf(88.0f * s), P->em_y, floorf(88.0f * s), floorf(28.0f * s) };
 	{
-		float pw = floorf(86.0f * s), py = P->em_y + floorf(58.0f * s);
+		float pw = floorf(86.0f * s), py = P->em_y + floorf(56.0f * s);
 		for (i = 0; i < 3; i++)
-			P->pres_btn[i] = (SDL_FRect){ P->info_x + (float)i * (pw + floorf(7.0f * s)), py, pw, floorf(25.0f * s) };
+			P->pres_btn[i] = (SDL_FRect){ P->info_x + (float)i * (pw + floorf(7.0f * s)), py, pw, floorf(26.0f * s) };
 	}
 	{
 		float by = P->bar_y + floorf(46.0f * s);
-		float bw = floorf((P->left_w - floorf(32.0f * s) - floorf(16.0f * s)) / 3.0f);
-		P->btn_copy_code = (SDL_FRect){ P->em_x, by, bw, floorf(29.0f * s) };
-		P->btn_copy_key  = (SDL_FRect){ P->em_x + bw + floorf(8.0f * s), by, bw, floorf(29.0f * s) };
-		P->btn_open_cust = (SDL_FRect){ P->em_x + (bw + floorf(8.0f * s)) * 2.0f, by, bw, floorf(29.0f * s) };
+		float bw = floorf((P->left_w - floorf(32.0f * s) - floorf(10.0f * s)) * 0.5f);
+		P->btn_copy_code = (SDL_FRect){ P->em_x, by, bw, floorf(31.0f * s) };
+		P->btn_copy_key  = (SDL_FRect){ 0.0f, 0.0f, 0.0f, 0.0f };
+		P->btn_open_cust = (SDL_FRect){ P->em_x + bw + floorf(10.0f * s), by, bw, floorf(31.0f * s) };
 	}
 
-	/* Lower-Left HaloStats.cc Account & HW ID card */
+	/* Lower-Left HaloStats.cc Account & Cloud Saves card */
 	{
 		float ax = L->cx + floorf(16.0f * s);
 		float aw = P->left_w - floorf(32.0f * s);
 		float ay = P->auth_y;
 		float half = floorf((aw - floorf(8.0f * s)) * 0.5f);
 		float cg = floorf(6.0f * s);
-		P->btn_restore_hw = (SDL_FRect){ ax + aw - floorf(128.0f * s), ay + floorf(10.0f * s), floorf(128.0f * s), floorf(24.0f * s) };
+		P->btn_restore_hw = (SDL_FRect){ 0.0f, 0.0f, 0.0f, 0.0f };
 		P->tog_code   = (SDL_FRect){ ax + aw - floorf(102.0f * s), ay + floorf(64.0f * s), floorf(102.0f * s), floorf(24.0f * s) };
 		P->tog_create = (SDL_FRect){ P->tog_code.x - floorf(80.0f * s), ay + floorf(64.0f * s), floorf(74.0f * s), floorf(24.0f * s) };
 		P->tog_signin = (SDL_FRect){ P->tog_create.x - floorf(76.0f * s), ay + floorf(64.0f * s), floorf(70.0f * s), floorf(24.0f * s) };
@@ -598,6 +598,32 @@ static void render_profile_tab(
 	fs_art_draw_text(art, FS_FONT_REGULAR, line, P.info_x, P.em_y + floorf(32.0f * s), lu_px(12.0f, s),
 		T->mut_r, T->mut_g, T->mut_b, 255, P.info_w);
 
+	/* Inline Editable Gamercard Motto (cleanly below emblem & status pills) */
+	{
+		float my_row = P.em_y + P.em_sz + floorf(14.0f * s);
+		float mw = P.left_w - floorf(32.0f * s);
+		float btn_w = floorf(92.0f * s);
+		if (ui->editing_motto)
+		{
+			fs_art_draw_glass_panel(art, P.em_x, my_row, mw - btn_w - 8.0f * s, 26.0f * s, 6.0f * s,
+				T->surf_r, T->surf_g, T->surf_b, 250, 56, 189, 248, 225, 0);
+			fs_art_draw_text(art, FS_FONT_REGULAR, ui->motto_input[0] ? ui->motto_input : "Type motto (max 64 chars)...",
+				P.em_x + 8.0f * s, my_row + 5.0f * s, lu_px(12.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, mw - btn_w - 24.0f * s);
+			fs_art_pill_button(art, P.em_x + mw - btn_w, my_row, btn_w, 26.0f * s, "SAVE MOTTO",
+				lu_pt_in(mx, my, P.em_x + mw - btn_w, my_row, btn_w, 26.0f * s), 1, 34, 197, 94, lu_px(10.5f, s));
+		}
+		else
+		{
+			char motto_disp[96];
+			if (live->motto[0]) snprintf(motto_disp, sizeof(motto_disp), "Motto: \"%s\"", live->motto);
+			else snprintf(motto_disp, sizeof(motto_disp), "Motto: Click EDIT MOTTO to set your Spartan tagline");
+			fs_art_draw_text(art, FS_FONT_REGULAR, motto_disp, P.em_x, my_row + 5.0f * s, lu_px(12.5f, s),
+				live->motto[0] ? 56 : T->mut_r, live->motto[0] ? 189 : T->mut_g, live->motto[0] ? 248 : T->mut_b, 245, mw - btn_w - 12.0f * s);
+			fs_art_pill_button(art, P.em_x + mw - btn_w, my_row, btn_w, 26.0f * s, "EDIT MOTTO",
+				lu_pt_in(mx, my, P.em_x + mw - btn_w, my_row, btn_w, 26.0f * s), 0, 56, 189, 248, lu_px(10.5f, s));
+		}
+	}
+
 	{
 		static const char *const k_pres[3] = { "ONLINE", "AWAY", "OFFLINE" };
 		static const unsigned char pr_c[3][3] = { {34, 197, 94}, {245, 166, 35}, {148, 163, 184} };
@@ -626,41 +652,33 @@ static void render_profile_tab(
 			fs_art_draw_visor_bar(art, P.em_x + 2.0f, P.bar_y + 24.0f * s, fw - 4.0f, 8.0f * s, 245, 166, 35, 255);
 		}
 		fs_art_pill_button(art, P.btn_copy_code.x, P.btn_copy_code.y, P.btn_copy_code.w, P.btn_copy_code.h,
-			"COPY FRIEND CODE", lu_pt_in_rc(mx, my, &P.btn_copy_code), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(10.5f, s));
-		fs_art_pill_button(art, P.btn_copy_key.x, P.btn_copy_key.y, P.btn_copy_key.w, P.btn_copy_key.h,
-			"COPY ED25519 KEY", lu_pt_in_rc(mx, my, &P.btn_copy_key), 0, 34, 197, 94, lu_px(10.5f, s));
+			"COPY FRIEND CODE", lu_pt_in_rc(mx, my, &P.btn_copy_code), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(11.5f, s));
 		fs_art_pill_button(art, P.btn_open_cust.x, P.btn_open_cust.y, P.btn_open_cust.w, P.btn_open_cust.h,
-			"EDIT EMBLEM >>", lu_pt_in_rc(mx, my, &P.btn_open_cust), 0, 245, 166, 35, lu_px(10.5f, s));
+			"CUSTOMIZE SPARTAN >>", lu_pt_in_rc(mx, my, &P.btn_open_cust), 0, 245, 166, 35, lu_px(11.5f, s));
 	}
 
-	/* Lower-Left: HaloStats.cc Account Sign-In & Hardware Identity */
+	/* Lower-Left: HaloStats.cc Account & Cloud Saves (raw device ID/key moved to Settings Diagnostics) */
 	{
 		float ax = L->cx + floorf(16.0f * s), aw = P.left_w - floorf(32.0f * s), ay = P.auth_y;
-		size_t pk_len = strlen(live->ed25519_pubkey);
-		if (pk_len > 22)
-			snprintf(short_pk, sizeof(short_pk), "%.16s...%s", live->ed25519_pubkey, live->ed25519_pubkey + pk_len - 6);
-		else
-			snprintf(short_pk, sizeof(short_pk), "%s", live->ed25519_pubkey[0] ? live->ed25519_pubkey : "local-key");
+		(void)short_pk;
 
 		fs_art_draw_glass_panel(art, L->cx, ay, P.left_w, P.auth_h, 12.0f * s,
 			T->panel_r, T->panel_g, T->panel_b, 236, T->border_r, T->border_g, T->border_b, 195, 0);
-		fs_art_draw_text(art, FS_FONT_BOLD, "PC DEVICE IDENTITY & HALOSTATS.CC ACCOUNT",
-			ax, ay + floorf(12.0f * s), lu_px(12.5f, s), T->pri_r, T->pri_g, T->pri_b, 255, aw - floorf(136.0f * s));
-		fs_art_pill_button(art, P.btn_restore_hw.x, P.btn_restore_hw.y, P.btn_restore_hw.w, P.btn_restore_hw.h,
-			"RESTORE HW ID", lu_pt_in_rc(mx, my, &P.btn_restore_hw), 0, T->sec_r, T->sec_g, T->sec_b, lu_px(10.0f, s));
+		fs_art_draw_text(art, FS_FONT_BOLD, "HALOSTATS.CC ACCOUNT & CLOUD SAVES",
+			ax, ay + floorf(12.0f * s), lu_px(13.5f, s), T->pri_r, T->pri_g, T->pri_b, 255, aw);
 
-		snprintf(line, sizeof(line), "PC ID: %s  |  Key: %s  |  %s",
-			live->player_id, short_pk, live->status_banner);
-		fs_art_draw_text(art, FS_FONT_REGULAR, line, ax, ay + floorf(37.0f * s), lu_px(11.5f, s),
-			T->mut_r, T->mut_g, T->mut_b, 255, aw);
+		snprintf(line, sizeof(line), "Status: %s   (Device ID & Ed25519 key in Settings > Health)",
+			live->status_banner[0] ? live->status_banner : "Offline Local Profile");
+		fs_art_draw_text(art, FS_FONT_REGULAR, line, ax, ay + floorf(36.0f * s), lu_px(12.0f, s),
+			T->mut_r, T->mut_g, T->mut_b, 240, aw);
 		fs_art_fill_rect(art->renderer, ax, ay + floorf(57.0f * s), aw, 1.0f, T->border_r, T->border_g, T->border_b, 120);
 
 		if (live->account_signed_in && live->account_username[0])
 		{
 			fs_art_draw_text(art, FS_FONT_BOLD, "HALOSTATS.CC ACCOUNT CONNECTED  |  UNIFIED SUITE PROFILE",
-				ax, ay + floorf(60.0f * s), lu_px(11.5f, s), 34, 197, 94, 255, aw);
-			snprintf(line, sizeof(line), "Handle: %s   |   Main Profile: %s   |   Linked PCs: %d",
-				live->account_username, fs_faberlive_active_profile_id(live),
+				ax, ay + floorf(62.0f * s), lu_px(12.0f, s), 34, 197, 94, 255, aw);
+			snprintf(line, sizeof(line), "Handle: %s   |   Linked PCs: %d",
+				live->account_username,
 				live->linked_device_count > 0 ? live->linked_device_count : 1);
 			fs_art_draw_text(art, FS_FONT_REGULAR, line, ax, ay + floorf(79.0f * s), lu_px(12.0f, s),
 				T->txt_r, T->txt_g, T->txt_b, 255, aw);
@@ -855,7 +873,8 @@ static void render_profile_tab(
 	fs_art_button(art, P.btn_jump_games.x, P.btn_jump_games.y, P.btn_jump_games.w, P.btn_jump_games.h,
 		"JUMP TO GAMES", lu_pt_in_rc(mx, my, &P.btn_jump_games), 1, 245, 166, 35, lu_px(11.5f, s));
 	fs_art_button(art, P.btn_full_prof.x, P.btn_full_prof.y, P.btn_full_prof.w, P.btn_full_prof.h,
-		"FULL PROFILE [F1]", lu_pt_in_rc(mx, my, &P.btn_full_prof), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(11.5f, s));
+		ui->overlay_active ? "FULL PROFILE" : "FULL PROFILE [F1]",
+		lu_pt_in_rc(mx, my, &P.btn_full_prof), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(11.5f, s));
 }
 
 
@@ -955,8 +974,9 @@ static void render_stats_tab(
 	};
 	int i;
 
-	snprintf(vals[0], sizeof(vals[0]), "%d / 4,000 G", live->stats.combined_gamerscore);
-	snprintf(subs[0], sizeof(subs[0]), "4 First-Party Titles (1,000 G each)");
+	snprintf(vals[0], sizeof(vals[0]), "%d / 5,000 G",
+		live->hubs.loaded ? live->hubs.combined_gamerscore : live->stats.combined_gamerscore);
+	snprintf(subs[0], sizeof(subs[0]), "5 Playable Halo Titles (1,000 G each)");
 
 	snprintf(vals[1], sizeof(vals[1]), "%d XP", live->stats.career_xp);
 	snprintf(subs[1], sizeof(subs[1]), "MCC Tour %d  |  Rank %d",
@@ -990,31 +1010,43 @@ static void render_stats_tab(
 
 	fs_art_draw_glass_panel(art, L->cx, mid_y, L->cw, mid_h, 12.0f * s,
 		T->panel_r, T->panel_g, T->panel_b, 236, T->pri_r, T->pri_g, T->pri_b, 170, 0);
-	fs_art_draw_text(art, FS_FONT_BOLD, "PER-TITLE GAMERSCORE BREAKDOWN",
+	fs_art_draw_text(art, FS_FONT_BOLD, "PER-TITLE GAMERSCORE BREAKDOWN (5,000 G SUITE)",
 		L->cx + 16.0f * s, mid_y + 12.0f * s, lu_px(13.0f, s), T->pri_r, T->pri_g, T->pri_b, 255, L->cw - 32.0f * s);
 	{
-		static const char *const k_gn[4] = { "FABERCE", "OPENFORGE", "HALO SPV3", "STUBBS" };
-		static const char *const k_net[4] = { "Forge & Firefight", "Map Studio Tags", "SPV3 Net v14", "Confluence v12" };
-		float bw = (L->cw - 32.0f * s - gap * 3.0f) / 4.0f;
+		static const char *const k_gn[FS_HUB_GAME_COUNT] = { "HALO CE", "HALO 2", "HALO 3", "HALO 3: ODST", "HALO: REACH" };
+		static const unsigned char k_gc[FS_HUB_GAME_COUNT][3] = {
+			{56, 189, 248}, {72, 168, 255}, {235, 178, 52}, {245, 196, 48}, {120, 198, 224}
+		};
+		float bw = (L->cw - 32.0f * s - gap * (float)(FS_HUB_GAME_COUNT - 1)) / (float)FS_HUB_GAME_COUNT;
 		float by = mid_y + 40.0f * s;
 		float bh = mid_h - 52.0f * s;
-		for (i = 0; i < 4; i++)
+		for (i = 0; i < FS_HUB_GAME_COUNT; i++)
 		{
 			float bx = L->cx + 16.0f * s + (float)i * (bw + gap);
-			char gtxt[40];
-			float pct = (float)live->stats.games[i].gamerscore / 1000.0f;
+			int gs = live->hubs.games[i].gamerscore;
+			int done = live->hubs.games[i].ach_unlocked;
+			int tot = live->hubs.games[i].ach_total;
+			int onl = live->hubs.games[i].online_count;
+			int lob = live->hubs.games[i].lobby_count;
+			char gtxt[40], stxt[64];
+			float pct;
+			if (i == 0 && gs == 0 && live->stats.games[0].gamerscore > 0)
+				gs = live->stats.games[0].gamerscore;
+			pct = (float)gs / 1000.0f;
 			if (pct < 0.0f) pct = 0.0f;
 			if (pct > 1.0f) pct = 1.0f;
-			snprintf(gtxt, sizeof(gtxt), "%d / 1,000 G", live->stats.games[i].gamerscore);
+			snprintf(gtxt, sizeof(gtxt), "%d / 1,000 G", gs);
+			snprintf(stxt, sizeof(stxt), "%d/%d Ach | %d on | %d lob", done, tot, onl, lob);
 			fs_art_draw_glass_panel(art, bx, by, bw, bh, 9.0f * s,
-				T->surf_r, T->surf_g, T->surf_b, 232, T->border_r, T->border_g, T->border_b, 185, 0);
-			fs_art_draw_text(art, FS_FONT_BOLD, k_gn[i], bx + 12.0f * s, by + 10.0f * s, lu_px(13.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, bw - 24.0f * s);
-			fs_art_draw_text(art, FS_FONT_BOLD, gtxt, bx + 12.0f * s, by + 31.0f * s, lu_px(15.0f, s), 245, 166, 35, 255, bw - 24.0f * s);
+				T->surf_r, T->surf_g, T->surf_b, 232, k_gc[i][0], k_gc[i][1], k_gc[i][2], 185, 0);
+			fs_art_draw_visor_bar(art, bx + 10.0f * s, by + 3.0f * s, bw - 20.0f * s, 2.0f * s, k_gc[i][0], k_gc[i][1], k_gc[i][2], 200);
+			fs_art_draw_text(art, FS_FONT_BOLD, k_gn[i], bx + 10.0f * s, by + 10.0f * s, lu_px(12.0f, s), k_gc[i][0], k_gc[i][1], k_gc[i][2], 255, bw - 20.0f * s);
+			fs_art_draw_text(art, FS_FONT_BOLD, gtxt, bx + 10.0f * s, by + 30.0f * s, lu_px(13.5f, s), 245, 166, 35, 255, bw - 20.0f * s);
 			if (bh > 84.0f * s)
-				fs_art_draw_text(art, FS_FONT_REGULAR, k_net[i], bx + 12.0f * s, by + 54.0f * s, lu_px(11.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, bw - 24.0f * s);
-			fs_art_draw_rounded_box(art, bx + 12.0f * s, by + bh - 16.0f * s, bw - 24.0f * s, 8.0f * s, 4.0f * s, T->chrome_r, T->chrome_g, T->chrome_b, 240);
-			if (live->stats.games[i].gamerscore > 0)
-				fs_art_draw_visor_bar(art, bx + 12.0f * s, by + bh - 16.0f * s, (bw - 24.0f * s) * pct, 8.0f * s, T->pri_r, T->pri_g, T->pri_b, 255);
+				fs_art_draw_text(art, FS_FONT_REGULAR, stxt, bx + 10.0f * s, by + 54.0f * s, lu_px(10.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, bw - 20.0f * s);
+			fs_art_draw_rounded_box(art, bx + 10.0f * s, by + bh - 16.0f * s, bw - 20.0f * s, 8.0f * s, 4.0f * s, T->chrome_r, T->chrome_g, T->chrome_b, 240);
+			if (gs > 0)
+				fs_art_draw_visor_bar(art, bx + 10.0f * s, by + bh - 16.0f * s, (bw - 20.0f * s) * pct, 8.0f * s, k_gc[i][0], k_gc[i][1], k_gc[i][2], 255);
 		}
 	}
 
@@ -1228,7 +1260,8 @@ void fs_live_ui_render(
 			fs_art_pill_button(art, L.btn_sync.x, L.btn_sync.y, L.btn_sync.w, L.btn_sync.h, "SYNC",
 				lu_pt_in_rc(mx, my, &L.btn_sync), 0, act->r, act->g, act->b, lu_px(10.5f, L.s));
 			fs_art_pill_button(art, L.btn_guide.x, L.btn_guide.y, L.btn_guide.w, L.btn_guide.h,
-				(ov_act && ov_act->strings.guide_btn[0]) ? ov_act->strings.guide_btn : "WEB GUIDE [F1]",
+				ui->overlay_active ? "HALOSTATS WEB"
+					: ((ov_act && ov_act->strings.guide_btn[0]) ? ov_act->strings.guide_btn : "WEB GUIDE [F1]"),
 				lu_pt_in_rc(mx, my, &L.btn_guide), 0, T->sec_r, T->sec_g, T->sec_b, lu_px(10.5f, L.s));
 			fs_art_pill_button(art, L.btn_close.x, L.btn_close.y, L.btn_close.w, L.btn_close.h,
 				ui->overlay_active ? ((ov_act && ov_act->strings.close_btn[0]) ? ov_act->strings.close_btn : "RESUME [ESC]") : "CLOSE [ESC]",
@@ -1274,7 +1307,8 @@ void fs_live_ui_render(
 			lu_pt_in_rc(mx, my, &L.btn_cr), 0, 245, 166, 35, lu_px(10.5f, L.s));
 		fs_art_pill_button(art, L.btn_sync.x, L.btn_sync.y, L.btn_sync.w, L.btn_sync.h, "SYNC",
 			lu_pt_in_rc(mx, my, &L.btn_sync), 0, T->pri_r, T->pri_g, T->pri_b, lu_px(10.5f, L.s));
-		fs_art_pill_button(art, L.btn_guide.x, L.btn_guide.y, L.btn_guide.w, L.btn_guide.h, "WEB GUIDE [F1]",
+		fs_art_pill_button(art, L.btn_guide.x, L.btn_guide.y, L.btn_guide.w, L.btn_guide.h,
+			ui->overlay_active ? "HALOSTATS WEB" : "WEB GUIDE [F1]",
 			lu_pt_in_rc(mx, my, &L.btn_guide), 0, T->sec_r, T->sec_g, T->sec_b, lu_px(10.5f, L.s));
 		fs_art_draw_visor_bar(art, L.cx, L.active_y + L.top_h - 3.0f * L.s, L.cw, 2.0f * L.s, T->pri_r, T->pri_g, T->pri_b, 150);
 	}
@@ -1390,10 +1424,35 @@ int fs_live_ui_handle_click(
 		else if (lu_pt_in_rc(mx, my, &P.btn_edit_tag))
 		{
 			ui->editing_tag = 1;
+			ui->editing_motto = 0;
 			ui->auth_focus = 0;
 			snprintf(ui->tag_input, sizeof(ui->tag_input), "%s", live->gamertag);
 			ui->tag_cursor = (int)strlen(ui->tag_input);
 			return FS_LIVE_ACT_NONE;
+		}
+		{
+			float my_row = P.em_y + P.em_sz + floorf(14.0f * L.s);
+			float mw = P.left_w - floorf(32.0f * L.s);
+			float btn_w = floorf(92.0f * L.s);
+			if (lu_pt_in(mx, my, P.em_x + mw - btn_w, my_row, btn_w, 26.0f * L.s))
+			{
+				if (ui->editing_motto)
+				{
+					ui->editing_motto = 0;
+					fs_faberlive_set_motto(live, ui->motto_input);
+					if (out_toast) snprintf(out_toast, toast_sz, "Updated Gamercard motto.");
+					return FS_LIVE_ACT_TOAST;
+				}
+				else
+				{
+					ui->editing_motto = 1;
+					ui->editing_tag = 0;
+					ui->auth_focus = 0;
+					snprintf(ui->motto_input, sizeof(ui->motto_input), "%s", live->motto);
+					ui->motto_cursor = (int)strlen(ui->motto_input);
+					return FS_LIVE_ACT_NONE;
+				}
+			}
 		}
 
 		for (i = 0; i < 3; i++)
@@ -1586,7 +1645,8 @@ int fs_live_ui_handle_click(
 		if (lu_pt_in(mx, my, L.cx, ay, floorf(196.0f * s), floorf(36.0f * s)))
 		{
 			fs_faberlive_refresh_stats_async(live);
-			if (out_toast) snprintf(out_toast, toast_sz, "Refreshing service record stats...");
+			fs_faberlive_hubs_sync_async(live);
+			if (out_toast) snprintf(out_toast, toast_sz, "Refreshing 5-game stats & hubs...");
 			return FS_LIVE_ACT_TOAST;
 		}
 		if (lu_pt_in(mx, my, L.cx + floorf(208.0f * s), ay, floorf(276.0f * s), floorf(36.0f * s)))
@@ -1653,9 +1713,9 @@ int fs_live_ui_text_active(const struct fs_live_ui_state *ui, const struct fs_pa
 	if (!ui) return 0;
 	if (ui->overlay_active && ui->quick_chat_focus) return 1;
 	if (ui->overlay_active && !ui->guide_sub_open) return 0;
-	if (ui->active_tab == FS_LIVE_TAB_PROFILE && (ui->editing_tag || ui->auth_focus != 0)) return 1;
+	if (ui->active_tab == FS_LIVE_TAB_PROFILE && (ui->editing_tag || ui->editing_motto || ui->auth_focus != 0)) return 1;
 	if (ui->active_tab == FS_LIVE_TAB_CUSTOMIZE && ui->editing_clan) return 1;
-	if (ui->active_tab == FS_LIVE_TAB_FRIENDS && ui->friend_input_focus) return 1;
+	if (ui->active_tab == FS_LIVE_TAB_FRIENDS && (ui->friend_input_focus || ui->dm_input_focus)) return 1;
 	if (ui->active_tab == FS_LIVE_TAB_CHAT) return 1;
 	if (ui->active_tab == FS_LIVE_TAB_PACKS && packs) return fs_pack_workshop_text_active(packs);
 	return 0;
@@ -1695,6 +1755,8 @@ void fs_live_ui_handle_text_input(struct fs_live_ui_state *ui, struct fs_pack_wo
 	{
 		if (ui->editing_tag)
 			append_chars(ui->tag_input, &ui->tag_cursor, (int)sizeof(ui->tag_input), text, 0);
+		else if (ui->editing_motto)
+			append_chars(ui->motto_input, &ui->motto_cursor, 65, text, 0);
 		else if (ui->auth_focus == 1)
 			append_chars(ui->auth_user_input, &ui->auth_user_cursor, (int)sizeof(ui->auth_user_input), text, 0);
 		else if (ui->auth_focus == 2)
@@ -1707,6 +1769,10 @@ void fs_live_ui_handle_text_input(struct fs_live_ui_state *ui, struct fs_pack_wo
 	else if (ui->active_tab == FS_LIVE_TAB_CUSTOMIZE && ui->editing_clan)
 	{
 		append_chars(ui->clan_input, &ui->clan_cursor, 5, text, 1);
+	}
+	else if (ui->active_tab == FS_LIVE_TAB_FRIENDS && ui->dm_input_focus)
+	{
+		append_chars(ui->dm_input, &ui->dm_cursor, (int)sizeof(ui->dm_input), text, 0);
 	}
 	else if (ui->active_tab == FS_LIVE_TAB_FRIENDS && ui->friend_input_focus)
 	{
@@ -1734,6 +1800,7 @@ void fs_live_ui_handle_backspace(struct fs_live_ui_state *ui, struct fs_pack_wor
 	if (ui->active_tab == FS_LIVE_TAB_PROFILE)
 	{
 		if (ui->editing_tag && ui->tag_cursor > 0) ui->tag_input[--ui->tag_cursor] = '\0';
+		else if (ui->editing_motto && ui->motto_cursor > 0) ui->motto_input[--ui->motto_cursor] = '\0';
 		else if (ui->auth_focus == 1 && ui->auth_user_cursor > 0) ui->auth_user_input[--ui->auth_user_cursor] = '\0';
 		else if (ui->auth_focus == 2 && ui->auth_pass_cursor > 0) ui->auth_pass_input[--ui->auth_pass_cursor] = '\0';
 		else if (ui->auth_focus == 3 && ui->auth_prof_cursor > 0) ui->auth_prof_input[--ui->auth_prof_cursor] = '\0';
@@ -1741,6 +1808,8 @@ void fs_live_ui_handle_backspace(struct fs_live_ui_state *ui, struct fs_pack_wor
 	}
 	else if (ui->active_tab == FS_LIVE_TAB_CUSTOMIZE && ui->editing_clan && ui->clan_cursor > 0)
 		ui->clan_input[--ui->clan_cursor] = '\0';
+	else if (ui->active_tab == FS_LIVE_TAB_FRIENDS && ui->dm_input_focus && ui->dm_cursor > 0)
+		ui->dm_input[--ui->dm_cursor] = '\0';
 	else if (ui->active_tab == FS_LIVE_TAB_FRIENDS && ui->friend_input_focus && ui->friend_cursor > 0)
 		ui->friend_input[--ui->friend_cursor] = '\0';
 	else if (ui->active_tab == FS_LIVE_TAB_CHAT && ui->chat_cursor > 0)
@@ -1806,7 +1875,25 @@ void fs_live_ui_handle_wheel(struct fs_live_ui_state *ui, struct fs_pack_worksho
 	}
 	else if (ui->active_tab == FS_LIVE_TAB_FRIENDS)
 	{
-		if (ui->sub_focus_col == 1)
+		if (ui->friends_subtab == 1)
+		{
+			ui->dm_scroll += d;
+			if (ui->dm_scroll < 0) ui->dm_scroll = 0;
+		}
+		else if (ui->friends_subtab == 2)
+		{
+			if (ui->sub_focus_col == 1)
+			{
+				ui->blocked_scroll += d;
+				if (ui->blocked_scroll < 0) ui->blocked_scroll = 0;
+			}
+			else
+			{
+				ui->recent_scroll += d;
+				if (ui->recent_scroll < 0) ui->recent_scroll = 0;
+			}
+		}
+		else if (ui->sub_focus_col == 1)
 		{
 			ui->online_scroll += d;
 			if (ui->online_scroll < 0) ui->online_scroll = 0;
@@ -1852,6 +1939,12 @@ int fs_live_ui_handle_return(struct fs_live_ui_state *ui, struct fs_faberlive_st
 			if (ui->tag_input[0]) fs_faberlive_set_gamertag(live, ui->tag_input);
 			return 1;
 		}
+		if (ui->editing_motto)
+		{
+			ui->editing_motto = 0;
+			fs_faberlive_set_motto(live, ui->motto_input);
+			return 1;
+		}
 		if (ui->auth_focus != 0 && ui->auth_user_input[0] && ui->auth_pass_input[0])
 		{
 			if (ui->auth_register_mode)
@@ -1870,6 +1963,15 @@ int fs_live_ui_handle_return(struct fs_live_ui_state *ui, struct fs_faberlive_st
 		snprintf(live->cosmetics.clan_tag, sizeof(live->cosmetics.clan_tag), "%s", ui->clan_input);
 		live->cosmetics.dirty_local = 1;
 		fs_faberlive_cosmetics_save(live);
+		return 1;
+	}
+	if (ui->active_tab == FS_LIVE_TAB_FRIENDS && ui->dm_input_focus && ui->dm_input[0])
+	{
+		const char *to = ui->dm_target_id[0] ? ui->dm_target_id : (live->friend_count > 0 ? live->friends[0].player_id : "");
+		if (to[0])
+			fs_faberlive_send_dm_text(live, to, ui->dm_input);
+		ui->dm_input[0] = '\0';
+		ui->dm_cursor = 0;
 		return 1;
 	}
 	if (ui->active_tab == FS_LIVE_TAB_FRIENDS && ui->friend_input_focus && ui->friend_input[0])

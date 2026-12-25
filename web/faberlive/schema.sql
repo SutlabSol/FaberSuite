@@ -384,3 +384,57 @@ CREATE TABLE IF NOT EXISTS overlay_theme_installs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_overlay_themes_status ON overlay_themes(status, install_count DESC, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS direct_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  from_id TEXT NOT NULL,
+  from_name TEXT NOT NULL,
+  to_id TEXT NOT NULL,
+  kind TEXT DEFAULT 'text',
+  body TEXT DEFAULT '',
+  audio_b64 TEXT DEFAULT '',
+  duration_ms INTEGER DEFAULT 0,
+  read_at INTEGER DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_direct_messages_to ON direct_messages(to_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_direct_messages_from ON direct_messages(from_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS social_blocks (
+  owner_id TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  target_name TEXT DEFAULT '',
+  muted_only INTEGER DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (owner_id, target_id)
+);
+
+CREATE TABLE IF NOT EXISTS recent_players (
+  owner_id TEXT NOT NULL,
+  peer_id TEXT NOT NULL,
+  peer_name TEXT NOT NULL,
+  game_id TEXT DEFAULT 'faberce',
+  map_mode TEXT DEFAULT '',
+  last_met_ts INTEGER NOT NULL,
+  PRIMARY KEY (owner_id, peer_id)
+);
+
+-- v5.9.0 Multi-Game Hubs: Global Identity (shared Nameplate/Emblem/Service Tag)
+-- and Per-Game Character Customization Loadouts (strictly isolated per title)
+CREATE TABLE IF NOT EXISTS player_global_identity (
+  player_id TEXT PRIMARY KEY,
+  identity_json TEXT NOT NULL DEFAULT '{}',
+  updated_at TEXT DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS game_armor_loadouts (
+  player_id TEXT NOT NULL,
+  game_id TEXT NOT NULL,
+  armor_json TEXT NOT NULL DEFAULT '{}',
+  updated_at TEXT DEFAULT (datetime('now')),
+  PRIMARY KEY (player_id, game_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_game_armor_game ON game_armor_loadouts(game_id);

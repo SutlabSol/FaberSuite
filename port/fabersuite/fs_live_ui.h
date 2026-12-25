@@ -28,6 +28,8 @@ enum fs_live_tab
 	FS_LIVE_TAB_THEMES    = 7
 };
 
+struct fs_voice_ctx;
+
 enum fs_live_ui_action
 {
 	FS_LIVE_ACT_NONE = 0,
@@ -36,7 +38,8 @@ enum fs_live_ui_action
 	FS_LIVE_ACT_OPEN_SETUP = 3,
 	FS_LIVE_ACT_LAUNCH_EDITION = 4,
 	FS_LIVE_ACT_TOAST = 5,
-	FS_LIVE_ACT_THEME_CHANGED = 6
+	FS_LIVE_ACT_THEME_CHANGED = 6,
+	FS_LIVE_ACT_JOIN_FRIEND = 7
 };
 
 struct fs_live_ui_state
@@ -62,6 +65,8 @@ struct fs_live_ui_state
 	int wskin_preview_id;   /* -1=equipped, else previewing locked weapon skin */
 	int askin_preview_id;   /* -1=equipped, else previewing locked armor skin */
 	int armor_color_slot;   /* 0=Primary, 1=Secondary, 2=Visor */
+	int armor_game_tab;     /* 0=Halo CE, 1=Halo 2, 2=Halo 3, 3=ODST, 4=Reach */
+	int stats_game_tab;     /* 0=All, 1..5=per-game */
 	int editing_clan;
 	char clan_input[8];
 	int clan_cursor;
@@ -82,12 +87,29 @@ struct fs_live_ui_state
 	char auth_code_input[12];
 	int auth_code_cursor;
 
-	/* Friends, Chat & Themes state */
+	/* Friends, Messages, Recent, Blocked, Motto, Chat & Themes state */
+	int friends_subtab;     /* 0=Friends & Online, 1=Messages & Voice, 2=Recent & Blocked */
 	int friend_input_focus;
 	char friend_input[64];
 	int friend_cursor;
 	int friends_scroll;
 	int online_scroll;
+	char dm_target_id[24];
+	char dm_target_name[40];
+	char dm_input[280];
+	int dm_cursor;
+	int dm_input_focus;
+	int dm_scroll;
+	int recent_scroll;
+	int blocked_scroll;
+	int editing_motto;
+	char motto_input[68];
+	int motto_cursor;
+	char pending_join_addr[240];
+	char pending_join_game[32];
+	struct fs_voice_ctx *voice_ref;
+	int preview_messages;
+	int preview_recent;
 	char chat_input[180];
 	int chat_cursor;
 	int chat_scroll;
@@ -136,7 +158,8 @@ enum fs_live_guide_act
 	FS_GUIDE_ACT_CYCLE_THEME = 5,
 	FS_GUIDE_ACT_SUB_TOGGLED = 6,
 	FS_GUIDE_ACT_TOAST = 7,
-	FS_GUIDE_ACT_THEME_CHANGED = 8
+	FS_GUIDE_ACT_THEME_CHANGED = 8,
+	FS_GUIDE_ACT_JOIN_FRIEND = 9
 };
 
 void fs_live_ui_init(struct fs_live_ui_state *ui);

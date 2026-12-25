@@ -141,4 +141,36 @@ int fs_live_ui_click_chat(
 	char *out_toast,
 	size_t toast_sz);
 
+/* fs_live_ui_messages.c */
+void fs_live_ui_render_messages(
+	struct fs_art_ctx *art,
+	const struct fs_live_ui_state *ui,
+	const struct fs_faberlive_state *live,
+	const struct fs_live_layout *L,
+	float top_y, float body_h,
+	float mx, float my);
+int fs_live_ui_click_messages(
+	struct fs_live_ui_state *ui,
+	struct fs_faberlive_state *live,
+	const struct fs_live_layout *L,
+	float top_y, float body_h,
+	float mx, float my,
+	char *out_toast,
+	size_t toast_sz);
+void fs_live_ui_render_recent_blocked(
+	struct fs_art_ctx *art,
+	const struct fs_live_ui_state *ui,
+	const struct fs_faberlive_state *live,
+	const struct fs_live_layout *L,
+	float top_y, float body_h,
+	float mx, float my);
+int fs_live_ui_click_recent_blocked(
+	struct fs_live_ui_state *ui,
+	struct fs_faberlive_state *live,
+	const struct fs_live_layout *L,
+	float top_y, float body_h,
+	float mx, float my,
+	char *out_toast,
+	size_t toast_sz);
+
 #endif /* FS_LIVE_UI_INTERNAL_H */

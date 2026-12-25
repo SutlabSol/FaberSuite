@@ -682,7 +682,7 @@ static LRESULT CALLBACK fl_overlay_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPAR
 		h_tab_soc = fl_mk_ctrl(hwnd, "BUTTON", "Friends & Online", WS_VISIBLE | BS_OWNERDRAW, 16, 154, 276, 38, IDC_TAB_SOCIAL, s_fnt_bold);
 		h_tab_stat = fl_mk_ctrl(hwnd, "BUTTON", "Service Record & Stats", WS_VISIBLE | BS_OWNERDRAW, 16, 200, 276, 38, IDC_TAB_STATS, s_fnt_bold);
 		h_tab_acc = fl_mk_ctrl(hwnd, "BUTTON", "Account & Profile", WS_VISIBLE | BS_OWNERDRAW, 16, 246, 276, 38, IDC_TAB_ACCOUNT, s_fnt_bold);
-		(void)fl_mk_ctrl(hwnd, "BUTTON", "WEB GUIDE [F1]", WS_VISIBLE | BS_OWNERDRAW, 16, 304, 276, 36, IDC_BTN_WEBGUIDE, s_fnt_bold);
+		(void)fl_mk_ctrl(hwnd, "BUTTON", "OPEN HALOSTATS.CC", WS_VISIBLE | BS_OWNERDRAW, 16, 304, 276, 36, IDC_BTN_WEBGUIDE, s_fnt_bold);
 		(void)fl_mk_ctrl(hwnd, "BUTTON", "RESUME GAME [ESC]", WS_VISIBLE | BS_OWNERDRAW, 16, 350, 276, 36, IDC_BTN_RESUME, s_fnt_bold);
 
 		/* Account Controls inside Right Sub-Blade */
@@ -1237,6 +1237,7 @@ static int fl_try_delegate_to_hub_overlay(int tab_index, int auth_mode)
 	if (fl_find_hub_exe(hub_exe, sizeof(hub_exe)))
 	{
 		const char *src_slug = g_fl.game_id[0] ? g_fl.game_id : "faberce";
+		char hub_dir[MAX_PATH];
 		for (i = 0; src_slug[i] && j + 1 < sizeof(slug); i++)
 		{
 			char ch = src_slug[i];
@@ -1247,6 +1248,9 @@ static int fl_try_delegate_to_hub_overlay(int tab_index, int auth_mode)
 		slug[j] = '\0';
 		if (!slug[0])
 			snprintf(slug, sizeof(slug), "faberce");
+		snprintf(hub_dir, sizeof(hub_dir), "%s", hub_exe);
+		if (!fl_strip_path_component(hub_dir))
+			hub_dir[0] = '\0';
 		snprintf(cmd, sizeof(cmd), "\"%s\" --attach-overlay-pid %lu --attach-game %s --attach-open",
 			hub_exe, (unsigned long)my_pid, slug);
 		memset(&si, 0, sizeof(si));
@@ -1254,7 +1258,7 @@ static int fl_try_delegate_to_hub_overlay(int tab_index, int auth_mode)
 		si.dwFlags = STARTF_USESHOWWINDOW;
 		si.wShowWindow = SW_HIDE;
 		memset(&pi, 0, sizeof(pi));
-		if (CreateProcessA(hub_exe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
+		if (CreateProcessA(hub_exe, cmd, NULL, NULL, FALSE, 0, NULL, hub_dir[0] ? hub_dir : NULL, &si, &pi))
 		{
 			CloseHandle(pi.hThread);
 			CloseHandle(pi.hProcess);

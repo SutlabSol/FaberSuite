@@ -33,6 +33,7 @@
 #include "fs_welcome.h"
 #include "fs_intro.h"
 #include "fs_hub_chrome.h"
+#include "fs_voice.h"
 #include "shared_forge_packs.h"
 
 #include <SDL3/SDL.h>
@@ -56,6 +57,28 @@ struct fs_play_row
 {
 	int kind; /* 0=builtin edition, 1=custom game, 2=more editions toggle */
 	int idx;  /* ed_idx, cg_idx, or hidden_count */
+};
+
+enum fs_x360_toast_kind
+{
+	FS_X360_TOAST_FRIEND_REQ = 0,
+	FS_X360_TOAST_FRIEND_ONLINE = 1,
+	FS_X360_TOAST_VOICE_MSG = 2,
+	FS_X360_TOAST_GAME_INVITE = 3,
+	FS_X360_TOAST_ACHIEVEMENT = 4
+};
+
+struct fs_x360_toast
+{
+	int kind;
+	char title[64];
+	char subtitle[96];
+	char actor_id[32];
+	char join_game[24];
+	char join_addr[240];
+	long ref_id;
+	int has_emblem;
+	int emblem_fg, emblem_bg, emblem_toggle, emblem_c1, emblem_c2, emblem_c3;
 };
 
 struct fs_app
@@ -93,6 +116,7 @@ struct fs_app
 	struct fs_pack_workshop_state packs;
 	struct fs_theme_workshop_state theme_ws;
 	struct fs_audio_ctx audio;
+	struct fs_voice_ctx voice;
 	struct fs_discord_ctx discord;
 	struct fs_social_v4_state social_v4;
 	struct fs_fileshare_state fileshare;
@@ -109,6 +133,12 @@ struct fs_app
 	int preview_palette;
 	int preview_invite;
 	int preview_gamepad;
+	int preview_talking;
+	int preview_messages;
+	int preview_recent;
+	int preview_bloop;
+	int big_picture_mode;
+	int cursor_hidden_gp;
 	int gamepad_active;
 	unsigned long last_gp_axis_ms;
 	int pre_session_xp;
@@ -179,9 +209,21 @@ struct fs_app
 	char fr_seen_ids[FS_MAX_REQUESTS][24];
 	int fr_seen_count;
 	int fr_seen_seeded;
-	struct fs_friend_request fr_popup;
-	int fr_popup_active;
-	unsigned long fr_popup_start_ms;
+	char online_seen_ids[FS_MAX_FRIENDS][24];
+	int online_seen_count;
+	int online_seen_seeded;
+	long last_seen_dm_id;
+	long last_seen_inv_id;
+	int last_seen_ach_count;
+	int x360_seeded;
+	struct fs_x360_toast x360_queue[6];
+	int x360_q_count;
+	int x360_active;
+	unsigned long x360_start_ms;
+	unsigned long last_voice_sync_ms;
+	char last_voice_party_id[48];
+	char last_voice_key_hex[68];
+	int last_voice_mem_count;
 };
 
 /* Shared fs_main.c helpers */
@@ -192,6 +234,9 @@ void fs_rebuild_visible_list(struct fs_app *app);
 void fs_switch_hub_panel(struct fs_app *app, int new_panel);
 void fs_toggle_drawer(struct fs_app *app, int drawer_id);
 void fs_guide_open_or_sync(struct fs_app *app, int do_open);
+void fs_guide_close(struct fs_app *app);
+void fs_launch_join_target(struct fs_app *app, const char *game_slug, const char *join_addr);
+void fs_set_big_picture_mode(struct fs_app *app, int enabled, int save_cfg);
 void fs_compute_chrome_metrics_ex(const struct fs_app *app, float w, float h, int hub_panel, struct fs_chrome_metrics *M);
 
 /* fs_overlay_host.c */
@@ -201,6 +246,7 @@ void fs_post_update_cleanup(const char *suite_root);
 HWND fs_get_app_hwnd(SDL_Window *win);
 void fs_force_foreground_hwnd(HWND target);
 void overlay_update_curved_rgn(struct fs_app *app);
+void overlay_expand_for_webview(struct fs_app *app);
 #endif
 void overlay_apply_window_style(struct fs_app *app, int enable_overlay);
 void overlay_show(struct fs_app *app, int open_guide);
@@ -216,6 +262,7 @@ int handle_cg_modal_click(struct fs_app *app, float w, float h, float s, float m
 void render_credits_modal(struct fs_app *app, float x, float y, float w, float h, float s);
 void render_guide_modal_chrome(struct fs_app *app, const struct fs_theme_palette *T,
 	const struct fs_chrome_metrics *M, float w);
+void fs_x360_toast_push(struct fs_app *app, const struct fs_x360_toast *t);
 void poll_friend_request_popup(struct fs_app *app);
 void render_friend_request_popup(
 	struct fs_app *app,
@@ -225,6 +272,10 @@ int handle_friend_request_popup_click(
 	struct fs_app *app,
 	float w, float h, float s, float bot_h,
 	float mx, float my);
+void render_talking_hud_pill(
+	struct fs_app *app,
+	float w, float h, float s,
+	int in_overlay);
 void render_hub_quick_guide(struct fs_app *app, float w, float h, float s);
 int handle_hub_quick_guide_click(struct fs_app *app, float w, float h, float s, float mx, float my);
 

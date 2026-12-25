@@ -1883,9 +1883,24 @@ static DWORD WINAPI fl_runtime_update_thread(LPVOID param)
 
 static void fl_impl_poll(void)
 {
+	int cos_changed = 0;
+
 	if (!g_fl.initialized)
 		return;
 	fl_overlay_poll_hotkeys();
+	if (g_fl.lock_ready)
+	{
+		DWORD now = GetTickCount();
+		EnterCriticalSection(&g_fl.lock);
+		if (g_fl.last_cosmetics_poll_ms == 0 || (now - g_fl.last_cosmetics_poll_ms) >= 500UL)
+		{
+			g_fl.last_cosmetics_poll_ms = now ? now : 1UL;
+			fl_load_cosmetics_local(&cos_changed);
+		}
+		LeaveCriticalSection(&g_fl.lock);
+		if (cos_changed && g_fl.cb.on_cosmetics_updated)
+			g_fl.cb.on_cosmetics_updated();
+	}
 	if (!g_fl.manifest_checked)
 	{
 		const char *man_env = getenv("HALO_LITE_MANIFEST_URL");
@@ -2088,7 +2103,7 @@ __declspec(dllexport) int __cdecl faber_lite_get_extra_cosmetic(const char *key,
 	}
 	else if (strcmp(key, "armor_line") == 0)
 	{
-		snprintf(out_val, cap, "%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d",
+		snprintf(out_val, cap, "ARMOR:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d",
 			sp, ep, spp, pc, sc, vc,
 			reg[0], reg[1], reg[2], reg[3], reg[4], reg[5], reg[6], reg[7]);
 		ok = 1;

@@ -129,6 +129,46 @@ int fs_import_stubbs_folder_ex(
 	char *msg_buf,
 	size_t msg_sz);
 
+/* Extract Halo 2 (OG Xbox), Halo 3 (Xbox 360), Halo 3: ODST (Xbox 360), or
+ * Halo: Reach (Xbox 360) disc image into GAME MAPS\<title>_xbox[360]\ */
+int fs_import_nextgen_iso_ex(
+	int edition_idx,
+	const char *iso_path,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	volatile long *cancel_flag,
+	char *msg_buf,
+	size_t msg_sz);
+
+/* Zero-copy Steam MCC auto-detection via Registry + libraryfolders.vdf */
+int fs_detect_steam_mcc_root(char *out_mcc_root, size_t cap);
+
+/* Resolve MCC maps folder for a next-gen title without copying any files */
+int fs_detect_mcc_game_dir(int edition_idx, const struct fs_config *cfg, char *out_dir, size_t cap);
+
+/* Resolve preferred content source ("auto", "mcc", or "xbox") for a next-gen title */
+int fs_resolve_nextgen_content(
+	int edition_idx,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	char *out_source,
+	size_t src_cap,
+	char *out_dir,
+	size_t dir_cap,
+	int *out_has_xbox,
+	int *out_has_mcc);
+
+/* Helper returning GAME MAPS subfolder name for FS_ED_FABERH2..FS_ED_FABERHR */
+const char *fs_nextgen_xbox_subdir(int edition_idx);
+
+/* Helper returning MCC relative maps subpath for FS_ED_FABERH2..FS_ED_FABERHR */
+const char *fs_nextgen_mcc_relpath(int edition_idx);
+
+/* Helper returning integer game_id for multi-game opence-master-server (2..5) */
+int fs_nextgen_master_game_id(int edition_idx);
+
 #ifdef __cplusplus
 }
 #endif
