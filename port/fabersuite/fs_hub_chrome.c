@@ -151,7 +151,19 @@ void fs_compute_chrome_metrics_raw(
 	M->btn_fireteam.x = cur_x; M->btn_fireteam.y = btn_y;
 
 	M->btn_guide = M->btn_settings;
-	M->btn_credits = M->btn_fireteam;
+	{
+		float th_w = floorf(220.0f * s);
+		float cr_w = floorf(192.0f * s);
+		M->btn_bot_credits.w = cr_w;
+		M->btn_bot_credits.h = M->bot_h - floorf(12.0f * s);
+		M->btn_bot_credits.y = h - M->bot_h + floorf(6.0f * s);
+		M->btn_bot_credits.x = w - th_w - floorf(14.0f * s) - cr_w - floorf(8.0f * s);
+		M->btn_credits = M->btn_bot_credits;
+	}
+	M->btn_ver_pill.x = floorf(206.0f * s);
+	M->btn_ver_pill.y = floorf(14.0f * s);
+	M->btn_ver_pill.w = floorf(68.0f * s);
+	M->btn_ver_pill.h = floorf(20.0f * s);
 
 	px = 0.0f;
 	py = M->top_h;

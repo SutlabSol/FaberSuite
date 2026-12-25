@@ -1591,6 +1591,24 @@ static void execute_palette_item(struct fs_app *app, const struct fs_palette_ite
 		{
 			fs_switch_hub_panel(app, app->hub_panel == FS_PANEL_FIRETEAM ? FS_PANEL_PLAY : FS_PANEL_FIRETEAM);
 		}
+		else if (it->idx == FS_PAL_CMD_CREDITS)
+		{
+			app->credits.tab = 0;
+			app->credits.scroll = 0;
+			app->screen = FS_SCREEN_CREDITS;
+		}
+		else if (it->idx == FS_PAL_CMD_LICENSES)
+		{
+			app->credits.tab = 5;
+			app->credits.scroll = 0;
+			app->screen = FS_SCREEN_CREDITS;
+		}
+		else if (it->idx == FS_PAL_CMD_GITHUB)
+		{
+			app->credits.tab = 6;
+			app->credits.scroll = 0;
+			app->screen = FS_SCREEN_CREDITS;
+		}
 	}
 }
 
@@ -1967,13 +1985,13 @@ static void render_drawers_and_onboarding(struct fs_app *app, const struct fs_ch
 		if (app->active_drawer == 2)
 		{
 			int is_testing = (_stricmp(app->cfg.update_channel, "testing") == 0);
-			fs_art_pill_button(&app->art, dx + dw - 376.0f * s, dy + 11.0f * s, 152.0f * s, 26.0f * s,
+			fs_art_pill_button(&app->art, dx + dw - 422.0f * s, dy + 11.0f * s, 148.0f * s, 26.0f * s,
 				is_testing ? "UPDATES: TESTING" : "UPDATES: STABLE",
-				fs_pt_in(app->mx, app->my, dx + dw - 376.0f * s, dy + 11.0f * s, 152.0f * s, 26.0f * s),
+				fs_pt_in(app->mx, app->my, dx + dw - 422.0f * s, dy + 11.0f * s, 148.0f * s, 26.0f * s),
 				is_testing, is_testing ? 245 : 56, is_testing ? 166 : 189, is_testing ? 35 : 248, fs_sc_px(9.5f, s));
-			fs_art_pill_button(&app->art, dx + dw - 216.0f * s, dy + 11.0f * s, 94.0f * s, 26.0f * s, "CREDITS",
-				fs_pt_in(app->mx, app->my, dx + dw - 216.0f * s, dy + 11.0f * s, 94.0f * s, 26.0f * s),
-				0, T->sec_r, T->sec_g, T->sec_b, fs_sc_px(10.0f, s));
+			fs_art_pill_button(&app->art, dx + dw - 266.0f * s, dy + 11.0f * s, 144.0f * s, 26.0f * s, "CREDITS & LICENSES",
+				fs_pt_in(app->mx, app->my, dx + dw - 266.0f * s, dy + 11.0f * s, 144.0f * s, 26.0f * s),
+				0, 245, 184, 61, fs_sc_px(9.5f, s));
 		}
 		fs_art_pill_button(&app->art, dx + dw - 114.0f * s, dy + 11.0f * s, 96.0f * s, 26.0f * s, "CLOSE [ESC]",
 			fs_pt_in(app->mx, app->my, dx + dw - 114.0f * s, dy + 11.0f * s, 96.0f * s, 26.0f * s),
@@ -2034,8 +2052,11 @@ static void render_drawers_and_onboarding(struct fs_app *app, const struct fs_ch
 				fs_pt_in(app->mx, app->my, dx + 12.0f * s + 3.0f * (pw + 6.0f * s), py2, pw, 26.0f * s),
 				app->cfg.show_armor_skins, 245, 166, 35, fs_sc_px(9.5f, s));
 
+			fs_art_draw_text(&app->art, FS_FONT_REGULAR,
+				"AGPL-3.0-or-later (No Warranty)  |  FaberHR: MIT (+ ReXGlue/Xenia BSD-3)  |  Zero retail game maps shipped",
+				dx + 14.0f * s, dh + dy - 20.0f * s, fs_sc_px(9.5f, s), 245, 200, 96, 220, dw - 28.0f * s);
 			fs_setup_render(&app->art, &app->setup,
-				dx + 10.0f * s, py2 + 34.0f * s, dw - 20.0f * s, dh - (py2 + 34.0f * s - dy) - 8.0f * s,
+				dx + 10.0f * s, py2 + 34.0f * s, dw - 20.0f * s, dh - (py2 + 34.0f * s - dy) - 24.0f * s,
 				app->mx, app->my, app->suite_root, &app->cfg, app->rt);
 		}
 	}
@@ -2177,12 +2198,13 @@ static void render_frame(struct fs_app *app)
 		float ver_x = 54.0f * M.s + brand_w + 10.0f * M.s;
 		fs_art_draw_text(&app->art, FS_FONT_HALO, "FABERONLINE",
 			54.0f * M.s, 11.0f * M.s, brand_px, T->txt_r, T->txt_g, T->txt_b, 255, brand_w + 16.0f * M.s);
-		fs_art_draw_pill(&app->art, ver_x, 14.0f * M.s, 64.0f * M.s, 20.0f * M.s, "v" FABERSUITE_VERSION_STRING,
-			T->panel_r, T->panel_g, T->panel_b, 235, T->pri_r, T->pri_g, T->pri_b, 220, T->sec_r, T->sec_g, T->sec_b, 1, fs_sc_px(10.0f, M.s));
+		fs_art_pill_button(&app->art, ver_x, 14.0f * M.s, 72.0f * M.s, 20.0f * M.s, "v" FABERSUITE_VERSION_STRING,
+			fs_pt_in(app->mx, app->my, ver_x, 14.0f * M.s, 72.0f * M.s, 20.0f * M.s),
+			0, T->pri_r, T->pri_g, T->pri_b, fs_sc_px(9.8f, M.s));
 		if (app->downloads.hub_update_available && app->downloads.hub_latest_ver[0])
 		{
 			char upd_pill[48];
-			float ux = ver_x + 70.0f * M.s;
+			float ux = ver_x + 78.0f * M.s;
 			snprintf(upd_pill, sizeof(upd_pill), "HUB UPD v%s", app->downloads.hub_latest_ver);
 			fs_art_pill_button(&app->art, ux, 14.0f * M.s, 118.0f * M.s, 20.0f * M.s, upd_pill,
 				fs_pt_in(app->mx, app->my, ux, 14.0f * M.s, 118.0f * M.s, 20.0f * M.s),
@@ -2501,9 +2523,9 @@ static void render_frame(struct fs_app *app)
 			40.0f * M.s, h - M.bot_h + 12.0f * M.s, fs_sc_px(10.5f, M.s), 246, 250, 255, 255, pill_w - 34.0f * M.s);
 
 		/* Glossy 3D Xbox Button Hints */
-		th_w = floorf(236.0f * M.s);
-		bx = 14.0f * M.s + pill_w + floorf(20.0f * M.s);
-		if (bx + 360.0f * M.s < w - th_w - 24.0f * M.s)
+		th_w = floorf(220.0f * M.s);
+		bx = 14.0f * M.s + pill_w + floorf(18.0f * M.s);
+		if (bx + 320.0f * M.s < M.btn_bot_credits.x - 16.0f * M.s)
 		{
 			float cy = h - M.bot_h * 0.5f + 1.0f;
 			const char *b_lbl = (app->screen == FS_SCREEN_WELCOME) ? "Offline" : "Back";
@@ -2524,17 +2546,22 @@ static void render_frame(struct fs_app *app)
 
 		if (dl_bar_txt[0])
 		{
-			dl_pw = floorf(204.0f * M.s);
-			dl_px = w - th_w - 14.0f * M.s - dl_pw - 8.0f * M.s;
+			dl_pw = floorf(192.0f * M.s);
+			dl_px = M.btn_bot_credits.x - dl_pw - 8.0f * M.s;
 			fs_art_pill_button(&app->art, dl_px, h - M.bot_h + 6.0f * M.s, dl_pw, M.bot_h - 12.0f * M.s, dl_bar_txt,
 				fs_pt_in(app->mx, app->my, dl_px, h - M.bot_h + 6.0f * M.s, dl_pw, M.bot_h - 12.0f * M.s), 0,
 				245, 166, 35, fs_sc_px(10.0f, M.s));
 		}
 
+		fs_art_pill_button(&app->art, M.btn_bot_credits.x, M.btn_bot_credits.y, M.btn_bot_credits.w, M.btn_bot_credits.h,
+			"[F9] CREDITS & LICENSES",
+			fs_pt_in(app->mx, app->my, M.btn_bot_credits.x, M.btn_bot_credits.y, M.btn_bot_credits.w, M.btn_bot_credits.h),
+			app->screen == FS_SCREEN_CREDITS, 245, 184, 61, fs_sc_px(9.6f, M.s));
+
 		snprintf(theme_lbl, sizeof(theme_lbl), "[T] THEME: %s", ov ? ov->short_name : "360 BLADES");
 		fs_art_pill_button(&app->art, w - th_w - 14.0f * M.s, h - M.bot_h + 6.0f * M.s, th_w, M.bot_h - 12.0f * M.s, theme_lbl,
 			fs_pt_in(app->mx, app->my, w - th_w - 14.0f * M.s, h - M.bot_h + 6.0f * M.s, th_w, M.bot_h - 12.0f * M.s),
-			0, T->pri_r, T->pri_g, T->pri_b, fs_sc_px(10.5f, M.s));
+			0, T->pri_r, T->pri_g, T->pri_b, fs_sc_px(10.2f, M.s));
 	}
 
 	if (app->toast[0])
@@ -2542,7 +2569,7 @@ static void render_frame(struct fs_app *app)
 #ifdef _WIN32
 		if (GetTickCount() <= app->toast_until_ms)
 #endif
-		fs_art_draw_pill(&app->art, w - th_w - 430.0f * M.s, h - M.bot_h + 4.0f * M.s, 404.0f * M.s, 25.0f * M.s, app->toast,
+		fs_art_draw_pill(&app->art, M.btn_bot_credits.x - 418.0f * M.s, h - M.bot_h + 4.0f * M.s, 404.0f * M.s, 25.0f * M.s, app->toast,
 			T->panel_r, T->panel_g, T->panel_b, 242, T->sec_r, T->sec_g, T->sec_b, 210, T->sec_r, T->sec_g, T->sec_b, 1, fs_sc_px(10.5f, M.s));
 	}
 
@@ -2836,21 +2863,44 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 	/* Top Bar & Popup Actions */
 	if (handle_friend_request_popup_click(app, w, h, M.s, M.bot_h, mx, my))
 		return;
-	if (fs_pt_in(mx, my, w - floorf(236.0f * M.s) - 14.0f * M.s, h - M.bot_h + 4.0f * M.s, floorf(236.0f * M.s), 25.0f * M.s))
+	if (fs_pt_in(mx, my, M.btn_bot_credits.x, M.btn_bot_credits.y, M.btn_bot_credits.w, M.btn_bot_credits.h))
+	{
+		if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
+		app->active_drawer = 0;
+		app->credits.tab = 0;
+		app->credits.scroll = 0;
+		app->screen = (app->screen == FS_SCREEN_CREDITS) ? FS_SCREEN_MAIN : FS_SCREEN_CREDITS;
+		fs_audio_play(&app->audio, FS_SFX_BLADE);
+		return;
+	}
+	if (fs_pt_in(mx, my, w - floorf(220.0f * M.s) - 14.0f * M.s, h - M.bot_h + 4.0f * M.s, floorf(220.0f * M.s), 25.0f * M.s))
 	{
 		cycle_overlay_theme(app);
 		return;
 	}
-	if (app->downloads.hub_update_available && app->downloads.hub_latest_ver[0])
 	{
 		float brand_w = (float)fs_art_measure_text(&app->art, FS_FONT_HALO, fs_sc_px(21.0f, M.s), "FABERONLINE");
-		float ux = 54.0f * M.s + brand_w + 10.0f * M.s + 70.0f * M.s;
-		if (fs_pt_in(mx, my, ux, 14.0f * M.s, 118.0f * M.s, 20.0f * M.s))
+		float ver_x = 54.0f * M.s + brand_w + 10.0f * M.s;
+		if (fs_pt_in(mx, my, ver_x, 14.0f * M.s, 72.0f * M.s, 20.0f * M.s))
 		{
 			if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
-			app->screen = FS_SCREEN_MAIN;
-			fs_toggle_drawer(app, 1);
+			app->active_drawer = 0;
+			app->credits.tab = 5;
+			app->credits.scroll = 0;
+			app->screen = FS_SCREEN_CREDITS;
+			fs_audio_play(&app->audio, FS_SFX_CLICK);
 			return;
+		}
+		if (app->downloads.hub_update_available && app->downloads.hub_latest_ver[0])
+		{
+			float ux = ver_x + 78.0f * M.s;
+			if (fs_pt_in(mx, my, ux, 14.0f * M.s, 118.0f * M.s, 20.0f * M.s))
+			{
+				if (fs_faberlive_guide_is_open()) fs_faberlive_guide_close(&app->live);
+				app->screen = FS_SCREEN_MAIN;
+				fs_toggle_drawer(app, 1);
+				return;
+			}
 		}
 	}
 	if (app->palette.open)
@@ -3078,9 +3128,32 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 			app->screen = FS_SCREEN_MAIN;
 			return;
 		}
+#ifdef _WIN32
+		if (fs_pt_in(mx, my, x + mw - pad - 384.0f * M.s, y + 13.0f * M.s, 126.0f * M.s, 28.0f * M.s))
+		{
+			char p[700];
+			snprintf(p, sizeof(p), "%s\\Documentation\\CREDITS.MD", app->suite_root);
+			if (GetFileAttributesA(p) == INVALID_FILE_ATTRIBUTES)
+				snprintf(p, sizeof(p), "%s\\CREDITS.MD", app->suite_root);
+			ShellExecuteA(NULL, "open", p, NULL, NULL, SW_SHOWNORMAL);
+			fs_show_toast(app, "Opened CREDITS.MD.");
+			return;
+		}
+		if (fs_pt_in(mx, my, x + mw - pad - 250.0f * M.s, y + 13.0f * M.s, 126.0f * M.s, 28.0f * M.s))
+		{
+			char p[700];
+			snprintf(p, sizeof(p), "%s\\Documentation\\LICENSE.txt", app->suite_root);
+			if (GetFileAttributesA(p) == INVALID_FILE_ATTRIBUTES)
+				snprintf(p, sizeof(p), "%s\\LICENSE", app->suite_root);
+			ShellExecuteA(NULL, "open", p, NULL, NULL, SW_SHOWNORMAL);
+			fs_show_toast(app, "Opened LICENSE.txt.");
+			return;
+		}
+#endif
+		tw = (mw - pad * 2.0f - (float)(tcount - 1) * (6.0f * M.s)) / (float)(tcount > 0 ? tcount : 1);
 		for (i = 0; i < tcount; i++)
 		{
-			if (fs_pt_in(mx, my, x + pad + (float)i * (tw + 8.0f * M.s), y + 52.0f * M.s, tw, 32.0f * M.s))
+			if (fs_pt_in(mx, my, x + pad + (float)i * (tw + 6.0f * M.s), y + 52.0f * M.s, tw, 32.0f * M.s))
 			{
 				app->credits.tab = i;
 				app->credits.scroll = 0;
@@ -3089,9 +3162,11 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 		}
 		ecount = fs_credits_entry_count(app->credits.tab);
 		{
-			float list_y = y + 98.0f * M.s, card_h = 84.0f * M.s, card_gap = 10.0f * M.s;
-			int max_vis = (int)((mh - 140.0f * M.s) / (card_h + card_gap));
+			float list_y = y + (app->credits.tab == 5 ? 148.0f * M.s : 96.0f * M.s);
+			float card_h = 80.0f * M.s, card_gap = 8.0f * M.s;
+			int max_vis = (int)((y + mh - 18.0f * M.s - list_y) / (card_h + card_gap));
 			int start = app->credits.scroll;
+			if (max_vis < 1) max_vis = 1;
 			if (start > ecount - max_vis) start = ecount - max_vis;
 			if (start < 0) start = 0;
 			for (i = start; i < ecount && (i - start) < max_vis; i++)
@@ -3100,7 +3175,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 				float cy = list_y + (float)(i - start) * (card_h + card_gap);
 				float cw = mw - pad * 2.0f;
 				if (ce && ce->url && ce->url[0] &&
-					fs_pt_in(mx, my, x + pad + cw - 110.0f * M.s, cy + 44.0f * M.s, 98.0f * M.s, 28.0f * M.s))
+					fs_pt_in(mx, my, x + pad + cw - 110.0f * M.s, cy + 42.0f * M.s, 98.0f * M.s, 26.0f * M.s))
 				{
 					SDL_SetClipboardText(ce->url);
 					fs_show_toast(app, "Copied upstream URL to clipboard.");
@@ -3138,7 +3213,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 			float pw = floorf((dw - 44.0f * s) / 4.0f);
 			float pw6 = floorf((dw - 54.0f * s) / 6.0f);
 			int res;
-			if (fs_pt_in(mx, my, dx + dw - 376.0f * s, dy + 11.0f * s, 152.0f * s, 26.0f * s))
+			if (fs_pt_in(mx, my, dx + dw - 422.0f * s, dy + 11.0f * s, 148.0f * s, 26.0f * s))
 			{
 				int was_testing = (_stricmp(app->cfg.update_channel, "testing") == 0);
 				snprintf(app->cfg.update_channel, sizeof(app->cfg.update_channel), "%s", was_testing ? "stable" : "testing");
@@ -3149,9 +3224,11 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 				fs_show_toast(app, was_testing ? "Update channel switched to STABLE." : "Update channel switched to TESTING (pre-release).");
 				return;
 			}
-			if (fs_pt_in(mx, my, dx + dw - 216.0f * s, dy + 11.0f * s, 94.0f * s, 26.0f * s))
+			if (fs_pt_in(mx, my, dx + dw - 266.0f * s, dy + 11.0f * s, 144.0f * s, 26.0f * s))
 			{
 				app->active_drawer = 0;
+				app->credits.tab = 0;
+				app->credits.scroll = 0;
 				app->screen = FS_SCREEN_CREDITS;
 				return;
 			}
@@ -3266,9 +3343,8 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 		fs_downloads_active_summary(&app->downloads, app->rt, dl_bar_txt, sizeof(dl_bar_txt), &dl_badge);
 		if (dl_bar_txt[0])
 		{
-			float th_w = floorf(236.0f * M.s);
-			float dl_pw = floorf(214.0f * M.s);
-			float dl_px = w - th_w - 14.0f * M.s - dl_pw - 8.0f * M.s;
+			float dl_pw = floorf(192.0f * M.s);
+			float dl_px = M.btn_bot_credits.x - dl_pw - 8.0f * M.s;
 			if (fs_pt_in(mx, my, dl_px, h - M.bot_h + 4.0f * M.s, dl_pw, 25.0f * M.s))
 			{
 				app->screen = FS_SCREEN_MAIN;
@@ -4776,6 +4852,13 @@ int main(int argc, char **argv)
 				else if (k == SDLK_F2 && !app->overlay_mode && !any_txt)
 				{
 					fs_switch_hub_panel(app, app->hub_panel == FS_PANEL_FIRETEAM ? FS_PANEL_PLAY : FS_PANEL_FIRETEAM);
+				}
+				else if (k == SDLK_F9 && !app->overlay_mode && !any_txt)
+				{
+					app->active_drawer = 0;
+					app->credits.scroll = 0;
+					app->screen = (app->screen == FS_SCREEN_CREDITS) ? FS_SCREEN_MAIN : FS_SCREEN_CREDITS;
+					fs_audio_play(&app->audio, FS_SFX_BLADE);
 				}
 				else if (k == SDLK_F11 && !app->overlay_mode && !any_txt)
 				{

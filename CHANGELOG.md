@@ -1,5 +1,14 @@
 # Changelog
 
+## [5.11.0] - FaberOnline v5.11.0
+- **Credits, Transitive Git Tree Lineage & Open-Source License Viewer:**
+  - Expanded `port/fabersuite/credits_manifest.json` from 5 to **7 tabs** (`GIT LINEAGE`, `SUITE & GAMES`, `3RD-PARTY LIBS`, `COMMUNITY & ART`, `EXTERNAL`, `LICENSES`, `GITHUB POLICY`), adding verified Git ancestry (`punpckhdq/halo` `e830efbd` -> `bnunu/halo-1` -> `OpenCE` `7cacd085` `6,011 commits / 89 authors`, `GulchCE` `7d162125c`, `thelinkin3000`, `OpenH1`, `Chimera`/`OpenSauce`, and `Xenia` -> `rexglue-sdk` `bd833a2a` -> `RecompiledHaloReach` `329148b` -> `FaberHR` `5104c5a`).
+  - Added 6 previously unlisted libraries (`ReXGlue SDK`, `Xenia`, `Recast & Detour`, `SMAA`, `GT7 Tone Mapping`, `DualSense Trigger Effects`), `Rose on Toast` (`Talking Timer`, `CC BY 4.0`), and GitHub sharing policy rules.
+  - Upgraded `tools/build_credits.py` to also generate `THIRD_PARTY_NOTICES.md` and updated `tools/windows_build.py` to stage `THIRD_PARTY_NOTICES.md`, `gt7_tone_mapping`, `smaa`, and `zstd` licenses into `Documentation/`.
+  - Added 4 visible entry points in `FaberOnline.exe`: persistent `[F9] CREDITS & LICENSES` bottom-bar pill (fixing `M->btn_credits` aliasing), clickable version pill (opens `LICENSES`), upgraded Settings drawer header + AGPL-3.0 §0 legal strip, and `[Ctrl+K]` Quick Search commands (`Credits`, `Licenses`, `GitHub Policy`).
+  - Added `OPEN CREDITS.MD` and `OPEN LICENSE.TXT` buttons and AGPL-3.0 §0 legal notice banner to the in-app Credits modal.
+  - Updated `ASSET_PROVENANCE.json` (`v5.11.0`), added `Credits & Licenses` sidebar link/modal on `halostats.cc`, and installed full `LICENSE` / `THIRD_PARTY_NOTICES.md` texts across `FaberH2`, `FaberH3`, `FaberODST`, and `FaberHR`.
+
 ## [5.10.1] - FaberOnline v5.10.1
 - **Fix Xbox 360 ISO Extraction Missing Runtime DLLs & Title Assets:**
   - Fixed `xiso_extract_title_disc_ex()` in `port/linux/src/xiso.c` to extract all non-empty root files (including `waveShell-Xbox.dll`, `wavesLibDLL.dll`, `AvatarAssetPack`, `AvatarAwards`, and `nxeart`) and all root title directories except `$SystemUpdate` (and `bink/` when excluded), including `waves/` (`L360.dll`, `Q10.dll`).

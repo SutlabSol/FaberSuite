@@ -1,213 +1,129 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "product": "FaberSuite",
-  "version": "5.10.1",
+  "version": "5.11.0",
   "tabs": [
     {
-      "id": "suite",
-      "title": "SUITE & CORE",
-      "entries": [
-        {
-          "component": "FaberSuite Hub Launcher (port/fabersuite/)",
-          "chain": "FaberOnline / FaberSuite (v5.10.1) built over SDL3 + Clean-Room Assets (ASSET_PROVENANCE.json)",
-          "author": "Mota-Lev / FaberSuite Contributors",
-          "license": "AGPL-3.0-or-later",
-          "url": "https://github.com/SutlabSol/FaberSuite",
-          "notes": "Unified thin hub, shared GAME MAPS/ router, SharedForge .ofpack ecosystem, Process Supervisor, and FaberLive overlay."
-        },
-        {
-          "component": "FaberCE (Suite/FaberCE/FaberCE.exe)",
-          "chain": "FaberSuite <- OpenCE (OpenCommunityEdition/OpenCE)",
-          "author": "Mota-Lev / FaberCE Contributors",
-          "license": "AGPL-3.0-or-later",
-          "url": "https://github.com/OpenCommunityEdition/OpenCE",
-          "notes": "Multiplayer Forge, Firefight, Bots, Custom Armor/Nameplates, SPV3 (net v14) & Original Xbox (gated) modes."
-        },
-        {
-          "component": "OpenForge Map Studio (Suite/OpenForge/OpenForge.exe)",
-          "chain": "FaberSuite <- OpenForge <- OpenCE",
-          "author": "Mota-Lev / OpenForge Contributors",
-          "license": "AGPL-3.0-or-later",
-          "url": "https://github.com/OpenCommunityEdition/OpenCE",
-          "notes": "Standalone Campaign & Map Studio sharing SharedForge/packs (.ofpack), shared.ofti/.oftp, stock_index_v1.bin, and xbox_cache/."
-        },
-        {
-          "component": "Stubbs the Zombie Mode (Suite/Stubbs/Stubbs.exe)",
-          "chain": "FaberSuite <- OpenCE Confluence <- Aspyr / Wideload Halo Engine",
-          "author": "Mota-Lev (Confluence), Wideload Games / Aspyr",
-          "license": "AGPL-3.0-or-later",
-          "url": "https://github.com/OpenCommunityEdition/OpenCE",
-          "notes": "Modified Halo engine gameplay & netcode isolation (CONFLUENCE_NET_VERSION_STUBBS = 12) reading GAME MAPS/stubbs_maps/."
-        },
-        {
-          "component": "FaberLive Ecosystem (halostats.cc)",
-          "chain": "FaberSuite <- HaloStats Web + D1 Security Architecture",
-          "author": "Mota-Lev / FaberLive",
-          "license": "AGPL-3.0-or-later",
-          "url": "https://halostats.cc",
-          "notes": "Cross-game Service Records, Ed25519 + HMAC-SHA256 telemetry, game-specific Comms rooms, and live Rich Presence."
-        }
-      ]
-    },
-    {
       "id": "lineage",
-      "title": "UPSTREAM LINEAGE",
+      "title": "GIT LINEAGE",
       "entries": [
         {
-          "component": "Halo: Combat Evolved Xbox Decomp / Native Engine (source/)",
-          "chain": "Xbox Build 2342 (Bungie) -> punpckhdq/halo -> bnunu/halo-1 -> OpenCommunityEdition/OpenCE -> FaberSuite",
-          "author": "Bungie, punpckhdq, bnunu, OpenCE Contributors",
+          "component": "Halo CE Xbox Decomp (source/)",
+          "chain": "Xbox Build 01.01.14.2342 -> punpckhdq/halo (e830efbd, 2025-11-27, 90 commits, CC0-1.0 -> AGPL-3.0-or-later) -> bnunu/halo-1 -> OpenCommunityEdition/OpenCE (7cacd085, 6,011 commits / 89 authors)",
+          "author": "Bungie, Gearbox (PC/CE v609), Saber/343i (MCC v13), punpckhdq, bnunu, OpenCE",
           "license": "AGPL-3.0-or-later",
           "url": "https://github.com/OpenCommunityEdition/OpenCE",
-          "notes": "Full transitive source chain for the native Halo Xbox engine and multi-platform OpenCE port."
+          "notes": "Full transitive Git ancestry for the Halo CE engine port. Zero retail maps shipped; BYO content only."
         },
         {
-          "component": "OpenCE Base Port & Netcode (port/, tools/)",
-          "chain": "bnunu/halo-1 -> OpenCommunityEdition/OpenCE -> FaberSuite",
-          "author": "OpenCE Contributors",
+          "component": "OpenCE Core Contributors",
+          "chain": "punpckhdq/halo -> bnunu/halo-1 -> OpenCommunityEdition/OpenCE (6,011 commits in FaberCE, 5,709 in OpenForge)",
+          "author": "Jonas Volman (3,345), MrBruh (674), chestahh/chester (443), Guven (142), Milenko (108), xshxdex98 (92), +83 contributors",
           "license": "AGPL-3.0-or-later",
-          "url": "https://github.com/OpenCommunityEdition/OpenCE",
-          "notes": "SDL3 platform layer, Vulkan/GL renderer, P2P lobby/NAT traversal, Custom Edition & MCC map adapters."
+          "url": "https://github.com/OpenCommunityEdition/OpenCE/graphs/contributors",
+          "notes": "Includes eltanschauung, Paul Hontz, justinfilip, Mootjuh, Marco Cilloni, PeterRichardsonGolf, trevorm7, hispanorum, and all upstream PR authors."
         },
         {
-          "component": "OpenH1 Xbox Audio Mixer & DSP (dsound_sdl.c, dsound_xbox_*.inl)",
+          "component": "GulchCE (chestahh/GulchCE)",
+          "chain": "chestahh/GulchCE (commit 7d162125c) -> OpenCE -> FaberSuite",
+          "author": "chester (chestahh)",
+          "license": "AGPL-3.0-or-later",
+          "url": "https://github.com/chestahh/GulchCE",
+          "notes": "DualSense adaptive trigger routing, feedback cleanup, Modern Shadows detail/outline fixes, and CE ammo spacing."
+        },
+        {
+          "component": "thelinkin3000 & FaberCE Tree",
+          "chain": "OpenCE -> thelinkin3000 (522 commits) -> FaberCE (SutlabSol/OpenCE-Faber)",
+          "author": "thelinkin3000, SutlabSol (Mota-Lev) & FaberCE Contributors",
+          "license": "AGPL-3.0-or-later",
+          "url": "https://github.com/SutlabSol/OpenCE-Faber",
+          "notes": "Extended multiplayer Forge, Firefight 2.0, Recast/MendicantCE AI, Dual Classic/Modern UI, and SPV3 mode."
+        },
+        {
+          "component": "OpenH1 Xbox Audio Mixer & DSP",
           "chain": "OpenH1/OpenH1 (commit 6750db5a) -> OpenCE -> FaberSuite",
           "author": "OpenH1 Contributors (incl. g0atbutt)",
           "license": "AGPL-3.0-or-later",
           "url": "https://github.com/OpenH1/OpenH1",
-          "notes": "Hardware-accurate Xbox audio mixer, HRTF, reverb, and LFE DSP routines inherited via OpenCE."
+          "notes": "Hardware-accurate Xbox audio mixer, HRTF, reverb, and LFE DSP routines (dsound_sdl.c, dsound_xbox_*.inl)."
         },
         {
-          "component": "Chimera CE Map Hacks Table (custom_edition_behaviours.inc)",
-          "chain": "SnowyMouse/chimera -> OpenCE -> FaberSuite",
-          "author": "SnowyMouse & Chimera Contributors",
-          "license": "GPL-3.0-only",
+          "component": "Chimera, Invader, OpenSauce & Halo PC Restored",
+          "chain": "SnowyMouse/chimera + Kornner Studios/OpenSauce v4.0.0 + Aerocatia/halopc-restored -> OpenCE -> FaberSuite",
+          "author": "SnowyMouse (Kavawuvi), Kornman00 / Sean Cooper, Aerocatia & Jessie",
+          "license": "GPL-3.0-only / GPL-3.0",
           "url": "https://github.com/SnowyMouse/chimera",
-          "notes": "Custom Edition map compatibility table generated from Chimera map_hacks_config.json."
+          "notes": "CE map compatibility table (custom_edition_behaviours.inc), yelo/CE format definitions, and high-res HUD placement research. Combined under AGPLv3 §13."
         },
         {
-          "component": "Halo SPV3 Mode Support",
-          "chain": "CMT SPV3 Distribution -> OpenCE Launchpad -> FaberSuite",
-          "author": "Custom Mapping Team (Masterz1337 & SPV3 Contributors)",
-          "license": "Community Mod (Bring Your Own Assets)",
-          "url": "https://github.com/HaloSPV3/SPV3",
-          "notes": "User-imported SPV3 campaign/Firefight mode isolated onto netcode version 14."
+          "component": "Next-Gen Halo: Reach Recompilation Tree",
+          "chain": "Xenia (BSD-3) + XenonRecomp -> rexglue-sdk (bd833a2a, BSD-3) -> Dyotson/RecompiledHaloReach (329148b, MIT) -> FaberHR (5104c5a, MIT)",
+          "author": "Ben Vanik (Xenia), Tom Clay (ReXGlue), Dyotson, SutlabSol",
+          "license": "MIT / BSD-3-Clause",
+          "url": "https://github.com/Dyotson/RecompiledHaloReach",
+          "notes": "Separate-process Vulkan native recompilation pipeline for user-owned Halo: Reach Xbox 360 ISO. Zero game code published."
         }
       ]
     },
     {
-      "id": "external",
-      "title": "EXTERNAL CLIENTS",
+      "id": "suite",
+      "title": "SUITE & GAMES",
       "entries": [
         {
-          "component": "OpenCE (Upstream Edition)",
-          "chain": "Xbox 2342 -> punpckhdq/halo -> bnunu/halo-1 -> OpenCommunityEdition/OpenCE",
-          "author": "OpenCE Contributors",
+          "component": "FaberOnline Hub & FaberOnlineLite.dll",
+          "chain": "FaberOnline / FaberSuite (v5.11.0) over SDL3 + Clean-Room Assets",
+          "author": "Mota-Lev / SutlabSol & FaberSuite Contributors",
           "license": "AGPL-3.0-or-later",
-          "url": "https://github.com/OpenCommunityEdition/OpenCE",
-          "notes": "Optional external launchable client (build-<N> releases). Reads shared GAME MAPS/ via HALO_DATA_ROOT with isolated config/saves."
-        },
-        {
-          "component": "Halo: Content Evolved",
-          "chain": "OpenCE -> thelinkin3000 -> Watanoge/halo-content-evolved",
-          "author": "Watanoge, thelinkin3000 & OpenCE Contributors",
-          "license": "AGPL-3.0-or-later",
-          "url": "https://github.com/Watanoge/halo-content-evolved",
-          "notes": "Optional external launchable client (build-<N> releases) by Watanoge (built atop thelinkin3000 <- OpenCE)."
-        },
-        {
-          "component": "ChupathingyCE",
-          "chain": "OpenCE -> ChupathingyCE/chupathingyce",
-          "author": "ChupathingyCE Contributors",
-          "license": "AGPL-3.0-or-later",
-          "url": "https://github.com/ChupathingyCE/chupathingyce",
-          "notes": "Optional external launchable client (v0.9.x releases). Isolated HALO_SAVE_ROOT protects config.toml while sharing GAME MAPS/."
-        },
-        {
-          "component": "Mantle CS (Portable 3D World, BSP & Tag Studio)",
-          "chain": "Sutlab Solutions -> Mantle CS Portable (Stable / Beta)",
-          "author": "Sutlab Solutions / Mantle CS Contributors",
-          "license": "Freeware (Zero DRM, Portable Distribution)",
-          "url": "https://mantlecs.com/#downloads",
-          "notes": "Toggleable external modding tool launching portable builds directly (External/MantleCS/) with website documentation and GAME MAPS/ access."
-        }
-      ]
-    },
-    {
-      "id": "community",
-      "title": "COMMUNITY & ART",
-      "entries": [
-        {
-          "component": "App & Window Icons (port/assets/icon)",
-          "chain": "AUTHORS.md -> OpenCE -> FaberSuite",
-          "author": "ORION",
-          "license": "OpenCE Project",
-          "url": "https://github.com/OpenCommunityEdition/OpenCE/blob/main/AUTHORS.md",
-          "notes": "Executable and launcher icon artwork."
-        },
-        {
-          "component": "Controller A/B/X/Y Button Art (port/assets/buttons)",
-          "chain": "AUTHORS.md -> OpenCE -> FaberSuite",
-          "author": "saulob",
-          "license": "OpenCE Project",
-          "url": "https://github.com/OpenCommunityEdition/OpenCE/blob/main/AUTHORS.md",
-          "notes": "High-res menu and HUD controller button prompts."
-        },
-        {
-          "component": "High-Res HUD & Reticles (port/assets/hud)",
-          "chain": "AUTHORS.md -> OpenCE -> FaberSuite",
-          "author": "MrBruh (reference photos: Aerocatia)",
-          "license": "OpenCE Project",
-          "url": "https://github.com/OpenCommunityEdition/OpenCE/blob/main/AUTHORS.md",
-          "notes": "High-resolution HUD meters, scopes, icons, and weapon reticles."
-        },
-        {
-          "component": "Menu Mouse Cursor (port/assets/cursor)",
-          "chain": "AUTHORS.md -> OpenCE -> FaberSuite",
-          "author": "pugzysixtyfour",
-          "license": "OpenCE Project",
-          "url": "https://github.com/OpenCommunityEdition/OpenCE/blob/main/AUTHORS.md",
-          "notes": "Classic blue translucent menu mouse cursor artwork."
-        },
-        {
-          "component": "Main Menu Halo Vector Logo (port/assets/menus/svg)",
-          "chain": "AUTHORS.md -> OpenCE -> FaberSuite",
-          "author": "NinjaMilez",
-          "license": "OpenCE Project",
-          "url": "https://github.com/OpenCommunityEdition/OpenCE/blob/main/AUTHORS.md",
-          "notes": "Vector redraw and custom surface render for the main menu Halo logo."
-        },
-        {
-          "component": "Switch Shared Shader Keys & Gamepad Pack",
-          "chain": "AUTHORS.md & Third-Party Art -> OpenCE -> FaberSuite",
-          "author": "puginatux (keys.dkk), Al. Lopez (Gamepad Asset Pack)",
-          "license": "OpenCE Project / MIT",
-          "url": "https://github.com/OpenCommunityEdition/OpenCE/blob/main/AUTHORS.md",
-          "notes": "Shader key collection and controller prompt glyphs."
-        },
-        {
-          "component": "Surge AI Profanity Wordlist & English Words",
-          "chain": "Surge AI / dwyl -> OpenCE -> FaberSuite",
-          "author": "Surge AI, dwyl & Contributors",
-          "license": "MIT / Unlicense",
-          "url": "https://huggingface.co/datasets/mmathys/profanity",
-          "notes": "Chat profanity filter and wordlists."
-        },
-        {
-          "component": "FaberSuite Hub Screenshots (FaberCE & Content Evolved)",
-          "chain": "Community Contributor -> FaberSuite (port/fabersuite/art/)",
-          "author": "LittleHelper",
-          "license": "Supplied for FaberSuite",
           "url": "https://github.com/SutlabSol/FaberSuite",
-          "notes": "Authentic non-AI Halo CE screenshots for FaberCE (crashed Pelican on Installation 04) and Content Evolved (custom Forerunner twin-beam sunset)."
+          "notes": "Unified thin hub, Xbox 360 Blades chrome, shared GAME MAPS/ router, Overlay [Alt+F1], and frozen ABI v1 runtime DLL."
         },
         {
-          "component": "Authentic Edition Art & Custom Game Presets",
-          "chain": "Halopedia / HaloSPV3 / Steam App 7800 / ChupathingyCE / Wikimedia / NASA",
-          "author": "Halopedia, HaloSPV3, Wideload Games, ChupathingyCE, Wikimedia Commons & NASA/STScI",
-          "license": "CC-BY-SA / Public Domain / Official Press Media",
-          "url": "https://commons.wikimedia.org/",
-          "notes": "Authentic non-AI captures for Hub backdrop, Xbox, OpenForge, SPV3, Stubbs, OpenCE, ChupathingyCE, and 6 Custom .EXE preset backdrops."
+          "component": "FaberCE (Suite/FaberCE/FaberCE.exe)",
+          "chain": "SutlabSol/OpenCE-Faber <- thelinkin3000 <- OpenCE",
+          "author": "Mota-Lev / FaberCE Contributors",
+          "license": "AGPL-3.0-or-later",
+          "url": "https://github.com/SutlabSol/OpenCE-Faber",
+          "notes": "Multiplayer Forge, Firefight 2.0, Recast/MendicantCE AI, Custom Armor/Nameplates, SPV3 (net v14) & Xbox modes."
+        },
+        {
+          "component": "OpenForge Map Studio (OpenForge.exe)",
+          "chain": "SutlabSol/OpenForge <- OpenCE (7cacd085) + GulchCE",
+          "author": "Mota-Lev / OpenForge Contributors",
+          "license": "AGPL-3.0-or-later",
+          "url": "https://github.com/SutlabSol/OpenForge",
+          "notes": "Standalone Campaign & Map Studio sharing SharedForge/packs (.ofpack), lightmapper, and donor tag index."
+        },
+        {
+          "component": "Stubbs the Zombie Mode (Stubbs.exe)",
+          "chain": "FaberSuite <- OpenCE Confluence <- Aspyr / Wideload Halo Engine",
+          "author": "Mota-Lev (Confluence), Wideload Games / Aspyr",
+          "license": "AGPL-3.0-or-later",
+          "url": "https://github.com/SutlabSol/FaberSuite",
+          "notes": "Modified Halo engine gameplay & netcode isolation (net v12) reading user-supplied GAME MAPS/stubbs_maps/."
+        },
+        {
+          "component": "FaberHR (Halo: Reach Native Vulkan)",
+          "chain": "SutlabSol/FaberHR <- RecompiledHaloReach (MIT) <- ReXGlue (BSD-3) <- Xenia (BSD-3)",
+          "author": "Mota-Lev / Dyotson / Tom Clay / Ben Vanik",
+          "license": "MIT / BSD-3-Clause",
+          "url": "https://github.com/Dyotson/RecompiledHaloReach",
+          "notes": "Suite-gated native Windows Vulkan launcher for user-owned Halo: Reach Xbox 360 ISO (separate OS process)."
+        },
+        {
+          "component": "FaberH2 / FaberH3 / FaberODST",
+          "chain": "SutlabSol Sister Launcher Stubs (Planned OpenH2 / OpenH3 / OpenODST)",
+          "author": "Mota-Lev / FaberSuite Contributors",
+          "license": "AGPL-3.0 / MIT",
+          "url": "https://github.com/SutlabSol/FaberSuite",
+          "notes": "Suite-gated placeholder launchers routing user-owned Xbox/Xbox 360 ISO and Steam MCC content."
+        },
+        {
+          "component": "HaloStats.cc (web/faberlive/)",
+          "chain": "SutlabSol/FaberSuite (Cloudflare Pages + D1)",
+          "author": "Mota-Lev / FaberLive Contributors",
+          "license": "AGPL-3.0-or-later",
+          "url": "https://halostats.cc",
+          "notes": "5-Game 5,000G Service Records, Global Identity Sync, Per-Game Armor Loadouts, Ed25519 Comms & Moderation."
         }
       ]
     },
@@ -216,12 +132,60 @@
       "title": "3RD-PARTY LIBS",
       "entries": [
         {
+          "component": "ReXGlue SDK (0.10.1 / bd833a2a)",
+          "chain": "rexglue/rexglue-sdk -> RecompiledHaloReach -> FaberHR",
+          "author": "Tom Clay & ReXGlue Contributors",
+          "license": "BSD-3-Clause",
+          "url": "https://github.com/rexglue/rexglue-sdk",
+          "notes": "Xbox 360 PPC-to-C++ static recompiler, kernel/XAM runtime, and Vulkan Xenos GPU plugin."
+        },
+        {
+          "component": "Xenia (xenia-canary)",
+          "chain": "xenia-canary/xenia-canary -> ReXGlue SDK -> FaberHR",
+          "author": "Ben Vanik & Xenia Project Contributors",
+          "license": "BSD-3-Clause",
+          "url": "https://github.com/xenia-canary/xenia-canary",
+          "notes": "Xbox 360 emulator kernel, filesystem, and Xenos GPU layer derived inside ReXGlue runtime."
+        },
+        {
+          "component": "Recast & Detour (recastnavigation)",
+          "chain": "recastnavigation/recastnavigation -> FaberCE",
+          "author": "Mikko Mononen",
+          "license": "zlib License",
+          "url": "https://github.com/recastnavigation/recastnavigation",
+          "notes": "Navigation mesh generation and AI pathfinding powering MendicantCE bots in FaberCE."
+        },
+        {
+          "component": "SMAA (Subpixel Morphological AA)",
+          "chain": "iryoku/smaa -> OpenCE -> FaberSuite",
+          "author": "Jorge Jimenez, Jose I. Echevarria, Belen Masia, Fernando Navarro, Diego Gutierrez",
+          "license": "MIT",
+          "url": "https://github.com/iryoku/smaa",
+          "notes": "Post-processing antialiasing shaders and lookup textures (port/third_party/smaa, xgpu_post.c)."
+        },
+        {
+          "component": "GT7 Tone Mapping (SIGGRAPH 2025)",
+          "chain": "Polyphony Digital Inc. -> OpenCE -> FaberSuite",
+          "author": "Kenichiro Yasutomi, Kentaro Suzuki & Hajime Uchimura",
+          "license": "MIT",
+          "url": "https://blog.selfshadow.com/publications/s2025-shading-course/",
+          "notes": "HDR display tone-mapping operator (port/third_party/gt7_tone_mapping)."
+        },
+        {
+          "component": "DualSense Trigger Effects & PS5 HID",
+          "chain": "Nielk1 + SDL_hidapi_ps5.c -> OpenCE PR #549 -> GulchCE 7d162125c -> FaberSuite",
+          "author": "John 'Nielk1' Klein, Sam Lantinga, PeterRichardsonGolf, chestahh",
+          "license": "MIT / zlib",
+          "url": "https://github.com/chestahh/GulchCE",
+          "notes": "10-zone Feedback/Weapon/Vibration trigger packing and lightbar palette (port/third_party/dualsense)."
+        },
+        {
           "component": "SDL3 3.4.16",
           "chain": "libsdl-org/SDL -> OpenCE -> FaberSuite",
           "author": "Sam Lantinga & SDL Contributors",
           "license": "zlib License",
           "url": "https://github.com/libsdl-org/SDL",
-          "notes": "Cross-platform window, input, and GPU rendering runtime."
+          "notes": "Cross-platform window, input, audio, and GPU rendering runtime."
         },
         {
           "component": "Microsoft Edge WebView2 SDK (1.0.4370.26)",
@@ -232,44 +196,228 @@
           "notes": "Out-of-process embedded Guide Blade browser."
         },
         {
-          "component": "Zstandard 1.5.7 & zlib 1.3.2 & LZMA SDK",
+          "component": "Zstandard 1.5.7, zlib 1.3.2 & LZMA SDK",
           "chain": "Meta / madler / ip7z -> OpenCE -> FaberSuite",
-          "author": "Meta Platforms, Jean-loup Gailly, Mark Adler, Igor Pavlov",
-          "license": "BSD-3-Clause / zlib / Public Domain",
+          "author": "Yann Collet (Meta), Jean-loup Gailly, Mark Adler, Igor Pavlov",
+          "license": "BSD-3-Clause / zlib / PD",
           "url": "https://github.com/facebook/zstd",
-          "notes": "Map cache decompression, .ofpack container compression, and ZIP extraction."
+          "notes": "Map cache decompression, .ofpack vaults, and archive extraction."
         },
         {
-          "component": "Monocypher 4.0.3, Mbed TLS & KCP",
+          "component": "Monocypher 4.0.3, Mbed TLS 3.6.7 & KCP",
           "chain": "LoupVaillant / Mbed-TLS / skywind3000 -> OpenCE -> FaberSuite",
           "author": "Loup Vaillant, Mbed TLS Contributors, Lin Wei",
-          "license": "BSD-2-Clause / CC0-1.0 / Apache-2.0 / MIT",
+          "license": "CC0-1.0 / BSD-2 / Apache-2 / MIT",
           "url": "https://github.com/LoupVaillant/Monocypher",
-          "notes": "Ed25519 client identity signatures, DTLS transport, and KCP reliable UDP streams."
+          "notes": "Ed25519 client identity, XChaCha20-Poly1305 voice packets, DTLS 1.2 WebRTC, and reliable UDP ARQ."
         },
         {
-          "component": "Expat, Tomlc17, jsmn, Lua 5.4, Opus, MiniUPnPc",
+          "component": "Expat, Tomlc17, jsmn, Lua 5.4, Opus & MiniUPnPc",
           "chain": "Vendored via OpenCE -> FaberSuite",
           "author": "James Clark, CK Tan, Serge Zaitsev, PUC-Rio, Xiph.Org, Thomas Bernard",
           "license": "MIT / BSD-3-Clause",
           "url": "https://github.com/cktan/tomlc17",
-          "notes": "XML menus, fabersuite.toml & config.toml parsing, JSON, scripting, voice codec, UPnP."
+          "notes": "XML menus, TOML config, JSON tokenizer, Lua scripting, voice codec, and UPnP port forwarding."
         },
         {
-          "component": "stb_truetype, stb_vorbis, bcdec, nanosvg, qrcodegen, libtiff, musl-math",
+          "component": "stb, bcdec, nanosvg, qrcodegen, libtiff & musl-math",
           "chain": "nothings / iOrange / memononen / nayuki / musl -> OpenCE -> FaberSuite",
-          "author": "Sean Barrett, iOrange, Mikko Mononen, Project Nayuki, Sam Leffler, musl Contributors",
-          "license": "MIT / Public Domain / zlib / libtiff",
+          "author": "Sean Barrett, Sergii Kudlai, Mikko Mononen, Project Nayuki, Rich Felker",
+          "license": "MIT / Public Domain / zlib",
           "url": "https://github.com/nothings/stb",
-          "notes": "Launcher card typography, Ogg decoding, BCn texture decode, SVG/QR/math utilities."
+          "notes": "TrueType rasterizer, Ogg Vorbis decode, BC1-BC7 decode, SVG/QR, and deterministic lockstep math."
+        }
+      ]
+    },
+    {
+      "id": "community",
+      "title": "COMMUNITY & ART",
+      "entries": [
+        {
+          "component": "Talking Timer Voice (talking-timer.bin)",
+          "chain": "Rose on Toast (relayed by Luke Smith) -> OpenCE -> FaberSuite",
+          "author": "Rose on Toast (NyxFinSharkCat)",
+          "license": "CC BY 4.0",
+          "url": "https://creativecommons.org/licenses/by/4.0/",
+          "notes": "Modified by OpenCE (80 Hz high-pass, -14.5 LUFS, 24 kbps Opus). Notice in port/assets/sound/talking_timer/LICENSE."
         },
         {
-          "component": "Fonts & Icons (Overpass, Newtown/OpenCE, Lucide)",
-          "chain": "Red Hat / Roger White / Lucide -> OpenCE -> FaberSuite",
-          "author": "Red Hat & Delve Withrington, Roger White, Lucide Contributors",
-          "license": "SIL OFL 1.1 / Public Domain / ISC",
+          "component": "High-Res HUD & Reticles (port/assets/hud)",
+          "chain": "Aerocatia & Jessie (Halo PC Restored) -> MrBruh -> OpenCE -> FaberSuite",
+          "author": "MrBruh (reference photos: Aerocatia)",
+          "license": "AGPL-3.0 / OpenCE",
+          "url": "https://github.com/OpenCommunityEdition/OpenCE/blob/main/AUTHORS.md",
+          "notes": "High-resolution HUD meters, scopes, icons, and weapon reticles."
+        },
+        {
+          "component": "Icons, Buttons, Cursor & 4K Halo Logo",
+          "chain": "AUTHORS.md -> OpenCE -> FaberSuite",
+          "author": "ORION, saulob, pugzysixtyfour, NinjaMilez, puginatux, Al. Lopez",
+          "license": "AGPL-3.0 / MIT",
+          "url": "https://github.com/OpenCommunityEdition/OpenCE/blob/main/AUTHORS.md",
+          "notes": "Window icon, A/B/X/Y redraws, blue menu cursor, vector Halo logo, Switch keys.dkk, Gamepad Asset Pack."
+        },
+        {
+          "component": "Fonts: Overpass & OpenCE (Newtown)",
+          "chain": "Red Hat / Roger White (1994) -> OpenCE -> FaberSuite",
+          "author": "Red Hat & Delve Withrington; Roger White",
+          "license": "SIL OFL 1.1 / Public Domain",
           "url": "https://github.com/RedHatOfficial/Overpass",
-          "notes": "Card typography and UI vector iconography."
+          "notes": "High-res HUD and main menu typography (port/assets/fonts/)."
+        },
+        {
+          "component": "Lucide Icons (1.53.0), Surge AI & dwyl Wordlists",
+          "chain": "lucide.dev / Surge AI / dwyl -> OpenCE -> FaberSuite",
+          "author": "Lucide Contributors, Surge AI, dwyl",
+          "license": "ISC / MIT / Unlicense",
+          "url": "https://lucide.dev",
+          "notes": "Voice & mod status icons plus chat profanity and English word filters."
+        },
+        {
+          "component": "Hub Banners & Community Screenshots",
+          "chain": "LittleHelper + Official Steam Press Media (Halo MCC & Stubbs)",
+          "author": "LittleHelper, Halo Studios / Microsoft, Wideload Games / Aspyr",
+          "license": "Supplied / Official Press",
+          "url": "https://github.com/SutlabSol/FaberSuite",
+          "notes": "In-game banners for Halo CE, H2, H3, ODST, Reach, Stubbs, Content Evolved, and OpenForge wireframe."
+        }
+      ]
+    },
+    {
+      "id": "external",
+      "title": "EXTERNAL",
+      "entries": [
+        {
+          "component": "OpenCE (Upstream Edition)",
+          "chain": "Xbox 2342 -> punpckhdq/halo -> bnunu/halo-1 -> OpenCommunityEdition/OpenCE",
+          "author": "OpenCE Contributors",
+          "license": "AGPL-3.0-or-later",
+          "url": "https://github.com/OpenCommunityEdition/OpenCE",
+          "notes": "Optional external client reading shared GAME MAPS/ via HALO_DATA_ROOT with isolated config/saves."
+        },
+        {
+          "component": "Halo: Content Evolved",
+          "chain": "OpenCE -> thelinkin3000 -> Watanoge/halo-content-evolved",
+          "author": "Watanoge, thelinkin3000 & OpenCE Contributors",
+          "license": "AGPL-3.0-or-later",
+          "url": "https://github.com/Watanoge/halo-content-evolved",
+          "notes": "Optional external client sharing GAME MAPS/ with isolated HALO_SAVE_ROOT."
+        },
+        {
+          "component": "ChupathingyCE",
+          "chain": "OpenCE -> ChupathingyCE/chupathingyce",
+          "author": "ChupathingyCE Contributors",
+          "license": "AGPL-3.0-or-later",
+          "url": "https://github.com/ChupathingyCE/chupathingyce",
+          "notes": "Optional external client with isolated HALO_SAVE_ROOT protecting config.toml."
+        },
+        {
+          "component": "Halo SPV3 Mode",
+          "chain": "CMT SPV3 Distribution -> OpenCE Launchpad -> FaberSuite",
+          "author": "Custom Mapping Team (Masterz1337 & SPV3 Contributors)",
+          "license": "Community Mod (BYO)",
+          "url": "https://github.com/HaloSPV3/SPV3",
+          "notes": "User-imported SPV3 campaign/Firefight mode isolated onto netcode version 14."
+        },
+        {
+          "component": "Mantle CS (Portable 3D World & Tag Studio)",
+          "chain": "Sutlab Solutions -> Mantle CS Portable",
+          "author": "Sutlab Solutions / Mantle CS Contributors",
+          "license": "Freeware (Zero DRM)",
+          "url": "https://mantlecs.com/#downloads",
+          "notes": "Optional external portable modding tool with GAME MAPS/ access."
+        }
+      ]
+    },
+    {
+      "id": "licenses",
+      "title": "LICENSES",
+      "entries": [
+        {
+          "component": "GNU AGPL v3.0 (Primary Suite License)",
+          "chain": "FaberOnline Hub, FaberOnlineLite.dll, FaberCore, Stubbs, FaberCE, OpenForge, HaloStats.cc, FaberH2, FaberODST",
+          "author": "Free Software Foundation (2007)",
+          "license": "AGPL-3.0-or-later",
+          "url": "https://www.gnu.org/licenses/agpl-3.0.html",
+          "notes": "NO WARRANTY. Modified network servers (halostats.cc) must offer Corresponding Source (§13). Appropriate Legal Notices (§0) shown in-app."
+        },
+        {
+          "component": "MIT License (FaberHR & Permissive Libs)",
+          "chain": "FaberHR wrapper, FaberH3 stub, RecompiledHaloReach, SMAA, GT7, Expat, Lua 5.4, KCP, jsmn, tomlc17",
+          "author": "Copyright holders listed in THIRD_PARTY_NOTICES.md",
+          "license": "MIT",
+          "url": "https://opensource.org/licenses/MIT",
+          "notes": "FaberHR runs as a separate OS process spawned by FaberOnline.exe, preserving clean MIT/BSD boundaries."
+        },
+        {
+          "component": "BSD 3-Clause License",
+          "chain": "ReXGlue SDK, Xenia, Zstandard 1.5.7, Opus, MiniUPnPc",
+          "author": "Tom Clay, Ben Vanik & Xenia, Meta Platforms, Xiph.Org, Thomas Bernard",
+          "license": "BSD-3-Clause",
+          "url": "https://opensource.org/licenses/BSD-3-Clause",
+          "notes": "Requires retaining copyright notice, conditions list, and disclaimer in binary & source distributions."
+        },
+        {
+          "component": "GPL-3.0-only (Chimera & OpenSauce)",
+          "chain": "custom_edition_behaviours.inc (SnowyMouse/chimera) & CE format refs (OpenSauce v4.0.0)",
+          "author": "SnowyMouse (Kavawuvi), Kornner Studios (Kornman00)",
+          "license": "GPL-3.0-only",
+          "url": "https://www.gnu.org/licenses/gpl-3.0.html",
+          "notes": "Explicitly compatible when combined with AGPL-3.0-or-later under AGPLv3 Section 13."
+        },
+        {
+          "component": "CC0-1.0, CC BY 4.0, zlib, SIL OFL 1.1 & ISC",
+          "chain": "punpckhdq pre-Oct 2026 commits, Monocypher, Talking Timer, SDL3, Recast, Overpass, Lucide",
+          "author": "Individual creators & upstream projects",
+          "license": "Permissive / CC",
+          "url": "https://github.com/SutlabSol/FaberSuite/blob/testing/THIRD_PARTY_NOTICES.md",
+          "notes": "Full notices bundled inside Documentation/ (LICENSE.txt, THIRD_PARTY_NOTICES.md, *-LICENSE.txt)."
+        }
+      ]
+    },
+    {
+      "id": "github",
+      "title": "GITHUB POLICY",
+      "entries": [
+        {
+          "component": "SutlabSol/FaberSuite (FaberOnline + halostats.cc)",
+          "chain": "PUBLIC SOURCE — AGPL-3.0-or-later",
+          "author": "Shared: Hub C source, Lite DLL, Web/D1 source, CREDITS.MD, THIRD_PARTY_NOTICES.md",
+          "license": "AGPL-3.0-or-later",
+          "url": "https://github.com/SutlabSol/FaberSuite",
+          "notes": "NEVER share: retail .map/.iso/.xex, SPV3/Stubbs assets, Ed25519 private keys, OVERSEER/, or reach.exe."
+        },
+        {
+          "component": "SutlabSol/OpenCE-Faber (FaberCE)",
+          "chain": "PUBLIC SOURCE — AGPL-3.0-or-later (6,011 commits preserved)",
+          "author": "Shared: full C89 engine source, FaberCE.exe, clean-room Forge/UI assets, LICENSE",
+          "license": "AGPL-3.0-or-later",
+          "url": "https://github.com/SutlabSol/OpenCE-Faber",
+          "notes": "NEVER share: retail Xbox/PC/MCC .map files, extracted tag caches, or user saves."
+        },
+        {
+          "component": "SutlabSol/OpenForge (OpenForge Studio)",
+          "chain": "PUBLIC SOURCE — AGPL-3.0-or-later (5,709 commits preserved)",
+          "author": "Shared: full C89 source, OpenForge.exe, CREDITS.md, LICENSE",
+          "license": "AGPL-3.0-or-later",
+          "url": "https://github.com/SutlabSol/OpenForge",
+          "notes": "NEVER share: retail .map files, xbox_cache/ donor maps, or retail-ripped .ofpack packs."
+        },
+        {
+          "component": "SutlabSol/FaberHR (Halo: Reach Wrapper)",
+          "chain": "WRAPPER SOURCE ONLY — MIT (+ BSD-3 ReXGlue/Xenia notices)",
+          "author": "Shared: launcher_main.c, build.py, patches, docs, LICENSE (MIT), THIRD_PARTY_NOTICES.md",
+          "license": "MIT",
+          "url": "https://github.com/Dyotson/RecompiledHaloReach",
+          "notes": "CRITICAL: NEVER commit or upload reach.exe, reach_*.dll, generated/ (translated game code), default.xex, or .map/.iso."
+        },
+        {
+          "component": "FaberH2 / FaberH3 / FaberODST (Sister Repos)",
+          "chain": "LAUNCHER STUBS — Full LICENSE texts installed (AGPL-3.0 for H2/ODST, MIT for H3)",
+          "author": "Shared: clean-room launcher & contract code only",
+          "license": "AGPL-3.0 / MIT",
+          "url": "https://github.com/SutlabSol/FaberSuite",
+          "notes": "NEVER share: retail Halo 2 / Halo 3 / ODST discs, .xbe/.xex, or .map files."
         }
       ]
     }

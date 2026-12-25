@@ -31,7 +31,10 @@ enum fs_palette_cmd_id
 	FS_PAL_CMD_HEALTH    = 1,
 	FS_PAL_CMD_THEME     = 2,
 	FS_PAL_CMD_HOST      = 3,
-	FS_PAL_CMD_FIRETEAM  = 4
+	FS_PAL_CMD_FIRETEAM  = 4,
+	FS_PAL_CMD_CREDITS   = 5,
+	FS_PAL_CMD_LICENSES  = 6,
+	FS_PAL_CMD_GITHUB    = 7
 };
 
 struct fs_palette_item

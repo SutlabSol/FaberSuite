@@ -115,31 +115,55 @@ void render_credits_modal(struct fs_app *app, float x, float y, float w, float h
 	int ecount;
 	int i;
 	float pad = 20.0f * s;
-	float tw;
+	float tw, list_y;
+	int is_lic_tab = (app->credits.tab == 5);
 
-	fs_art_draw_glass_panel(&app->art, x, y, w, h, 14.0f * s, T->chrome_r, T->chrome_g, T->chrome_b, 246, T->pri_r, T->pri_g, T->pri_b, 205, 1);
-	fs_art_draw_ce_brackets(&app->art, x + 6.0f * s, y + 6.0f * s, w - 12.0f * s, h - 12.0f * s, 18.0f * s, 2.0f * s, T->sec_r, T->sec_g, T->sec_b, 180);
-	fs_art_draw_text(&app->art, FS_FONT_HALO, "FABERSUITE CREDITS & ATTRIBUTION",
-		x + pad, y + 12.0f * s, fs_sc_px(22.0f, s), T->pri_r, T->pri_g, T->pri_b, 255, w - 220.0f * s);
+	fs_art_draw_glass_panel(&app->art, x, y, w, h, 14.0f * s, T->chrome_r, T->chrome_g, T->chrome_b, 248, T->pri_r, T->pri_g, T->pri_b, 210, 1);
+	fs_art_draw_ce_brackets(&app->art, x + 6.0f * s, y + 6.0f * s, w - 12.0f * s, h - 12.0f * s, 18.0f * s, 2.0f * s, T->sec_r, T->sec_g, T->sec_b, 185);
+	fs_art_draw_text(&app->art, FS_FONT_HALO, "FABERSUITE CREDITS, GIT LINEAGE & LICENSES",
+		x + pad, y + 12.0f * s, fs_sc_px(20.0f, s), T->pri_r, T->pri_g, T->pri_b, 255, w - 420.0f * s);
+	fs_art_pill_button(&app->art, x + w - pad - 384.0f * s, y + 13.0f * s, 126.0f * s, 28.0f * s, "OPEN CREDITS.MD",
+		fs_pt_in(app->mx, app->my, x + w - pad - 384.0f * s, y + 13.0f * s, 126.0f * s, 28.0f * s), 0, T->sec_r, T->sec_g, T->sec_b, fs_sc_px(10.0f, s));
+	fs_art_pill_button(&app->art, x + w - pad - 250.0f * s, y + 13.0f * s, 126.0f * s, 28.0f * s, "OPEN LICENSE.TXT",
+		fs_pt_in(app->mx, app->my, x + w - pad - 250.0f * s, y + 13.0f * s, 126.0f * s, 28.0f * s), 0, 52, 211, 153, fs_sc_px(10.0f, s));
 	fs_art_pill_button(&app->art, x + w - pad - 116.0f * s, y + 13.0f * s, 116.0f * s, 28.0f * s, "CLOSE [ESC]",
-		fs_pt_in(app->mx, app->my, x + w - pad - 116.0f * s, y + 13.0f * s, 116.0f * s, 28.0f * s), 0, T->pri_r, T->pri_g, T->pri_b, fs_sc_px(11.0f, s));
+		fs_pt_in(app->mx, app->my, x + w - pad - 116.0f * s, y + 13.0f * s, 116.0f * s, 28.0f * s), 0, T->pri_r, T->pri_g, T->pri_b, fs_sc_px(10.5f, s));
 
-	tw = (w - pad * 2.0f - (float)(tcount - 1) * (8.0f * s)) / (float)(tcount > 0 ? tcount : 1);
+	tw = (w - pad * 2.0f - (float)(tcount - 1) * (6.0f * s)) / (float)(tcount > 0 ? tcount : 1);
 	for (i = 0; i < tcount; i++)
 	{
-		float tx = x + pad + (float)i * (tw + 8.0f * s);
+		float tx = x + pad + (float)i * (tw + 6.0f * s);
 		fs_art_pill_button(&app->art, tx, y + 52.0f * s, tw, 32.0f * s, fs_credits_tab_title(i),
 			fs_pt_in(app->mx, app->my, tx, y + 52.0f * s, tw, 32.0f * s),
-			i == app->credits.tab, T->pri_r, T->pri_g, T->pri_b, fs_sc_px(12.0f, s));
+			i == app->credits.tab,
+			i == 5 ? 245 : (i == 6 ? 52 : T->pri_r),
+			i == 5 ? 184 : (i == 6 ? 211 : T->pri_g),
+			i == 5 ? 61 : (i == 6 ? 153 : T->pri_b),
+			fs_sc_px(10.5f, s));
+	}
+
+	list_y = y + 96.0f * s;
+	if (is_lic_tab)
+	{
+		float bh = 44.0f * s;
+		fs_art_draw_glass_panel(&app->art, x + pad, list_y, w - pad * 2.0f, bh, 8.0f * s,
+			34, 24, 8, 232, 245, 184, 61, 210, 0);
+		fs_art_draw_text(&app->art, FS_FONT_BOLD,
+			"AGPL-3.0 §0 LEGAL NOTICE: Copyright (c) 2025-2026 SutlabSol, OpenCE Contributors & upstream authors. NO WARRANTY.",
+			x + pad + 12.0f * s, list_y + 6.0f * s, fs_sc_px(11.5f, s), 245, 200, 96, 255, w - pad * 2.0f - 24.0f * s);
+		fs_art_draw_text(&app->art, FS_FONT_REGULAR,
+			"FaberOnline / Halo CE / OpenForge: AGPL-3.0-or-later | FaberHR wrapper: MIT (+ ReXGlue/Xenia BSD-3) | Zero retail maps or translated game binaries distributed.",
+			x + pad + 12.0f * s, list_y + 24.0f * s, fs_sc_px(10.5f, s), 235, 230, 210, 255, w - pad * 2.0f - 24.0f * s);
+		list_y += bh + 8.0f * s;
 	}
 
 	ecount = fs_credits_entry_count(app->credits.tab);
 	{
-		float list_y = y + 98.0f * s;
-		float card_h = 84.0f * s;
-		float card_gap = 10.0f * s;
-		int max_vis = (int)((h - 140.0f * s) / (card_h + card_gap));
+		float card_h = 80.0f * s;
+		float card_gap = 8.0f * s;
+		int max_vis = (int)((y + h - 18.0f * s - list_y) / (card_h + card_gap));
 		int start = app->credits.scroll;
+		if (max_vis < 1) max_vis = 1;
 		if (start > ecount - max_vis) start = ecount - max_vis;
 		if (start < 0) start = 0;
 
@@ -148,22 +172,22 @@ void render_credits_modal(struct fs_app *app, float x, float y, float w, float h
 			const struct fs_credit_entry *ce = fs_credits_entry_get(app->credits.tab, i);
 			float cy = list_y + (float)(i - start) * (card_h + card_gap);
 			float cw = w - pad * 2.0f;
-			char line2[256];
+			char line2[320];
 			if (!ce) continue;
 			fs_art_draw_glass_panel(&app->art, x + pad, cy, cw, card_h, 10.0f * s,
 				T->panel_r, T->panel_g, T->panel_b, 236, T->border_r, T->border_g, T->border_b, 190, 0);
 			fs_art_draw_text(&app->art, FS_FONT_BOLD, ce->component,
-				x + pad + 12.0f * s, cy + 8.0f * s, fs_sc_px(15.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, cw - 240.0f * s);
-			fs_art_draw_pill(&app->art, x + pad + cw - 196.0f * s, cy + 8.0f * s, 184.0f * s, 22.0f * s, ce->license,
-				T->chrome_r, T->chrome_g, T->chrome_b, 228, T->pri_r, T->pri_g, T->pri_b, 185, T->sec_r, T->sec_g, T->sec_b, 1, fs_sc_px(11.0f, s));
+				x + pad + 12.0f * s, cy + 7.0f * s, fs_sc_px(14.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, cw - 240.0f * s);
+			fs_art_draw_pill(&app->art, x + pad + cw - 208.0f * s, cy + 7.0f * s, 196.0f * s, 22.0f * s, ce->license,
+				T->chrome_r, T->chrome_g, T->chrome_b, 228, T->pri_r, T->pri_g, T->pri_b, 185, T->sec_r, T->sec_g, T->sec_b, 1, fs_sc_px(10.5f, s));
 			snprintf(line2, sizeof(line2), "Chain: %s  |  Author: %s", ce->chain, ce->author);
 			fs_art_draw_text(&app->art, FS_FONT_REGULAR, line2,
-				x + pad + 12.0f * s, cy + 32.0f * s, fs_sc_px(12.0f, s), T->sec_r, T->sec_g, T->sec_b, 255, cw - 24.0f * s);
+				x + pad + 12.0f * s, cy + 30.0f * s, fs_sc_px(11.5f, s), T->sec_r, T->sec_g, T->sec_b, 255, cw - 130.0f * s);
 			fs_art_draw_text(&app->art, FS_FONT_REGULAR, ce->notes,
-				x + pad + 12.0f * s, cy + 53.0f * s, fs_sc_px(12.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, cw - 134.0f * s);
+				x + pad + 12.0f * s, cy + 50.0f * s, fs_sc_px(11.5f, s), T->mut_r, T->mut_g, T->mut_b, 255, cw - 134.0f * s);
 			if (ce->url && ce->url[0])
-				fs_art_pill_button(&app->art, x + pad + cw - 110.0f * s, cy + 44.0f * s, 98.0f * s, 28.0f * s, "COPY URL",
-					fs_pt_in(app->mx, app->my, x + pad + cw - 110.0f * s, cy + 44.0f * s, 98.0f * s, 28.0f * s), 0, T->pri_r, T->pri_g, T->pri_b, fs_sc_px(11.0f, s));
+				fs_art_pill_button(&app->art, x + pad + cw - 110.0f * s, cy + 42.0f * s, 98.0f * s, 26.0f * s, "COPY URL",
+					fs_pt_in(app->mx, app->my, x + pad + cw - 110.0f * s, cy + 42.0f * s, 98.0f * s, 26.0f * s), 0, T->pri_r, T->pri_g, T->pri_b, fs_sc_px(10.5f, s));
 		}
 	}
 }

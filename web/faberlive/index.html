@@ -8,8 +8,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=5.10.1" />
-  <link rel="stylesheet" href="multigame_hubs.css?v=5.10.1" />
+  <link rel="stylesheet" href="styles.css?v=5.11.0" />
+  <link rel="stylesheet" href="multigame_hubs.css?v=5.11.0" />
 </head>
 <body>
   <div class="bg-grid"></div>
@@ -25,7 +25,7 @@
         <img src="faber_logo.png" alt="FaberOnline" class="brand-logo" />
         <div class="brand-stack">
           <div class="brand-title">FABER<span class="cc">ONLINE</span></div>
-          <div class="brand-sub">HALOSTATS.CC &bull; v5.10.1</div>
+          <div class="brand-sub">HALOSTATS.CC &bull; v5.11.0</div>
         </div>
       </a>
 
@@ -139,9 +139,10 @@
       </nav>
 
       <div class="rail-download-card" id="railDownloadBox">
-        <div class="rail-dl-title">FaberOnline v5.10.1</div>
+        <div class="rail-dl-title">FaberOnline v5.11.0</div>
         <div class="rail-dl-sub">Desktop Hub &amp; Lite DLL</div>
         <a href="https://github.com/SutlabSol/FaberSuite/releases" target="_blank" rel="noopener" class="btn-connect rail-dl-btn">Download Hub</a>
+        <button type="button" class="btn-ghost rail-credits-btn" id="openCreditsModalBtn" style="width:100%;margin-top:6px;font-size:0.7rem;padding:5px 8px;">Credits &amp; Licenses</button>
       </div>
     </aside>
 
@@ -187,7 +188,7 @@
           <section id="viewHome">
             <div class="panel home-hero">
               <div class="home-hero-copy">
-                <div class="hero-kicker">UNSC WAYPOINT COMMAND // FABERONLINE v5.10.1</div>
+                <div class="hero-kicker">UNSC WAYPOINT COMMAND // FABERONLINE v5.11.0</div>
                 <h1>Command Your Halo CE Career, Fireteams &amp; SharedForge Hub</h1>
                 <p>
                   Unified desktop &amp; in-game overlay network (<strong>FaberOnline</strong> + <strong>FaberOnlineLite</strong>) across <strong>FaberCE</strong>, <strong>Halo SPV3</strong> &amp; <strong>Stubbs</strong>, with dedicated <strong>OpenForge Studio</strong> custom map authoring, live lobbies, Cloud Saves, and Ed25519 device verification.
@@ -254,7 +255,7 @@
           <section id="viewDirectory" class="hidden">
             <div class="panel dir-hero">
               <div>
-                <div class="hero-kicker">HALO CE LEADERBOARDS // FABERONLINE v5.10.1</div>
+                <div class="hero-kicker">HALO CE LEADERBOARDS // FABERONLINE v5.11.0</div>
                 <h1>UNSC Service Records &amp; Leaderboards</h1>
                 <p>
                   Positive-progression standings across <strong>FaberCE</strong>, <strong>Halo SPV3</strong>, and <strong>Stubbs the Zombie</strong>. No public K/D shaming &mdash; track matches, objectives, medals, weapon mastery nameplates, and 1,000G achievement tracks with Ed25519 device verification.
@@ -912,7 +913,7 @@
           <section id="viewPhilosophy" class="hidden">
             <div class="panel" style="margin-bottom:18px;">
               <div class="panel-head">
-                <h3>HOW ACCOUNT VERIFICATION &amp; PRIVACY WORK // FABERONLINE v5.10.1</h3>
+                <h3>HOW ACCOUNT VERIFICATION &amp; PRIVACY WORK // FABERONLINE v5.11.0</h3>
                 <span class="panel-tag">ZERO PII &bull; ED25519 HARDWARE KEYS &bull; 6-DIGIT LINKING</span>
               </div>
               <div class="panel-body card-grid-4">
@@ -953,10 +954,10 @@
           <section id="viewHubLocker" class="hidden"></section>
 
           <footer class="site-footer inline-footer">
-            <div><strong>FABERONLINE (HALOSTATS.CC)</strong> &mdash; UNSC Waypoint Command v5.10.1 (Ed25519 Device Keys &bull; 3,000G Playable Suite + OpenForge Studio).</div>
+            <div><strong>FABERONLINE (HALOSTATS.CC)</strong> &mdash; UNSC Waypoint Command v5.11.0 (Ed25519 Device Keys &bull; 3,000G Playable Suite + OpenForge Studio).</div>
             <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;">
               <span>Overlay: <strong>[Alt+F1] FaberOnline / FaberOnlineLite</strong></span>
-              <a href="https://github.com/SutlabSol/FaberSuite/releases" target="_blank" rel="noopener" style="color:var(--cyan-bright);text-decoration:none;font-weight:600;">Releases v5.10.1 &rarr;</a>
+              <a href="https://github.com/SutlabSol/FaberSuite/releases" target="_blank" rel="noopener" style="color:var(--cyan-bright);text-decoration:none;font-weight:600;">Releases v5.11.0 &rarr;</a>
             </div>
           </footer>
         </main>
@@ -1158,9 +1159,40 @@
     </div>
   </div>
 
+  <div class="modal hidden" id="creditsModal">
+    <div class="modal-card" style="max-width:680px;">
+      <div class="modal-head">
+        <h3>Credits, Git Lineage &amp; Licenses</h3>
+        <button type="button" class="btn-ghost" id="closeCreditsModalBtn">&times;</button>
+      </div>
+      <div class="modal-body" style="display:grid;gap:10px;font-size:0.82rem;line-height:1.5;">
+        <div class="sub-card" style="border-color:rgba(245,184,61,0.5);">
+          <strong style="color:#f5b83d;">AGPL-3.0 §0 Legal Notice:</strong>
+          Copyright &copy; 2025&ndash;2026 SutlabSol (Mota-Lev), OpenCE Contributors &amp; upstream authors.
+          Provided with <strong>NO WARRANTY</strong> under <strong>GNU AGPL-3.0-or-later</strong> (standalone <code>FaberHR</code> wrapper: MIT + ReXGlue/Xenia BSD-3-Clause).
+          Zero copyrighted game maps or translated PowerPC binaries are distributed.
+        </div>
+        <div class="sub-card">
+          <strong>Halo CE Git Lineage:</strong>
+          Xbox Build 2342 &rarr; <code>punpckhdq/halo</code> (<code>e830efbd</code>) &rarr; <code>bnunu/halo-1</code> &rarr; <code>OpenCommunityEdition/OpenCE</code> (<code>7cacd085</code>, 6,011 commits / 89 authors) + <code>GulchCE</code> + <code>OpenH1</code> + <code>Chimera</code> (GPL-3.0-only, §13) + <code>thelinkin3000</code> &rarr; <code>FaberSuite</code>.
+        </div>
+        <div class="sub-card">
+          <strong>Next-Gen Halo: Reach Pipeline:</strong>
+          <code>Xenia</code> (BSD-3) + <code>XenonRecomp</code> &rarr; <code>rexglue-sdk</code> (<code>bd833a2a</code>, BSD-3) &rarr; <code>Dyotson/RecompiledHaloReach</code> (<code>329148b</code>, MIT) &rarr; <code>FaberHR</code> (MIT).
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;">
+          <a class="btn-connect" href="https://github.com/SutlabSol/FaberSuite" target="_blank" rel="noopener">FaberSuite Source</a>
+          <a class="btn-ghost" href="https://github.com/SutlabSol/FaberSuite/blob/testing/CREDITS.MD" target="_blank" rel="noopener">CREDITS.MD</a>
+          <a class="btn-ghost" href="https://github.com/SutlabSol/FaberSuite/blob/testing/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener">THIRD_PARTY_NOTICES.md</a>
+          <a class="btn-ghost" href="https://github.com/SutlabSol/FaberSuite/blob/testing/LICENSE" target="_blank" rel="noopener">AGPL-3.0 LICENSE</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="toast hidden" id="toastEl"></div>
 
-  <script src="app.js?v=5.10.1"></script>
-  <script src="multigame_hubs.js?v=5.10.1"></script>
+  <script src="app.js?v=5.11.0"></script>
+  <script src="multigame_hubs.js?v=5.11.0"></script>
 </body>
 </html>

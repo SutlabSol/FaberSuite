@@ -1,8 +1,8 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "product": "FaberOnline / FaberSuite",
-  "version": "3.3.0",
-  "clean_room_policy": "Zero copyrighted Halo/Bungie/343i/Stubbs game textures, screenshots, audio clips, or extracted tag meshes shipped.",
+  "version": "5.11.0",
+  "clean_room_policy": "Zero copyrighted Halo/Bungie/343i/Stubbs game maps, executables, audio clips, extracted tag meshes, or translated PowerPC binaries shipped.",
   "assets": [
     {
       "path_glob": "opence-icon*.png, port/windows/opence-icon.ico, port/web/site/icons/*",
@@ -11,9 +11,14 @@
       "description": "Geometric hexagonal shield + F + orbital ring icon"
     },
     {
-      "path_glob": "port/fabersuite/art/bg_forerunner.jpg, card_*.jpg, presets/preset_forerunner.jpg",
+      "path_glob": "port/fabersuite/art/card_faberce.jpg, card_xbox.jpg, card_spv3.jpg, card_opence.jpg, card_content_evolved.jpg, card_chupathingy.jpg, card_mantlecs.jpg, card_stubbs.jpg, card_faberh2.jpg, card_faberh3.jpg, card_faberodst.jpg, card_faberhr.jpg, web/faberlive/art/card_faber*.jpg",
+      "provenance": "official_press_media + community_supplied",
+      "description": "Official Steam store press screenshots (Halo: MCC, Stubbs the Zombie) and community-supplied LittleHelper captures for Suite edition cards"
+    },
+    {
+      "path_glob": "port/fabersuite/art/bg_forerunner.jpg, card_openforge.jpg, presets/preset_forerunner.jpg",
       "provenance": "original_generated",
-      "description": "Clean-room sci-fi key art & launcher backdrops (no Halo screenshots, no watermarks)"
+      "description": "Clean-room Hub backdrops and OpenForge wireframe card art"
     },
     {
       "path_glob": "web/faberlive/emblems_fg_atlas.png, emblems_bg_atlas.png, port/linux/game/mcc_emblem_nameplate_data.h",
@@ -30,13 +35,13 @@
     {
       "path_glob": "tools/assets/weapon_renders/*.png",
       "provenance": "original_generated",
-      "description": "10 clean-room 2D holographic HUD pickup-prompt schematic sprites for all Halo CE mastery weapons (transparent RGBA)"
+      "description": "10 clean-room 2D holographic HUD pickup-prompt schematic sprites for Halo CE mastery weapons (transparent RGBA)"
     },
     {
       "path_glob": "web/faberlive/nameplates/np_*.png",
       "provenance": "original_generated + open_flags",
       "generator": "tools/generate_original_nameplates.py",
-      "description": "117 procedural nameplate banners (np_00..59, np_100..156) + 24 public-domain national flags (np_60..83)"
+      "description": "117 procedural nameplate banners + 24 public-domain national flags"
     },
     {
       "path_glob": "port/assets/medals/*.png, port/assets/skulls/*.png, port/assets/menus/ce/port/{medals,skulls}/*.png",
@@ -49,6 +54,11 @@
       "provenance": "original_synthesized",
       "generator": "tools/generate_original_sounds.py",
       "description": "Procedural 22050Hz 16-bit mono PCM sound effects"
+    },
+    {
+      "path_glob": "port/assets/sound/talking_timer/*",
+      "provenance": "cc_by_4_0",
+      "description": "Talking Timer voice lines recorded by Rose on Toast (CC BY 4.0, relayed by Luke Smith)"
     }
   ]
 }

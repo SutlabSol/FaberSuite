@@ -827,11 +827,15 @@ WINDOWS_COMPANION_FILES = (
     ("port/assets/fonts/Overpass-OFL.txt", "Overpass-OFL.txt"),
     ("port/assets/menus/controllers/Gamepad-Asset-Pack-LICENSE.txt", "Gamepad-Asset-Pack-LICENSE.txt"),
     ("port/assets/sound/talking_timer/LICENSE", "talking-timer-voice-LICENSE.txt"),
+    ("port/third_party/gt7_tone_mapping/LICENSE", "gt7_tone_mapping-LICENSE.txt"),
+    ("port/third_party/smaa/LICENSE", "smaa-LICENSE.txt"),
+    ("port/third_party/zstd/LICENSE", "zstd-LICENSE.txt"),
     ("port/third_party/zlib/LICENSE", "zlib-LICENSE.txt"),
     ("CHANGELOG.md", "CHANGELOG.md"),
     ("README.md", "README.md"),
     ("AUTHORS.md", "AUTHORS.md"),
     ("CREDITS.MD", "CREDITS.MD"),
+    ("THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.md"),
 )
 
 

@@ -134,6 +134,9 @@ void fs_palette_rebuild(
 	pal_add_item(pal, FS_PAL_CMD, FS_PAL_CMD_HOST, "CMD", "Host a New Custom Lobby on HaloStats.cc", "03 LOBBIES", 52, 211, 153);
 	pal_add_item(pal, FS_PAL_CMD, FS_PAL_CMD_FIRETEAM, "CMD", "Toggle Fireteam Dock / Squad Rail", "[F2]", 52, 211, 153);
 	pal_add_item(pal, FS_PAL_CMD, FS_PAL_CMD_THEME, "CMD", "Cycle Hub & Overlay Theme", "[T]", 166, 234, 255);
+	pal_add_item(pal, FS_PAL_CMD, FS_PAL_CMD_CREDITS, "LEGAL", "Open Credits & Git Tree Lineage", "[F9]", 245, 184, 61);
+	pal_add_item(pal, FS_PAL_CMD, FS_PAL_CMD_LICENSES, "LEGAL", "View Open-Source Licenses (AGPLv3 / MIT / BSD-3)", "LICENSES", 56, 189, 248);
+	pal_add_item(pal, FS_PAL_CMD, FS_PAL_CMD_GITHUB, "LEGAL", "View GitHub Sharing & Clean-Room Policy", "POLICY", 52, 211, 153);
 
 	if (pal->selected_idx >= pal->count)
 		pal->selected_idx = pal->count > 0 ? (pal->count - 1) : 0;
