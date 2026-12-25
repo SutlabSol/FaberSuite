@@ -528,7 +528,7 @@ const MCC_NAMEPLATE_THEMES = [
   { name: "[ANIM] Inheritor", bg: "linear-gradient(90deg, rgba(16,38,68,0.95), rgba(52,18,62,0.95))", border: "#88ecff" }
 ];
 
-const COSMETICS_CACHE_VER = "5.11.0";
+const COSMETICS_CACHE_VER = "5.12.0";
 
 const EMBLEM_BASE_24 = [
   "Wolf", "Falcon", "Anvil", "Orbital Compass", "Crossed Sabers", "Sentinel Eye",
@@ -846,7 +846,7 @@ function renderMccRankIconSvg(tourNumber = 1, rankInTour = 1, size = 36) {
   const offX = r * size;
   const offY = t * size;
   const title = `${MCC_RANK_NAMES[r] || "Rookie"} — ${MCC_TOUR_NAMES[t] || "Tour 1"}`;
-  return `<span class="mcc-rank-svg" role="img" aria-label="${title}" title="${title}" style="display:inline-block;width:${size}px;height:${size}px;min-width:${size}px;background-image:url('/mcc_ranks_sheet.png?v=5.11.0');background-repeat:no-repeat;background-size:${bgW}px ${bgH}px;background-position:-${offX}px -${offY}px;vertical-align:middle;flex-shrink:0;"></span>`;
+  return `<span class="mcc-rank-svg" role="img" aria-label="${title}" title="${title}" style="display:inline-block;width:${size}px;height:${size}px;min-width:${size}px;background-image:url('/mcc_ranks_sheet.png?v=5.12.0');background-repeat:no-repeat;background-size:${bgW}px ${bgH}px;background-position:-${offX}px -${offY}px;vertical-align:middle;flex-shrink:0;"></span>`;
 }
 
 function renderH3RankedIconSvg(rankIndex = 0, size = 36) {
@@ -855,7 +855,7 @@ function renderH3RankedIconSvg(rankIndex = 0, size = 36) {
   const bgH = size;
   const offX = idx * size;
   const title = `Halo 3 Ranked: ${H3_RANKED_NAMES[idx] || "Recruit"}`;
-  return `<span class="mcc-rank-svg h3-ranked-svg" role="img" aria-label="${title}" title="${title}" style="display:inline-block;width:${size}px;height:${size}px;min-width:${size}px;background-image:url('/h3_ranked_sheet.png?v=5.11.0');background-repeat:no-repeat;background-size:${bgW}px ${bgH}px;background-position:-${offX}px 0px;vertical-align:middle;flex-shrink:0;"></span>`;
+  return `<span class="mcc-rank-svg h3-ranked-svg" role="img" aria-label="${title}" title="${title}" style="display:inline-block;width:${size}px;height:${size}px;min-width:${size}px;background-image:url('/h3_ranked_sheet.png?v=5.12.0');background-repeat:no-repeat;background-size:${bgW}px ${bgH}px;background-position:-${offX}px 0px;vertical-align:middle;flex-shrink:0;"></span>`;
 }
 
 const s_emblemDataUrlCache = new Map();
@@ -1523,7 +1523,11 @@ function loadLocalPersistence() {
 function saveLocalPersistence() {
   try {
     localStorage.setItem(STORAGE_ACCOUNTS_KEY, JSON.stringify(state.accounts));
-    if (state.currentAccount && state.sessionToken) {
+    const navModBtn = document.getElementById("navAdminModBtn");
+  const isAdminAcc = Boolean(state.currentAccount && state.sessionToken && state.currentAccount.is_admin);
+  navModBtn?.classList.toggle("hidden", !isAdminAcc);
+
+  if (state.currentAccount && state.sessionToken) {
       localStorage.setItem(
         STORAGE_SESSION_KEY,
         JSON.stringify({ account: state.currentAccount, token: state.sessionToken })
@@ -2089,6 +2093,7 @@ function setActiveView(viewName) {
     comms: "viewComms",
     cloud: "viewCloud",
     philosophy: "viewPhilosophy",
+    moderation: "viewModeration",
     hub_ce: "viewHubCE",
     hub_h2: "viewHubH2",
     hub_h3: "viewHubH3",
@@ -2118,6 +2123,9 @@ function setActiveView(viewName) {
   }
   if (viewName === "comms") renderCommsView();
   if (viewName === "cloud") { renderCloudView(); fetchCloudSaves(); fetchLiteManifest(); }
+  if (viewName === "moderation" && window.FaberSafety && typeof window.FaberSafety.refreshModQueue === "function") {
+    window.FaberSafety.refreshModQueue();
+  }
   if (window.FaberMultiGameHubs && typeof window.FaberMultiGameHubs.onViewChange === "function") {
     window.FaberMultiGameHubs.onViewChange(viewName);
   }
@@ -2398,6 +2406,17 @@ function renderSrOverviewTab(p, isOwner) {
           </div>
           <span class="panel-tag">CREATOR TOOL</span>
         </div>
+        ${(!isOwner && !p.masked && p.player_id) ? `
+          <div class="sub-card" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:10px;">
+            <span style="font-size:0.78rem;color:var(--text-dim);">Safety controls for <strong>${escapeHtml(p.gamertag)}</strong></span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="safety-pill" data-sr-safety="voice" data-pid="${escapeHtml(p.player_id)}" data-name="${escapeHtml(p.gamertag)}">Mute Voice</button>
+              <button type="button" class="safety-pill" data-sr-safety="chat" data-pid="${escapeHtml(p.player_id)}" data-name="${escapeHtml(p.gamertag)}">Mute Chat</button>
+              <button type="button" class="safety-pill on-block" data-sr-safety="block" data-pid="${escapeHtml(p.player_id)}" data-name="${escapeHtml(p.gamertag)}">Block</button>
+              <button type="button" class="safety-pill" data-sr-report="profile" data-pid="${escapeHtml(p.player_id)}" data-name="${escapeHtml(p.gamertag)}">Report</button>
+            </div>
+          </div>
+        ` : ""}
       </div>
     </div>
     ${privateHtml}
@@ -2408,6 +2427,24 @@ function bindSrOverviewHandlers(p) {
   document.getElementById("togglePrivateCombatBtn")?.addEventListener("click", () => {
     state.showPrivateCombat = !state.showPrivateCombat;
     renderServiceRecord();
+  });
+  document.querySelectorAll("[data-sr-safety]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const mode = btn.getAttribute("data-sr-safety");
+      const pid = btn.getAttribute("data-pid");
+      const name = btn.getAttribute("data-name");
+      if (!window.setFaberSafety) return;
+      if (mode === "voice") window.setFaberSafety({ targetId: pid, targetName: name, muteVoice: true, muteChat: false, blocked: false });
+      else if (mode === "chat") window.setFaberSafety({ targetId: pid, targetName: name, muteVoice: false, muteChat: true, blocked: false });
+      else if (mode === "block") window.setFaberSafety({ targetId: pid, targetName: name, muteVoice: true, muteChat: true, blocked: true });
+    });
+  });
+  document.querySelectorAll("[data-sr-report]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (window.openFaberReportModal) {
+        window.openFaberReportModal({ targetId: btn.getAttribute("data-pid"), targetName: btn.getAttribute("data-name"), surface: "profile", contextRef: "" });
+      }
+    });
   });
 }
 
@@ -2921,8 +2958,12 @@ function renderCommsView() {
               </div>
               <div style="font-size:0.74rem;color:var(--text-dim);">${escapeHtml(f.activity || f.map_name || (fAway ? "Away" : f.online ? "Online" : "Offline"))}</div>
             </div>
-            <div style="display:flex;gap:6px;">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button type="button" class="btn-ghost" data-inspectpid="${escapeHtml(f.player_id)}">Inspect</button>
+              <button type="button" class="safety-pill" data-saf-v="${escapeHtml(f.player_id)}" data-saf-name="${escapeHtml(f.gamertag || f.player_id)}">V-Mute</button>
+              <button type="button" class="safety-pill" data-saf-c="${escapeHtml(f.player_id)}" data-saf-name="${escapeHtml(f.gamertag || f.player_id)}">C-Mute</button>
+              <button type="button" class="safety-pill on-block" data-saf-b="${escapeHtml(f.player_id)}" data-saf-name="${escapeHtml(f.gamertag || f.player_id)}">Block</button>
+              <button type="button" class="safety-pill" data-rpt-pid="${escapeHtml(f.player_id)}" data-rpt-name="${escapeHtml(f.gamertag || f.player_id)}" data-rpt-surf="profile">Report</button>
               <button type="button" class="btn-danger" data-removepid="${escapeHtml(f.player_id)}">Remove</button>
             </div>
           </div>
@@ -2956,7 +2997,13 @@ function renderCommsView() {
               ${oAway ? `<span class="panel-tag" style="font-size:0.65rem;padding:1px 5px;margin-left:4px;color:var(--amber);border-color:rgba(245,158,11,0.45);">AWAY</span>` : ""}
               <span style="font-size:0.74rem;color:var(--text-dim);margin-left:6px;">${escapeHtml(o.activity || o.map_name || (oAway ? "Away" : "In Game"))}</span>
             </div>
-            <button type="button" class="btn-ghost" data-addpid="${escapeHtml(o.player_id)}">+ Friend</button>
+            <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
+              <button type="button" class="btn-ghost" data-addpid="${escapeHtml(o.player_id)}">+ Friend</button>
+              <button type="button" class="safety-pill" data-saf-v="${escapeHtml(o.player_id)}" data-saf-name="${escapeHtml(o.gamertag || o.player_id)}">V-Mute</button>
+              <button type="button" class="safety-pill" data-saf-c="${escapeHtml(o.player_id)}" data-saf-name="${escapeHtml(o.gamertag || o.player_id)}">C-Mute</button>
+              <button type="button" class="safety-pill on-block" data-saf-b="${escapeHtml(o.player_id)}" data-saf-name="${escapeHtml(o.gamertag || o.player_id)}">Block</button>
+              <button type="button" class="safety-pill" data-rpt-pid="${escapeHtml(o.player_id)}" data-rpt-name="${escapeHtml(o.gamertag || o.player_id)}" data-rpt-surf="profile">Report</button>
+            </div>
           </div>
         `;
         }).join("")
@@ -2972,15 +3019,46 @@ function renderCommsView() {
     const msgs = state.socialData.chat_messages || [];
     chatBox.innerHTML = msgs.length
       ? msgs.map((m) => `
-          <div class="chat-line">
-            <span style="font-size:0.7rem;color:var(--gold);margin-right:4px;">[#${escapeHtml(m.room || "global")}]</span>
-            <strong style="color:var(--cyan-bright);">${escapeHtml(m.sender_name || m.sender_id)}:</strong>
-            <span>${escapeHtml(m.body ?? m.message ?? "")}</span>
+          <div class="chat-line" style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+            <div>
+              <span style="font-size:0.7rem;color:var(--gold);margin-right:4px;">[#${escapeHtml(m.room || "global")}]</span>
+              <strong style="color:var(--cyan-bright);">${escapeHtml(m.sender_name || m.sender_id)}:</strong>
+              <span>${escapeHtml(m.body ?? m.message ?? "")}</span>
+            </div>
+            ${m.sender_id ? `<button type="button" class="safety-pill" data-rpt-pid="${escapeHtml(m.sender_id)}" data-rpt-name="${escapeHtml(m.sender_name || m.sender_id)}" data-rpt-surf="chat" data-rpt-ref="${escapeHtml(m.id || "")}" data-rpt-snip="${escapeHtml(String(m.body ?? m.message ?? "").slice(0, 180))}">Rpt</button>` : ""}
           </div>
         `).join("")
       : `<div style="color:var(--text-muted);font-size:0.82rem;">Global Comms idle. Messages sync directly with FaberCE in-game [F10] Social Drawer.</div>`;
     chatBox.scrollTop = chatBox.scrollHeight;
   }
+
+  document.getElementById("viewComms")?.querySelectorAll("[data-saf-v],[data-saf-c],[data-saf-b],[data-rpt-pid]").forEach((el) => {
+    if (el.dataset.safetyBound) return;
+    el.dataset.safetyBound = "1";
+    el.addEventListener("click", () => {
+      if (el.hasAttribute("data-rpt-pid") && window.openFaberReportModal) {
+        window.openFaberReportModal({
+          targetId: el.getAttribute("data-rpt-pid"),
+          targetName: el.getAttribute("data-rpt-name"),
+          surface: el.getAttribute("data-rpt-surf") || "chat",
+          contextRef: el.getAttribute("data-rpt-ref") || "",
+          snippet: el.getAttribute("data-rpt-snip") || ""
+        });
+      } else if (window.setFaberSafety) {
+        const isV = el.hasAttribute("data-saf-v");
+        const isC = el.hasAttribute("data-saf-c");
+        const isB = el.hasAttribute("data-saf-b");
+        const tid = el.getAttribute(isV ? "data-saf-v" : (isC ? "data-saf-c" : "data-saf-b"));
+        window.setFaberSafety({
+          targetId: tid,
+          targetName: el.getAttribute("data-saf-name") || tid,
+          muteVoice: isV || isB,
+          muteChat: isC || isB,
+          blocked: isB
+        });
+      }
+    });
+  });
 }
 
 function authHeaders(extra = {}) {
@@ -3022,8 +3100,10 @@ async function handleSocialAction(action, payload = {}) {
 
 async function fetchLiveStats() {
   try {
+    const vpid = getActiveOwnedPlayerId();
     const gq = state.suiteGame && state.suiteGame !== "all" ? `&game=${encodeURIComponent(state.suiteGame)}` : "";
-    const res = await fetch(`/api/stats?t=${Date.now()}${gq}`, {
+    const vq = vpid ? `&viewer_id=${encodeURIComponent(vpid)}` : "";
+    const res = await fetch(`/api/stats?t=${Date.now()}${gq}${vq}`, {
       cache: "no-store",
       headers: authHeaders()
     });
@@ -3400,7 +3480,9 @@ function formatAgeSec(epochSec) {
 
 async function fetchLiveLobbies() {
   try {
-    const res = await fetch(`/api/lobbies?t=${Date.now()}`, { cache: "no-store" });
+    const vpid = getActiveOwnedPlayerId();
+    const vq = vpid ? `&player_id=${encodeURIComponent(vpid)}` : "";
+    const res = await fetch(`/api/lobbies?t=${Date.now()}${vq}`, { cache: "no-store", headers: authHeaders() });
     const data = await res.json();
     if (res.ok && data.ok) {
       state.liveLobbies = Array.isArray(data.lobbies) ? data.lobbies : [];
@@ -3442,9 +3524,12 @@ function renderLobbiesView() {
           </div>
           <div class="lobby-foot">
             <span style="font-size:0.74rem;color:var(--text-muted);">Updated ${formatAgeSec(l.updated_at)}</span>
-            ${l.connect_token
-              ? `<button type="button" class="btn-ghost" data-copyjoin="${escapeHtml(l.connect_token)}" style="padding:4px 10px;font-size:0.76rem;">Copy Join Address</button>`
-              : `<span style="font-size:0.74rem;color:var(--text-muted);">Open in FaberOnline</span>`}
+            <div style="display:flex;gap:6px;align-items:center;">
+              ${l.host_player_id ? `<button type="button" class="safety-pill" data-rpt-lobby="${escapeHtml(l.lobby_id || "")}" data-pid="${escapeHtml(l.host_player_id)}" data-name="${escapeHtml(l.host_gamertag || "Spartan")}">Report</button>` : ""}
+              ${l.connect_token
+                ? `<button type="button" class="btn-ghost" data-copyjoin="${escapeHtml(l.connect_token)}" style="padding:4px 10px;font-size:0.76rem;">Copy Join Address</button>`
+                : `<span style="font-size:0.74rem;color:var(--text-muted);">Open in FaberOnline</span>`}
+            </div>
           </div>
         </div>
       `).join("")
@@ -3467,10 +3552,39 @@ function renderLobbiesView() {
             <span class="game-presence-badge">${escapeHtml(String(b.edition || "faberce").toUpperCase())}</span>
           </div>
           <div style="font-size:0.84rem;color:var(--text-dim);">${escapeHtml(b.message || "Looking for players")}</div>
-          <div style="font-size:0.74rem;color:var(--gold);">Needs ${Number(b.slots_needed || 1)} slot(s) &bull; ${formatAgeSec(b.created_at)}</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <div style="font-size:0.74rem;color:var(--gold);">Needs ${Number(b.slots_needed || 1)} slot(s) &bull; ${formatAgeSec(b.created_at)}</div>
+            ${b.player_id ? `<button type="button" class="safety-pill" data-rpt-lfg="${escapeHtml(b.beacon_id || "")}" data-pid="${escapeHtml(b.player_id)}" data-name="${escapeHtml(b.gamertag || "Spartan")}" data-snip="${escapeHtml(String(b.message || "").slice(0, 180))}">Report</button>` : ""}
+          </div>
         </div>
       `).join("")
     : `<div class="sub-card" style="grid-column:1/-1;color:var(--text-muted);">No LFG beacons active. Post an LFG beacon from FaberOnline&rsquo;s Social Hub.</div>`;
+
+  grid.querySelectorAll("[data-rpt-lobby]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (window.openFaberReportModal) {
+        window.openFaberReportModal({
+          targetId: btn.getAttribute("data-pid"),
+          targetName: btn.getAttribute("data-name"),
+          surface: "lobby",
+          contextRef: btn.getAttribute("data-rpt-lobby") || ""
+        });
+      }
+    });
+  });
+  lfgGrid.querySelectorAll("[data-rpt-lfg]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (window.openFaberReportModal) {
+        window.openFaberReportModal({
+          targetId: btn.getAttribute("data-pid"),
+          targetName: btn.getAttribute("data-name"),
+          surface: "lfg",
+          contextRef: btn.getAttribute("data-rpt-lfg") || "",
+          snippet: btn.getAttribute("data-snip") || ""
+        });
+      }
+    });
+  });
 }
 
 async function fetchFileshare() {
@@ -3530,6 +3644,10 @@ function updateHeaderAuthUi() {
   const pillEmb = document.getElementById("profilePillEmblem");
   const unauthPanel = document.getElementById("authUnauthPanel");
   const connPanel = document.getElementById("connectedAccountPanel");
+
+  const navModBtn = document.getElementById("navAdminModBtn");
+  const isAdminAcc = Boolean(state.currentAccount && state.sessionToken && state.currentAccount.is_admin);
+  navModBtn?.classList.toggle("hidden", !isAdminAcc);
 
   if (state.currentAccount && state.sessionToken) {
     connectBtn?.classList.add("hidden");
@@ -4907,7 +5025,11 @@ function renderHomeView() {
 
   const accHost = document.getElementById("homeAccountBar");
   if (accHost) {
-    if (state.currentAccount && state.sessionToken) {
+    const navModBtn = document.getElementById("navAdminModBtn");
+  const isAdminAcc = Boolean(state.currentAccount && state.sessionToken && state.currentAccount.is_admin);
+  navModBtn?.classList.toggle("hidden", !isAdminAcc);
+
+  if (state.currentAccount && state.sessionToken) {
       const pid = getActiveOwnedPlayerId();
       const owned = state.rawPlayers.find((p) => p.player_id === pid);
       const name = owned?.gamertag || state.currentAccount.profile_name || state.currentAccount.username;
@@ -5247,7 +5369,7 @@ function renderCloudView() {
           <div class="release-card">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <strong style="color:#fff;">FaberOnline Hub</strong>
-              <span class="panel-tag">v${escapeHtml(m.hub_version || "5.11.0")}</span>
+              <span class="panel-tag">v${escapeHtml(m.hub_version || "5.12.0")}</span>
             </div>
             <div class="tabular" style="font-size:0.72rem;color:var(--text-muted);word-break:break-all;">SHA-256: ${escapeHtml(String(m.hub_zip_sha256 || "").slice(0, 24))}...</div>
             <a href="${escapeHtml(hubUrl)}" target="_blank" rel="noopener" class="btn-connect" style="text-decoration:none;justify-content:center;margin-top:4px;">Download ZIP</a>
@@ -5255,7 +5377,7 @@ function renderCloudView() {
           <div class="release-card">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <strong style="color:#fff;">FaberOnlineLite.dll</strong>
-              <span class="panel-tag">v${escapeHtml(m.lite_dll_version || "5.11.0")}</span>
+              <span class="panel-tag">v${escapeHtml(m.lite_dll_version || "5.12.0")}</span>
             </div>
             <div class="tabular" style="font-size:0.72rem;color:var(--text-muted);word-break:break-all;">SHA-256: ${escapeHtml(String(m.lite_dll_sha256 || "").slice(0, 24))}...</div>
             <a href="${escapeHtml(dllUrl)}" target="_blank" rel="noopener" class="btn-ghost" style="text-decoration:none;justify-content:center;margin-top:4px;">Download DLL</a>
@@ -5413,7 +5535,7 @@ async function initHaloStats() {
     state.workshopSub = "themes";
     setActiveView("packs");
   } else {
-    const allowed = ["home", "directory", "lobbies", "locker", "challenges", "events", "fileshare", "packs", "comms", "cloud", "philosophy"];
+    const allowed = ["home", "directory", "lobbies", "locker", "challenges", "events", "fileshare", "packs", "comms", "cloud", "philosophy", "moderation"];
     const hKey = hash.replace(/^#/, "");
     setActiveView(allowed.includes(hKey) ? hKey : "home");
   }
@@ -5448,9 +5570,13 @@ document.addEventListener("DOMContentLoaded", initHaloStats);
 (function initFaberMessagesDrawer() {
   let activeAudioUrl = null;
   function getToken() {
-    return (typeof state !== "undefined" && state.authToken) || localStorage.getItem("hs_session_token") || "";
+    return (typeof state !== "undefined" && (state.sessionToken || state.authToken)) || localStorage.getItem("hs_session_token") || "";
   }
   function getPlayerId() {
+    if (typeof getActiveOwnedPlayerId === "function") {
+      const p = getActiveOwnedPlayerId();
+      if (p) return p;
+    }
     if (typeof state !== "undefined" && state.currentUser && state.currentUser.primary_device_id) {
       return state.currentUser.primary_device_id;
     }
@@ -5492,7 +5618,7 @@ document.addEventListener("DOMContentLoaded", initHaloStats);
           return `<div style="padding:5px 6px;border-bottom:1px solid rgba(255,255,255,0.08);font-size:0.75rem;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
               <strong>${dot}${esc(m.from_name)}</strong>
-              <span style="display:flex;gap:4px;">${playBtn}<button type="button" class="btn-ghost" data-del-msg="${m.id}" style="padding:2px 5px;font-size:0.66rem;">&times;</button></span>
+              <span style="display:flex;gap:4px;">${playBtn}<button type="button" class="safety-pill" data-blk-msg-pid="${esc(m.from_id)}" data-blk-msg-name="${esc(m.from_name)}">Blk</button><button type="button" class="safety-pill" data-rpt-msg-id="${m.id}" data-rpt-msg-pid="${esc(m.from_id)}" data-rpt-msg-name="${esc(m.from_name)}" data-rpt-msg-surf="${isVoice ? "voice" : "dm"}" data-rpt-msg-snip="${esc(String(m.body || "").slice(0, 180))}">Rpt</button><button type="button" class="btn-ghost" data-del-msg="${m.id}" style="padding:2px 5px;font-size:0.66rem;">&times;</button></span>
             </div>
             <div style="color:var(--text-dim);margin-top:2px;">${isVoice ? `[VOICE ${secs}s] ` : ""}${esc(m.body)}</div>
           </div>`;
@@ -5501,9 +5627,19 @@ document.addEventListener("DOMContentLoaded", initHaloStats);
       if (blkEl) {
         const blks = data.blocks || [];
         blkEl.innerHTML = blks.length
-          ? `Blocked/Muted (${blks.length}): ` + blks.map((b) =>
-              `<button type="button" class="btn-ghost" data-unblock="${esc(b.target_id)}" style="padding:1px 5px;font-size:0.66rem;margin-left:3px;">${esc(b.target_name)} &times;</button>`
-            ).join("")
+          ? `<div style="margin-bottom:4px;font-weight:600;color:var(--text-dim);">Safety List (${blks.length}):</div>` + blks.map((b) => {
+              const mv = Number(b.blocked ? 1 : (b.mute_voice ?? 1)) ? 1 : 0;
+              const mc = Number(b.blocked ? 1 : (b.mute_chat ?? 0)) ? 1 : 0;
+              const bl = Number(b.blocked ? 1 : 0) ? 1 : 0;
+              return `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:3px 0;border-bottom:1px solid rgba(255,255,255,0.06);">
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(b.target_name)}</span>
+                <span style="display:flex;gap:3px;flex-shrink:0;">
+                  <button type="button" class="safety-pill ${mv ? "on-voice" : ""}" data-saf-tog="voice" data-tid="${esc(b.target_id)}" data-tname="${esc(b.target_name)}" data-mv="${mv}" data-mc="${mc}" data-bl="${bl}">V</button>
+                  <button type="button" class="safety-pill ${mc ? "on-chat" : ""}" data-saf-tog="chat" data-tid="${esc(b.target_id)}" data-tname="${esc(b.target_name)}" data-mv="${mv}" data-mc="${mc}" data-bl="${bl}">C</button>
+                  <button type="button" class="safety-pill ${bl ? "on-block" : ""}" data-saf-tog="block" data-tid="${esc(b.target_id)}" data-tname="${esc(b.target_name)}" data-mv="${mv}" data-mc="${mc}" data-bl="${bl}">${bl ? "CLR" : "BLK"}</button>
+                </span>
+              </div>`;
+            }).join("")
           : "";
       }
     } catch (_) {}
@@ -5536,6 +5672,22 @@ document.addEventListener("DOMContentLoaded", initHaloStats);
       listEl.addEventListener("click", async (ev) => {
         const playBtn = ev.target.closest("[data-play-msg]");
         if (playBtn) { await playVoiceMsg(playBtn.getAttribute("data-play-msg")); return; }
+        const blkBtn = ev.target.closest("[data-blk-msg-pid]");
+        if (blkBtn) {
+          window.setFaberSafety({ targetId: blkBtn.getAttribute("data-blk-msg-pid"), targetName: blkBtn.getAttribute("data-blk-msg-name"), muteVoice: true, muteChat: true, blocked: true });
+          return;
+        }
+        const rptBtn = ev.target.closest("[data-rpt-msg-id]");
+        if (rptBtn) {
+          window.openFaberReportModal({
+            targetId: rptBtn.getAttribute("data-rpt-msg-pid"),
+            targetName: rptBtn.getAttribute("data-rpt-msg-name"),
+            surface: rptBtn.getAttribute("data-rpt-msg-surf") || "dm",
+            contextRef: rptBtn.getAttribute("data-rpt-msg-id") || "",
+            snippet: rptBtn.getAttribute("data-rpt-msg-snip") || ""
+          });
+          return;
+        }
         const delBtn = ev.target.closest("[data-del-msg]");
         if (delBtn) {
           const tok = getToken();
@@ -5552,16 +5704,20 @@ document.addEventListener("DOMContentLoaded", initHaloStats);
     const blkEl = document.getElementById("drawerBlockList");
     if (blkEl) {
       blkEl.addEventListener("click", async (ev) => {
-        const ub = ev.target.closest("[data-unblock]");
-        if (!ub) return;
-        const tok = getToken();
-        if (!tok) return;
-        await fetch("/api/messages", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` },
-          body: JSON.stringify({ action: "unblock", player_id: getPlayerId(), target_id: ub.getAttribute("data-unblock") })
-        });
-        refreshInbox();
+        const tog = ev.target.closest("[data-saf-tog]");
+        if (!tog) return;
+        const kind = tog.getAttribute("data-saf-tog");
+        const tid = tog.getAttribute("data-tid");
+        const tname = tog.getAttribute("data-tname");
+        const mv = tog.getAttribute("data-mv") === "1";
+        const mc = tog.getAttribute("data-mc") === "1";
+        const bl = tog.getAttribute("data-bl") === "1";
+        if (kind === "voice") await window.setFaberSafety({ targetId: tid, targetName: tname, muteVoice: !mv, muteChat: mc, blocked: false });
+        else if (kind === "chat") await window.setFaberSafety({ targetId: tid, targetName: tname, muteVoice: mv, muteChat: !mc, blocked: false });
+        else if (kind === "block") {
+          if (bl) await window.setFaberSafety({ targetId: tid, targetName: tname, muteVoice: false, muteChat: false, blocked: false });
+          else await window.setFaberSafety({ targetId: tid, targetName: tname, muteVoice: true, muteChat: true, blocked: true });
+        }
       });
     }
     const dmForm = document.getElementById("drawerDmForm");
@@ -5602,5 +5758,214 @@ document.addEventListener("DOMContentLoaded", initHaloStats);
     if (openCred && credModal) openCred.addEventListener("click", () => credModal.classList.remove("hidden"));
     if (closeCred && credModal) closeCred.addEventListener("click", () => credModal.classList.add("hidden"));
     if (credModal) credModal.addEventListener("click", (ev) => { if (ev.target === credModal) credModal.classList.add("hidden"); });
+
+    /* Global Report Modal & Admin Moderation Queue (v5.12.0) */
+    const repModal = document.getElementById("reportModal");
+    const repForm = document.getElementById("reportPlayerForm");
+    const repStatus = document.getElementById("reportStatusText");
+    let modFilter = "pending";
+    let modCache = { reports: [], active_sanctions: [], counts: { pending: 0, sanctioned: 0, dismissed: 0, active_sanctions: 0 } };
+
+    window.setFaberSafety = async ({ targetId, targetName, muteVoice, muteChat, blocked }) => {
+      const tok = getToken();
+      if (!tok) { if (typeof showToast === "function") showToast("Sign in first to mute or block players.", true); if (typeof openPairModal === "function") openPairModal(); return; }
+      try {
+        const res = await fetch("/api/messages", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` },
+          body: JSON.stringify({
+            action: "safety_set",
+            player_id: getPlayerId(),
+            target_id: targetId,
+            target_name: targetName || targetId,
+            mute_voice: Boolean(muteVoice),
+            mute_chat: Boolean(muteChat),
+            blocked: Boolean(blocked)
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) { if (typeof showToast === "function") showToast(data.error || "Safety update failed.", true); return; }
+        if (typeof showToast === "function") {
+          showToast(blocked ? `Blocked ${targetName || targetId}.` : ((!muteVoice && !muteChat) ? `Cleared safety entry for ${targetName || targetId}.` : `Updated mute settings for ${targetName || targetId}.`));
+        }
+        refreshInbox();
+        if (typeof pollSocialHub === "function") pollSocialHub();
+        if (typeof fetchLiveLobbies === "function") fetchLiveLobbies();
+        if (typeof fetchLiveStats === "function") fetchLiveStats();
+      } catch (_) {}
+    };
+
+    window.openFaberReportModal = ({ targetId, targetName, surface, contextRef, snippet }) => {
+      if (!repModal || !targetId) return;
+      document.getElementById("reportTargetId").value = targetId;
+      document.getElementById("reportTargetName").value = targetName || targetId;
+      document.getElementById("reportTargetDisplay").textContent = targetName || targetId;
+      document.getElementById("reportSurface").value = surface || "chat";
+      document.getElementById("reportSurfaceTag").textContent = String(surface || "chat").toUpperCase();
+      document.getElementById("reportContextRef").value = contextRef || "";
+      document.getElementById("reportEvidenceSnippet").value = snippet || "";
+      document.getElementById("reportNotesInput").value = "";
+      document.getElementById("reportAlsoBlock").checked = true;
+      if (repStatus) repStatus.textContent = "";
+      repModal.classList.remove("hidden");
+    };
+
+    const closeRep = () => repModal?.classList.add("hidden");
+    document.getElementById("closeReportModalBtn")?.addEventListener("click", closeRep);
+    document.getElementById("cancelReportModalBtn")?.addEventListener("click", closeRep);
+    repModal?.addEventListener("click", (ev) => { if (ev.target === repModal) closeRep(); });
+
+    repForm?.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const tok = getToken();
+      if (!tok) { if (repStatus) repStatus.textContent = "Sign in first to submit a report."; return; }
+      const targetId = document.getElementById("reportTargetId").value;
+      const targetName = document.getElementById("reportTargetName").value;
+      const surface = document.getElementById("reportSurface").value;
+      const contextRef = document.getElementById("reportContextRef").value;
+      const evidenceSnippet = document.getElementById("reportEvidenceSnippet").value;
+      const category = document.getElementById("reportCategorySelect").value;
+      const notes = document.getElementById("reportNotesInput").value.trim();
+      const alsoBlock = document.getElementById("reportAlsoBlock").checked;
+      try {
+        const res = await fetch("/api/reports", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` },
+          body: JSON.stringify({
+            action: "submit",
+            player_id: getPlayerId(),
+            target_id: targetId,
+            target_name: targetName,
+            category,
+            surface,
+            context_ref: contextRef,
+            evidence_snippet: evidenceSnippet,
+            notes,
+            also_block: alsoBlock
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) { if (repStatus) repStatus.textContent = data.error || "Could not submit report."; return; }
+        closeRep();
+        if (typeof showToast === "function") showToast(alsoBlock ? "Report submitted for human review & player blocked." : "Report submitted for human review.");
+        refreshInbox();
+        if (typeof fetchLiveLobbies === "function") fetchLiveLobbies();
+        if (typeof fetchLiveStats === "function") fetchLiveStats();
+      } catch (_) {
+        if (repStatus) repStatus.textContent = "Network error submitting report.";
+      }
+    });
+
+    function renderModQueue() {
+      const bodyEl = document.getElementById("modQueueBody");
+      const badge = document.getElementById("modNavBadge");
+      const c = modCache.counts || {};
+      const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v || 0); };
+      setTxt("modCntPending", c.pending);
+      setTxt("modCntSanctioned", c.sanctioned);
+      setTxt("modCntDismissed", c.dismissed);
+      setTxt("modCntActive", c.active_sanctions);
+      if (badge) badge.textContent = String(c.pending || 0);
+      if (!bodyEl) return;
+
+      if (modFilter === "sanctions") {
+        const list = modCache.active_sanctions || [];
+        bodyEl.innerHTML = list.length ? list.map((s) => `
+          <div class="mod-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div><strong>${esc(s.target_name || s.target_id)}</strong> <span class="panel-tag">${esc(s.action_type)}</span></div>
+              <button type="button" class="btn-ghost" data-lift-sanction="${esc(s.action_id)}">Lift Sanction</button>
+            </div>
+            <div style="font-size:0.78rem;color:var(--text-dim);">Reason: ${esc(s.reason || "")} &bull; Expires: ${s.expires_at ? new Date(s.expires_at * 1000).toISOString() : "Permanent"}</div>
+          </div>
+        `).join("") : `<div style="font-size:0.82rem;color:var(--text-muted);">No active sanctions.</div>`;
+        return;
+      }
+
+      const rows = (modCache.reports || []).filter((r) => r.status === modFilter);
+      bodyEl.innerHTML = rows.length ? rows.map((r) => `
+        <div class="mod-card" data-rpt-card="${esc(r.report_id)}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div>
+              <strong>${esc(r.target_name || r.target_id)}</strong>
+              <span class="panel-tag">${esc(r.category)}</span>
+              <span class="panel-tag">${esc(r.surface)}</span>
+              ${Number(r.repeat_count_30d || 0) > 1 ? `<span class="nav-badge gold">${r.repeat_count_30d}x in 30d</span>` : ""}
+            </div>
+            <span style="font-size:0.74rem;color:var(--text-muted);">By ${esc(r.reporter_name || r.reporter_id)} &bull; ${new Date((r.created_at || 0) * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC</span>
+          </div>
+          ${r.evidence && r.evidence.snippet ? `<div class="mod-evidence">${esc(r.evidence.snippet)}</div>` : ""}
+          ${r.notes ? `<div style="font-size:0.8rem;color:var(--text-dim);">Notes: ${esc(r.notes)}</div>` : ""}
+          ${r.status === "pending" ? `
+            <div class="mod-actions">
+              <select class="inline-select" data-mod-dur="${esc(r.report_id)}">
+                <option value="24h">24h</option>
+                <option value="1h">1h</option>
+                <option value="7d">7d</option>
+                <option value="30d">30d</option>
+                <option value="perm">Permanent</option>
+              </select>
+              <input type="text" class="inline-input" data-mod-note="${esc(r.report_id)}" placeholder="Resolution note..." style="max-width:200px;" />
+              <button type="button" class="btn-ghost" data-mod-act="dismiss" data-rid="${esc(r.report_id)}">Dismiss</button>
+              <button type="button" class="btn-ghost" data-mod-act="warn" data-rid="${esc(r.report_id)}">Warn</button>
+              <button type="button" class="safety-pill on-chat" data-mod-act="chat_mute" data-rid="${esc(r.report_id)}">Chat Mute</button>
+              <button type="button" class="safety-pill on-voice" data-mod-act="voice_mute" data-rid="${esc(r.report_id)}">Voice Mute</button>
+              <button type="button" class="safety-pill on-block" data-mod-act="social_suspend" data-rid="${esc(r.report_id)}">Social Suspend</button>
+              <button type="button" class="btn-danger" data-mod-act="ban" data-rid="${esc(r.report_id)}">Ban</button>
+            </div>
+          ` : `<div style="font-size:0.78rem;color:var(--emerald);">Resolved: ${esc(r.resolution_action || r.status)} ${r.resolution_notes ? `&mdash; ${esc(r.resolution_notes)}` : ""}</div>`}
+        </div>
+      `).join("") : `<div style="font-size:0.82rem;color:var(--text-muted);">No reports in "${esc(modFilter)}".</div>`;
+    }
+
+    async function refreshModQueue() {
+      const tok = getToken();
+      if (!tok) return;
+      try {
+        const res = await fetch(`/api/reports?t=${Date.now()}`, { headers: { Authorization: `Bearer ${tok}` } });
+        const data = await res.json();
+        if (res.ok && data.ok && data.is_admin) {
+          modCache = data;
+          renderModQueue();
+        }
+      } catch (_) {}
+    }
+
+    document.getElementById("refreshModQueueBtn")?.addEventListener("click", refreshModQueue);
+    document.getElementById("modFilterTabs")?.addEventListener("click", (ev) => {
+      const tab = ev.target.closest("[data-modfilter]");
+      if (!tab) return;
+      modFilter = tab.getAttribute("data-modfilter") || "pending";
+      document.querySelectorAll("#modFilterTabs [data-modfilter]").forEach((b) => b.classList.toggle("active", b === tab));
+      renderModQueue();
+    });
+    document.getElementById("modQueueBody")?.addEventListener("click", async (ev) => {
+      const tok = getToken();
+      if (!tok) return;
+      const lift = ev.target.closest("[data-lift-sanction]");
+      if (lift) {
+        await fetch("/api/reports", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` },
+          body: JSON.stringify({ action: "lift_sanction", action_id: lift.getAttribute("data-lift-sanction") })
+        });
+        refreshModQueue();
+        return;
+      }
+      const actBtn = ev.target.closest("[data-mod-act]");
+      if (!actBtn) return;
+      const rid = actBtn.getAttribute("data-rid");
+      const resAction = actBtn.getAttribute("data-mod-act");
+      const dur = document.querySelector(`[data-mod-dur="${rid}"]`)?.value || "24h";
+      const note = document.querySelector(`[data-mod-note="${rid}"]`)?.value || "";
+      const res = await fetch("/api/reports", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` },
+        body: JSON.stringify({ action: "resolve", report_id: rid, resolution_action: resAction, duration: dur, resolution_notes: note })
+      });
+      if (res.ok) refreshModQueue();
+    });
+
+    window.FaberSafety = { refreshModQueue, refreshInbox };
   });
 })();

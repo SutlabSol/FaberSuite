@@ -32,8 +32,11 @@ export const MEM_STORE = {
   cloudSaves: new Map(),       // "owner_id|scope" -> meta row
   cloudSaveChunks: new Map(),  // "owner_id|scope|chunk_index" -> data_b64
   socialBlocks: new Map(),     // "owner_id|target_id" -> block/mute row
+  socialFriends: new Map(),    // "A|B" -> { user_a, user_b, status, requester_id, created_at }
   directMessages: [],          // direct text + voice message rows
   recentPlayers: new Map(),    // "owner_id|peer_id" -> recent player row
+  playerReports: [],           // moderation report rows
+  moderationActions: [],       // active & historical sanction rows
   nextDmId: 1
 };
 

@@ -1893,14 +1893,24 @@ static void apply_messages_json(struct fs_faberlive_state *st, const char *json)
 				{
 					struct fs_block_entry *be = &tmp_blk[blk_n++];
 					int f = obj_i + 1, fp;
+					int got_gran = 0;
 					for (fp = 0; fp < toks[obj_i].size; fp++)
 					{
 						int v = f + 1;
 						if (jsmn_eq(json, &toks[f], "target_id")) jsmn_copy_str(json, &toks[v], be->target_id, sizeof(be->target_id));
 						else if (jsmn_eq(json, &toks[f], "target_name")) jsmn_copy_str(json, &toks[v], be->target_name, sizeof(be->target_name));
 						else if (jsmn_eq(json, &toks[f], "muted_only")) be->muted_only = (int)jsmn_tolong(json, &toks[v]);
+						else if (jsmn_eq(json, &toks[f], "mute_voice")) { be->mute_voice = (int)jsmn_tolong(json, &toks[v]); got_gran = 1; }
+						else if (jsmn_eq(json, &toks[f], "mute_chat")) { be->mute_chat = (int)jsmn_tolong(json, &toks[v]); got_gran = 1; }
+						else if (jsmn_eq(json, &toks[f], "blocked")) { be->blocked = (int)jsmn_tolong(json, &toks[v]); got_gran = 1; }
 						else if (jsmn_eq(json, &toks[f], "created_at")) be->created_at = jsmn_tolong(json, &toks[v]);
 						f = jsmn_skip(toks, v);
+					}
+					if (!got_gran)
+					{
+						be->blocked = be->muted_only ? 0 : 1;
+						be->mute_voice = 1;
+						be->mute_chat = be->blocked ? 1 : 0;
 					}
 				}
 			}
@@ -3897,19 +3907,26 @@ static DWORD WINAPI worker_proc(LPVOID param)
 
 		if (InterlockedExchange(&st->req_set_block, 0))
 		{
-			char tid[24], tname[40], tname_esc[96], pid[24], jbody[320], hdrs[1024];
-			int mode = 0;
+			char tid[24], tname[40], tname_esc[96], pid[24], jbody[384], hdrs[1024];
+			int mode = 0, mv = 0, mc = 0, blk = 0;
 			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 			snprintf(tid, sizeof(tid), "%s", st->pending_block_id);
 			snprintf(tname, sizeof(tname), "%s", st->pending_block_name);
 			mode = st->pending_block_mode;
+			mv = st->pending_mute_voice;
+			mc = st->pending_mute_chat;
+			blk = st->pending_blocked;
 			st->pending_block_id[0] = '\0';
 			snprintf(pid, sizeof(pid), "%s", fs_faberlive_active_profile_id(st));
 			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 			if (tid[0])
 			{
 				json_escape(tname, tname_esc, sizeof(tname_esc));
-				if (mode == 2)
+				if (mode == 3)
+					snprintf(jbody, sizeof(jbody),
+						"{\"action\":\"safety_set\",\"player_id\":\"%s\",\"target_id\":\"%s\",\"target_name\":\"%s\",\"mute_voice\":%d,\"mute_chat\":%d,\"blocked\":%d}",
+						pid, tid, tname_esc, mv ? 1 : 0, mc ? 1 : 0, blk ? 1 : 0);
+				else if (mode == 2)
 					snprintf(jbody, sizeof(jbody), "{\"action\":\"unblock\",\"player_id\":\"%s\",\"target_id\":\"%s\"}", pid, tid);
 				else
 					snprintf(jbody, sizeof(jbody),
@@ -3919,7 +3936,55 @@ static DWORD WINAPI worker_proc(LPVOID param)
 				build_messages_auth_headers(st, "POST", jbody, hdrs, sizeof(hdrs));
 				LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 				if (faberlive_http_request(st->api_base_url, "POST", "/api/messages", hdrs, jbody, resp, resp ? 4096 : 0))
+				{
 					InterlockedExchange(&st->req_messages_poll, 1);
+					InterlockedExchange(&st->req_poll, 1);
+				}
+			}
+		}
+
+		if (InterlockedExchange(&st->req_report_submit, 0))
+		{
+			char tid[24], tname[40], cat[28], surf[20], ctx[64], notes[204], pid[24], gt[40];
+			char tname_esc[96], ctx_esc[140], notes_esc[420], gt_esc[96], jbody[1024], hdrs[1024];
+			int also_blk = 1;
+			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			snprintf(tid, sizeof(tid), "%s", st->pending_rep_target_id);
+			snprintf(tname, sizeof(tname), "%s", st->pending_rep_target_name);
+			snprintf(cat, sizeof(cat), "%s", st->pending_rep_category);
+			snprintf(surf, sizeof(surf), "%s", st->pending_rep_surface);
+			snprintf(ctx, sizeof(ctx), "%s", st->pending_rep_context);
+			snprintf(notes, sizeof(notes), "%s", st->pending_rep_notes);
+			also_blk = st->pending_rep_also_block;
+			st->pending_rep_target_id[0] = '\0';
+			snprintf(pid, sizeof(pid), "%s", fs_faberlive_active_profile_id(st));
+			snprintf(gt, sizeof(gt), "%s", st->gamertag);
+			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+			if (tid[0])
+			{
+				json_escape(tname, tname_esc, sizeof(tname_esc));
+				json_escape(ctx, ctx_esc, sizeof(ctx_esc));
+				json_escape(notes, notes_esc, sizeof(notes_esc));
+				json_escape(gt, gt_esc, sizeof(gt_esc));
+				snprintf(jbody, sizeof(jbody),
+					"{\"action\":\"submit\",\"player_id\":\"%s\",\"gamertag\":\"%s\",\"target_id\":\"%s\",\"target_name\":\"%s\",\"category\":\"%s\",\"surface\":\"%s\",\"context_ref\":\"%s\",\"notes\":\"%s\",\"also_block\":%s}",
+					pid, gt_esc, tid, tname_esc, cat, surf, ctx_esc, notes_esc, also_blk ? "true" : "false");
+				EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+				build_messages_auth_headers(st, "POST", jbody, hdrs, sizeof(hdrs));
+				LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+				if (faberlive_http_request(st->api_base_url, "POST", "/api/reports", hdrs, jbody, resp, resp ? 4096 : 0))
+				{
+					EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+					snprintf(st->dm_status_msg, sizeof(st->dm_status_msg),
+						also_blk ? "Report submitted & player blocked." : "Report submitted for admin review.");
+					st->dm_status_ok = 1;
+					LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+					if (also_blk)
+					{
+						InterlockedExchange(&st->req_messages_poll, 1);
+						InterlockedExchange(&st->req_poll, 1);
+					}
+				}
 			}
 		}
 
@@ -5393,20 +5458,96 @@ void fs_faberlive_dm_delete(struct fs_faberlive_state *st, long msg_id)
 #endif
 }
 
-void fs_faberlive_set_block(struct fs_faberlive_state *st, const char *target_id, const char *target_name, int mode)
+void fs_faberlive_set_safety(struct fs_faberlive_state *st, const char *target_id, const char *target_name, int mute_voice, int mute_chat, int blocked)
 {
+	int i, found = 0;
+	int mv = blocked ? 1 : (mute_voice ? 1 : 0);
+	int mc = blocked ? 1 : (mute_chat ? 1 : 0);
+	int blk = blocked ? 1 : 0;
 	if (!st || !target_id || !target_id[0]) return;
 	if (fs_faberlive_is_self_id(st, target_id, target_id, target_name)) return;
+
+	/* Optimistically update local list for instant UI feedback */
+	for (i = 0; i < st->block_count && i < FS_MAX_BLOCKS; i++)
+	{
+		if (_stricmp(st->blocks[i].target_id, target_id) == 0)
+		{
+			found = 1;
+			if (!blk && !mv && !mc)
+			{
+				if (i + 1 < st->block_count)
+					memmove(&st->blocks[i], &st->blocks[i + 1], (size_t)(st->block_count - i - 1) * sizeof(st->blocks[0]));
+				st->block_count--;
+			}
+			else
+			{
+				st->blocks[i].mute_voice = mv;
+				st->blocks[i].mute_chat = mc;
+				st->blocks[i].blocked = blk;
+				st->blocks[i].muted_only = blk ? 0 : 1;
+				if (target_name && target_name[0])
+					snprintf(st->blocks[i].target_name, sizeof(st->blocks[i].target_name), "%s", target_name);
+			}
+			break;
+		}
+	}
+	if (!found && (blk || mv || mc) && st->block_count < FS_MAX_BLOCKS)
+	{
+		struct fs_block_entry *be = &st->blocks[st->block_count++];
+		memset(be, 0, sizeof(*be));
+		snprintf(be->target_id, sizeof(be->target_id), "%s", target_id);
+		snprintf(be->target_name, sizeof(be->target_name), "%s", (target_name && target_name[0]) ? target_name : target_id);
+		be->mute_voice = mv;
+		be->mute_chat = mc;
+		be->blocked = blk;
+		be->muted_only = blk ? 0 : 1;
+	}
+
 #ifdef _WIN32
 	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 	snprintf(st->pending_block_id, sizeof(st->pending_block_id), "%s", target_id);
 	snprintf(st->pending_block_name, sizeof(st->pending_block_name), "%s", target_name ? target_name : target_id);
-	st->pending_block_mode = mode;
+	st->pending_block_mode = 3;
+	st->pending_mute_voice = mv;
+	st->pending_mute_chat = mc;
+	st->pending_blocked = blk;
 	if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 	InterlockedExchange(&st->req_set_block, 1);
 	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
+#endif
+}
+
+void fs_faberlive_set_block(struct fs_faberlive_state *st, const char *target_id, const char *target_name, int mode)
+{
+	if (!st || !target_id || !target_id[0]) return;
+	if (mode == 2)
+		fs_faberlive_set_safety(st, target_id, target_name, 0, 0, 0);
+	else if (mode == 1)
+		fs_faberlive_set_safety(st, target_id, target_name, 1, 0, 0);
+	else
+		fs_faberlive_set_safety(st, target_id, target_name, 1, 1, 1);
+}
+
+void fs_faberlive_submit_report(struct fs_faberlive_state *st, const char *target_id, const char *target_name, const char *category, const char *surface, const char *context_ref, const char *notes, int also_block)
+{
+	if (!st || !target_id || !target_id[0]) return;
+	if (fs_faberlive_is_self_id(st, target_id, target_id, target_name)) return;
+	if (also_block)
+		fs_faberlive_set_safety(st, target_id, target_name, 1, 1, 1);
+#ifdef _WIN32
+	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	snprintf(st->pending_rep_target_id, sizeof(st->pending_rep_target_id), "%s", target_id);
+	snprintf(st->pending_rep_target_name, sizeof(st->pending_rep_target_name), "%s", (target_name && target_name[0]) ? target_name : target_id);
+	snprintf(st->pending_rep_category, sizeof(st->pending_rep_category), "%s", (category && category[0]) ? category : "harassment");
+	snprintf(st->pending_rep_surface, sizeof(st->pending_rep_surface), "%s", (surface && surface[0]) ? surface : "chat");
+	snprintf(st->pending_rep_context, sizeof(st->pending_rep_context), "%s", context_ref ? context_ref : "");
+	snprintf(st->pending_rep_notes, sizeof(st->pending_rep_notes), "%s", notes ? notes : "");
+	st->pending_rep_also_block = also_block ? 1 : 0;
+	if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	InterlockedExchange(&st->req_report_submit, 1);
+	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
 #else
-	(void)mode;
+	(void)category; (void)surface; (void)context_ref; (void)notes;
 #endif
 }
 
@@ -5480,7 +5621,7 @@ int fs_faberlive_is_blocked(const struct fs_faberlive_state *st, const char *tar
 	if (!st || !target_id || !target_id[0]) return 0;
 	for (i = 0; i < st->block_count && i < FS_MAX_BLOCKS; i++)
 	{
-		if (!st->blocks[i].muted_only && _stricmp(st->blocks[i].target_id, target_id) == 0)
+		if (_stricmp(st->blocks[i].target_id, target_id) == 0 && (st->blocks[i].blocked || !st->blocks[i].muted_only))
 			return 1;
 	}
 	return 0;
@@ -5488,11 +5629,30 @@ int fs_faberlive_is_blocked(const struct fs_faberlive_state *st, const char *tar
 
 int fs_faberlive_is_muted(const struct fs_faberlive_state *st, const char *target_id)
 {
+	return fs_faberlive_is_voice_muted(st, target_id);
+}
+
+int fs_faberlive_is_voice_muted(const struct fs_faberlive_state *st, const char *target_id)
+{
 	int i;
 	if (!st || !target_id || !target_id[0]) return 0;
 	for (i = 0; i < st->block_count && i < FS_MAX_BLOCKS; i++)
 	{
-		if (_stricmp(st->blocks[i].target_id, target_id) == 0)
+		if (_stricmp(st->blocks[i].target_id, target_id) == 0 &&
+			(st->blocks[i].blocked || st->blocks[i].mute_voice))
+			return 1;
+	}
+	return 0;
+}
+
+int fs_faberlive_is_chat_muted(const struct fs_faberlive_state *st, const char *target_id)
+{
+	int i;
+	if (!st || !target_id || !target_id[0]) return 0;
+	for (i = 0; i < st->block_count && i < FS_MAX_BLOCKS; i++)
+	{
+		if (_stricmp(st->blocks[i].target_id, target_id) == 0 &&
+			(st->blocks[i].blocked || st->blocks[i].mute_chat))
 			return 1;
 	}
 	return 0;

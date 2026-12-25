@@ -62,10 +62,16 @@ static void build_preview_blocks(struct fs_block_entry out[2], int *out_n)
 	snprintf(out[0].target_id, sizeof(out[0].target_id), "BLK001");
 	snprintf(out[0].target_name, sizeof(out[0].target_name), "NoisyGrunt");
 	out[0].muted_only = 1;
+	out[0].mute_voice = 1;
+	out[0].mute_chat = 0;
+	out[0].blocked = 0;
 
 	snprintf(out[1].target_id, sizeof(out[1].target_id), "BLK002");
 	snprintf(out[1].target_name, sizeof(out[1].target_name), "SpammerBot");
 	out[1].muted_only = 0;
+	out[1].mute_voice = 1;
+	out[1].mute_chat = 1;
+	out[1].blocked = 1;
 
 	*out_n = 2;
 }
@@ -211,25 +217,33 @@ void fs_live_ui_render_messages(
 			if (dm->is_voice)
 			{
 				float prog = (is_playing && play_dur > 0) ? lu_clampf((float)play_pos / (float)play_dur, 0.0f, 1.0f) : 0.0f;
-				fs_art_pill_button(art, bx + 10.0f * s, btn_y, 70.0f * s, 23.0f * s, is_playing ? "STOP" : "PLAY",
-					lu_pt_in(mx, my, bx + 10.0f * s, btn_y, 70.0f * s, 23.0f * s),
+				float bar_w = rw_in - 310.0f * s;
+				if (bar_w < 24.0f * s) bar_w = 24.0f * s;
+				fs_art_pill_button(art, bx + 10.0f * s, btn_y, 64.0f * s, 23.0f * s, is_playing ? "STOP" : "PLAY",
+					lu_pt_in(mx, my, bx + 10.0f * s, btn_y, 64.0f * s, 23.0f * s),
 					is_playing, 56, 189, 248, lu_px(10.5f, s));
 				/* Mini playback progress track */
-				fs_art_draw_rounded_box(art, bx + 86.0f * s, btn_y + 9.0f * s,
-					rw_in - 238.0f * s, 5.0f * s, 2.5f, 40, 56, 78, 220);
+				fs_art_draw_rounded_box(art, bx + 80.0f * s, btn_y + 9.0f * s,
+					bar_w, 5.0f * s, 2.5f, 40, 56, 78, 220);
 				if (prog > 0.0f)
 				{
-					fs_art_draw_rounded_box(art, bx + 86.0f * s, btn_y + 9.0f * s,
-						(rw_in - 238.0f * s) * prog, 5.0f * s, 2.5f, 52, 211, 153, 255);
+					fs_art_draw_rounded_box(art, bx + 80.0f * s, btn_y + 9.0f * s,
+						bar_w * prog, 5.0f * s, 2.5f, 52, 211, 153, 255);
 				}
 			}
 
-			fs_art_pill_button(art, bx + rw_in - 142.0f * s, btn_y, 70.0f * s, 23.0f * s, "REPLY",
-				lu_pt_in(mx, my, bx + rw_in - 142.0f * s, btn_y, 70.0f * s, 23.0f * s),
-				0, 52, 211, 153, lu_px(10.5f, s));
-			fs_art_pill_button(art, bx + rw_in - 66.0f * s, btn_y, 56.0f * s, 23.0f * s, "DEL",
-				lu_pt_in(mx, my, bx + rw_in - 66.0f * s, btn_y, 56.0f * s, 23.0f * s),
-				0, 239, 68, 68, lu_px(10.5f, s));
+			fs_art_pill_button(art, bx + rw_in - 208.0f * s, btn_y, 56.0f * s, 23.0f * s, "REPLY",
+				lu_pt_in(mx, my, bx + rw_in - 208.0f * s, btn_y, 56.0f * s, 23.0f * s),
+				0, 52, 211, 153, lu_px(10.0f, s));
+			fs_art_pill_button(art, bx + rw_in - 148.0f * s, btn_y, 44.0f * s, 23.0f * s, "BLK",
+				lu_pt_in(mx, my, bx + rw_in - 148.0f * s, btn_y, 44.0f * s, 23.0f * s),
+				0, 239, 68, 68, lu_px(10.0f, s));
+			fs_art_pill_button(art, bx + rw_in - 100.0f * s, btn_y, 44.0f * s, 23.0f * s, "RPT",
+				lu_pt_in(mx, my, bx + rw_in - 100.0f * s, btn_y, 44.0f * s, 23.0f * s),
+				0, 245, 166, 35, lu_px(10.0f, s));
+			fs_art_pill_button(art, bx + rw_in - 52.0f * s, btn_y, 44.0f * s, 23.0f * s, "DEL",
+				lu_pt_in(mx, my, bx + rw_in - 52.0f * s, btn_y, 44.0f * s, 23.0f * s),
+				0, 148, 163, 184, lu_px(10.0f, s));
 		}
 		lu_draw_scrollbar(art, L->cx + lw - 10.0f * s, y0, body_h - floorf(52.0f * s), s,
 			start, max_r, dm_n, 56, 189, 248);
@@ -385,7 +399,7 @@ int fs_live_ui_click_messages(
 			float bx = L->cx + pad;
 			float btn_y = ry + row_h - floorf(29.0f * s);
 
-			if (dm->is_voice && lu_pt_in(mx, my, bx + 10.0f * s, btn_y, 70.0f * s, 23.0f * s))
+			if (dm->is_voice && lu_pt_in(mx, my, bx + 10.0f * s, btn_y, 64.0f * s, 23.0f * s))
 			{
 				long play_id = 0;
 				if (ui->voice_ref) fs_voice_get_play_state(ui->voice_ref, &play_id, NULL, NULL);
@@ -402,7 +416,7 @@ int fs_live_ui_click_messages(
 				}
 				return FS_LIVE_ACT_TOAST;
 			}
-			if (lu_pt_in(mx, my, bx + rw_in - 142.0f * s, btn_y, 70.0f * s, 23.0f * s))
+			if (lu_pt_in(mx, my, bx + rw_in - 208.0f * s, btn_y, 56.0f * s, 23.0f * s))
 			{
 				snprintf(ui->dm_target_id, sizeof(ui->dm_target_id), "%s", dm->from_id);
 				snprintf(ui->dm_target_name, sizeof(ui->dm_target_name), "%s", dm->from_name);
@@ -410,7 +424,20 @@ int fs_live_ui_click_messages(
 				if (!ui->preview_messages) fs_faberlive_dm_mark_read(live, dm->id, 0);
 				return FS_LIVE_ACT_NONE;
 			}
-			if (lu_pt_in(mx, my, bx + rw_in - 66.0f * s, btn_y, 56.0f * s, 23.0f * s))
+			if (lu_pt_in(mx, my, bx + rw_in - 148.0f * s, btn_y, 44.0f * s, 23.0f * s))
+			{
+				if (!ui->preview_messages) fs_faberlive_set_safety(live, dm->from_id, dm->from_name, 1, 1, 1);
+				if (out_toast) snprintf(out_toast, toast_sz, "Blocked %s.", dm->from_name);
+				return FS_LIVE_ACT_TOAST;
+			}
+			if (lu_pt_in(mx, my, bx + rw_in - 100.0f * s, btn_y, 44.0f * s, 23.0f * s))
+			{
+				char ref_buf[32];
+				snprintf(ref_buf, sizeof(ref_buf), "%ld", dm->id);
+				fs_live_ui_open_report(ui, dm->from_id, dm->from_name, dm->is_voice ? "voice" : "dm", ref_buf);
+				return FS_LIVE_ACT_NONE;
+			}
+			if (lu_pt_in(mx, my, bx + rw_in - 52.0f * s, btn_y, 44.0f * s, 23.0f * s))
 			{
 				if (!ui->preview_messages) fs_faberlive_dm_delete(live, dm->id);
 				if (out_toast) snprintf(out_toast, toast_sz, "Deleted message.");
@@ -575,7 +602,7 @@ void fs_live_ui_render_recent_blocked(
 			float rw_in = half_w - pad * 2.0f - 8.0f * s;
 			float bx = L->cx + pad;
 			float btn_y = ry + row_h - floorf(26.0f * s);
-			float bw = floorf((rw_in - 26.0f * s) * 0.25f);
+			float bw = floorf((rw_in - 28.0f * s) / 5.0f);
 			fs_art_draw_rounded_box(art, bx, ry, rw_in, row_h, 8.0f * s, T->surf_r, T->surf_g, T->surf_b, 232);
 			fs_art_draw_rounded_outline(art, bx, ry, rw_in, row_h, 8.0f * s, T->border_r, T->border_g, T->border_b, 155);
 			fs_art_draw_text(art, FS_FONT_BOLD, rp->peer_name[0] ? rp->peer_name : rp->peer_id,
@@ -584,14 +611,16 @@ void fs_live_ui_render_recent_blocked(
 			fs_art_draw_text_right(art, FS_FONT_REGULAR, line, bx + rw_in - 10.0f * s, ry + 9.0f * s,
 				lu_px(11.0f, s), T->mut_r, T->mut_g, T->mut_b, 240, rw_in * 0.56f);
 
-			fs_art_pill_button(art, bx + 6.0f * s, btn_y, bw, 21.0f * s, "+ ADD",
-				lu_pt_in(mx, my, bx + 6.0f * s, btn_y, bw, 21.0f * s), 0, 52, 211, 153, lu_px(10.0f, s));
+			fs_art_pill_button(art, bx + 6.0f * s, btn_y, bw, 21.0f * s, "+ADD",
+				lu_pt_in(mx, my, bx + 6.0f * s, btn_y, bw, 21.0f * s), 0, 52, 211, 153, lu_px(9.5f, s));
 			fs_art_pill_button(art, bx + 10.0f * s + bw, btn_y, bw, 21.0f * s, "MSG",
-				lu_pt_in(mx, my, bx + 10.0f * s + bw, btn_y, bw, 21.0f * s), 0, 56, 189, 248, lu_px(10.0f, s));
-			fs_art_pill_button(art, bx + 14.0f * s + bw * 2.0f, btn_y, bw, 21.0f * s, "MUTE",
-				lu_pt_in(mx, my, bx + 14.0f * s + bw * 2.0f, btn_y, bw, 21.0f * s), 0, 245, 166, 35, lu_px(10.0f, s));
+				lu_pt_in(mx, my, bx + 10.0f * s + bw, btn_y, bw, 21.0f * s), 0, 56, 189, 248, lu_px(9.5f, s));
+			fs_art_pill_button(art, bx + 14.0f * s + bw * 2.0f, btn_y, bw, 21.0f * s, "V-MUTE",
+				lu_pt_in(mx, my, bx + 14.0f * s + bw * 2.0f, btn_y, bw, 21.0f * s), 0, 245, 166, 35, lu_px(9.5f, s));
 			fs_art_pill_button(art, bx + 18.0f * s + bw * 3.0f, btn_y, bw, 21.0f * s, "BLOCK",
-				lu_pt_in(mx, my, bx + 18.0f * s + bw * 3.0f, btn_y, bw, 21.0f * s), 0, 239, 68, 68, lu_px(10.0f, s));
+				lu_pt_in(mx, my, bx + 18.0f * s + bw * 3.0f, btn_y, bw, 21.0f * s), 0, 239, 68, 68, lu_px(9.5f, s));
+			fs_art_pill_button(art, bx + 22.0f * s + bw * 4.0f, btn_y, bw, 21.0f * s, "RPT",
+				lu_pt_in(mx, my, bx + 22.0f * s + bw * 4.0f, btn_y, bw, 21.0f * s), 0, 248, 113, 113, lu_px(9.5f, s));
 		}
 		lu_draw_scrollbar(art, L->cx + half_w - 10.0f * s, y0, body_h - floorf(52.0f * s), s,
 			start, max_r, rec_n, 245, 166, 35);
@@ -599,48 +628,79 @@ void fs_live_ui_render_recent_blocked(
 
 	/* Right: Blocked & Muted List */
 	{
+		static const char *const k_bf_lbl[4] = { "ALL", "VOICE", "CHAT", "BLK" };
 		float rx = L->cx + half_w + gap;
+		float fgap = floorf(4.0f * s);
+		float fw = floorf(48.0f * s);
+		int filt_idx[FS_MAX_BLOCKS];
+		int filt_n = 0;
 		fs_art_draw_glass_panel(art, rx, top_y, half_w, body_h, 11.0f * s,
 			T->panel_r, T->panel_g, T->panel_b, 238, 239, 68, 68, 170, 0);
-		snprintf(hdr, sizeof(hdr), "BLOCKED & MUTED (%d)", blk_n);
-		fs_art_draw_text(art, FS_FONT_BOLD, hdr, rx + pad, top_y + 12.0f * s, lu_px(14.5f, s), 248, 113, 113, 255, half_w - pad * 2.0f);
-		if (blk_n == 0)
+		snprintf(hdr, sizeof(hdr), "SAFETY (%d)", blk_n);
+		fs_art_draw_text(art, FS_FONT_BOLD, hdr, rx + pad, top_y + 12.0f * s, lu_px(14.0f, s), 248, 113, 113, 255, half_w - 230.0f * s);
+		for (i = 0; i < 4; i++)
 		{
-			fs_art_draw_text(art, FS_FONT_REGULAR, "No blocked or muted players.",
+			float fx = rx + half_w - pad - (float)(4 - i) * fw - (float)(3 - i) * fgap;
+			fs_art_pill_button(art, fx, top_y + 9.0f * s, fw, 22.0f * s, k_bf_lbl[i],
+				lu_pt_in(mx, my, fx, top_y + 9.0f * s, fw, 22.0f * s), ui->blocked_filter == i,
+				i == 1 ? 245 : (i == 2 ? 167 : 239), i == 1 ? 166 : (i == 2 ? 139 : 68), i == 1 ? 35 : (i == 2 ? 250 : 68), lu_px(9.5f, s));
+		}
+		for (i = 0; i < blk_n && filt_n < FS_MAX_BLOCKS; i++)
+		{
+			const struct fs_block_entry *be = &blks[i];
+			int vm = (be->blocked || be->mute_voice);
+			int cm = (be->blocked || be->mute_chat);
+			if (ui->blocked_filter == 1 && !vm) continue;
+			if (ui->blocked_filter == 2 && !cm) continue;
+			if (ui->blocked_filter == 3 && !be->blocked) continue;
+			filt_idx[filt_n++] = i;
+		}
+		if (filt_n == 0)
+		{
+			fs_art_draw_text(art, FS_FONT_REGULAR, "No players match this filter.",
 				rx + pad, top_y + 46.0f * s, lu_px(13.5f, s), T->mut_r, T->mut_g, T->mut_b, 255, half_w - pad * 2.0f);
 		}
 		else
 		{
-			float row_h = floorf(52.0f * s);
+			float row_h = floorf(54.0f * s);
 			float rgap = floorf(7.0f * s);
 			float y0 = top_y + floorf(42.0f * s);
 			int max_r = (int)((body_h - floorf(52.0f * s)) / (row_h + rgap));
 			int start = ui->blocked_scroll;
 			if (max_r < 1) max_r = 1;
-			if (start > blk_n - max_r) start = blk_n - max_r;
+			if (start > filt_n - max_r) start = filt_n - max_r;
 			if (start < 0) start = 0;
 
-			for (i = 0; i < max_r && (start + i) < blk_n; i++)
+			for (i = 0; i < max_r && (start + i) < filt_n; i++)
 			{
-				const struct fs_block_entry *be = &blks[start + i];
+				const struct fs_block_entry *be = &blks[filt_idx[start + i]];
+				int vm = be->blocked ? 1 : be->mute_voice;
+				int cm = be->blocked ? 1 : be->mute_chat;
+				const char *sub_txt = be->blocked ? "Blocked (Hidden + Masked)"
+					: ((vm && cm) ? "Voice + Chat Muted" : (vm ? "Voice Muted" : (cm ? "Chat Muted" : "Muted")));
 				float ry = y0 + (float)i * (row_h + rgap);
 				float rw_in = half_w - pad * 2.0f - 8.0f * s;
 				float bx = rx + pad;
+				float b_clr = bx + rw_in - 50.0f * s;
+				float b_c = b_clr - 38.0f * s;
+				float b_v = b_c - 38.0f * s;
 				fs_art_draw_rounded_box(art, bx, ry, rw_in, row_h, 8.0f * s, T->surf_r, T->surf_g, T->surf_b, 232);
 				fs_art_draw_rounded_outline(art, bx, ry, rw_in, row_h, 8.0f * s,
-					be->muted_only ? 245 : 239, be->muted_only ? 166 : 68, be->muted_only ? 35 : 68, 175);
+					be->blocked ? 239 : 245, be->blocked ? 68 : 166, be->blocked ? 68 : 35, 175);
 				fs_art_draw_text(art, FS_FONT_BOLD, be->target_name[0] ? be->target_name : be->target_id,
-					bx + 12.0f * s, ry + 8.0f * s, lu_px(13.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, rw_in - 122.0f * s);
-				fs_art_draw_text(art, FS_FONT_REGULAR, be->muted_only ? "Voice Muted" : "Blocked (DMs, Invites & Voice)",
-					bx + 12.0f * s, ry + 28.0f * s, lu_px(11.0f, s),
-					be->muted_only ? 245 : 248, be->muted_only ? 166 : 113, be->muted_only ? 35 : 113, 240, rw_in - 122.0f * s);
-				fs_art_pill_button(art, bx + rw_in - 96.0f * s, ry + 13.0f * s, 86.0f * s, 26.0f * s,
-					be->muted_only ? "UNMUTE" : "UNBLOCK",
-					lu_pt_in(mx, my, bx + rw_in - 96.0f * s, ry + 13.0f * s, 86.0f * s, 26.0f * s),
-					0, 52, 211, 153, lu_px(10.5f, s));
+					bx + 12.0f * s, ry + 8.0f * s, lu_px(13.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, rw_in - 142.0f * s);
+				fs_art_draw_text(art, FS_FONT_REGULAR, sub_txt,
+					bx + 12.0f * s, ry + 29.0f * s, lu_px(10.5f, s),
+					be->blocked ? 248 : 245, be->blocked ? 113 : 166, be->blocked ? 113 : 35, 240, rw_in - 142.0f * s);
+				fs_art_pill_button(art, b_v, ry + 14.0f * s, 32.0f * s, 26.0f * s, "V",
+					lu_pt_in(mx, my, b_v, ry + 14.0f * s, 32.0f * s, 26.0f * s), vm, 245, 166, 35, lu_px(10.0f, s));
+				fs_art_pill_button(art, b_c, ry + 14.0f * s, 32.0f * s, 26.0f * s, "C",
+					lu_pt_in(mx, my, b_c, ry + 14.0f * s, 32.0f * s, 26.0f * s), cm, 167, 139, 250, lu_px(10.0f, s));
+				fs_art_pill_button(art, b_clr, ry + 14.0f * s, 44.0f * s, 26.0f * s, be->blocked ? "CLR" : "BLK",
+					lu_pt_in(mx, my, b_clr, ry + 14.0f * s, 44.0f * s, 26.0f * s), be->blocked, be->blocked ? 52 : 239, be->blocked ? 211 : 68, be->blocked ? 153 : 68, lu_px(9.5f, s));
 			}
 			lu_draw_scrollbar(art, rx + half_w - 10.0f * s, y0, body_h - floorf(52.0f * s), s,
-				start, max_r, blk_n, 239, 68, 68);
+				start, max_r, filt_n, 239, 68, 68);
 		}
 	}
 }
@@ -695,7 +755,7 @@ int fs_live_ui_click_recent_blocked(
 			float rw_in = half_w - pad * 2.0f - 8.0f * s;
 			float bx = L->cx + pad;
 			float btn_y = ry + row_h - floorf(26.0f * s);
-			float bw = floorf((rw_in - 26.0f * s) * 0.25f);
+			float bw = floorf((rw_in - 28.0f * s) / 5.0f);
 
 			if (lu_pt_in(mx, my, bx + 6.0f * s, btn_y, bw, 21.0f * s))
 			{
@@ -713,42 +773,97 @@ int fs_live_ui_click_recent_blocked(
 			}
 			if (lu_pt_in(mx, my, bx + 14.0f * s + bw * 2.0f, btn_y, bw, 21.0f * s))
 			{
-				fs_faberlive_set_block(live, rp->peer_id, rp->peer_name, 1);
-				if (out_toast) snprintf(out_toast, toast_sz, "Muted %s.", rp->peer_name);
+				fs_faberlive_set_safety(live, rp->peer_id, rp->peer_name, 1, 0, 0);
+				if (out_toast) snprintf(out_toast, toast_sz, "Voice-muted %s.", rp->peer_name);
 				return FS_LIVE_ACT_TOAST;
 			}
 			if (lu_pt_in(mx, my, bx + 18.0f * s + bw * 3.0f, btn_y, bw, 21.0f * s))
 			{
-				fs_faberlive_set_block(live, rp->peer_id, rp->peer_name, 0);
+				fs_faberlive_set_safety(live, rp->peer_id, rp->peer_name, 1, 1, 1);
 				if (out_toast) snprintf(out_toast, toast_sz, "Blocked %s.", rp->peer_name);
 				return FS_LIVE_ACT_TOAST;
+			}
+			if (lu_pt_in(mx, my, bx + 22.0f * s + bw * 4.0f, btn_y, bw, 21.0f * s))
+			{
+				fs_live_ui_open_report(ui, rp->peer_id, rp->peer_name, "profile", "");
+				return FS_LIVE_ACT_NONE;
 			}
 		}
 	}
 
-	if (blk_n > 0)
 	{
 		float rx = L->cx + half_w + gap;
-		float row_h = floorf(52.0f * s);
-		float rgap = floorf(7.0f * s);
-		float y0 = top_y + floorf(42.0f * s);
-		int max_r = (int)((body_h - floorf(52.0f * s)) / (row_h + rgap));
-		int start = ui->blocked_scroll;
-		if (max_r < 1) max_r = 1;
-		if (start > blk_n - max_r) start = blk_n - max_r;
-		if (start < 0) start = 0;
+		float fgap = floorf(4.0f * s);
+		float fw = floorf(48.0f * s);
+		int filt_idx[FS_MAX_BLOCKS];
+		int filt_n = 0;
 
-		for (i = 0; i < max_r && (start + i) < blk_n; i++)
+		for (i = 0; i < 4; i++)
 		{
-			const struct fs_block_entry *be = &blks[start + i];
-			float ry = y0 + (float)i * (row_h + rgap);
-			float rw_in = half_w - pad * 2.0f - 8.0f * s;
-			float bx = rx + pad;
-			if (lu_pt_in(mx, my, bx + rw_in - 96.0f * s, ry + 13.0f * s, 86.0f * s, 26.0f * s))
+			float fx = rx + half_w - pad - (float)(4 - i) * fw - (float)(3 - i) * fgap;
+			if (lu_pt_in(mx, my, fx, top_y + 9.0f * s, fw, 22.0f * s))
 			{
-				fs_faberlive_set_block(live, be->target_id, be->target_name, 2);
-				if (out_toast) snprintf(out_toast, toast_sz, "Removed %s from %s list.", be->target_name, be->muted_only ? "mute" : "block");
-				return FS_LIVE_ACT_TOAST;
+				ui->blocked_filter = i;
+				ui->blocked_scroll = 0;
+				return FS_LIVE_ACT_NONE;
+			}
+		}
+		for (i = 0; i < blk_n && filt_n < FS_MAX_BLOCKS; i++)
+		{
+			const struct fs_block_entry *be = &blks[i];
+			int vm = (be->blocked || be->mute_voice);
+			int cm = (be->blocked || be->mute_chat);
+			if (ui->blocked_filter == 1 && !vm) continue;
+			if (ui->blocked_filter == 2 && !cm) continue;
+			if (ui->blocked_filter == 3 && !be->blocked) continue;
+			filt_idx[filt_n++] = i;
+		}
+		if (filt_n > 0)
+		{
+			float row_h = floorf(54.0f * s);
+			float rgap = floorf(7.0f * s);
+			float y0 = top_y + floorf(42.0f * s);
+			int max_r = (int)((body_h - floorf(52.0f * s)) / (row_h + rgap));
+			int start = ui->blocked_scroll;
+			if (max_r < 1) max_r = 1;
+			if (start > filt_n - max_r) start = filt_n - max_r;
+			if (start < 0) start = 0;
+
+			for (i = 0; i < max_r && (start + i) < filt_n; i++)
+			{
+				const struct fs_block_entry *be = &blks[filt_idx[start + i]];
+				int vm = be->blocked ? 1 : be->mute_voice;
+				int cm = be->blocked ? 1 : be->mute_chat;
+				float ry = y0 + (float)i * (row_h + rgap);
+				float rw_in = half_w - pad * 2.0f - 8.0f * s;
+				float bx = rx + pad;
+				float b_clr = bx + rw_in - 50.0f * s;
+				float b_c = b_clr - 38.0f * s;
+				float b_v = b_c - 38.0f * s;
+				if (lu_pt_in(mx, my, b_v, ry + 14.0f * s, 32.0f * s, 26.0f * s))
+				{
+					if (!ui->preview_recent) fs_faberlive_set_safety(live, be->target_id, be->target_name, !vm, cm, 0);
+					if (out_toast) snprintf(out_toast, toast_sz, !vm ? "Voice-muted %s." : "Voice-unmuted %s.", be->target_name);
+					return FS_LIVE_ACT_TOAST;
+				}
+				if (lu_pt_in(mx, my, b_c, ry + 14.0f * s, 32.0f * s, 26.0f * s))
+				{
+					if (!ui->preview_recent) fs_faberlive_set_safety(live, be->target_id, be->target_name, vm, !cm, 0);
+					if (out_toast) snprintf(out_toast, toast_sz, !cm ? "Chat-muted %s." : "Chat-unmuted %s.", be->target_name);
+					return FS_LIVE_ACT_TOAST;
+				}
+				if (lu_pt_in(mx, my, b_clr, ry + 14.0f * s, 44.0f * s, 26.0f * s))
+				{
+					if (!ui->preview_recent)
+					{
+						if (be->blocked)
+							fs_faberlive_set_safety(live, be->target_id, be->target_name, 0, 0, 0);
+						else
+							fs_faberlive_set_safety(live, be->target_id, be->target_name, 1, 1, 1);
+					}
+					if (out_toast) snprintf(out_toast, toast_sz, be->blocked ? "Cleared safety entry for %s." : "Blocked %s.", be->target_name);
+					return FS_LIVE_ACT_TOAST;
+				}
 			}
 		}
 	}

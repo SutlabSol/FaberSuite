@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=5.11.0" />
+  <link rel="stylesheet" href="styles.css?v=5.12.0" />
   <link rel="stylesheet" href="multigame_hubs.css?v=5.11.0" />
 </head>
 <body>
@@ -25,7 +25,7 @@
         <img src="faber_logo.png" alt="FaberOnline" class="brand-logo" />
         <div class="brand-stack">
           <div class="brand-title">FABER<span class="cc">ONLINE</span></div>
-          <div class="brand-sub">HALOSTATS.CC &bull; v5.11.0</div>
+          <div class="brand-sub">HALOSTATS.CC &bull; v5.12.0</div>
         </div>
       </a>
 
@@ -136,10 +136,17 @@
             <span>How It Works</span>
           </span>
         </button>
+        <button class="nav-link hidden" data-view="moderation" id="navAdminModBtn" type="button">
+          <span class="nav-link-inner">
+            <svg class="nav-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 2l7 3v5c0 4.2-3 7.3-7 8-4-.7-7-3.8-7-8V5l7-3z"/><path d="M10 6.5v4m0 2.5h.01"/></svg>
+            <span>Moderation</span>
+          </span>
+          <span class="nav-badge gold" id="modNavBadge">0</span>
+        </button>
       </nav>
 
       <div class="rail-download-card" id="railDownloadBox">
-        <div class="rail-dl-title">FaberOnline v5.11.0</div>
+        <div class="rail-dl-title">FaberOnline v5.12.0</div>
         <div class="rail-dl-sub">Desktop Hub &amp; Lite DLL</div>
         <a href="https://github.com/SutlabSol/FaberSuite/releases" target="_blank" rel="noopener" class="btn-connect rail-dl-btn">Download Hub</a>
         <button type="button" class="btn-ghost rail-credits-btn" id="openCreditsModalBtn" style="width:100%;margin-top:6px;font-size:0.7rem;padding:5px 8px;">Credits &amp; Licenses</button>
@@ -188,7 +195,7 @@
           <section id="viewHome">
             <div class="panel home-hero">
               <div class="home-hero-copy">
-                <div class="hero-kicker">UNSC WAYPOINT COMMAND // FABERONLINE v5.11.0</div>
+                <div class="hero-kicker">UNSC WAYPOINT COMMAND // FABERONLINE v5.12.0</div>
                 <h1>Command Your Halo CE Career, Fireteams &amp; SharedForge Hub</h1>
                 <p>
                   Unified desktop &amp; in-game overlay network (<strong>FaberOnline</strong> + <strong>FaberOnlineLite</strong>) across <strong>FaberCE</strong>, <strong>Halo SPV3</strong> &amp; <strong>Stubbs</strong>, with dedicated <strong>OpenForge Studio</strong> custom map authoring, live lobbies, Cloud Saves, and Ed25519 device verification.
@@ -255,7 +262,7 @@
           <section id="viewDirectory" class="hidden">
             <div class="panel dir-hero">
               <div>
-                <div class="hero-kicker">HALO CE LEADERBOARDS // FABERONLINE v5.11.0</div>
+                <div class="hero-kicker">HALO CE LEADERBOARDS // FABERONLINE v5.12.0</div>
                 <h1>UNSC Service Records &amp; Leaderboards</h1>
                 <p>
                   Positive-progression standings across <strong>FaberCE</strong>, <strong>Halo SPV3</strong>, and <strong>Stubbs the Zombie</strong>. No public K/D shaming &mdash; track matches, objectives, medals, weapon mastery nameplates, and 1,000G achievement tracks with Ed25519 device verification.
@@ -913,7 +920,7 @@
           <section id="viewPhilosophy" class="hidden">
             <div class="panel" style="margin-bottom:18px;">
               <div class="panel-head">
-                <h3>HOW ACCOUNT VERIFICATION &amp; PRIVACY WORK // FABERONLINE v5.11.0</h3>
+                <h3>HOW ACCOUNT VERIFICATION &amp; PRIVACY WORK // FABERONLINE v5.12.0</h3>
                 <span class="panel-tag">ZERO PII &bull; ED25519 HARDWARE KEYS &bull; 6-DIGIT LINKING</span>
               </div>
               <div class="panel-body card-grid-4">
@@ -953,11 +960,36 @@
           <section id="viewHubReach" class="hidden"></section>
           <section id="viewHubLocker" class="hidden"></section>
 
+          <!-- ADMIN MODERATION QUEUE (Visible ONLY when account.is_admin === true) -->
+          <section id="viewModeration" class="hidden">
+            <div class="panel" style="margin-bottom:18px;border-color:rgba(245,166,35,0.45);">
+              <div class="panel-head">
+                <h3 style="color:var(--gold);">ADMIN MODERATION QUEUE</h3>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                  <span class="panel-tag" id="modQueueSummary">HUMAN REVIEW ONLY</span>
+                  <button type="button" class="btn-ghost" id="refreshModQueueBtn">Refresh</button>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="callout-banner gold" style="margin-bottom:14px;">
+                  <div><strong>Policy:</strong> Reports never trigger automatic bans. Every sanction requires explicit human admin review with captured server-side evidence.</div>
+                </div>
+                <div class="sr-subtabs" id="modFilterTabs" style="margin-bottom:14px;">
+                  <button type="button" class="sr-tab active" data-modfilter="pending">Pending (<span id="modCntPending">0</span>)</button>
+                  <button type="button" class="sr-tab" data-modfilter="sanctioned">Sanctioned (<span id="modCntSanctioned">0</span>)</button>
+                  <button type="button" class="sr-tab" data-modfilter="dismissed">Dismissed (<span id="modCntDismissed">0</span>)</button>
+                  <button type="button" class="sr-tab" data-modfilter="sanctions">Active Sanctions (<span id="modCntActive">0</span>)</button>
+                </div>
+                <div id="modQueueBody" style="display:flex;flex-direction:column;gap:10px;"></div>
+              </div>
+            </div>
+          </section>
+
           <footer class="site-footer inline-footer">
-            <div><strong>FABERONLINE (HALOSTATS.CC)</strong> &mdash; UNSC Waypoint Command v5.11.0 (Ed25519 Device Keys &bull; 3,000G Playable Suite + OpenForge Studio).</div>
+            <div><strong>FABERONLINE (HALOSTATS.CC)</strong> &mdash; UNSC Waypoint Command v5.12.0 (Ed25519 Device Keys &bull; 3,000G Playable Suite + OpenForge Studio).</div>
             <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;">
               <span>Overlay: <strong>[Alt+F1] FaberOnline / FaberOnlineLite</strong></span>
-              <a href="https://github.com/SutlabSol/FaberSuite/releases" target="_blank" rel="noopener" style="color:var(--cyan-bright);text-decoration:none;font-weight:600;">Releases v5.11.0 &rarr;</a>
+              <a href="https://github.com/SutlabSol/FaberSuite/releases" target="_blank" rel="noopener" style="color:var(--cyan-bright);text-decoration:none;font-weight:600;">Releases v5.12.0 &rarr;</a>
             </div>
           </footer>
         </main>
@@ -1159,13 +1191,62 @@
     </div>
   </div>
 
-  <div class="modal hidden" id="creditsModal">
-    <div class="modal-card" style="max-width:680px;">
-      <div class="modal-head">
-        <h3>Credits, Git Lineage &amp; Licenses</h3>
-        <button type="button" class="btn-ghost" id="closeCreditsModalBtn">&times;</button>
+  <!-- MODAL: Report Player (Immutable server-side evidence snapshot) -->
+  <div class="modal-backdrop hidden" id="reportModal">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="reportModalTitle" style="max-width:520px;">
+      <div class="modal-top">
+        <h3 id="reportModalTitle">Report Player</h3>
+        <button class="modal-x" id="closeReportModalBtn" type="button" aria-label="Close report dialog">&times;</button>
       </div>
-      <div class="modal-body" style="display:grid;gap:10px;font-size:0.82rem;line-height:1.5;">
+      <form class="modal-content" id="reportPlayerForm">
+        <input type="hidden" id="reportTargetId" />
+        <input type="hidden" id="reportTargetName" />
+        <input type="hidden" id="reportSurface" value="chat" />
+        <input type="hidden" id="reportContextRef" />
+        <input type="hidden" id="reportEvidenceSnippet" />
+        <div style="font-size:0.84rem;color:var(--text-dim);">
+          Reporting: <strong id="reportTargetDisplay" style="color:#fff;">Spartan</strong>
+          <span class="panel-tag" id="reportSurfaceTag" style="margin-left:6px;">CHAT</span>
+        </div>
+        <label class="field">
+          <span>Reason</span>
+          <select id="reportCategorySelect">
+            <option value="harassment">Harassment / Bullying</option>
+            <option value="hate_speech">Hate Speech</option>
+            <option value="voice_abuse">Voice Abuse / Ear-rape</option>
+            <option value="spam_scam">Spam / Scam</option>
+            <option value="cheating_exploits">Cheating / Exploits</option>
+            <option value="inappropriate_content">Inappropriate Name / Content</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Additional Notes (Optional, max 200 chars)</span>
+          <textarea id="reportNotesInput" maxlength="200" rows="3" placeholder="Brief context for moderators..." style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:rgba(10,18,30,0.8);color:#fff;font-family:inherit;resize:vertical;"></textarea>
+        </label>
+        <label class="flagged-toggle-label" style="cursor:pointer;">
+          <input type="checkbox" id="reportAlsoBlock" checked />
+          <span>Also Block &amp; Mute this player (auto-unfriends, hides lobbies &amp; masks your name)</span>
+        </label>
+        <div style="font-size:0.75rem;color:var(--text-muted);">
+          Evidence snapshot is captured automatically on submit and reviewed by a human administrator. Reports never auto-ban.
+        </div>
+        <div id="reportStatusText" style="font-size:0.8rem;color:var(--text-dim);"></div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;">
+          <button type="button" class="btn-ghost" id="cancelReportModalBtn">Cancel</button>
+          <button type="submit" class="btn-danger">Submit Report</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Credits, Git Lineage & Licenses -->
+  <div class="modal-backdrop hidden" id="creditsModal">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="creditsModalTitle" style="max-width:680px;">
+      <div class="modal-top">
+        <h3 id="creditsModalTitle">Credits, Git Lineage &amp; Licenses</h3>
+        <button type="button" class="modal-x" id="closeCreditsModalBtn" aria-label="Close credits dialog">&times;</button>
+      </div>
+      <div class="modal-content" style="display:grid;gap:10px;font-size:0.82rem;line-height:1.5;">
         <div class="sub-card" style="border-color:rgba(245,184,61,0.5);">
           <strong style="color:#f5b83d;">AGPL-3.0 §0 Legal Notice:</strong>
           Copyright &copy; 2025&ndash;2026 SutlabSol (Mota-Lev), OpenCE Contributors &amp; upstream authors.
@@ -1192,7 +1273,7 @@
 
   <div class="toast hidden" id="toastEl"></div>
 
-  <script src="app.js?v=5.11.0"></script>
-  <script src="multigame_hubs.js?v=5.11.0"></script>
+  <script src="app.js?v=5.12.0"></script>
+  <script src="multigame_hubs.js?v=5.12.0"></script>
 </body>
 </html>

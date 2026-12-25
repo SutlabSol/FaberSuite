@@ -140,6 +140,9 @@ struct fs_block_entry
 	char target_id[24];
 	char target_name[40];
 	int muted_only;
+	int mute_voice;
+	int mute_chat;
+	int blocked;
 	long created_at;
 };
 
@@ -359,6 +362,7 @@ struct fs_faberlive_state
 	volatile long req_dm_mark_read;
 	volatile long req_dm_delete;
 	volatile long req_set_block;
+	volatile long req_report_submit;
 	volatile long req_set_motto;
 	volatile long req_invite_send;
 	volatile long req_record_recent;
@@ -374,7 +378,17 @@ struct fs_faberlive_state
 	long pending_delete_msg_id;
 	char pending_block_id[24];
 	char pending_block_name[40];
-	int pending_block_mode; /* 0=block, 1=mute_only, 2=unblock */
+	int pending_block_mode; /* 0=block, 1=mute_only, 2=unblock, 3=safety_set */
+	int pending_mute_voice;
+	int pending_mute_chat;
+	int pending_blocked;
+	char pending_rep_target_id[24];
+	char pending_rep_target_name[40];
+	char pending_rep_category[28];
+	char pending_rep_surface[20];
+	char pending_rep_context[64];
+	char pending_rep_notes[204];
+	int pending_rep_also_block;
 	char pending_motto[68];
 	char pending_inv_to_id[24];
 	char pending_inv_game_id[24];
@@ -484,11 +498,15 @@ int fs_faberlive_consume_pending_audio(struct fs_faberlive_state *st, long *out_
 void fs_faberlive_dm_mark_read(struct fs_faberlive_state *st, long msg_id, int mark_all);
 void fs_faberlive_dm_delete(struct fs_faberlive_state *st, long msg_id);
 void fs_faberlive_set_block(struct fs_faberlive_state *st, const char *target_id, const char *target_name, int mode);
+void fs_faberlive_set_safety(struct fs_faberlive_state *st, const char *target_id, const char *target_name, int mute_voice, int mute_chat, int blocked);
+void fs_faberlive_submit_report(struct fs_faberlive_state *st, const char *target_id, const char *target_name, const char *category, const char *surface, const char *context_ref, const char *notes, int also_block);
 void fs_faberlive_set_motto(struct fs_faberlive_state *st, const char *motto);
 void fs_faberlive_send_invite(struct fs_faberlive_state *st, const char *to_id, const char *game_id, const char *map_mode, const char *join_address);
 void fs_faberlive_record_recent(struct fs_faberlive_state *st, const char *peer_id, const char *peer_name, const char *game_id, const char *map_mode);
 int fs_faberlive_is_blocked(const struct fs_faberlive_state *st, const char *target_id);
 int fs_faberlive_is_muted(const struct fs_faberlive_state *st, const char *target_id);
+int fs_faberlive_is_voice_muted(const struct fs_faberlive_state *st, const char *target_id);
+int fs_faberlive_is_chat_muted(const struct fs_faberlive_state *st, const char *target_id);
 void fs_faberlive_refresh_stats_async(struct fs_faberlive_state *st);
 void fs_faberlive_send_chat(struct fs_faberlive_state *st, int room_idx, const char *text);
 void fs_faberlive_set_gamertag(struct fs_faberlive_state *st, const char *gamertag);

@@ -512,6 +512,11 @@ export async function onRequestOptions() {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
 }
 
+import {
+  getViewerSafetySets,
+  maskPlayerForViewer
+} from "../_lib/safety.js";
+
 export async function onRequestGet(context) {
   const { request, env } = context;
   const url = new URL(request.url);
@@ -544,6 +549,15 @@ export async function onRequestGet(context) {
 
     const presence = await loadPresenceMap(env.DB || null);
     const gameProfilesByPlayer = await loadGameProfilesByPlayer(env.DB || null, playerId || null);
+    const viewerPid = String(
+      url.searchParams.get("viewer_id") ||
+      request.headers.get("X-Faber-Player") ||
+      (callerAcc && (callerAcc.primary_device_id || callerAcc.user_id)) ||
+      ""
+    ).trim().toUpperCase();
+    const viewerSafety = viewerPid
+      ? await getViewerSafetySets(env.DB || null, viewerPid)
+      : { myBlocks: new Set(), myVoiceMutes: new Set(), myChatMutes: new Set(), blockedByOwners: new Set() };
 
     if (env.DB) {
       if (playerId) {
@@ -565,9 +579,11 @@ export async function onRequestGet(context) {
         parsed.visibility = vis;
         if (row.ed25519_pubkey && !parsed.ed25519_pubkey) parsed.ed25519_pubkey = row.ed25519_pubkey;
         if (row.reset_epoch !== undefined && parsed.reset_epoch === undefined) parsed.reset_epoch = Number(row.reset_epoch || 0);
+        const profObj = attachMultiGameMetadata(stripPublicCombatStats(parsed, isOwner), gameProfilesByPlayer.get(pidUpper));
+        const isMasked = !isOwner && viewerSafety.blockedByOwners.has(pidUpper);
         return jsonResponse({
-          player: attachMultiGameMetadata(stripPublicCombatStats(parsed, isOwner), gameProfilesByPlayer.get(pidUpper)),
-          presence: (vis === "private" && !isOwner) ? null : (presence[pidUpper] || null),
+          player: isMasked ? maskPlayerForViewer(profObj, viewerPid, viewerSafety.blockedByOwners) : profObj,
+          presence: ((vis === "private" && !isOwner) || isMasked) ? null : (presence[pidUpper] || null),
           active_game_filter: activeGameFilter
         });
       }
@@ -585,7 +601,10 @@ export async function onRequestGet(context) {
         p.visibility = vis;
         if (r.ed25519_pubkey && !p.ed25519_pubkey) p.ed25519_pubkey = r.ed25519_pubkey;
         if (r.reset_epoch !== undefined && p.reset_epoch === undefined) p.reset_epoch = Number(r.reset_epoch || 0);
-        players.push(attachMultiGameMetadata(stripPublicCombatStats(p, isOwner), gameProfilesByPlayer.get(pidUpper)));
+        const rowObj = attachMultiGameMetadata(stripPublicCombatStats(p, isOwner), gameProfilesByPlayer.get(pidUpper));
+        players.push((!isOwner && viewerSafety.blockedByOwners.has(pidUpper))
+          ? maskPlayerForViewer(rowObj, viewerPid, viewerSafety.blockedByOwners)
+          : rowObj);
       }
       return jsonResponse({ players, accounts: callerAcc ? [sanitizeAccountPublic(callerAcc)] : [], presence, active_game_filter: activeGameFilter });
     }
@@ -601,9 +620,11 @@ export async function onRequestGet(context) {
       if (vis === "private" && !isOwner) {
         return jsonResponse({ ok: false, error: "Profile is private.", player: null, presence: null }, 404);
       }
+      const cachedObj = attachMultiGameMetadata(stripPublicCombatStats(cached, isOwner), gameProfilesByPlayer.get(pidUpper));
+      const isMasked = !isOwner && viewerSafety.blockedByOwners.has(pidUpper);
       return jsonResponse({
-        player: attachMultiGameMetadata(stripPublicCombatStats(cached, isOwner), gameProfilesByPlayer.get(pidUpper)),
-        presence: (vis === "private" && !isOwner) ? null : (presence[pidUpper] || null),
+        player: isMasked ? maskPlayerForViewer(cachedObj, viewerPid, viewerSafety.blockedByOwners) : cachedObj,
+        presence: ((vis === "private" && !isOwner) || isMasked) ? null : (presence[pidUpper] || null),
         active_game_filter: activeGameFilter
       });
     }
@@ -614,10 +635,14 @@ export async function onRequestGet(context) {
         const vis = String(p.visibility || "public").toLowerCase();
         return ownedIds.has(pidUpper) || vis === "public";
       })
-      .map((p) => attachMultiGameMetadata(
-        stripPublicCombatStats(p, ownedIds.has(String(p.player_id || "").toUpperCase())),
-        gameProfilesByPlayer.get(String(p.player_id || "").toUpperCase())
-      ));
+      .map((p) => {
+        const pidU = String(p.player_id || "").toUpperCase();
+        const isOwn = ownedIds.has(pidU);
+        const obj = attachMultiGameMetadata(stripPublicCombatStats(p, isOwn), gameProfilesByPlayer.get(pidU));
+        return (!isOwn && viewerSafety.blockedByOwners.has(pidU))
+          ? maskPlayerForViewer(obj, viewerPid, viewerSafety.blockedByOwners)
+          : obj;
+      });
     return jsonResponse({ players, accounts: callerAcc ? [sanitizeAccountPublic(callerAcc)] : [], presence, active_game_filter: activeGameFilter });
   } catch (err) {
     console.error("GET /api/stats failed:", err);

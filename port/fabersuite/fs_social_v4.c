@@ -903,7 +903,11 @@ static DWORD WINAPI v4_worker_proc(LPVOID param)
 				snprintf(hb_body, sizeof(hb_body), "{\"action\":\"heartbeat\",\"player_id\":\"%s\"}", self_pid);
 				fs_v4_http_req(v4->api_base_url, live, "POST", "/api/party", hb_body, resp, 65536);
 			}
-			if (fs_v4_http_req(v4->api_base_url, live, "GET", "/api/lobbies", NULL, resp, 65536))
+			if (self_pid[0])
+				snprintf(q, sizeof(q), "/api/lobbies?player_id=%s", self_pid);
+			else
+				snprintf(q, sizeof(q), "/api/lobbies");
+			if (fs_v4_http_req(v4->api_base_url, live, "GET", q, NULL, resp, 65536))
 				v4_parse_lobbies_json(v4, resp);
 			if (self_pid[0])
 			{
@@ -3148,6 +3152,11 @@ int fs_social_v4_click_fireteam_blade(
 					{
 						int cur_m = fs_voice_is_member_local_muted(vc, mpid);
 						fs_voice_set_member_muted(vc, mpid, !cur_m);
+						if (!v4->preview_mode && live)
+						{
+							fs_faberlive_set_safety(live, mpid, v4->party_members[i].gamertag, !cur_m,
+								fs_faberlive_is_chat_muted(live, mpid), fs_faberlive_is_blocked(live, mpid));
+						}
 						out_act->kind = FS_V4_ACT_TOAST;
 						snprintf(out_act->str_arg, sizeof(out_act->str_arg), !cur_m ? "Muted %s." : "Unmuted %s.", v4->party_members[i].gamertag);
 						return 1;

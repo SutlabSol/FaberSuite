@@ -13,6 +13,12 @@ import {
   verifyGameClientRequest
 } from "../_lib/security.js";
 
+import {
+  isHardBlockedBy,
+  getViewerSafetySets,
+  maskPlayerForViewer,
+  checkSanctionBlock
+} from "../_lib/safety.js";
 const MEM_PARTIES = new Map();
 const MEM_MEMBER_TO_PARTY = new Map();
 
@@ -163,6 +169,10 @@ export async function onRequestGet(context) {
       if (!authorized) {
         return jsonResponse({ ok: true, party: stripPartySecrets(party) });
       }
+      const safety = await getViewerSafetySets(db, pid);
+      if (safety.blockedByOwners.size > 0) {
+        party.members = (party.members || []).map((m) => maskPlayerForViewer(m, pid, safety.blockedByOwners));
+      }
     }
     return jsonResponse({ ok: true, party });
   } catch (err) {
@@ -208,6 +218,8 @@ export async function onRequestPost(context) {
     const bg = Math.max(0, Math.min(15, Number(body.emblem_bg || 0)));
 
     if (action === "create") {
+      const sanc = await checkSanctionBlock(db, pid, "social", now);
+      if (sanc.blocked) return jsonResponse({ ok: false, error: sanc.message }, 403);
       const existing = await fetchPartyForPlayer(db, pid);
       if (existing) return jsonResponse({ ok: true, party: existing });
       const partyId = `ft_${randomTokenHex(6)}`;
@@ -240,6 +252,8 @@ export async function onRequestPost(context) {
     }
 
     if (action === "join") {
+      const sanc = await checkSanctionBlock(db, pid, "social", now);
+      if (sanc.blocked) return jsonResponse({ ok: false, error: sanc.message }, 403);
       const targetPartyId = String(body.party_id || "").trim();
       let joinPartyId = targetPartyId;
       if (!joinPartyId && body.leader_player_id) {
@@ -247,6 +261,20 @@ export async function onRequestPost(context) {
         if (leaderParty) joinPartyId = leaderParty.party_id;
       }
       if (!joinPartyId) return jsonResponse({ ok: false, error: "Fireteam not found." }, 404);
+      // Enforce hard blocks: reject join if leader or any party member has blocked the joiner
+      let memIds = [];
+      if (db) {
+        const mRes = await db.prepare("SELECT player_id FROM fireteam_members WHERE party_id = ?1").bind(joinPartyId).all();
+        memIds = (mRes.results || []).map((r) => String(r.player_id || "").toUpperCase());
+      } else {
+        const ep = MEM_PARTIES.get(joinPartyId);
+        if (ep) memIds = (ep.members || []).map((m) => String(m.player_id || "").toUpperCase());
+      }
+      for (const mid of memIds) {
+        if (mid !== pid && (await isHardBlockedBy(db, mid, pid))) {
+          return jsonResponse({ ok: false, error: "Cannot join this Fireteam." }, 403);
+        }
+      }
       if (db) {
         const row = await db.prepare("SELECT party_id FROM fireteam_parties WHERE party_id = ?1").bind(joinPartyId).first();
         if (!row) return jsonResponse({ ok: false, error: "Fireteam no longer active." }, 404);

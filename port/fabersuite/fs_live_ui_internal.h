@@ -173,4 +173,23 @@ int fs_live_ui_click_recent_blocked(
 	char *out_toast,
 	size_t toast_sz);
 
+void fs_live_ui_open_report(
+	struct fs_live_ui_state *ui,
+	const char *target_id,
+	const char *target_name,
+	const char *surface,
+	const char *context_ref);
+void fs_live_ui_render_report_modal(
+	struct fs_art_ctx *art,
+	const struct fs_live_ui_state *ui,
+	float x, float y, float w, float h, float s,
+	float mx, float my);
+int fs_live_ui_click_report_modal(
+	struct fs_live_ui_state *ui,
+	struct fs_faberlive_state *live,
+	float x, float y, float w, float h, float s,
+	float mx, float my,
+	char *out_toast,
+	size_t toast_sz);
+
 #endif /* FS_LIVE_UI_INTERNAL_H */

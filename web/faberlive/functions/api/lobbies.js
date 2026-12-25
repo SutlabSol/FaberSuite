@@ -13,6 +13,11 @@ import {
   verifyGameClientRequest
 } from "../_lib/security.js";
 
+import {
+  getViewerSafetySets,
+  checkSanctionBlock
+} from "../_lib/safety.js";
+
 const MEM_LOBBIES = new Map();
 const MEM_LFG = new Map();
 
@@ -188,6 +193,20 @@ export async function onRequestGet(context) {
       }
     }
 
+    // Filter out lobbies/LFG from blocked peers or peers who blocked the viewer
+    const viewerPid = String(url.searchParams.get("player_id") || request.headers.get("X-Faber-Player") || "").trim().toUpperCase();
+    if (viewerPid) {
+      const safety = await getViewerSafetySets(db, viewerPid);
+      lobbies = lobbies.filter((l) => {
+        const hid = String(l.host_player_id || "").toUpperCase();
+        return !safety.myBlocks.has(hid) && !safety.blockedByOwners.has(hid);
+      });
+      lfg = lfg.filter((b) => {
+        const bid = String(b.player_id || "").toUpperCase();
+        return !safety.myBlocks.has(bid) && !safety.blockedByOwners.has(bid);
+      });
+    }
+
     return jsonResponse({ ok: true, lobbies, lfg, server_time: now });
   } catch (err) {
     console.error("GET /api/lobbies failed:", err);
@@ -225,6 +244,8 @@ export async function onRequestPost(context) {
 
     const actorId = (acc && acc.user_id) ? acc.user_id : pid;
     if (!actorId) return jsonResponse({ ok: false, error: "Missing player identity." }, 400);
+    const sanc = await checkSanctionBlock(db, pid || actorId, "social", nowSec());
+    if (sanc.blocked) return jsonResponse({ ok: false, error: sanc.message }, 403);
     const allowedOwners = new Set([String(actorId).toUpperCase()]);
     if (pid) allowedOwners.add(pid);
     if (acc && Array.isArray(acc.linked_devices)) {

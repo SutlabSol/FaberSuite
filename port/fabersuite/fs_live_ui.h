@@ -102,6 +102,18 @@ struct fs_live_ui_state
 	int dm_scroll;
 	int recent_scroll;
 	int blocked_scroll;
+	int blocked_filter;     /* 0=All, 1=Voice Muted, 2=Chat Muted, 3=Blocked */
+	int chat_peek_muted;    /* 0=hide muted messages, 1=show faded */
+	int friends_safety_idx; /* -1=none, else expanded row index */
+	int report_open;
+	char report_target_id[24];
+	char report_target_name[40];
+	char report_surface[20];
+	char report_context_ref[64];
+	int report_category;    /* 0..5 */
+	char report_notes[204];
+	int report_notes_cursor;
+	int report_also_block;  /* default 1 */
 	int editing_motto;
 	char motto_input[68];
 	int motto_cursor;

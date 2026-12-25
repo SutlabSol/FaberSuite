@@ -14,6 +14,12 @@ import {
   verifyGameClientRequest
 } from "../_lib/security.js";
 
+import {
+  ensureSafetySchema,
+  normalizeBlockRow,
+  isHardBlockedBy,
+  checkSanctionBlock
+} from "../_lib/safety.js";
 const SEND_RATE = new Map(); // player_id -> [timestamps]
 const MAX_VOICE_B64 = 90000; // ~67 KB raw Ogg Opus (15 s @ 16-24 kbps is 30-45 KB)
 const TEXT_TTL_SEC = 90 * 86400;
@@ -76,18 +82,7 @@ function checkRateLimit(pid, now) {
 }
 
 export async function isBlockedBy(db, ownerId, senderId) {
-  const own = String(ownerId || "").trim().toUpperCase();
-  const snd = String(senderId || "").trim().toUpperCase();
-  if (!own || !snd) return false;
-  if (db) {
-    const row = await db
-      .prepare("SELECT muted_only FROM social_blocks WHERE owner_id = ?1 AND target_id = ?2")
-      .bind(own, snd)
-      .first();
-    return Boolean(row && Number(row.muted_only || 0) === 0);
-  }
-  const ex = MEM_STORE.socialBlocks.get(`${own}|${snd}`);
-  return Boolean(ex && Number(ex.muted_only || 0) === 0);
+  return isHardBlockedBy(db, ownerId, senderId);
 }
 
 async function resolveAuthOwner(request, env, pathname, rawBody, requestedPid) {
@@ -147,6 +142,7 @@ export async function onRequestGet(context) {
 
     if (db) {
       await ensureMessagesSchema(db);
+      await ensureSafetySchema(db);
       await db.prepare("DELETE FROM direct_messages WHERE expires_at < ?1").bind(now).run();
     } else {
       MEM_STORE.directMessages = MEM_STORE.directMessages.filter((m) => m.expires_at >= now);
@@ -210,7 +206,7 @@ export async function onRequestGet(context) {
            FROM direct_messages WHERE from_id = ?1 ORDER BY id DESC LIMIT 25`
         ).bind(playerId).all(),
         db.prepare(
-          `SELECT target_id, target_name, muted_only, created_at
+          `SELECT target_id, target_name, muted_only, mute_voice, mute_chat, blocked, created_at
            FROM social_blocks WHERE owner_id = ?1 ORDER BY created_at DESC LIMIT 64`
         ).bind(playerId).all(),
         db.prepare(
@@ -223,12 +219,7 @@ export async function onRequestGet(context) {
       ]);
       inbox = (inRes.results || []).map(formatDmRow);
       sent = (sentRes.results || []).map(formatDmRow);
-      blocks = (blkRes.results || []).map((b) => ({
-        target_id: String(b.target_id || ""),
-        target_name: String(b.target_name || b.target_id || ""),
-        muted_only: Number(b.muted_only || 0) ? 1 : 0,
-        created_at: Number(b.created_at || 0)
-      }));
+      blocks = (blkRes.results || []).map((b) => normalizeBlockRow(b));
       recentPlayers = (recRes.results || []).map((r) => ({
         peer_id: String(r.peer_id || ""),
         peer_name: String(r.peer_name || r.peer_id || ""),
@@ -250,12 +241,7 @@ export async function onRequestGet(context) {
         .map(formatDmRow);
       for (const b of MEM_STORE.socialBlocks.values()) {
         if (b.owner_id === playerId) {
-          blocks.push({
-            target_id: b.target_id,
-            target_name: b.target_name || b.target_id,
-            muted_only: b.muted_only ? 1 : 0,
-            created_at: Number(b.created_at || 0)
-          });
+          blocks.push(normalizeBlockRow(b));
         }
       }
       const recs = [];
@@ -304,9 +290,14 @@ export async function onRequestPost(context) {
     const senderName = String(body.gamertag || (authRes.acc && authRes.acc.profile_name) || "Spartan").trim().slice(0, 36);
     const action = String(body.action || "").trim().toLowerCase();
 
-    if (db) await ensureMessagesSchema(db);
+    if (db) {
+      await ensureMessagesSchema(db);
+      await ensureSafetySchema(db);
+    }
 
     if (action === "send_text") {
+      const sanc = await checkSanctionBlock(db, playerId, "chat", now);
+      if (sanc.blocked) return jsonResponse({ ok: false, error: sanc.message }, 403);
       if (!checkRateLimit(playerId, now)) {
         return jsonResponse({ ok: false, error: "Rate limit exceeded." }, 429);
       }
@@ -337,6 +328,8 @@ export async function onRequestPost(context) {
     }
 
     if (action === "send_voice") {
+      const sanc = await checkSanctionBlock(db, playerId, "voice", now);
+      if (sanc.blocked) return jsonResponse({ ok: false, error: sanc.message }, 403);
       if (!checkRateLimit(playerId, now)) {
         return jsonResponse({ ok: false, error: "Rate limit exceeded." }, 429);
       }
@@ -404,27 +397,69 @@ export async function onRequestPost(context) {
       return jsonResponse({ ok: true });
     }
 
-    if (action === "block" || action === "mute_set") {
+    if (action === "safety_set" || action === "block" || action === "mute_set") {
       const targetId = String(body.target_id || "").trim().toUpperCase();
       const targetName = String(body.target_name || targetId).trim().slice(0, 36);
-      const mutedOnly = (action === "mute_set") ? (body.muted_only === 0 ? 0 : 1) : (body.muted_only ? 1 : 0);
       if (!targetId) return jsonResponse({ ok: false, error: "target_id required." }, 400);
       if (targetId === playerId) return jsonResponse({ ok: false, error: "Cannot block or mute yourself." }, 400);
+      let blocked = 0;
+      let muteVoice = 0;
+      let muteChat = 0;
+      if (action === "safety_set") {
+        blocked = body.blocked ? 1 : 0;
+        muteVoice = blocked ? 1 : (body.mute_voice ? 1 : 0);
+        muteChat = blocked ? 1 : (body.mute_chat ? 1 : 0);
+      } else if (action === "mute_set") {
+        blocked = body.muted_only === 0 ? 1 : 0;
+        muteVoice = 1;
+        muteChat = body.mute_chat !== undefined ? (body.mute_chat ? 1 : 0) : blocked;
+      } else {
+        const legacyMutedOnly = body.muted_only ? 1 : 0;
+        blocked = legacyMutedOnly ? 0 : 1;
+        muteVoice = 1;
+        muteChat = blocked ? 1 : 0;
+      }
+      const mutedOnly = blocked ? 0 : 1;
+
+      if (!blocked && !muteVoice && !muteChat) {
+        if (db) {
+          await db.prepare("DELETE FROM social_blocks WHERE owner_id = ?1 AND target_id = ?2").bind(playerId, targetId).run();
+        } else {
+          MEM_STORE.socialBlocks.delete(`${playerId}|${targetId}`);
+        }
+        return jsonResponse({ ok: true, target_id: targetId, muted_only: 0, mute_voice: 0, mute_chat: 0, blocked: 0 });
+      }
+
       if (db) {
-        await db.prepare(
-          `INSERT INTO social_blocks (owner_id, target_id, target_name, muted_only, created_at)
-           VALUES (?1, ?2, ?3, ?4, ?5)
-           ON CONFLICT(owner_id, target_id) DO UPDATE SET
-             target_name = excluded.target_name,
-             muted_only = excluded.muted_only`
-        ).bind(playerId, targetId, targetName, mutedOnly, now).run();
+        const stmts = [
+          db.prepare(
+            `INSERT INTO social_blocks (owner_id, target_id, target_name, muted_only, mute_voice, mute_chat, blocked, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(owner_id, target_id) DO UPDATE SET
+               target_name = excluded.target_name,
+               muted_only = excluded.muted_only,
+               mute_voice = excluded.mute_voice,
+               mute_chat = excluded.mute_chat,
+               blocked = excluded.blocked`
+          ).bind(playerId, targetId, targetName, mutedOnly, muteVoice, muteChat, blocked, now)
+        ];
+        if (blocked) {
+          const [ua, ub] = playerId < targetId ? [playerId, targetId] : [targetId, playerId];
+          stmts.push(db.prepare("DELETE FROM social_friends WHERE user_a = ?1 AND user_b = ?2").bind(ua, ub));
+          stmts.push(db.prepare("UPDATE social_invites SET acked = 1 WHERE to_id = ?1 AND from_id = ?2").bind(playerId, targetId));
+        }
+        await db.batch(stmts);
       } else {
         MEM_STORE.socialBlocks.set(`${playerId}|${targetId}`, {
           owner_id: playerId, target_id: targetId, target_name: targetName,
-          muted_only: mutedOnly, created_at: now
+          muted_only: mutedOnly, mute_voice: muteVoice, mute_chat: muteChat, blocked, created_at: now
         });
+        if (blocked && MEM_STORE.socialFriends) {
+          const [ua, ub] = playerId < targetId ? [playerId, targetId] : [targetId, playerId];
+          MEM_STORE.socialFriends.delete(`${ua}|${ub}`);
+        }
       }
-      return jsonResponse({ ok: true, target_id: targetId, muted_only: mutedOnly });
+      return jsonResponse({ ok: true, target_id: targetId, muted_only: mutedOnly, mute_voice: muteVoice, mute_chat: muteChat, blocked });
     }
 
     if (action === "unblock") {

@@ -364,6 +364,8 @@ void fs_live_ui_init(struct fs_live_ui_state *ui)
 	ui->season_cat_tab = 0;
 	ui->chat_pinned_bottom = 1;
 	ui->chat_selected_player = -1;
+	ui->friends_safety_idx = -1;
+	ui->report_also_block = 1;
 }
 
 void fs_live_ui_tick(struct fs_live_ui_state *ui, const struct fs_faberlive_state *live)
@@ -1152,6 +1154,197 @@ static void render_themes_tab(
 }
 
 
+static const char *const k_report_cat_labels[6] = {
+	"Harassment", "Hate Speech", "Voice Abuse", "Spam / Scam", "Cheating", "Inappropriate"
+};
+static const char *const k_report_cat_keys[6] = {
+	"harassment", "hate_speech", "voice_abuse", "spam_scam", "cheating_exploits", "inappropriate_content"
+};
+
+void fs_live_ui_open_report(
+	struct fs_live_ui_state *ui,
+	const char *target_id,
+	const char *target_name,
+	const char *surface,
+	const char *context_ref)
+{
+	if (!ui || !target_id || !target_id[0]) return;
+	ui->report_open = 1;
+	snprintf(ui->report_target_id, sizeof(ui->report_target_id), "%s", target_id);
+	snprintf(ui->report_target_name, sizeof(ui->report_target_name), "%s",
+		(target_name && target_name[0]) ? target_name : target_id);
+	snprintf(ui->report_surface, sizeof(ui->report_surface), "%s",
+		(surface && surface[0]) ? surface : "chat");
+	snprintf(ui->report_context_ref, sizeof(ui->report_context_ref), "%s",
+		context_ref ? context_ref : "");
+	ui->report_category = 0;
+	ui->report_notes[0] = '\0';
+	ui->report_notes_cursor = 0;
+	ui->report_also_block = 1;
+}
+
+void fs_live_ui_render_report_modal(
+	struct fs_art_ctx *art,
+	const struct fs_live_ui_state *ui,
+	float x, float y, float w, float h, float s,
+	float mx, float my)
+{
+	const struct fs_theme_palette *T = fs_art_get_theme(art);
+	float mw, mh, m_x, m_y, pad, cw, ch, cgap, gx, gy, ny, nh, ay, by, bw;
+	char hdr[96], note_lbl[240];
+	int i;
+
+	if (!art || !ui || !ui->report_open) return;
+	if (s < 0.85f) s = 0.85f;
+	if (s > 1.45f) s = 1.45f;
+	mw = floorf(476.0f * s);
+	mh = floorf(378.0f * s);
+	if (mw > w - 24.0f) mw = w - 24.0f;
+	if (mh > h - 24.0f) mh = h - 24.0f;
+	m_x = x + floorf((w - mw) * 0.5f);
+	m_y = y + floorf((h - mh) * 0.5f);
+	pad = floorf(18.0f * s);
+
+	fs_art_draw_rounded_box(art, x, y, w, h, 0.0f, 3, 7, 14, 185);
+	fs_art_draw_glass_panel(art, m_x, m_y, mw, mh, 12.0f * s,
+		T->panel_r, T->panel_g, T->panel_b, 250, 239, 68, 68, 220, 1);
+
+	snprintf(hdr, sizeof(hdr), "REPORT PLAYER: %s", ui->report_target_name[0] ? ui->report_target_name : ui->report_target_id);
+	fs_art_draw_text(art, FS_FONT_BOLD, hdr, m_x + pad, m_y + floorf(14.0f * s), lu_px(15.0f, s),
+		248, 113, 113, 255, mw - pad * 2.0f - 32.0f * s);
+	fs_art_pill_button(art, m_x + mw - pad - 26.0f * s, m_y + floorf(12.0f * s), 26.0f * s, 24.0f * s, "X",
+		lu_pt_in(mx, my, m_x + mw - pad - 26.0f * s, m_y + floorf(12.0f * s), 26.0f * s, 24.0f * s),
+		0, 239, 68, 68, lu_px(11.0f, s));
+
+	fs_art_draw_text(art, FS_FONT_REGULAR, "Select a reason (immutable evidence captured server-side):",
+		m_x + pad, m_y + floorf(42.0f * s), lu_px(11.5f, s), T->mut_r, T->mut_g, T->mut_b, 255, mw - pad * 2.0f);
+
+	cgap = floorf(8.0f * s);
+	cw = floorf((mw - pad * 2.0f - cgap * 2.0f) / 3.0f);
+	ch = floorf(30.0f * s);
+	gx = m_x + pad;
+	gy = m_y + floorf(66.0f * s);
+	for (i = 0; i < 6; i++)
+	{
+		float px = gx + (float)(i % 3) * (cw + cgap);
+		float py = gy + (float)(i / 3) * (ch + cgap);
+		fs_art_pill_button(art, px, py, cw, ch, k_report_cat_labels[i],
+			lu_pt_in(mx, my, px, py, cw, ch), ui->report_category == i,
+			ui->report_category == i ? 239 : 148,
+			ui->report_category == i ? 68 : 163,
+			ui->report_category == i ? 68 : 184, lu_px(10.5f, s));
+	}
+
+	ny = gy + (ch + cgap) * 2.0f + floorf(10.0f * s);
+	nh = floorf(82.0f * s);
+	fs_art_draw_glass_panel(art, m_x + pad, ny, mw - pad * 2.0f, nh, 8.0f * s,
+		T->surf_r, T->surf_g, T->surf_b, 248, 245, 166, 35, 195, 0);
+	snprintf(note_lbl, sizeof(note_lbl), "%s",
+		ui->report_notes[0] ? ui->report_notes : "Optional context (200 chars max)...");
+	lu_draw_text_wrapped_n(art, FS_FONT_REGULAR, note_lbl,
+		m_x + pad + 10.0f * s, ny + 10.0f * s, lu_px(12.0f, s),
+		ui->report_notes[0] ? T->txt_r : T->mut_r,
+		ui->report_notes[0] ? T->txt_g : T->mut_g,
+		ui->report_notes[0] ? T->txt_b : T->mut_b,
+		mw - pad * 2.0f - 20.0f * s, floorf(17.0f * s), 4, NULL);
+
+	ay = ny + nh + floorf(12.0f * s);
+	fs_art_pill_button(art, m_x + pad, ay, mw - pad * 2.0f, floorf(30.0f * s),
+		ui->report_also_block ? "[X] Also Block & Mute this player (hides lobbies + masks name)"
+							  : "[ ] Also Block & Mute this player (hides lobbies + masks name)",
+		lu_pt_in(mx, my, m_x + pad, ay, mw - pad * 2.0f, floorf(30.0f * s)),
+		ui->report_also_block, ui->report_also_block ? 239 : 148,
+		ui->report_also_block ? 68 : 163, ui->report_also_block ? 68 : 184, lu_px(10.5f, s));
+
+	fs_art_draw_text(art, FS_FONT_REGULAR, "Evidence captured automatically. Reviewed by a human moderator.",
+		m_x + pad, ay + floorf(40.0f * s), lu_px(11.0f, s), T->mut_r, T->mut_g, T->mut_b, 240, mw - pad * 2.0f);
+
+	by = m_y + mh - floorf(48.0f * s);
+	bw = floorf((mw - pad * 2.0f - floorf(12.0f * s)) * 0.5f);
+	fs_art_pill_button(art, m_x + pad, by, bw, floorf(34.0f * s), "CANCEL",
+		lu_pt_in(mx, my, m_x + pad, by, bw, floorf(34.0f * s)), 0, 148, 163, 184, lu_px(12.0f, s));
+	fs_art_button(art, m_x + pad + bw + floorf(12.0f * s), by, bw, floorf(34.0f * s), "SUBMIT REPORT",
+		lu_pt_in(mx, my, m_x + pad + bw + floorf(12.0f * s), by, bw, floorf(34.0f * s)),
+		1, 239, 68, 68, lu_px(12.0f, s));
+}
+
+int fs_live_ui_click_report_modal(
+	struct fs_live_ui_state *ui,
+	struct fs_faberlive_state *live,
+	float x, float y, float w, float h, float s,
+	float mx, float my,
+	char *out_toast,
+	size_t toast_sz)
+{
+	float mw, mh, m_x, m_y, pad, cw, ch, cgap, gx, gy, ny, nh, ay, by, bw;
+	int i;
+
+	if (!ui || !ui->report_open) return FS_LIVE_ACT_NONE;
+	if (s < 0.85f) s = 0.85f;
+	if (s > 1.45f) s = 1.45f;
+	mw = floorf(476.0f * s);
+	mh = floorf(378.0f * s);
+	if (mw > w - 24.0f) mw = w - 24.0f;
+	if (mh > h - 24.0f) mh = h - 24.0f;
+	m_x = x + floorf((w - mw) * 0.5f);
+	m_y = y + floorf((h - mh) * 0.5f);
+	pad = floorf(18.0f * s);
+	cgap = floorf(8.0f * s);
+	cw = floorf((mw - pad * 2.0f - cgap * 2.0f) / 3.0f);
+	ch = floorf(30.0f * s);
+	gx = m_x + pad;
+	gy = m_y + floorf(66.0f * s);
+	ny = gy + (ch + cgap) * 2.0f + floorf(10.0f * s);
+	nh = floorf(82.0f * s);
+	ay = ny + nh + floorf(12.0f * s);
+	by = m_y + mh - floorf(48.0f * s);
+	bw = floorf((mw - pad * 2.0f - floorf(12.0f * s)) * 0.5f);
+
+	/* Outside click or X or CANCEL */
+	if (!lu_pt_in(mx, my, m_x, m_y, mw, mh) ||
+		lu_pt_in(mx, my, m_x + mw - pad - 26.0f * s, m_y + floorf(12.0f * s), 26.0f * s, 24.0f * s) ||
+		lu_pt_in(mx, my, m_x + pad, by, bw, floorf(34.0f * s)))
+	{
+		ui->report_open = 0;
+		return FS_LIVE_ACT_NONE;
+	}
+
+	for (i = 0; i < 6; i++)
+	{
+		float px = gx + (float)(i % 3) * (cw + cgap);
+		float py = gy + (float)(i / 3) * (ch + cgap);
+		if (lu_pt_in(mx, my, px, py, cw, ch))
+		{
+			ui->report_category = i;
+			return FS_LIVE_ACT_NONE;
+		}
+	}
+
+	if (lu_pt_in(mx, my, m_x + pad, ay, mw - pad * 2.0f, floorf(30.0f * s)))
+	{
+		ui->report_also_block = ui->report_also_block ? 0 : 1;
+		return FS_LIVE_ACT_NONE;
+	}
+
+	if (lu_pt_in(mx, my, m_x + pad + bw + floorf(12.0f * s), by, bw, floorf(34.0f * s)))
+	{
+		int cat = (ui->report_category >= 0 && ui->report_category < 6) ? ui->report_category : 0;
+		int also = ui->report_also_block;
+		fs_faberlive_submit_report(live, ui->report_target_id, ui->report_target_name,
+			k_report_cat_keys[cat], ui->report_surface, ui->report_context_ref, ui->report_notes, also);
+		ui->report_open = 0;
+		if (out_toast)
+		{
+			snprintf(out_toast, toast_sz, "%s", also
+				? "Report submitted for moderation review & player blocked."
+				: "Report submitted for moderation review.");
+		}
+		return FS_LIVE_ACT_TOAST;
+	}
+
+	return FS_LIVE_ACT_NONE;
+}
+
 void fs_live_ui_render(
 	struct fs_art_ctx *art,
 	struct fs_cosmetics_ctx *cos_ctx,
@@ -1178,6 +1371,7 @@ void fs_live_ui_render(
 	if (ui->hub_embed_mode == 2)
 	{
 		fs_live_ui_render_customize(art, cos_ctx, ui, live, &L, mx, my);
+		if (ui->report_open) fs_live_ui_render_report_modal(art, ui, x, y, w, h, L.s, mx, my);
 		return;
 	}
 
@@ -1199,6 +1393,7 @@ void fs_live_ui_render(
 			fs_pack_workshop_render(art, ov_themes, packs, live, L.cx, L.cy, L.cw, L.ch, mx, my);
 		else if (ui->active_tab == FS_LIVE_TAB_THEMES)
 			render_themes_tab(art, ui, ov_themes, cfg, &L, mx, my);
+		if (ui->report_open) fs_live_ui_render_report_modal(art, ui, x, y, w, h, L.s, mx, my);
 		return;
 	}
 
@@ -1330,6 +1525,9 @@ void fs_live_ui_render(
 		fs_pack_workshop_render(art, ui->overlay_active ? ov_themes : NULL, packs, live, L.cx, L.cy, L.cw, L.ch, mx, my);
 	else if (ui->active_tab == FS_LIVE_TAB_THEMES)
 		render_themes_tab(art, ui, ov_themes, cfg, &L, mx, my);
+
+	if (ui->report_open)
+		fs_live_ui_render_report_modal(art, ui, x, y, w, h, L.s, mx, my);
 }
 
 
@@ -1355,6 +1553,9 @@ int fs_live_ui_handle_click(
 	if (!ui || !live) return FS_LIVE_ACT_NONE;
 
 	lu_compute_layout(x, y, w, h, ui->active_tab, ui->hub_embed_mode, &L);
+
+	if (ui->report_open)
+		return fs_live_ui_click_report_modal(ui, live, x, y, w, h, L.s, mx, my, out_toast, toast_sz);
 
 	if (ui->hub_embed_mode == 0)
 	{
@@ -1711,6 +1912,7 @@ int fs_live_ui_handle_click(
 int fs_live_ui_text_active(const struct fs_live_ui_state *ui, const struct fs_pack_workshop_state *packs)
 {
 	if (!ui) return 0;
+	if (ui->report_open) return 1;
 	if (ui->overlay_active && ui->quick_chat_focus) return 1;
 	if (ui->overlay_active && !ui->guide_sub_open) return 0;
 	if (ui->active_tab == FS_LIVE_TAB_PROFILE && (ui->editing_tag || ui->editing_motto || ui->auth_focus != 0)) return 1;
@@ -1741,6 +1943,11 @@ static void append_chars(char *buf, int *cursor, int cap, const char *text, int 
 void fs_live_ui_handle_text_input(struct fs_live_ui_state *ui, struct fs_pack_workshop_state *packs, const char *text)
 {
 	if (!ui || !text) return;
+	if (ui->report_open)
+	{
+		append_chars(ui->report_notes, &ui->report_notes_cursor, (int)sizeof(ui->report_notes), text, 0);
+		return;
+	}
 	if (ui->overlay_active && ui->quick_chat_focus)
 	{
 		append_chars(ui->quick_chat_input, &ui->quick_chat_cursor, (int)sizeof(ui->quick_chat_input), text, 0);
@@ -1787,6 +1994,11 @@ void fs_live_ui_handle_text_input(struct fs_live_ui_state *ui, struct fs_pack_wo
 void fs_live_ui_handle_backspace(struct fs_live_ui_state *ui, struct fs_pack_workshop_state *packs)
 {
 	if (!ui) return;
+	if (ui->report_open)
+	{
+		if (ui->report_notes_cursor > 0) ui->report_notes[--ui->report_notes_cursor] = '\0';
+		return;
+	}
 	if (ui->overlay_active && ui->quick_chat_focus)
 	{
 		if (ui->quick_chat_cursor > 0) ui->quick_chat_input[--ui->quick_chat_cursor] = '\0';
@@ -1924,6 +2136,14 @@ void fs_live_ui_handle_wheel(struct fs_live_ui_state *ui, struct fs_pack_worksho
 int fs_live_ui_handle_return(struct fs_live_ui_state *ui, struct fs_faberlive_state *live)
 {
 	if (!ui || !live) return 0;
+	if (ui->report_open)
+	{
+		int cat = (ui->report_category >= 0 && ui->report_category < 6) ? ui->report_category : 0;
+		fs_faberlive_submit_report(live, ui->report_target_id, ui->report_target_name,
+			k_report_cat_keys[cat], ui->report_surface, ui->report_context_ref, ui->report_notes, ui->report_also_block);
+		ui->report_open = 0;
+		return 1;
+	}
 	if (ui->overlay_active && ui->quick_chat_focus && ui->quick_chat_input[0])
 	{
 		fs_faberlive_send_chat(live, live->selected_room, ui->quick_chat_input);

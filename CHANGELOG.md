@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.12.0] - FaberOnline v5.12.0
+- **Safety, Granular Mute, Full Block with Placeholder Name Masking, Reporting & Moderation Queue:**
+  - Added independent **Voice Mute** (`mute_voice`) and **Chat Mute** (`mute_chat`) toggles plus full **Block** (`blocked=1`) in `social_blocks`, auto-unfriending, rejecting DMs/friend requests/invites/Fireteam joins (`403`), hiding lobbies & LFG beacons, and masking the blocker's identity to the blocked viewer as a deterministic neutral placeholder (`Spartan #XXXX`) across `/api/stats`, `/api/social?action=profile`, and `/api/party`.
+  - Added `POST/GET /api/reports` with immutable server-side evidence snapshots, anti-brigading rate limits (1/target/24h, 5/day), default `also_block: true`, and a human-reviewed Admin Moderation Queue (`is_admin === 1`, zero automatic bans) with `moderation_actions` sanction enforcement (`warn`, `chat_mute`, `voice_mute`, `social_suspend`, `ban`, `lift_sanction`).
+  - Added Report Player modal, `PEEK MUTED` chat toggle, inline row safety bars (`V-MUTE | C-MUTE | BLOCK | RPT`), Inbox `BLK`/`RPT`, Recent Players `RPT`, and filterable `SAFETY` list (`ALL | VOICE | CHAT | BLK`) in `FaberOnline.exe` and `[Alt+F1]` overlay, plus persistent Fireteam voice mute sync and `?player_id=` lobby filtering.
+  - Updated `halostats.cc` with Report Player modal, granular `V`/`C`/`BLK` safety controls, `#creditsModal` modal-backdrop CSS fix, and `Admin Moderation Queue` view (`#viewModeration`, visible only to `is_admin`).
+
 ## [5.11.0] - FaberOnline v5.11.0
 - **Credits, Transitive Git Tree Lineage & Open-Source License Viewer:**
   - Expanded `port/fabersuite/credits_manifest.json` from 5 to **7 tabs** (`GIT LINEAGE`, `SUITE & GAMES`, `3RD-PARTY LIBS`, `COMMUNITY & ART`, `EXTERNAL`, `LICENSES`, `GITHUB POLICY`), adding verified Git ancestry (`punpckhdq/halo` `e830efbd` -> `bnunu/halo-1` -> `OpenCE` `7cacd085` `6,011 commits / 89 authors`, `GulchCE` `7d162125c`, `thelinkin3000`, `OpenH1`, `Chimera`/`OpenSauce`, and `Xenia` -> `rexglue-sdk` `bd833a2a` -> `RecompiledHaloReach` `329148b` -> `FaberHR` `5104c5a`).

@@ -407,9 +407,49 @@ CREATE TABLE IF NOT EXISTS social_blocks (
   target_id TEXT NOT NULL,
   target_name TEXT DEFAULT '',
   muted_only INTEGER DEFAULT 0,
+  mute_voice INTEGER DEFAULT 1,
+  mute_chat INTEGER DEFAULT 1,
+  blocked INTEGER DEFAULT 1,
   created_at INTEGER NOT NULL,
   PRIMARY KEY (owner_id, target_id)
 );
+
+-- v5.12.0 Player Reports (immutable evidence snapshot) & Human-Reviewed Moderation Actions
+CREATE TABLE IF NOT EXISTS player_reports (
+  report_id TEXT PRIMARY KEY,
+  reporter_id TEXT NOT NULL,
+  reporter_name TEXT DEFAULT '',
+  target_id TEXT NOT NULL,
+  target_name TEXT DEFAULT '',
+  category TEXT NOT NULL,
+  surface TEXT DEFAULT 'chat',
+  context_ref TEXT DEFAULT '',
+  evidence_json TEXT DEFAULT '{}',
+  notes TEXT DEFAULT '',
+  status TEXT DEFAULT 'pending',
+  reviewer_user_id TEXT DEFAULT '',
+  resolution_action TEXT DEFAULT '',
+  resolution_notes TEXT DEFAULT '',
+  created_at INTEGER NOT NULL,
+  resolved_at INTEGER DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_player_reports_status ON player_reports(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_player_reports_target ON player_reports(target_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS moderation_actions (
+  action_id TEXT PRIMARY KEY,
+  target_id TEXT NOT NULL,
+  target_name TEXT DEFAULT '',
+  action_type TEXT NOT NULL,
+  reason TEXT DEFAULT '',
+  expires_at INTEGER DEFAULT 0,
+  issued_by TEXT NOT NULL,
+  active INTEGER DEFAULT 1,
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_mod_actions_target ON moderation_actions(target_id, active, expires_at);
 
 CREATE TABLE IF NOT EXISTS recent_players (
   owner_id TEXT NOT NULL,

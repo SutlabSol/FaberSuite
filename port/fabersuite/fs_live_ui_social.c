@@ -4,6 +4,20 @@
 #include <stdio.h>
 #include <string.h>
 
+static int is_sender_chat_muted(const struct fs_faberlive_state *live, const char *sender_name)
+{
+	int i;
+	if (!live || !sender_name || !sender_name[0]) return 0;
+	for (i = 0; i < live->block_count && i < FS_MAX_BLOCKS; i++)
+	{
+		if ((live->blocks[i].blocked || live->blocks[i].mute_chat) &&
+			((live->blocks[i].target_name[0] && _stricmp(live->blocks[i].target_name, sender_name) == 0) ||
+			 _stricmp(live->blocks[i].target_id, sender_name) == 0))
+			return 1;
+	}
+	return 0;
+}
+
 void lu_compute_chat_room_pills(const struct fs_live_layout *L, SDL_FRect out_rc[FS_ROOM_COUNT])
 {
 	float s = L->s;
@@ -189,7 +203,8 @@ void fs_live_ui_render_friends(
 			int foc = (gp_active && ui->sub_focus_col == 0 && ui->sub_focus_idx == fidx);
 			int can_join = (fe->online && fe->joinable && fe->join_address[0]);
 			float bx_right = L->cx + 14.0f * s + rw - 8.0f * s;
-			float text_reserve = can_join ? 170.0f : 114.0f;
+			float text_reserve = can_join ? 198.0f : 142.0f;
+			int saf_open = (ui->friends_safety_idx == fidx);
 
 			fs_art_draw_glass_panel(art, L->cx + 14.0f * s, ry, rw, 52.0f * s, 8.0f * s,
 				T->surf_r, T->surf_g, T->surf_b, 232,
@@ -206,17 +221,41 @@ void fs_live_ui_render_friends(
 			fs_art_draw_text(art, FS_FONT_REGULAR, line,
 				L->cx + 26.0f * s, ry + 27.0f * s, lu_px(12.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, rw - text_reserve * s);
 
-			bx_right -= 48.0f * s;
-			fs_art_pill_button(art, bx_right, ry + 13.0f * s, 48.0f * s, 26.0f * s, "MSG",
-				lu_pt_in(mx, my, bx_right, ry + 13.0f * s, 48.0f * s, 26.0f * s), 0, 56, 189, 248, lu_px(10.5f, s));
-			bx_right -= 50.0f * s;
-			fs_art_pill_button(art, bx_right, ry + 13.0f * s, 46.0f * s, 26.0f * s, "INV",
-				lu_pt_in(mx, my, bx_right, ry + 13.0f * s, 46.0f * s, 26.0f * s), 0, 245, 166, 35, lu_px(10.5f, s));
-			if (can_join)
+			if (saf_open)
 			{
-				bx_right -= 54.0f * s;
-				fs_art_pill_button(art, bx_right, ry + 13.0f * s, 50.0f * s, 26.0f * s, "JOIN",
-					lu_pt_in(mx, my, bx_right, ry + 13.0f * s, 50.0f * s, 26.0f * s), 1, 34, 197, 94, lu_px(10.5f, s));
+				int vm = fs_faberlive_is_voice_muted(live, fe->player_id);
+				int cm = fs_faberlive_is_chat_muted(live, fe->player_id);
+				float sx = L->cx + 18.0f * s;
+				float sw = floorf((rw - 46.0f * s) * 0.25f);
+				fs_art_draw_rounded_box(art, L->cx + 15.0f * s, ry + 2.0f * s, rw - 2.0f * s, 48.0f * s, 7.0f * s, 10, 18, 30, 242);
+				fs_art_pill_button(art, sx, ry + 13.0f * s, sw, 26.0f * s, vm ? "V:OFF" : "V-MUTE",
+					lu_pt_in(mx, my, sx, ry + 13.0f * s, sw, 26.0f * s), vm, 245, 166, 35, lu_px(9.5f, s));
+				fs_art_pill_button(art, sx + sw + 4.0f * s, ry + 13.0f * s, sw, 26.0f * s, cm ? "C:OFF" : "C-MUTE",
+					lu_pt_in(mx, my, sx + sw + 4.0f * s, ry + 13.0f * s, sw, 26.0f * s), cm, 167, 139, 250, lu_px(9.5f, s));
+				fs_art_pill_button(art, sx + (sw + 4.0f * s) * 2.0f, ry + 13.0f * s, sw, 26.0f * s, "BLOCK",
+					lu_pt_in(mx, my, sx + (sw + 4.0f * s) * 2.0f, ry + 13.0f * s, sw, 26.0f * s), 0, 239, 68, 68, lu_px(9.5f, s));
+				fs_art_pill_button(art, sx + (sw + 4.0f * s) * 3.0f, ry + 13.0f * s, sw - 22.0f * s, 26.0f * s, "RPT",
+					lu_pt_in(mx, my, sx + (sw + 4.0f * s) * 3.0f, ry + 13.0f * s, sw - 22.0f * s, 26.0f * s), 0, 248, 113, 113, lu_px(9.5f, s));
+				fs_art_pill_button(art, L->cx + 14.0f * s + rw - 28.0f * s, ry + 13.0f * s, 22.0f * s, 26.0f * s, "X",
+					lu_pt_in(mx, my, L->cx + 14.0f * s + rw - 28.0f * s, ry + 13.0f * s, 22.0f * s, 26.0f * s), 0, 148, 163, 184, lu_px(9.5f, s));
+			}
+			else
+			{
+				bx_right -= 24.0f * s;
+				fs_art_pill_button(art, bx_right, ry + 13.0f * s, 24.0f * s, 26.0f * s, "...",
+					lu_pt_in(mx, my, bx_right, ry + 13.0f * s, 24.0f * s, 26.0f * s), 0, 148, 163, 184, lu_px(10.0f, s));
+				bx_right -= 50.0f * s;
+				fs_art_pill_button(art, bx_right, ry + 13.0f * s, 46.0f * s, 26.0f * s, "MSG",
+					lu_pt_in(mx, my, bx_right, ry + 13.0f * s, 46.0f * s, 26.0f * s), 0, 56, 189, 248, lu_px(10.5f, s));
+				bx_right -= 48.0f * s;
+				fs_art_pill_button(art, bx_right, ry + 13.0f * s, 44.0f * s, 26.0f * s, "INV",
+					lu_pt_in(mx, my, bx_right, ry + 13.0f * s, 44.0f * s, 26.0f * s), 0, 245, 166, 35, lu_px(10.5f, s));
+				if (can_join)
+				{
+					bx_right -= 52.0f * s;
+					fs_art_pill_button(art, bx_right, ry + 13.0f * s, 48.0f * s, 26.0f * s, "JOIN",
+						lu_pt_in(mx, my, bx_right, ry + 13.0f * s, 48.0f * s, 26.0f * s), 1, 34, 197, 94, lu_px(10.5f, s));
+				}
 			}
 		}
 		lu_draw_scrollbar(art, L->cx + half_w - floorf(12.0f * s), col_y + 42.0f * s, col_h - 54.0f * s, s,
@@ -254,27 +293,51 @@ void fs_live_ui_render_friends(
 				const struct fs_friend_entry *fe = &live->online_players[other_idx[oidx]];
 				int is_fr = lu_is_existing_friend(live, fe);
 				int foc = (gp_active && ui->sub_focus_col == 1 && ui->sub_focus_idx == oidx);
+				int saf_open = (ui->friends_safety_idx == (1000 + oidx));
 				float ry = col_y + 42.0f * s + (float)i * (58.0f * s);
 				float rw = half_w - 34.0f * s;
 				fs_art_draw_glass_panel(art, rx + 14.0f * s, ry, rw, 50.0f * s, 8.0f * s,
 					T->surf_r, T->surf_g, T->surf_b, 232,
 					foc ? 56 : T->pri_r, foc ? 189 : T->pri_g, foc ? 248 : T->pri_b,
 					foc ? 255 : 145, foc);
-				fs_art_draw_text(art, FS_FONT_BOLD, fe->gamertag[0] ? fe->gamertag : fe->player_id,
-					rx + 26.0f * s, ry + 7.0f * s, lu_px(15.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, rw - 114.0f * s);
-				snprintf(line, sizeof(line), "[%s] %s", fe->active_game[0] ? fe->active_game : "faberce", fe->activity);
-				fs_art_draw_text(art, FS_FONT_REGULAR, line,
-					rx + 26.0f * s, ry + 27.0f * s, lu_px(13.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, rw - 114.0f * s);
-				if (is_fr)
+				if (saf_open)
 				{
-					fs_art_draw_pill(art, rx + 14.0f * s + rw - 88.0f * s, ry + 11.0f * s, 78.0f * s, 28.0f * s, "FRIEND",
-						T->chrome_r, T->chrome_g, T->chrome_b, 210, T->border_r, T->border_g, T->border_b, 170,
-						T->mut_r, T->mut_g, T->mut_b, 1, lu_px(12.0f, s));
+					int vm = fs_faberlive_is_voice_muted(live, fe->player_id);
+					int cm = fs_faberlive_is_chat_muted(live, fe->player_id);
+					float sx = rx + 18.0f * s;
+					float sw = floorf((rw - 46.0f * s) * 0.25f);
+					fs_art_draw_rounded_box(art, rx + 15.0f * s, ry + 2.0f * s, rw - 2.0f * s, 46.0f * s, 7.0f * s, 10, 18, 30, 242);
+					fs_art_pill_button(art, sx, ry + 12.0f * s, sw, 26.0f * s, vm ? "V:OFF" : "V-MUTE",
+						lu_pt_in(mx, my, sx, ry + 12.0f * s, sw, 26.0f * s), vm, 245, 166, 35, lu_px(9.5f, s));
+					fs_art_pill_button(art, sx + sw + 4.0f * s, ry + 12.0f * s, sw, 26.0f * s, cm ? "C:OFF" : "C-MUTE",
+						lu_pt_in(mx, my, sx + sw + 4.0f * s, ry + 12.0f * s, sw, 26.0f * s), cm, 167, 139, 250, lu_px(9.5f, s));
+					fs_art_pill_button(art, sx + (sw + 4.0f * s) * 2.0f, ry + 12.0f * s, sw, 26.0f * s, "BLOCK",
+						lu_pt_in(mx, my, sx + (sw + 4.0f * s) * 2.0f, ry + 12.0f * s, sw, 26.0f * s), 0, 239, 68, 68, lu_px(9.5f, s));
+					fs_art_pill_button(art, sx + (sw + 4.0f * s) * 3.0f, ry + 12.0f * s, sw - 22.0f * s, 26.0f * s, "RPT",
+						lu_pt_in(mx, my, sx + (sw + 4.0f * s) * 3.0f, ry + 12.0f * s, sw - 22.0f * s, 26.0f * s), 0, 248, 113, 113, lu_px(9.5f, s));
+					fs_art_pill_button(art, rx + 14.0f * s + rw - 28.0f * s, ry + 12.0f * s, 22.0f * s, 26.0f * s, "X",
+						lu_pt_in(mx, my, rx + 14.0f * s + rw - 28.0f * s, ry + 12.0f * s, 22.0f * s, 26.0f * s), 0, 148, 163, 184, lu_px(9.5f, s));
 				}
 				else
 				{
-					fs_art_pill_button(art, rx + 14.0f * s + rw - 88.0f * s, ry + 11.0f * s, 78.0f * s, 28.0f * s, "+ ADD",
-						lu_pt_in(mx, my, rx + 14.0f * s + rw - 88.0f * s, ry + 11.0f * s, 78.0f * s, 28.0f * s), 0, 34, 197, 94, lu_px(12.5f, s));
+					fs_art_draw_text(art, FS_FONT_BOLD, fe->gamertag[0] ? fe->gamertag : fe->player_id,
+						rx + 26.0f * s, ry + 7.0f * s, lu_px(15.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, rw - 134.0f * s);
+					snprintf(line, sizeof(line), "[%s] %s", fe->active_game[0] ? fe->active_game : "faberce", fe->activity);
+					fs_art_draw_text(art, FS_FONT_REGULAR, line,
+						rx + 26.0f * s, ry + 27.0f * s, lu_px(13.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, rw - 134.0f * s);
+					fs_art_pill_button(art, rx + 14.0f * s + rw - 30.0f * s, ry + 11.0f * s, 24.0f * s, 28.0f * s, "...",
+						lu_pt_in(mx, my, rx + 14.0f * s + rw - 30.0f * s, ry + 11.0f * s, 24.0f * s, 28.0f * s), 0, 148, 163, 184, lu_px(10.0f, s));
+					if (is_fr)
+					{
+						fs_art_draw_pill(art, rx + 14.0f * s + rw - 108.0f * s, ry + 11.0f * s, 72.0f * s, 28.0f * s, "FRIEND",
+							T->chrome_r, T->chrome_g, T->chrome_b, 210, T->border_r, T->border_g, T->border_b, 170,
+							T->mut_r, T->mut_g, T->mut_b, 1, lu_px(11.5f, s));
+					}
+					else
+					{
+						fs_art_pill_button(art, rx + 14.0f * s + rw - 108.0f * s, ry + 11.0f * s, 72.0f * s, 28.0f * s, "+ ADD",
+							lu_pt_in(mx, my, rx + 14.0f * s + rw - 108.0f * s, ry + 11.0f * s, 72.0f * s, 28.0f * s), 0, 34, 197, 94, lu_px(11.5f, s));
+					}
 				}
 			}
 			lu_draw_scrollbar(art, rx + half_w - floorf(12.0f * s), col_y + 42.0f * s, col_h - 54.0f * s, s,
@@ -337,7 +400,11 @@ void fs_live_ui_render_chat(
 		if (vis_lines < 1) vis_lines = 1;
 
 		snprintf(hdr, sizeof(hdr), "ROOM %s   |   %d online", rm->label, live->online_count);
-		fs_art_draw_text(art, FS_FONT_BOLD, hdr, L->cx + 16.0f * s, chat_y + 12.0f * s, lu_px(15.0f, s), 167, 139, 250, 255, left_w - 36.0f * s);
+		fs_art_draw_text(art, FS_FONT_BOLD, hdr, L->cx + 16.0f * s, chat_y + 12.0f * s, lu_px(15.0f, s), 167, 139, 250, 255, left_w - 134.0f * s);
+		fs_art_pill_button(art, L->cx + left_w - 112.0f * s, chat_y + 9.0f * s, 98.0f * s, 24.0f * s,
+			ui->chat_peek_muted ? "HIDE MUTED" : "PEEK MUTED",
+			lu_pt_in(mx, my, L->cx + left_w - 112.0f * s, chat_y + 9.0f * s, 98.0f * s, 24.0f * s),
+			ui->chat_peek_muted, 245, 166, 35, lu_px(10.0f, s));
 
 		if (live->message_count == 0)
 		{
@@ -375,15 +442,24 @@ void fs_live_ui_render_chat(
 			for (i = start; i < live->message_count && y_cur + line_step <= y_lim; i++)
 			{
 				const struct fs_chat_entry *me = &live->messages[i];
+				int is_muted_msg = is_sender_chat_muted(live, me->sender_name);
 				char prefix[56];
 				float pw, bx;
 				int used = 1;
+				if (is_muted_msg && !ui->chat_peek_muted)
+					continue;
 				snprintf(prefix, sizeof(prefix), "%s: ", me->sender_name[0] ? me->sender_name : "Spartan");
 				pw = (float)fs_art_measure_text(art, FS_FONT_BOLD, msg_px, prefix);
 				fs_art_draw_text(art, FS_FONT_BOLD, prefix, L->cx + 16.0f * s, y_cur, msg_px,
-					167, 139, 250, 255, body_max_w);
+					is_muted_msg ? 148 : 167, is_muted_msg ? 163 : 139, is_muted_msg ? 184 : 250, is_muted_msg ? 150 : 255, body_max_w);
 				bx = L->cx + 16.0f * s + pw;
-				if (pw < body_max_w - 60.0f)
+				if (is_muted_msg)
+				{
+					fs_art_draw_text(art, FS_FONT_REGULAR, "[Muted — click PEEK MUTED to hide]", bx, y_cur, msg_px,
+						T->mut_r, T->mut_g, T->mut_b, 160, body_max_w - pw);
+					used = 1;
+				}
+				else if (pw < body_max_w - 60.0f)
 				{
 					lu_draw_text_wrapped_n(art, FS_FONT_REGULAR, me->body, bx, y_cur, msg_px,
 						T->txt_r, T->txt_g, T->txt_b, body_max_w - pw, line_step, 4, &used);
@@ -426,7 +502,7 @@ void fs_live_ui_render_chat(
 	/* Right: Channel Roster + Selected Player Action Card */
 	{
 		float panel_h = L->ch - room_h - floorf(12.0f * s);
-		float card_h = (ui->chat_selected_player >= 0 && ui->chat_selected_player < live->online_player_count) ? floorf(98.0f * s) : 0.0f;
+		float card_h = (ui->chat_selected_player >= 0 && ui->chat_selected_player < live->online_player_count) ? floorf(134.0f * s) : 0.0f;
 		float roster_lim = chat_y + panel_h - card_h - floorf(14.0f * s);
 		fs_art_draw_glass_panel(art, right_x, chat_y, right_w, panel_h, 11.0f * s,
 			T->panel_r, T->panel_g, T->panel_b, 236, T->pri_r, T->pri_g, T->pri_b, 160, 0);
@@ -464,12 +540,17 @@ void fs_live_ui_render_chat(
 		{
 			const struct fs_friend_entry *fe = &live->online_players[ui->chat_selected_player];
 			int is_fr = lu_is_existing_friend(live, fe);
+			int vm = fs_faberlive_is_voice_muted(live, fe->player_id);
+			int cm = fs_faberlive_is_chat_muted(live, fe->player_id);
+			int bl = fs_faberlive_is_blocked(live, fe->player_id);
 			float cy = chat_y + panel_h - card_h - floorf(8.0f * s);
 			float cx = right_x + floorf(8.0f * s);
 			float cw = right_w - floorf(16.0f * s);
 			float bh = floorf(26.0f * s);
-			float by = cy + card_h - bh - floorf(8.0f * s);
+			float by2 = cy + card_h - bh - floorf(8.0f * s);
+			float by1 = by2 - bh - floorf(6.0f * s);
 			float bw = floorf((cw - floorf(22.0f * s)) * 0.5f);
+			float bw4 = floorf((cw - floorf(28.0f * s)) * 0.25f);
 			fs_art_draw_glass_panel(art, cx, cy, cw, card_h, 8.0f * s,
 				T->surf_r, T->surf_g, T->surf_b, 245, 167, 139, 250, 210, 0);
 			fs_art_draw_text(art, FS_FONT_BOLD, fe->gamertag, cx + 10.0f * s, cy + 10.0f * s, lu_px(13.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, cw - 36.0f * s);
@@ -479,17 +560,26 @@ void fs_live_ui_render_chat(
 				lu_pt_in(mx, my, cx + cw - floorf(26.0f * s), cy + 6.0f * s, floorf(20.0f * s), floorf(20.0f * s)), 0, 239, 68, 68, lu_px(10.0f, s));
 			if (is_fr)
 			{
-				fs_art_draw_pill(art, cx + 8.0f * s, by, bw, bh, "FRIEND",
+				fs_art_draw_pill(art, cx + 8.0f * s, by1, bw, bh, "FRIEND",
 					T->chrome_r, T->chrome_g, T->chrome_b, 210, T->border_r, T->border_g, T->border_b, 170,
-					T->mut_r, T->mut_g, T->mut_b, 1, lu_px(11.0f, s));
+					T->mut_r, T->mut_g, T->mut_b, 1, lu_px(10.5f, s));
 			}
 			else
 			{
-				fs_art_pill_button(art, cx + 8.0f * s, by, bw, bh, "+ ADD",
-					lu_pt_in(mx, my, cx + 8.0f * s, by, bw, bh), 0, 34, 197, 94, lu_px(11.0f, s));
+				fs_art_pill_button(art, cx + 8.0f * s, by1, bw, bh, "+ ADD",
+					lu_pt_in(mx, my, cx + 8.0f * s, by1, bw, bh), 0, 34, 197, 94, lu_px(10.5f, s));
 			}
-			fs_art_pill_button(art, cx + 14.0f * s + bw, by, bw, bh, "@MENTION",
-				lu_pt_in(mx, my, cx + 14.0f * s + bw, by, bw, bh), 0, 167, 139, 250, lu_px(11.0f, s));
+			fs_art_pill_button(art, cx + 14.0f * s + bw, by1, bw, bh, "@MENTION",
+				lu_pt_in(mx, my, cx + 14.0f * s + bw, by1, bw, bh), 0, 167, 139, 250, lu_px(10.5f, s));
+
+			fs_art_pill_button(art, cx + 8.0f * s, by2, bw4, bh, vm ? "V:OFF" : "V-MUTE",
+				lu_pt_in(mx, my, cx + 8.0f * s, by2, bw4, bh), vm, 245, 166, 35, lu_px(9.0f, s));
+			fs_art_pill_button(art, cx + 12.0f * s + bw4, by2, bw4, bh, cm ? "C:OFF" : "C-MUTE",
+				lu_pt_in(mx, my, cx + 12.0f * s + bw4, by2, bw4, bh), cm, 167, 139, 250, lu_px(9.0f, s));
+			fs_art_pill_button(art, cx + 16.0f * s + bw4 * 2.0f, by2, bw4, bh, bl ? "UNBLK" : "BLOCK",
+				lu_pt_in(mx, my, cx + 16.0f * s + bw4 * 2.0f, by2, bw4, bh), bl, 239, 68, 68, lu_px(9.0f, s));
+			fs_art_pill_button(art, cx + 20.0f * s + bw4 * 3.0f, by2, bw4, bh, "REPORT",
+				lu_pt_in(mx, my, cx + 20.0f * s + bw4 * 3.0f, by2, bw4, bh), 0, 248, 113, 113, lu_px(9.0f, s));
 		}
 	}
 }
@@ -588,14 +678,60 @@ int fs_live_ui_click_friends(
 		if (start < 0) start = 0;
 		for (i = 0; i < max_r && (start + i) < live->friend_count; i++)
 		{
-			const struct fs_friend_entry *fe = &live->friends[start + i];
+			int fidx = start + i;
+			const struct fs_friend_entry *fe = &live->friends[fidx];
 			float ry = col_y + 42.0f * s + (float)i * (60.0f * s);
 			float rw = half_w - 34.0f * s;
 			int can_join = (fe->online && fe->joinable && fe->join_address[0]);
 			float bx_right = L->cx + 14.0f * s + rw - 8.0f * s;
 
-			bx_right -= 48.0f * s;
-			if (lu_pt_in(mx, my, bx_right, ry + 13.0f * s, 48.0f * s, 26.0f * s))
+			if (ui->friends_safety_idx == fidx)
+			{
+				float sx = L->cx + 18.0f * s;
+				float sw = floorf((rw - 46.0f * s) * 0.25f);
+				int vm = fs_faberlive_is_voice_muted(live, fe->player_id);
+				int cm = fs_faberlive_is_chat_muted(live, fe->player_id);
+				if (lu_pt_in(mx, my, L->cx + 14.0f * s + rw - 28.0f * s, ry + 13.0f * s, 22.0f * s, 26.0f * s))
+				{
+					ui->friends_safety_idx = -1;
+					return FS_LIVE_ACT_NONE;
+				}
+				if (lu_pt_in(mx, my, sx, ry + 13.0f * s, sw, 26.0f * s))
+				{
+					fs_faberlive_set_safety(live, fe->player_id, fe->gamertag, !vm, cm, fs_faberlive_is_blocked(live, fe->player_id));
+					if (out_toast) snprintf(out_toast, toast_sz, !vm ? "Voice-muted %s." : "Voice-unmuted %s.", fe->gamertag);
+					return FS_LIVE_ACT_TOAST;
+				}
+				if (lu_pt_in(mx, my, sx + sw + 4.0f * s, ry + 13.0f * s, sw, 26.0f * s))
+				{
+					fs_faberlive_set_safety(live, fe->player_id, fe->gamertag, vm, !cm, fs_faberlive_is_blocked(live, fe->player_id));
+					if (out_toast) snprintf(out_toast, toast_sz, !cm ? "Chat-muted %s." : "Chat-unmuted %s.", fe->gamertag);
+					return FS_LIVE_ACT_TOAST;
+				}
+				if (lu_pt_in(mx, my, sx + (sw + 4.0f * s) * 2.0f, ry + 13.0f * s, sw, 26.0f * s))
+				{
+					fs_faberlive_set_safety(live, fe->player_id, fe->gamertag, 1, 1, 1);
+					ui->friends_safety_idx = -1;
+					if (out_toast) snprintf(out_toast, toast_sz, "Blocked %s (unfriended & masked).", fe->gamertag);
+					return FS_LIVE_ACT_TOAST;
+				}
+				if (lu_pt_in(mx, my, sx + (sw + 4.0f * s) * 3.0f, ry + 13.0f * s, sw - 22.0f * s, 26.0f * s))
+				{
+					ui->friends_safety_idx = -1;
+					fs_live_ui_open_report(ui, fe->player_id, fe->gamertag, "profile", "");
+					return FS_LIVE_ACT_NONE;
+				}
+				continue;
+			}
+
+			bx_right -= 24.0f * s;
+			if (lu_pt_in(mx, my, bx_right, ry + 13.0f * s, 24.0f * s, 26.0f * s))
+			{
+				ui->friends_safety_idx = fidx;
+				return FS_LIVE_ACT_NONE;
+			}
+			bx_right -= 50.0f * s;
+			if (lu_pt_in(mx, my, bx_right, ry + 13.0f * s, 46.0f * s, 26.0f * s))
 			{
 				snprintf(ui->dm_target_id, sizeof(ui->dm_target_id), "%s", fe->player_id);
 				snprintf(ui->dm_target_name, sizeof(ui->dm_target_name), "%s", fe->gamertag[0] ? fe->gamertag : fe->player_id);
@@ -604,8 +740,8 @@ int fs_live_ui_click_friends(
 				fs_faberlive_messages_poll_async(live);
 				return FS_LIVE_ACT_NONE;
 			}
-			bx_right -= 50.0f * s;
-			if (lu_pt_in(mx, my, bx_right, ry + 13.0f * s, 46.0f * s, 26.0f * s))
+			bx_right -= 48.0f * s;
+			if (lu_pt_in(mx, my, bx_right, ry + 13.0f * s, 44.0f * s, 26.0f * s))
 			{
 				fs_faberlive_send_invite(live, fe->player_id,
 					live->active_game[0] ? live->active_game : "faberce",
@@ -616,8 +752,8 @@ int fs_live_ui_click_friends(
 			}
 			if (can_join)
 			{
-				bx_right -= 54.0f * s;
-				if (lu_pt_in(mx, my, bx_right, ry + 13.0f * s, 50.0f * s, 26.0f * s))
+				bx_right -= 52.0f * s;
+				if (lu_pt_in(mx, my, bx_right, ry + 13.0f * s, 48.0f * s, 26.0f * s))
 				{
 					snprintf(ui->pending_join_addr, sizeof(ui->pending_join_addr), "%s", fe->join_address);
 					snprintf(ui->pending_join_game, sizeof(ui->pending_join_game), "%s", fe->active_game[0] ? fe->active_game : "faberce");
@@ -638,11 +774,55 @@ int fs_live_ui_click_friends(
 		if (start < 0) start = 0;
 		for (i = 0; i < max_r && (start + i) < other_n; i++)
 		{
-			const struct fs_friend_entry *fe = &live->online_players[other_idx[start + i]];
+			int oidx = start + i;
+			const struct fs_friend_entry *fe = &live->online_players[other_idx[oidx]];
 			float ry = col_y + 42.0f * s + (float)i * (58.0f * s);
 			float rw = half_w - 34.0f * s;
+			if (ui->friends_safety_idx == (1000 + oidx))
+			{
+				float sx = rx + 18.0f * s;
+				float sw = floorf((rw - 46.0f * s) * 0.25f);
+				int vm = fs_faberlive_is_voice_muted(live, fe->player_id);
+				int cm = fs_faberlive_is_chat_muted(live, fe->player_id);
+				if (lu_pt_in(mx, my, rx + 14.0f * s + rw - 28.0f * s, ry + 12.0f * s, 22.0f * s, 26.0f * s))
+				{
+					ui->friends_safety_idx = -1;
+					return FS_LIVE_ACT_NONE;
+				}
+				if (lu_pt_in(mx, my, sx, ry + 12.0f * s, sw, 26.0f * s))
+				{
+					fs_faberlive_set_safety(live, fe->player_id, fe->gamertag, !vm, cm, fs_faberlive_is_blocked(live, fe->player_id));
+					if (out_toast) snprintf(out_toast, toast_sz, !vm ? "Voice-muted %s." : "Voice-unmuted %s.", fe->gamertag);
+					return FS_LIVE_ACT_TOAST;
+				}
+				if (lu_pt_in(mx, my, sx + sw + 4.0f * s, ry + 12.0f * s, sw, 26.0f * s))
+				{
+					fs_faberlive_set_safety(live, fe->player_id, fe->gamertag, vm, !cm, fs_faberlive_is_blocked(live, fe->player_id));
+					if (out_toast) snprintf(out_toast, toast_sz, !cm ? "Chat-muted %s." : "Chat-unmuted %s.", fe->gamertag);
+					return FS_LIVE_ACT_TOAST;
+				}
+				if (lu_pt_in(mx, my, sx + (sw + 4.0f * s) * 2.0f, ry + 12.0f * s, sw, 26.0f * s))
+				{
+					fs_faberlive_set_safety(live, fe->player_id, fe->gamertag, 1, 1, 1);
+					ui->friends_safety_idx = -1;
+					if (out_toast) snprintf(out_toast, toast_sz, "Blocked %s (masked & hidden).", fe->gamertag);
+					return FS_LIVE_ACT_TOAST;
+				}
+				if (lu_pt_in(mx, my, sx + (sw + 4.0f * s) * 3.0f, ry + 12.0f * s, sw - 22.0f * s, 26.0f * s))
+				{
+					ui->friends_safety_idx = -1;
+					fs_live_ui_open_report(ui, fe->player_id, fe->gamertag, "profile", "");
+					return FS_LIVE_ACT_NONE;
+				}
+				continue;
+			}
+			if (lu_pt_in(mx, my, rx + 14.0f * s + rw - 30.0f * s, ry + 11.0f * s, 24.0f * s, 28.0f * s))
+			{
+				ui->friends_safety_idx = 1000 + oidx;
+				return FS_LIVE_ACT_NONE;
+			}
 			if (!lu_is_existing_friend(live, fe) &&
-				lu_pt_in(mx, my, rx + 14.0f * s + rw - 88.0f * s, ry + 11.0f * s, 78.0f * s, 28.0f * s))
+				lu_pt_in(mx, my, rx + 14.0f * s + rw - 108.0f * s, ry + 11.0f * s, 72.0f * s, 28.0f * s))
 			{
 				fs_faberlive_friend_add(live, fe->player_id);
 				if (out_toast) snprintf(out_toast, toast_sz, "Sent friend request to %s.", fe->gamertag);
@@ -687,6 +867,11 @@ int fs_live_ui_click_chat(
 			return FS_LIVE_ACT_NONE;
 		}
 	}
+	if (lu_pt_in(mx, my, L->cx + left_w - 112.0f * s, chat_y + 9.0f * s, 98.0f * s, 24.0f * s))
+	{
+		ui->chat_peek_muted = ui->chat_peek_muted ? 0 : 1;
+		return FS_LIVE_ACT_NONE;
+	}
 	if (!ui->chat_pinned_bottom)
 	{
 		float jw = floorf(96.0f * s), jh = floorf(26.0f * s);
@@ -711,19 +896,21 @@ int fs_live_ui_click_chat(
 	if (ui->chat_selected_player >= 0 && ui->chat_selected_player < live->online_player_count)
 	{
 		const struct fs_friend_entry *fe = &live->online_players[ui->chat_selected_player];
-		float card_h = floorf(98.0f * s);
+		float card_h = floorf(134.0f * s);
 		float cy = chat_y + panel_h - card_h - floorf(8.0f * s);
 		float cx = right_x + floorf(8.0f * s);
 		float cw = right_w - floorf(16.0f * s);
 		float bh = floorf(26.0f * s);
-		float by = cy + card_h - bh - floorf(8.0f * s);
+		float by2 = cy + card_h - bh - floorf(8.0f * s);
+		float by1 = by2 - bh - floorf(6.0f * s);
 		float bw = floorf((cw - floorf(22.0f * s)) * 0.5f);
+		float bw4 = floorf((cw - floorf(28.0f * s)) * 0.25f);
 		if (lu_pt_in(mx, my, cx + cw - floorf(26.0f * s), cy + 6.0f * s, floorf(20.0f * s), floorf(20.0f * s)))
 		{
 			ui->chat_selected_player = -1;
 			return FS_LIVE_ACT_NONE;
 		}
-		if (!lu_is_existing_friend(live, fe) && lu_pt_in(mx, my, cx + 8.0f * s, by, bw, bh))
+		if (!lu_is_existing_friend(live, fe) && lu_pt_in(mx, my, cx + 8.0f * s, by1, bw, bh))
 		{
 			if (!fs_faberlive_is_self_id(live, fe->player_id, fe->friend_code, fe->gamertag))
 			{
@@ -733,7 +920,7 @@ int fs_live_ui_click_chat(
 			}
 			return FS_LIVE_ACT_NONE;
 		}
-		if (lu_pt_in(mx, my, cx + 14.0f * s + bw, by, bw, bh))
+		if (lu_pt_in(mx, my, cx + 14.0f * s + bw, by1, bw, bh))
 		{
 			char mention[56];
 			size_t cur_len = strlen(ui->chat_input);
@@ -745,9 +932,35 @@ int fs_live_ui_click_chat(
 			}
 			return FS_LIVE_ACT_NONE;
 		}
+		if (lu_pt_in(mx, my, cx + 8.0f * s, by2, bw4, bh))
+		{
+			int vm = fs_faberlive_is_voice_muted(live, fe->player_id);
+			fs_faberlive_set_safety(live, fe->player_id, fe->gamertag, !vm, fs_faberlive_is_chat_muted(live, fe->player_id), fs_faberlive_is_blocked(live, fe->player_id));
+			if (out_toast) snprintf(out_toast, toast_sz, !vm ? "Voice-muted %s." : "Voice-unmuted %s.", fe->gamertag);
+			return FS_LIVE_ACT_TOAST;
+		}
+		if (lu_pt_in(mx, my, cx + 12.0f * s + bw4, by2, bw4, bh))
+		{
+			int cm = fs_faberlive_is_chat_muted(live, fe->player_id);
+			fs_faberlive_set_safety(live, fe->player_id, fe->gamertag, fs_faberlive_is_voice_muted(live, fe->player_id), !cm, fs_faberlive_is_blocked(live, fe->player_id));
+			if (out_toast) snprintf(out_toast, toast_sz, !cm ? "Chat-muted %s." : "Chat-unmuted %s.", fe->gamertag);
+			return FS_LIVE_ACT_TOAST;
+		}
+		if (lu_pt_in(mx, my, cx + 16.0f * s + bw4 * 2.0f, by2, bw4, bh))
+		{
+			int bl = fs_faberlive_is_blocked(live, fe->player_id);
+			fs_faberlive_set_safety(live, fe->player_id, fe->gamertag, !bl, !bl, !bl);
+			if (out_toast) snprintf(out_toast, toast_sz, !bl ? "Blocked %s." : "Unblocked %s.", fe->gamertag);
+			return FS_LIVE_ACT_TOAST;
+		}
+		if (lu_pt_in(mx, my, cx + 20.0f * s + bw4 * 3.0f, by2, bw4, bh))
+		{
+			fs_live_ui_open_report(ui, fe->player_id, fe->gamertag, "chat", "");
+			return FS_LIVE_ACT_NONE;
+		}
 	}
 	{
-		float card_h = (ui->chat_selected_player >= 0 && ui->chat_selected_player < live->online_player_count) ? floorf(98.0f * s) : 0.0f;
+		float card_h = (ui->chat_selected_player >= 0 && ui->chat_selected_player < live->online_player_count) ? floorf(134.0f * s) : 0.0f;
 		float roster_lim = chat_y + panel_h - card_h - floorf(14.0f * s);
 		int max_r = (int)((roster_lim - (chat_y + 40.0f * s)) / floorf(28.0f * s));
 		int shown;

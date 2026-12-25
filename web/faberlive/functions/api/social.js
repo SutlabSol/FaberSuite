@@ -39,10 +39,15 @@ import {
   ensureMessagesSchema,
   isBlockedBy
 } from "./messages.js";
+import {
+  getViewerSafetySets,
+  maskPlayerForViewer,
+  checkSanctionBlock
+} from "../_lib/safety.js";
 
 const MEM_SOCIAL = {
   presence: MEM_STORE.presence, // shared with stats.js
-  friends: new Map(),           // "A|B" -> { user_a, user_b, status, requester_id, created_at }
+  friends: MEM_STORE.socialFriends, // shared with messages.js & reports.js
   messages: [],                 // { id, channel, sender_id, sender_name, target_id, country_idx, body, join_code, ts }
   invites: [],                  // { id, from_id, from_name, to_id, map_mode, join_address, acked, created_at }
   nextMsgId: 1,
@@ -552,6 +557,16 @@ export async function onRequestGet(context) {
       const targetId = String(url.searchParams.get("target_id") || "").trim().toUpperCase();
       if (!targetId) return jsonResponse({ ok: false, error: "target_id required" }, 400);
 
+      let viewerId = String(url.searchParams.get("viewer_id") || url.searchParams.get("player_id") || request.headers.get("X-Faber-Player") || "").trim().toUpperCase();
+      if (!viewerId) {
+        const authHdr = request.headers.get("Authorization") || "";
+        const bearer = authHdr.replace(/^Bearer\s+/i, "").trim();
+        if (bearer) {
+          const acc = await resolveAccountByToken(env, bearer);
+          if (acc) viewerId = String(acc.primary_device_id || acc.user_id || "").trim().toUpperCase();
+        }
+      }
+
       let spPayload = null;
       let presRow = null;
       if (db) {
@@ -562,9 +577,17 @@ export async function onRequestGet(context) {
         presRow = MEM_SOCIAL.presence.get(targetId) || null;
       }
 
+      let profile = buildRemoteProfile(targetId, spPayload, presRow);
+      if (viewerId && viewerId !== targetId) {
+        const { blockedByOwners } = await getViewerSafetySets(db, viewerId);
+        if (blockedByOwners.has(targetId)) {
+          profile = maskPlayerForViewer(profile, viewerId, blockedByOwners);
+        }
+      }
+
       return jsonResponse({
         ok: true,
-        profile: buildRemoteProfile(targetId, spPayload, presRow)
+        profile
       });
     }
 
@@ -649,11 +672,17 @@ export async function onRequestGet(context) {
       }
 
       let myJoinAddr = "";
-      let blockedSet = new Set();
+      let safetySets = { myBlocks: new Set(), myVoiceMutes: new Set(), myChatMutes: new Set(), blockedByOwners: new Set() };
       if (canReadPrivate) {
         await ensureMessagesSchema(db);
-        const blkRes = await db.prepare("SELECT target_id FROM social_blocks WHERE owner_id = ?1 AND muted_only = 0").bind(playerId).all();
-        for (const b of blkRes.results || []) blockedSet.add(String(b.target_id || "").toUpperCase());
+        safetySets = await getViewerSafetySets(db, playerId);
+        // Hide blocked peers & blockers from online roster
+        for (let oi = onlinePlayers.length - 1; oi >= 0; oi--) {
+          const opid = String(onlinePlayers[oi].player_id || "").toUpperCase();
+          if (safetySets.myBlocks.has(opid) || safetySets.blockedByOwners.has(opid)) {
+            onlinePlayers.splice(oi, 1);
+          }
+        }
 
         const me = await db.prepare("SELECT join_address, cosmetics_rev FROM social_presence WHERE player_id = ?1").bind(playerId).first();
         myJoinAddr = me ? String(me.join_address || "") : "";
@@ -697,14 +726,14 @@ export async function onRequestGet(context) {
         ).bind(since, myJoinAddr, playerId, effectiveClan, reqRoom).all();
         messages = (msgRes.results || [])
           .filter((m) => Number(m.channel) !== 4 || m.sender_id === playerId || friendIds.has(String(m.sender_id || "").toUpperCase()))
-          .filter((m) => !blockedSet.has(String(m.sender_id || "").toUpperCase()))
+          .filter((m) => !safetySets.myChatMutes.has(String(m.sender_id || "").toUpperCase()) && !safetySets.myBlocks.has(String(m.sender_id || "").toUpperCase()))
           .slice(0, 48)
           .reverse();
 
         const invRes = await db.prepare(
           "SELECT id, from_id, from_name, game_id, map_mode, join_address FROM social_invites WHERE to_id = ?1 AND acked = 0 ORDER BY id DESC LIMIT 5"
         ).bind(playerId).all();
-        invites = (invRes.results || []).filter((iv) => !blockedSet.has(String(iv.from_id || "").toUpperCase()));
+        invites = (invRes.results || []).filter((iv) => !safetySets.myBlocks.has(String(iv.from_id || "").toUpperCase()) && !safetySets.blockedByOwners.has(String(iv.from_id || "").toUpperCase()));
       } else {
         const msgRes = await db.prepare(
           `SELECT id, channel, room, sender_id, sender_name, target_id, country_idx, clan_tag, body, join_code, ts
@@ -771,14 +800,19 @@ export async function onRequestGet(context) {
       const myPres = canReadPrivate ? (MEM_SOCIAL.presence.get(playerId) || null) : null;
       selfCosmeticsRev = myPres ? Number(myPres.cosmetics_rev || 0) : 0;
       const effectiveClan = canReadPrivate ? (clanTag || String((myPres && myPres.clan_tag) || "").toUpperCase()) : "";
-      const blockedSet = new Set();
+      const safetyMem = canReadPrivate
+        ? await getViewerSafetySets(null, playerId)
+        : { myBlocks: new Set(), myVoiceMutes: new Set(), myChatMutes: new Set(), blockedByOwners: new Set() };
       if (canReadPrivate) {
-        for (const b of MEM_STORE.socialBlocks.values()) {
-          if (b.owner_id === playerId && Number(b.muted_only || 0) === 0) blockedSet.add(b.target_id);
+        for (let oi = onlinePlayers.length - 1; oi >= 0; oi--) {
+          const opid = String(onlinePlayers[oi].player_id || "").toUpperCase();
+          if (safetyMem.myBlocks.has(opid) || safetyMem.blockedByOwners.has(opid)) {
+            onlinePlayers.splice(oi, 1);
+          }
         }
       }
       messages = MEM_SOCIAL.messages
-        .filter((m) => !blockedSet.has(String(m.sender_id || "").toUpperCase()))
+        .filter((m) => !safetyMem.myBlocks.has(String(m.sender_id || "").toUpperCase()) && !safetyMem.myChatMutes.has(String(m.sender_id || "").toUpperCase()))
         .filter((m) =>
           m.id > since && (
             m.channel === 0 ||
@@ -798,7 +832,7 @@ export async function onRequestGet(context) {
         });
       if (canReadPrivate) {
         invites = MEM_SOCIAL.invites
-          .filter((iv) => iv.to_id === playerId && !iv.acked && !blockedSet.has(String(iv.from_id || "").toUpperCase()))
+          .filter((iv) => iv.to_id === playerId && !iv.acked && !safetyMem.myBlocks.has(String(iv.from_id || "").toUpperCase()) && !safetyMem.blockedByOwners.has(String(iv.from_id || "").toUpperCase()))
           .slice(-5);
       }
       if (lobbyCsv) {
@@ -1148,6 +1182,8 @@ export async function onRequestPost(context) {
     }
 
     if (action === "chat_send") {
+      const sanc = await checkSanctionBlock(db, playerId, "chat", t);
+      if (sanc.blocked) return jsonResponse({ ok: false, error: sanc.message }, 403);
       const msgText = String(body.body || "").trim().slice(0, 180);
       if (!playerId || !msgText) return jsonResponse({ ok: false, error: "player_id and body required" }, 400);
       const ch = Math.max(0, Math.min(5, Number(body.channel || 0)));
@@ -1185,6 +1221,8 @@ export async function onRequestPost(context) {
     }
 
     if (action === "friend_request") {
+      const sanc = await checkSanctionBlock(db, playerId, "social", t);
+      if (sanc.blocked) return jsonResponse({ ok: false, error: sanc.message }, 403);
       const targetRaw = String(body.target || "").trim();
       if (!playerId || !targetRaw) return jsonResponse({ ok: false, error: "target required" }, 400);
       let targetId = "";
@@ -1281,6 +1319,8 @@ export async function onRequestPost(context) {
     }
 
     if (action === "invite_send") {
+      const sanc = await checkSanctionBlock(db, playerId, "social", t);
+      if (sanc.blocked) return jsonResponse({ ok: false, error: sanc.message }, 403);
       const toId = String(body.to_id || "").trim().toUpperCase();
       const gameId = normalizeGameId(body.game_id || "faberce");
       const mapMode = String(body.map_mode || "FaberCE Lobby").trim().slice(0, 80);

@@ -5304,6 +5304,11 @@ int main(int argc, char **argv)
 #endif
 				fs_voice_sync_party(&app->voice, pid_s, self_p ? self_p : "", lead_s, vkey_s, vpeers, vcnt, &app->cfg,
 					(app->session.active || app->overlay_mode) ? 1 : 0);
+				for (vpi = 0; vpi < vcnt; vpi++)
+				{
+					if (vpeers[vpi].player_id[0] && fs_faberlive_is_voice_muted(&app->live, vpeers[vpi].player_id))
+						fs_voice_set_member_muted(&app->voice, vpeers[vpi].player_id, 1);
+				}
 				snprintf(app->last_voice_party_id, sizeof(app->last_voice_party_id), "%s", pid_s);
 				snprintf(app->last_voice_key_hex, sizeof(app->last_voice_key_hex), "%s", vkey_s);
 				app->last_voice_mem_count = vcnt;
