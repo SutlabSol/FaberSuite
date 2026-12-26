@@ -8,24 +8,24 @@ import { CORS_HEADERS, jsonResponse } from "../_lib/security.js";
 
 const STABLE_MANIFEST = {
   channel: "stable",
-  hub_version: "5.18.1",
-  hub_release_tag: "v5.18.1",
+  hub_version: "5.19.0",
+  hub_release_tag: "v5.19.0",
   hub_zip_url: "https://github.com/SutlabSol/FaberSuite/releases/latest/download/FaberOnline-windows-release.zip",
-  hub_zip_sha256: "1f68d0251f496398ec3bc086b3083206f9a9e4a4744961ff1dd759bd4f9a651f",
-  lite_dll_version: "5.18.1",
+  hub_zip_sha256: "0f8c3667fb25abc4b953e8bbdf1ba48863034a7770ffb7471f5ebd210ea31342",
+  lite_dll_version: "5.19.0",
   lite_dll_url: "https://github.com/SutlabSol/FaberSuite/releases/latest/download/FaberOnlineLite.dll",
-  lite_dll_sha256: "e0e09606bd5c9b8a8a7d1428e6084603f20baf52eadd1f87fdfad0f740ddf017"
+  lite_dll_sha256: "bdaba13d8c6054ffd5a4c95f63178f5385993a1b66d8b991962f736c4207adb4"
 };
 
 const TESTING_MANIFEST = {
   channel: "testing",
-  hub_version: "5.18.1",
-  hub_release_tag: "v5.18.1-testing",
-  hub_zip_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v5.18.1-testing/FaberOnline-windows-release.zip",
-  hub_zip_sha256: "1f68d0251f496398ec3bc086b3083206f9a9e4a4744961ff1dd759bd4f9a651f",
-  lite_dll_version: "5.18.1",
-  lite_dll_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v5.18.1-testing/FaberOnlineLite.dll",
-  lite_dll_sha256: "e0e09606bd5c9b8a8a7d1428e6084603f20baf52eadd1f87fdfad0f740ddf017"
+  hub_version: "5.19.0",
+  hub_release_tag: "v5.19.0-testing",
+  hub_zip_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v5.19.0-testing/FaberOnline-windows-release.zip",
+  hub_zip_sha256: "0f8c3667fb25abc4b953e8bbdf1ba48863034a7770ffb7471f5ebd210ea31342",
+  lite_dll_version: "5.19.0",
+  lite_dll_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v5.19.0-testing/FaberOnlineLite.dll",
+  lite_dll_sha256: "bdaba13d8c6054ffd5a4c95f63178f5385993a1b66d8b991962f736c4207adb4"
 };
 
 export async function onRequestOptions() {

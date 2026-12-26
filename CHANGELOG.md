@@ -5,6 +5,9 @@
   - Removed `AUTO | STEAM MCC | XBOX ISO` content-source pills from next-gen Play cards (`fs_main.c`) so cards launch native Xbox 360/PC builds cleanly while displaying Xbox ISO status, ODST Disc 2 DLC status, and detected Workshop mod counts.
   - Added `fs_detect_steam_workshop_root()` and `fs_count_workshop_mods_for_engine()` (`fs_importers.{h,c}`) scanning `HKCU\Software\Valve\Steam` + all `libraryfolders.vdf` libraries for `steamapps\workshop\content\976730`, plus manual `nextgen.workshop_dir` override (`fs_config.{h,c}`) and `SET WORKSHOP DIR` / `AUTO` reset controls in Settings (`fs_setup.{h,c}`).
   - Passed `HALO_FABER_WORKSHOP_DIR` to `FaberH3` and `FaberODST` on launch (`fs_editions.c`) and published Layer 2 MCC v13 research report (`docs/MCC_V13_LAYER2_RESEARCH.md`).
+- **FaberH3/FaberODST GitHub Installer & H2/Reach WIP Gate:**
+  - Linked `FaberH3` (`SutlabSol/FaberH3`) and `FaberODST` (`SutlabSol/FaberODST`) public GitHub releases directly into the Hub downloader/updater (`INSTALL EDITION` button + Downloads drawer, installing into `Suite\FaberH3` and `Suite\FaberODST`).
+  - Gated `FaberH2` and `FaberHR` cards behind a dimmed `WIP` overlay and disabled mouse click, keyboard/gamepad/wheel navigation, command-palette, and CLI launch while in progress (`fs_edition_is_wip()`).
 
 ## [5.18.1] - FaberOnline v5.18.1
 - **Pre-Launch Window State Persistence Fix:**

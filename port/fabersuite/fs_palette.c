@@ -96,7 +96,7 @@ void fs_palette_rebuild(
 		const struct fs_edition_desc *ed = fs_editions_get(i);
 		int ready = (rt && rt[i].exe_present && rt[i].data_ready);
 		char title[128];
-		if (!ed) continue;
+		if (!ed || fs_edition_is_wip(i)) continue;
 		snprintf(title, sizeof(title), "Launch %s  (%s)", ed->title, ed->subtitle);
 		pal_add_item(pal, FS_PAL_EDITION, i, "GAME", title, ready ? "ENTER TO BOOT" : "SETUP", 52, 211, 153);
 	}

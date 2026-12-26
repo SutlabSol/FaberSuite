@@ -66,7 +66,7 @@ static const struct fs_edition_desc k_editions[FS_EDITION_COUNT] = {
 		FS_VER_SEMVER, 1, 0, FS_BRIDGE_NONE
 	},
 	{
-		FS_ED_FABERH2, "faberh2", "HALO 2", "FaberH2 - Xbox ISO & Steam MCC (Suite Placeholder)",
+		FS_ED_FABERH2, "faberh2", "HALO 2", "Work In Progress - Coming Soon",
 		"faberh2", "Suite\\FaberH2", "FaberH2.exe", NULL, "--mode faberh2",
 		NULL, NULL, NULL,
 		FS_VER_SEMVER, 0, 1, FS_BRIDGE_EXCLUSIVE
@@ -74,17 +74,17 @@ static const struct fs_edition_desc k_editions[FS_EDITION_COUNT] = {
 	{
 		FS_ED_FABERH3, "faberh3", "HALO 3", "FaberH3 - Native Halo 3 PC Port (Vulkan)",
 		"faberh3", "Suite\\FaberH3", "FaberH3.exe", NULL, "--mode faberh3",
-		NULL, NULL, NULL,
+		"SutlabSol/FaberH3", "-windows-x64.zip", "FaberH3-windows-x64.zip",
 		FS_VER_SEMVER, 0, 1, FS_BRIDGE_EXCLUSIVE
 	},
 	{
 		FS_ED_FABERODST, "faberodst", "HALO 3: ODST", "FaberODST - Native Halo 3: ODST PC Port (Vulkan)",
 		"faberodst", "Suite\\FaberODST", "FaberODST.exe", NULL, "--mode faberodst",
-		NULL, NULL, NULL,
+		"SutlabSol/FaberODST", "-windows-x64.zip", "FaberODST-windows-x64.zip",
 		FS_VER_SEMVER, 0, 1, FS_BRIDGE_EXCLUSIVE
 	},
 	{
-		FS_ED_FABERHR, "faberhr", "HALO: REACH", "FaberHR - Xbox 360 ISO & Steam MCC (Suite Placeholder)",
+		FS_ED_FABERHR, "faberhr", "HALO: REACH", "Work In Progress - Coming Soon",
 		"faberhr", "Suite\\FaberHR", "FaberHR.exe", NULL, "--mode faberhr",
 		NULL, NULL, NULL,
 		FS_VER_SEMVER, 0, 1, FS_BRIDGE_EXCLUSIVE
@@ -135,6 +135,11 @@ int fs_edition_is_visible(int index, const struct fs_config *cfg)
 	case FS_ED_FABERHR: return cfg->show_faberhr ? 1 : 0;
 	default: return 0;
 	}
+}
+
+int fs_edition_is_wip(int index)
+{
+	return (index == FS_ED_FABERH2 || index == FS_ED_FABERHR) ? 1 : 0;
 }
 
 void fs_edition_set_visible(int index, struct fs_config *cfg, int visible)
@@ -495,10 +500,34 @@ void fs_editions_refresh_status(
 			char src_buf[16], dir_buf[600], ver_path[640], ver_txt[64] = "";
 			int has_xb = 0, has_mc = 0;
 			FILE *vf;
+			if (fs_edition_is_wip(i))
+			{
+				rt->data_ready = 0;
+				rt->installed = 0;
+				rt->exe_present = 0;
+				rt->update_available = 0;
+				snprintf(rt->installed_version, sizeof(rt->installed_version), "WIP");
+				snprintf(rt->status_label, sizeof(rt->status_label), "WIP");
+				continue;
+			}
 			fs_resolve_nextgen_content(i, suite_root, cfg, src_buf, sizeof(src_buf), dir_buf, sizeof(dir_buf), &has_xb, &has_mc);
 			/* Placeholder/wrapper launcher can always open so players can import ISO / detect MCC / test CGNAT */
 			rt->data_ready = 1;
 			rt->installed = rt->exe_present ? 1 : 0;
+			if (!rt->exe_present)
+			{
+				if (ed->github_repo && ed->github_repo[0])
+				{
+					snprintf(rt->installed_version, sizeof(rt->installed_version), "not installed");
+					snprintf(rt->status_label, sizeof(rt->status_label), "INSTALL");
+				}
+				else
+				{
+					snprintf(rt->installed_version, sizeof(rt->installed_version), "v0.1.0");
+					snprintf(rt->status_label, sizeof(rt->status_label), "MISSING EXE");
+				}
+				continue;
+			}
 			snprintf(ver_path, sizeof(ver_path), "%s\\version.txt", dir);
 			vf = fopen(ver_path, "r");
 			if (vf)
@@ -522,8 +551,8 @@ void fs_editions_refresh_status(
 			{
 				snprintf(rt->installed_version, sizeof(rt->installed_version), "v0.1.0");
 			}
-			if (!rt->exe_present)
-				snprintf(rt->status_label, sizeof(rt->status_label), "MISSING EXE");
+			if (rt->update_available && rt->latest_version[0])
+				snprintf(rt->status_label, sizeof(rt->status_label), "UPDATE %s", rt->latest_version);
 			else if (_stricmp(src_buf, "mcc") == 0)
 				snprintf(rt->status_label, sizeof(rt->status_label), "MCC READY");
 			else if (_stricmp(src_buf, "xbox") == 0)

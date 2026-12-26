@@ -316,6 +316,11 @@ static void launch_edition_full(struct fs_app *app, int ed_idx, const char *args
 	int has_bridge, is_untracked;
 
 	if (!ed) return;
+	if (fs_edition_is_wip(ed_idx))
+	{
+		fs_show_toast(app, "Work in progress - not available yet.");
+		return;
+	}
 	has_bridge = (ed->bridge_mode != FS_BRIDGE_NONE) ? 1 : 0;
 	is_untracked = (!has_bridge) ? 1 : 0;
 	if (!app->rt[ed_idx].installed && !app->rt[ed_idx].exe_present)
@@ -1022,12 +1027,24 @@ static void render_card_status_pill(struct fs_app *app, int ed_idx, float x, flo
 	const struct fs_edition_desc *ed = fs_editions_get(ed_idx);
 	const struct fs_edition_runtime *r = &app->rt[ed_idx];
 	int ready = (r->exe_present && r->data_ready);
-	const char *pill = ready ? "READY" : (!r->exe_present ? (ed->is_external ? "UNINSTALLED" : "MISSING EXE") : "SETUP MAPS");
+	const char *pill = ready ? "READY" : (!r->exe_present ? ((ed->is_external || (ed->github_repo && ed->github_repo[0])) ? "UNINSTALLED" : "MISSING EXE") : "SETUP MAPS");
 	unsigned char pr = ready ? 34 : 245;
 	unsigned char pg = ready ? 197 : 166;
 	unsigned char pb = ready ? 94 : 35;
-	if (ed->is_external && !r->exe_present) { pr = T->mut_r; pg = T->mut_g; pb = T->mut_b; }
-	if (r->update_available) { pill = "UPDATE READY"; pr = ar; pg = ag; pb = ab; }
+	if (fs_edition_is_wip(ed_idx))
+	{
+		pill = "WIP";
+		pr = 245; pg = 166; pb = 35;
+	}
+	else if ((ed->is_external || (ed->github_repo && ed->github_repo[0])) && !r->exe_present)
+	{
+		pr = T->mut_r; pg = T->mut_g; pb = T->mut_b;
+	}
+	else if (r->update_available)
+	{
+		pill = "UPDATE READY";
+		pr = ar; pg = ag; pb = ab;
+	}
 	fs_art_draw_pill(&app->art, x, y, 114.0f * cs, 22.0f * cs, pill,
 		T->chrome_r, T->chrome_g, T->chrome_b, 230, pr, pg, pb, 215, pr, pg, pb, 1, fs_sc_px(10.0f, cs));
 }
@@ -1164,6 +1181,39 @@ static int build_play_rows(const struct fs_app *app, struct fs_play_row *out_row
 		}
 	}
 	return n;
+}
+
+static int play_row_is_wip(const struct fs_play_row *row)
+{
+	return (row && row->kind == 0 && fs_edition_is_wip(row->idx)) ? 1 : 0;
+}
+
+static int find_first_selectable_play_row(const struct fs_play_row *rows, int tot)
+{
+	int i;
+	for (i = 0; i < tot; i++)
+	{
+		if (!play_row_is_wip(&rows[i]))
+			return i;
+	}
+	return 0;
+}
+
+static int step_selectable_play_row(const struct fs_play_row *rows, int tot, int cur, int step)
+{
+	int next = cur + step;
+	int dir = (step >= 0) ? 1 : -1;
+	if (tot <= 0)
+		return 0;
+	if (next >= 0 && next < tot && !play_row_is_wip(&rows[next]))
+		return next;
+	while (next >= 0 && next < tot)
+	{
+		if (!play_row_is_wip(&rows[next]))
+			return next;
+		next += dir;
+	}
+	return cur;
 }
 
 static void draw_wireframe_top_btn(
@@ -1466,23 +1516,39 @@ static void handle_gamepad_nav(struct fs_app *app, int btn)
 		compute_play_grid_layout(&M, tot, &G);
 		if (btn == SDL_GAMEPAD_BUTTON_DPAD_UP && app->selected_list_idx >= G.cols)
 		{
-			app->selected_list_idx -= G.cols;
-			fs_audio_play(&app->audio, FS_SFX_CLICK);
+			int nxt = step_selectable_play_row(rows, tot, app->selected_list_idx, -G.cols);
+			if (nxt != app->selected_list_idx)
+			{
+				app->selected_list_idx = nxt;
+				fs_audio_play(&app->audio, FS_SFX_CLICK);
+			}
 		}
 		else if (btn == SDL_GAMEPAD_BUTTON_DPAD_DOWN && app->selected_list_idx + G.cols < tot)
 		{
-			app->selected_list_idx += G.cols;
-			fs_audio_play(&app->audio, FS_SFX_CLICK);
+			int nxt = step_selectable_play_row(rows, tot, app->selected_list_idx, G.cols);
+			if (nxt != app->selected_list_idx)
+			{
+				app->selected_list_idx = nxt;
+				fs_audio_play(&app->audio, FS_SFX_CLICK);
+			}
 		}
 		else if (btn == SDL_GAMEPAD_BUTTON_DPAD_LEFT && app->selected_list_idx > 0)
 		{
-			app->selected_list_idx--;
-			fs_audio_play(&app->audio, FS_SFX_CLICK);
+			int nxt = step_selectable_play_row(rows, tot, app->selected_list_idx, -1);
+			if (nxt != app->selected_list_idx)
+			{
+				app->selected_list_idx = nxt;
+				fs_audio_play(&app->audio, FS_SFX_CLICK);
+			}
 		}
 		else if (btn == SDL_GAMEPAD_BUTTON_DPAD_RIGHT && app->selected_list_idx + 1 < tot)
 		{
-			app->selected_list_idx++;
-			fs_audio_play(&app->audio, FS_SFX_CLICK);
+			int nxt = step_selectable_play_row(rows, tot, app->selected_list_idx, 1);
+			if (nxt != app->selected_list_idx)
+			{
+				app->selected_list_idx = nxt;
+				fs_audio_play(&app->audio, FS_SFX_CLICK);
+			}
 		}
 		else if (btn == SDL_GAMEPAD_BUTTON_SOUTH && app->selected_list_idx >= 0 && app->selected_list_idx < tot)
 		{
@@ -1560,6 +1626,11 @@ static void execute_palette_item(struct fs_app *app, const struct fs_palette_ite
 	{
 		struct fs_play_row rows[FS_EDITION_COUNT + 64 + 4];
 		int tot, ri;
+		if (fs_edition_is_wip(it->idx))
+		{
+			fs_show_toast(app, "Work in progress - not available yet.");
+			return;
+		}
 		app->play_show_more = 1;
 		app->play_subtab = 0;
 		fs_switch_hub_panel(app, FS_PANEL_PLAY);
@@ -1683,6 +1754,8 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 
 	if (app->selected_list_idx >= tot) app->selected_list_idx = tot - 1;
 	if (app->selected_list_idx < 0) app->selected_list_idx = 0;
+	if (tot > 0 && play_row_is_wip(&rows[app->selected_list_idx]))
+		app->selected_list_idx = find_first_selectable_play_row(rows, tot);
 	if (app->selected_list_idx < app->list_scroll)
 		app->list_scroll = (app->selected_list_idx / G.cols) * G.cols;
 	if (app->selected_list_idx >= app->list_scroll + G.cap)
@@ -1715,6 +1788,7 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 		float tw = rw - thumb_w - 16.0f * s;
 		int sel = (item_i == app->selected_list_idx);
 		int hov = fs_pt_in(app->mx, app->my, rx, ry, rw, rh);
+		int is_wip = play_row_is_wip(row);
 		unsigned char ar = T->pri_r, ag = T->pri_g, ab = T->pri_b;
 		const char *title = "";
 		const char *sub = "";
@@ -1723,13 +1797,24 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 		unsigned char sr = 30, sg = 58, sb = 95;
 		int use_solid = 0;
 
+		if (is_wip)
+		{
+			sel = 0;
+			hov = 0;
+		}
+
 		if (row->kind == 0)
 		{
 			int ed_idx = resolve_play_card_ed_idx(app, row->idx);
 			const struct fs_edition_desc *ed = fs_editions_get(ed_idx);
 			const struct fs_edition_runtime *r = &app->rt[ed_idx];
 			fs_art_edition_accent(ed_idx, &ar, &ag, &ab);
-			if (row->idx == FS_ED_FABERCE)
+			if (is_wip)
+			{
+				title = ed->title;
+				sub = "WORK IN PROGRESS";
+			}
+			else if (row->idx == FS_ED_FABERCE)
 			{
 				title = "HALO: COMBAT EVOLVED";
 				sub = (ed_idx == FS_ED_XBOX) ? "XBOX 2001" : "FABERCE";
@@ -1767,7 +1852,12 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 			continue;
 		}
 
-		if (sel)
+		if (is_wip)
+		{
+			fs_art_draw_rounded_box(&app->art, rx, ry, rw, rh, 8.0f * s, 12, 16, 22, 155);
+			fs_art_draw_rounded_outline(&app->art, rx, ry, rw, rh, 8.0f * s, 80, 92, 108, 120);
+		}
+		else if (sel)
 		{
 			fs_art_draw_blades_focus_card(&app->art, rx, ry, rw, rh, 8.0f * s,
 				!is_classic_360_theme_active(app),
@@ -1787,16 +1877,30 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 				hov ? ar : (is_360 ? 186 : T->border_r), hov ? ag : (is_360 ? 226 : T->border_g), hov ? ab : (is_360 ? 166 : T->border_b), hov ? 228 : 112);
 		}
 		if (thumb)
-			fs_art_draw_cover_texture(&app->art, thumb, rx + 5.0f * s, ry + 5.0f * s, thumb_w, rh - 10.0f * s, 5.0f * s, 255, 255, 255, 255);
+			fs_art_draw_cover_texture(&app->art, thumb, rx + 5.0f * s, ry + 5.0f * s, thumb_w, rh - 10.0f * s, 5.0f * s, 255, 255, 255, is_wip ? 95 : 255);
 		else if (use_solid)
-			fs_art_draw_rounded_box(&app->art, rx + 5.0f * s, ry + 5.0f * s, thumb_w, rh - 10.0f * s, 5.0f * s, sr, sg, sb, 255);
+			fs_art_draw_rounded_box(&app->art, rx + 5.0f * s, ry + 5.0f * s, thumb_w, rh - 10.0f * s, 5.0f * s, sr, sg, sb, is_wip ? 95 : 255);
 		else
-			fs_art_draw_rounded_box(&app->art, rx + 5.0f * s, ry + 5.0f * s, thumb_w, rh - 10.0f * s, 5.0f * s, T->surf_r, T->surf_g, T->surf_b, 255);
+			fs_art_draw_rounded_box(&app->art, rx + 5.0f * s, ry + 5.0f * s, thumb_w, rh - 10.0f * s, 5.0f * s, T->surf_r, T->surf_g, T->surf_b, is_wip ? 95 : 255);
 
-		fs_art_draw_text(&app->art, FS_FONT_BOLD, title,
-			tx, ry + floorf(rh * 0.16f), fs_sc_px(G.cols == 2 ? 10.5f : 12.0f, s), sel ? 10 : 255, sel ? 20 : 255, sel ? 12 : 255, 255, tw);
-		fs_art_draw_text(&app->art, FS_FONT_BOLD, sub,
-			tx, ry + floorf(rh * 0.56f), fs_sc_px(9.0f, s), sel ? 28 : ar, sel ? 78 : ag, sel ? 18 : ab, 255, tw);
+		if (is_wip)
+		{
+			fs_art_draw_text(&app->art, FS_FONT_BOLD, title,
+				tx, ry + floorf(rh * 0.16f), fs_sc_px(G.cols == 2 ? 10.5f : 12.0f, s), 155, 165, 178, 220, tw - 48.0f * s);
+			fs_art_draw_text(&app->art, FS_FONT_BOLD, sub,
+				tx, ry + floorf(rh * 0.56f), fs_sc_px(9.0f, s), 210, 152, 54, 210, tw - 48.0f * s);
+			fs_art_draw_rounded_box(&app->art, rx, ry, rw, rh, 8.0f * s, 8, 12, 18, 128);
+			fs_art_draw_pill(&app->art, rx + rw - 54.0f * s, ry + floorf((rh - 20.0f * s) * 0.5f),
+				46.0f * s, 20.0f * s, "WIP",
+				28, 20, 8, 238, 245, 166, 35, 230, 250, 204, 21, 1, fs_sc_px(9.5f, s));
+		}
+		else
+		{
+			fs_art_draw_text(&app->art, FS_FONT_BOLD, title,
+				tx, ry + floorf(rh * 0.16f), fs_sc_px(G.cols == 2 ? 10.5f : 12.0f, s), sel ? 10 : 255, sel ? 20 : 255, sel ? 12 : 255, 255, tw);
+			fs_art_draw_text(&app->art, FS_FONT_BOLD, sub,
+				tx, ry + floorf(rh * 0.56f), fs_sc_px(9.0f, s), sel ? 28 : ar, sel ? 78 : ag, sel ? 18 : ab, 255, tw);
+		}
 	}
 
 	fs_art_button(&app->art, cx, cy + list_h + 8.0f * s, list_w, add_btn_h, "+ ADD CUSTOM .EXE",
@@ -1939,12 +2043,16 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 				}
 			}
 
-			ng_pri_lbl = !r->exe_present ? "MISSING EXE"
+			ng_pri_lbl = !r->exe_present
+				? ((ed->github_repo && ed->github_repo[0]) ? "INSTALL EDITION" : "MISSING EXE")
 				: ((has_xb && ed_idx >= FS_ED_FABERH3 && ed_idx <= FS_ED_FABERHR) ? "PLAY" : "OPEN LAUNCHER");
 			fs_art_button(&app->art, det_x + 20.0f * s, btn_y - 2.0f * s, 194.0f * s, 42.0f * s,
 				ng_pri_lbl,
 				fs_pt_in(app->mx, app->my, det_x + 20.0f * s, btn_y - 2.0f * s, 194.0f * s, 42.0f * s), 1,
-				r->exe_present ? 101 : 239, r->exe_present ? 194 : 68, r->exe_present ? 31 : 68, fs_sc_px(13.0f, s));
+				r->exe_present ? 101 : ((ed->github_repo && ed->github_repo[0]) ? 56 : 239),
+				r->exe_present ? 194 : ((ed->github_repo && ed->github_repo[0]) ? 189 : 68),
+				r->exe_present ? 31 : ((ed->github_repo && ed->github_repo[0]) ? 248 : 68),
+				fs_sc_px(13.0f, s));
 			fs_art_pill_button(&app->art, det_x + 224.0f * s, btn_y - 2.0f * s, 148.0f * s, 42.0f * s,
 				"IMPORT .ISO...",
 				fs_pt_in(app->mx, app->my, det_x + 224.0f * s, btn_y - 2.0f * s, 148.0f * s, 42.0f * s), 0, 245, 166, 35, fs_sc_px(11.0f, s));
@@ -3699,6 +3807,8 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 			if (fs_pt_in(mx, my, rx, ry, G.cell_w, G.cell_h))
 			{
 				int item_i = app->list_scroll + i;
+				if (play_row_is_wip(&rows[item_i]))
+					return;
 				fs_audio_play(&app->audio, FS_SFX_CLICK);
 				if (rows[item_i].kind == 2)
 				{
@@ -5097,9 +5207,9 @@ int main(int argc, char **argv)
 				{
 					struct fs_play_row rows[FS_EDITION_COUNT + 64 + 4];
 					int tot = build_play_rows(app, rows, (int)(sizeof(rows) / sizeof(rows[0])));
-					app->selected_list_idx -= (int)ev.wheel.y;
-					if (app->selected_list_idx < 0) app->selected_list_idx = 0;
-					if (app->selected_list_idx >= tot) app->selected_list_idx = tot - 1;
+					int wy = (int)ev.wheel.y;
+					if (wy != 0)
+						app->selected_list_idx = step_selectable_play_row(rows, tot, app->selected_list_idx, -wy);
 				}
 				else if (app->hub_panel == FS_PANEL_SPARTAN)
 				{
@@ -5411,8 +5521,10 @@ int main(int argc, char **argv)
 						struct fs_chrome_metrics M;
 						fs_compute_chrome_metrics((float)app->win_w, (float)app->win_h, app->hub_panel, &M);
 						compute_play_grid_layout(&M, tot, &G);
-						if (k == SDLK_UP && app->selected_list_idx >= G.cols) app->selected_list_idx -= G.cols;
-						else if (k == SDLK_LEFT && app->selected_list_idx > 0) app->selected_list_idx--;
+						if (k == SDLK_UP && app->selected_list_idx >= G.cols)
+							app->selected_list_idx = step_selectable_play_row(rows, tot, app->selected_list_idx, -G.cols);
+						else if (k == SDLK_LEFT && app->selected_list_idx > 0)
+							app->selected_list_idx = step_selectable_play_row(rows, tot, app->selected_list_idx, -1);
 					}
 					else if (app->hub_panel == FS_PANEL_PLAY && (k == SDLK_RIGHT || k == SDLK_DOWN))
 					{
@@ -5422,8 +5534,10 @@ int main(int argc, char **argv)
 						struct fs_chrome_metrics M;
 						fs_compute_chrome_metrics((float)app->win_w, (float)app->win_h, app->hub_panel, &M);
 						compute_play_grid_layout(&M, tot, &G);
-						if (k == SDLK_DOWN && app->selected_list_idx + G.cols < tot) app->selected_list_idx += G.cols;
-						else if (k == SDLK_RIGHT && app->selected_list_idx + 1 < tot) app->selected_list_idx++;
+						if (k == SDLK_DOWN && app->selected_list_idx + G.cols < tot)
+							app->selected_list_idx = step_selectable_play_row(rows, tot, app->selected_list_idx, G.cols);
+						else if (k == SDLK_RIGHT && app->selected_list_idx + 1 < tot)
+							app->selected_list_idx = step_selectable_play_row(rows, tot, app->selected_list_idx, 1);
 					}
 				}
 			}

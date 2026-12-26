@@ -79,6 +79,7 @@ struct fs_edition_runtime
 const struct fs_edition_desc *fs_editions_get(int index);
 int fs_editions_find_by_slug(const char *slug);
 int fs_edition_is_visible(int index, const struct fs_config *cfg);
+int fs_edition_is_wip(int index);
 void fs_edition_set_visible(int index, struct fs_config *cfg, int visible);
 
 void fs_editions_refresh_status(
