@@ -1851,6 +1851,156 @@ int fs_detect_steam_mcc_root(char *out_mcc_root, size_t cap)
 #endif
 }
 
+static int ng_try_workshop_library(const char *steam_root, char *out_ws, size_t cap)
+{
+	char cand[640];
+	if (!steam_root || !steam_root[0])
+		return 0;
+	snprintf(cand, sizeof(cand), "%s\\steamapps\\workshop\\content\\976730", steam_root);
+	imp_normalize_slash(cand, '\\');
+	if (ng_dir_exists(cand))
+	{
+		snprintf(out_ws, cap, "%s", cand);
+		return 1;
+	}
+	return 0;
+}
+
+int fs_detect_steam_workshop_root(const struct fs_config *cfg, char *out_ws_root, size_t cap)
+{
+#ifdef _WIN32
+	char roots[4][512];
+	int root_cnt = 0, r;
+	HKEY hk = NULL;
+
+	if (!out_ws_root || cap == 0)
+		return 0;
+	out_ws_root[0] = '\0';
+
+	if (cfg && cfg->workshop_dir_override[0])
+	{
+		char ov[600];
+		snprintf(ov, sizeof(ov), "%s", cfg->workshop_dir_override);
+		imp_normalize_slash(ov, '\\');
+		imp_trim_trailing_seps(ov);
+		if (ng_dir_exists(ov))
+		{
+			snprintf(out_ws_root, cap, "%s", ov);
+			return 1;
+		}
+	}
+
+	if (RegOpenKeyExA(HKEY_CURRENT_USER, "Software\\Valve\\Steam", 0, KEY_READ, &hk) == ERROR_SUCCESS)
+	{
+		DWORD sz = (DWORD)sizeof(roots[0]);
+		DWORD typ = 0;
+		if (RegQueryValueExA(hk, "SteamPath", NULL, &typ, (LPBYTE)roots[0], &sz) == ERROR_SUCCESS && roots[0][0])
+		{
+			imp_normalize_slash(roots[0], '\\');
+			imp_trim_trailing_seps(roots[0]);
+			root_cnt = 1;
+		}
+		RegCloseKey(hk);
+	}
+	if (root_cnt < 4) snprintf(roots[root_cnt++], sizeof(roots[0]), "C:\\Program Files (x86)\\Steam");
+	if (root_cnt < 4) snprintf(roots[root_cnt++], sizeof(roots[0]), "C:\\Program Files\\Steam");
+
+	for (r = 0; r < root_cnt; r++)
+	{
+		char vdf_path[640];
+		FILE *f;
+		if (ng_try_workshop_library(roots[r], out_ws_root, cap))
+			return 1;
+		snprintf(vdf_path, sizeof(vdf_path), "%s\\steamapps\\libraryfolders.vdf", roots[r]);
+		f = fopen(vdf_path, "rb");
+		if (f)
+		{
+			char line[1024];
+			while (fgets(line, sizeof(line), f))
+			{
+				const char *k = strstr(line, "\"path\"");
+				const char *q1, *q2;
+				char raw[512], clean[512];
+				size_t len;
+				if (!k) continue;
+				q1 = strchr(k + 6, '"');
+				if (!q1) continue;
+				q1++;
+				q2 = strchr(q1, '"');
+				if (!q2) continue;
+				len = (size_t)(q2 - q1);
+				if (len == 0 || len >= sizeof(raw)) continue;
+				memcpy(raw, q1, len);
+				raw[len] = '\0';
+				ng_unescape_vdf_path(raw, clean, sizeof(clean));
+				if (ng_try_workshop_library(clean, out_ws_root, cap))
+				{
+					fclose(f);
+					return 1;
+				}
+			}
+			fclose(f);
+		}
+	}
+	return 0;
+#else
+	(void)cfg;
+	if (out_ws_root && cap) out_ws_root[0] = '\0';
+	return 0;
+#endif
+}
+
+int fs_count_workshop_mods_for_engine(const char *ws_root, const char *engine_name)
+{
+#ifdef _WIN32
+	char pattern[640], needle[64];
+	WIN32_FIND_DATAA fd;
+	HANDLE h;
+	int count = 0;
+
+	if (!ws_root || !ws_root[0] || !engine_name || !engine_name[0])
+		return 0;
+	snprintf(needle, sizeof(needle), "\"%s\"", engine_name);
+	snprintf(pattern, sizeof(pattern), "%s\\*", ws_root);
+	h = FindFirstFileA(pattern, &fd);
+	if (h == INVALID_HANDLE_VALUE)
+		return 0;
+	do
+	{
+		char mi_path[700];
+		FILE *f;
+		if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+			continue;
+		if (strcmp(fd.cFileName, ".") == 0 || strcmp(fd.cFileName, "..") == 0)
+			continue;
+		snprintf(mi_path, sizeof(mi_path), "%s\\%s\\ModInfo.json", ws_root, fd.cFileName);
+		f = fopen(mi_path, "rb");
+		if (f)
+		{
+			char buf[4096];
+			size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+			const char *eng_key;
+			fclose(f);
+			buf[n] = '\0';
+			eng_key = strstr(buf, "\"Engine\"");
+			if (eng_key)
+			{
+				const char *colon = strchr(eng_key + 8, ':');
+				const char *q1 = colon ? strchr(colon + 1, '"') : NULL;
+				if (q1 && _strnicmp(q1, needle, strlen(needle)) == 0)
+					count++;
+			}
+		}
+	} while (FindNextFileA(h, &fd));
+	FindClose(h);
+	return count;
+#else
+	(void)ws_root;
+	(void)engine_name;
+	return 0;
+#endif
+}
+
 int fs_detect_mcc_game_dir(int edition_idx, const struct fs_config *cfg, char *out_dir, size_t cap)
 {
 	const char *rel = fs_nextgen_mcc_relpath(edition_idx);
@@ -1931,29 +2081,18 @@ int fs_resolve_nextgen_content(
 	if (out_source && src_cap) out_source[0] = '\0';
 	if (out_dir && dir_cap) out_dir[0] = '\0';
 
-	if (pref && _stricmp(pref, "mcc") == 0 && has_mcc)
-	{
-		if (out_source && src_cap) snprintf(out_source, src_cap, "mcc");
-		if (out_dir && dir_cap) snprintf(out_dir, dir_cap, "%s", mcc_dir);
-		return 1;
-	}
-	if (pref && _stricmp(pref, "xbox") == 0 && has_xbox)
-	{
-		if (out_source && src_cap) snprintf(out_source, src_cap, "xbox");
-		if (out_dir && dir_cap) snprintf(out_dir, dir_cap, "%s", xbox_dir);
-		return 1;
-	}
-	/* auto (or fallback): prefer Steam MCC for zero-copy accessibility, then Xbox/360 ISO */
-	if (has_mcc)
-	{
-		if (out_source && src_cap) snprintf(out_source, src_cap, "mcc");
-		if (out_dir && dir_cap) snprintf(out_dir, dir_cap, "%s", mcc_dir);
-		return 1;
-	}
+	(void)pref;
+	/* Always boot native Xbox/360 content when extracted; MCC/Workshop are discovered separately by Layer 1/2. */
 	if (has_xbox)
 	{
 		if (out_source && src_cap) snprintf(out_source, src_cap, "xbox");
 		if (out_dir && dir_cap) snprintf(out_dir, dir_cap, "%s", xbox_dir);
+		return 1;
+	}
+	if (has_mcc)
+	{
+		if (out_source && src_cap) snprintf(out_source, src_cap, "mcc");
+		if (out_dir && dir_cap) snprintf(out_dir, dir_cap, "%s", mcc_dir);
 		return 1;
 	}
 	if (out_source && src_cap) snprintf(out_source, src_cap, "none");

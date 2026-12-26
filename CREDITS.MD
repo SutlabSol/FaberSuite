@@ -1,4 +1,4 @@
-# Source Code, Transitive Git Lineage & Asset Credits (`CREDITS.MD` — FaberSuite v5.18.1)
+# Source Code, Transitive Git Lineage & Asset Credits (`CREDITS.MD` — FaberSuite v5.19.0)
 
 This document is generated automatically from `port/fabersuite/credits_manifest.json`.
 It traces direct dependencies, full transitive upstream Git ancestry, licenses, and GitHub sharing rules across every first-party engine, sister repo, and optional external client supported by **FaberSuite**.
@@ -19,7 +19,7 @@ It traces direct dependencies, full transitive upstream Git ancestry, licenses, 
 
 | Component | Origin & Transitive Chain | Author(s) | License | Upstream Link |
 | --- | --- | --- | --- | --- |
-| FaberOnline Hub & FaberOnlineLite.dll | FaberOnline / FaberSuite (v5.18.1) over SDL3 + Clean-Room Assets | Mota-Lev / SutlabSol & FaberSuite Contributors | AGPL-3.0-or-later | <https://github.com/SutlabSol/FaberSuite> |
+| FaberOnline Hub & FaberOnlineLite.dll | FaberOnline / FaberSuite (v5.19.0) over SDL3 + Clean-Room Assets | Mota-Lev / SutlabSol & FaberSuite Contributors | AGPL-3.0-or-later | <https://github.com/SutlabSol/FaberSuite> |
 | FaberCE (Suite/FaberCE/FaberCE.exe) | SutlabSol/OpenCE-Faber <- thelinkin3000 <- OpenCE | Mota-Lev / FaberCE Contributors | AGPL-3.0-or-later | <https://github.com/SutlabSol/OpenCE-Faber> |
 | OpenForge Map Studio (OpenForge.exe) | SutlabSol/OpenForge <- OpenCE (7cacd085) + GulchCE | Mota-Lev / OpenForge Contributors | AGPL-3.0-or-later | <https://github.com/SutlabSol/OpenForge> |
 | Stubbs the Zombie Mode (Stubbs.exe) | FaberSuite <- OpenCE Confluence <- Aspyr / Wideload Halo Engine | Mota-Lev (Confluence), Wideload Games / Aspyr | AGPL-3.0-or-later | <https://github.com/SutlabSol/FaberSuite> |

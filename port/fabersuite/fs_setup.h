@@ -53,6 +53,9 @@ struct fs_setup_state
 	int hr_xbox_ready;
 	int hr_mcc_ready;
 	char mcc_root_path[512];
+	char workshop_root_path[512];
+	int workshop_h3_mods;
+	int workshop_odst_mods;
 
 	void *job_lock;
 	void *job_thread;

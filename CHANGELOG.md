@@ -1,5 +1,11 @@
 # Changelog
 
+## [5.19.0] - FaberOnline v5.19.0
+- **Play Card Cleanup & Steam Workshop (976730) Auto-Detection (Testing Branch):**
+  - Removed `AUTO | STEAM MCC | XBOX ISO` content-source pills from next-gen Play cards (`fs_main.c`) so cards launch native Xbox 360/PC builds cleanly while displaying Xbox ISO status, ODST Disc 2 DLC status, and detected Workshop mod counts.
+  - Added `fs_detect_steam_workshop_root()` and `fs_count_workshop_mods_for_engine()` (`fs_importers.{h,c}`) scanning `HKCU\Software\Valve\Steam` + all `libraryfolders.vdf` libraries for `steamapps\workshop\content\976730`, plus manual `nextgen.workshop_dir` override (`fs_config.{h,c}`) and `SET WORKSHOP DIR` / `AUTO` reset controls in Settings (`fs_setup.{h,c}`).
+  - Passed `HALO_FABER_WORKSHOP_DIR` to `FaberH3` and `FaberODST` on launch (`fs_editions.c`) and published Layer 2 MCC v13 research report (`docs/MCC_V13_LAYER2_RESEARCH.md`).
+
 ## [5.18.1] - FaberOnline v5.18.1
 - **Pre-Launch Window State Persistence Fix:**
   - Captured exact pre-launch Hub window state (Win32 `WINDOWPLACEMENT` via `GetWindowPlacement`, maximized flag, Big Picture fullscreen flag, and custom normal size/position) right before `SDL_HideWindow` in both `launch_edition_full()` and `launch_custom_game()`.

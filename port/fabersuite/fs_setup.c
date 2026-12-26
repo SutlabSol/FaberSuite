@@ -417,6 +417,17 @@ void fs_setup_refresh_counts(struct fs_setup_state *st, const char *suite_root, 
 		char src_buf[16], dir_buf[600];
 		if (!fs_detect_steam_mcc_root(st->mcc_root_path, sizeof(st->mcc_root_path)))
 			st->mcc_root_path[0] = '\0';
+		if (fs_detect_steam_workshop_root(cfg, st->workshop_root_path, sizeof(st->workshop_root_path)))
+		{
+			st->workshop_h3_mods = fs_count_workshop_mods_for_engine(st->workshop_root_path, "Halo3");
+			st->workshop_odst_mods = fs_count_workshop_mods_for_engine(st->workshop_root_path, "Halo3ODST");
+		}
+		else
+		{
+			st->workshop_root_path[0] = '\0';
+			st->workshop_h3_mods = 0;
+			st->workshop_odst_mods = 0;
+		}
 		fs_resolve_nextgen_content(FS_ED_FABERH2, suite_root, cfg, src_buf, sizeof(src_buf), dir_buf, sizeof(dir_buf), &st->h2_xbox_ready, &st->h2_mcc_ready);
 		fs_resolve_nextgen_content(FS_ED_FABERH3, suite_root, cfg, src_buf, sizeof(src_buf), dir_buf, sizeof(dir_buf), &st->h3_xbox_ready, &st->h3_mcc_ready);
 		fs_resolve_nextgen_content(FS_ED_FABERODST, suite_root, cfg, src_buf, sizeof(src_buf), dir_buf, sizeof(dir_buf), &st->odst_xbox_ready, &st->odst_mcc_ready);
@@ -473,8 +484,8 @@ static void compute_setup_layout(float x, float y, float w, float h, struct fs_s
 	L->theme_y = y + 48.0f * s;
 	L->theme_h = 34.0f * s;
 	L->sec1_y = L->theme_y + L->theme_h + 8.0f * s;
-	L->sec1_h = h * 0.37f;
-	if (L->sec1_h < 216.0f * s) L->sec1_h = 216.0f * s;
+	L->sec1_h = h * 0.42f;
+	if (L->sec1_h < 248.0f * s) L->sec1_h = 248.0f * s;
 	L->sec2_y = L->sec1_y + L->sec1_h + 8.0f * s;
 	L->sec2_h = h - (L->sec2_y - y) - 42.0f * s;
 
@@ -483,7 +494,7 @@ static void compute_setup_layout(float x, float y, float w, float h, struct fs_s
 	L->bw = (L->bw_full - 10.0f * s) * 0.5f;
 	L->bh1 = 26.0f * s;
 	L->bh3 = 26.0f * s;
-	L->by1 = L->sec1_y + 92.0f * s;
+	L->by1 = L->sec1_y + 118.0f * s;
 	L->by2 = L->by1 + 30.0f * s;
 	L->by3 = L->by2 + 30.0f * s;
 	L->by4 = L->by3 + 30.0f * s;
@@ -946,9 +957,40 @@ int fs_setup_handle_click(
 		}
 	}
 
-	/* Left Section 1: Shared GAME MAPS/ & Importers (2x4 grid) */
+	/* Left Section 1: Shared GAME MAPS/ & Importers (2x4 grid) + Steam Workshop override */
 	{
 		char picked[600];
+		int ws_manual = (cfg && cfg->workshop_dir_override[0] != '\0');
+		float ws_y = L.sec1_y + 88.0f * L.s;
+		float ws_h = 22.0f * L.s;
+		float auto_w = ws_manual ? 54.0f * L.s : 0.0f;
+		float set_w = 132.0f * L.s;
+		float set_x = L.left_x + L.col_w - 14.0f * L.s - set_w;
+		float auto_x = set_x - auto_w - (ws_manual ? 6.0f * L.s : 0.0f);
+
+		if (pt_in(mx, my, set_x, ws_y, set_w, ws_h))
+		{
+			if (fs_pick_folder_dialog("Select Steam Workshop / MCC Mods Folder (e.g. steamapps\\workshop\\content\\976730)", picked, sizeof(picked)))
+			{
+				snprintf(cfg->workshop_dir_override, sizeof(cfg->workshop_dir_override), "%s", picked);
+				fs_config_save(cfg, toml_path);
+				fs_setup_refresh_counts(st, suite_root, cfg);
+				snprintf(st->status_msg, sizeof(st->status_msg), "Workshop folder set: %s (H3: %d | ODST: %d mods).",
+					picked, st->workshop_h3_mods, st->workshop_odst_mods);
+				st->status_ok = 1;
+			}
+			return 1;
+		}
+		if (ws_manual && pt_in(mx, my, auto_x, ws_y, auto_w, ws_h))
+		{
+			cfg->workshop_dir_override[0] = '\0';
+			fs_config_save(cfg, toml_path);
+			fs_setup_refresh_counts(st, suite_root, cfg);
+			snprintf(st->status_msg, sizeof(st->status_msg), "Workshop folder reset to Steam Auto-Detect (H3: %d | ODST: %d mods).",
+				st->workshop_h3_mods, st->workshop_odst_mods);
+			st->status_ok = 1;
+			return 1;
+		}
 
 		if (pt_in(mx, my, L.bx, L.by1, L.bw, L.bh1))
 		{
@@ -1469,6 +1511,28 @@ void fs_setup_render(
 		st->stubbs_maps_count, st->yelo_maps_count, st->spv3_maps_count);
 	fs_art_draw_text(art, FS_FONT_REGULAR, line,
 		L.left_x + 14.0f * L.s, L.sec1_y + 68.0f * L.s, su_px(11.5f, L.s), 52, 211, 153, 255, L.col_w - 28.0f * L.s);
+	{
+		int ws_manual = (cfg && cfg->workshop_dir_override[0] != '\0');
+		float ws_y = L.sec1_y + 88.0f * L.s;
+		float ws_h = 22.0f * L.s;
+		float auto_w = ws_manual ? 54.0f * L.s : 0.0f;
+		float set_w = 132.0f * L.s;
+		float set_x = L.left_x + L.col_w - 14.0f * L.s - set_w;
+		float auto_x = set_x - auto_w - (ws_manual ? 6.0f * L.s : 0.0f);
+		float text_max = (ws_manual ? auto_x : set_x) - (L.left_x + 22.0f * L.s);
+		char ws_line[220];
+		snprintf(ws_line, sizeof(ws_line), "Workshop (976730, %s): %s [H3:%d | ODST:%d]",
+			ws_manual ? "Manual" : "Auto",
+			st->workshop_root_path[0] ? st->workshop_root_path : "Not Detected",
+			st->workshop_h3_mods, st->workshop_odst_mods);
+		fs_art_draw_text(art, FS_FONT_REGULAR, ws_line,
+			L.left_x + 14.0f * L.s, ws_y + 3.0f * L.s, su_px(10.5f, L.s), 245, 166, 35, 255, text_max);
+		if (ws_manual)
+			fs_art_pill_button(art, auto_x, ws_y, auto_w, ws_h, "AUTO",
+				pt_in(mx, my, auto_x, ws_y, auto_w, ws_h), 0, T->sec_r, T->sec_g, T->sec_b, su_px(9.0f, L.s));
+		fs_art_pill_button(art, set_x, ws_y, set_w, ws_h, "SET WORKSHOP DIR",
+			pt_in(mx, my, set_x, ws_y, set_w, ws_h), 0, 245, 166, 35, su_px(9.0f, L.s));
+	}
 
 	fs_art_button(art, L.bx, L.by1, L.bw, L.bh1, "IMPORT MAPS FOLDER",
 		pt_in(mx, my, L.bx, L.by1, L.bw, L.bh1), 0, T->pri_r, T->pri_g, T->pri_b, su_px(10.5f, L.s));

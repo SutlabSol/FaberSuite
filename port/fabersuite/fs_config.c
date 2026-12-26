@@ -31,16 +31,17 @@ void fs_config_set_defaults(struct fs_config *cfg)
 	cfg->show_faberh3 = 1;
 	cfg->show_faberodst = 1;
 	cfg->show_faberhr = 1;
-	snprintf(cfg->h2_content_source, sizeof(cfg->h2_content_source), "auto");
-	snprintf(cfg->h3_content_source, sizeof(cfg->h3_content_source), "auto");
-	snprintf(cfg->odst_content_source, sizeof(cfg->odst_content_source), "auto");
-	snprintf(cfg->hr_content_source, sizeof(cfg->hr_content_source), "auto");
+	snprintf(cfg->h2_content_source, sizeof(cfg->h2_content_source), "xbox");
+	snprintf(cfg->h3_content_source, sizeof(cfg->h3_content_source), "xbox");
+	snprintf(cfg->odst_content_source, sizeof(cfg->odst_content_source), "xbox");
+	snprintf(cfg->hr_content_source, sizeof(cfg->hr_content_source), "xbox");
 	snprintf(cfg->ce_play_variant, sizeof(cfg->ce_play_variant), "faberce");
 	snprintf(cfg->h3_play_variant, sizeof(cfg->h3_play_variant), "faberh3");
 	snprintf(cfg->h3_x360_res, sizeof(cfg->h3_x360_res), "640p");
 	snprintf(cfg->odst_play_variant, sizeof(cfg->odst_play_variant), "faberodst");
 	snprintf(cfg->odst_x360_res, sizeof(cfg->odst_x360_res), "640p");
 	cfg->mcc_root_override[0] = '\0';
+	cfg->workshop_dir_override[0] = '\0';
 	cfg->faber_relay_addr[0] = '\0';
 	cfg->auto_check_updates = 1;
 	snprintf(cfg->update_channel, sizeof(cfg->update_channel), "stable");
@@ -255,6 +256,7 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 	if (_stricmp(cfg->odst_x360_res, "hd") != 0)
 		snprintf(cfg->odst_x360_res, sizeof(cfg->odst_x360_res), "640p");
 	read_str_key(res.toptab, "nextgen.mcc_root", cfg->mcc_root_override, sizeof(cfg->mcc_root_override));
+	read_str_key(res.toptab, "nextgen.workshop_dir", cfg->workshop_dir_override, sizeof(cfg->workshop_dir_override));
 	read_str_key(res.toptab, "network.relay_addr", cfg->faber_relay_addr, sizeof(cfg->faber_relay_addr));
 
 	read_bool_key(res.toptab, "updates.auto_check", &cfg->auto_check_updates);
@@ -408,11 +410,13 @@ int fs_config_save(const struct fs_config *cfg, const char *toml_path)
 	fprintf(f, "faberodst = %s\n", cfg->show_faberodst ? "true" : "false");
 	fprintf(f, "faberhr = %s\n\n", cfg->show_faberhr ? "true" : "false");
 	fprintf(f, "[nextgen]\nh2_source = \"%s\"\nh3_source = \"%s\"\nodst_source = \"%s\"\nhr_source = \"%s\"\nmcc_root = ",
-		cfg->h2_content_source[0] ? cfg->h2_content_source : "auto",
-		cfg->h3_content_source[0] ? cfg->h3_content_source : "auto",
-		cfg->odst_content_source[0] ? cfg->odst_content_source : "auto",
-		cfg->hr_content_source[0] ? cfg->hr_content_source : "auto");
+		cfg->h2_content_source[0] ? cfg->h2_content_source : "xbox",
+		cfg->h3_content_source[0] ? cfg->h3_content_source : "xbox",
+		cfg->odst_content_source[0] ? cfg->odst_content_source : "xbox",
+		cfg->hr_content_source[0] ? cfg->hr_content_source : "xbox");
 	write_toml_escaped(f, cfg->mcc_root_override);
+	fprintf(f, "\nworkshop_dir = ");
+	write_toml_escaped(f, cfg->workshop_dir_override);
 	fprintf(f, "\n\n[play]\nce_variant = \"%s\"\nh3_variant = \"%s\"\nh3_x360_res = \"%s\"\nodst_variant = \"%s\"\nodst_x360_res = \"%s\"\n\n[network]\nrelay_addr = ",
 		(_stricmp(cfg->ce_play_variant, "xbox") == 0) ? "xbox" : "faberce",
 		(_stricmp(cfg->h3_play_variant, "xbox360") == 0) ? "xbox360" : "faberh3",

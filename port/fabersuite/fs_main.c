@@ -1648,18 +1648,6 @@ static void execute_palette_item(struct fs_app *app, const struct fs_palette_ite
 	}
 }
 
-static char *ng_cfg_source_ptr(struct fs_config *cfg, int ed_idx)
-{
-	switch (ed_idx)
-	{
-	case FS_ED_FABERH2:   return cfg->h2_content_source;
-	case FS_ED_FABERH3:   return cfg->h3_content_source;
-	case FS_ED_FABERODST: return cfg->odst_content_source;
-	case FS_ED_FABERHR:   return cfg->hr_content_source;
-	default:              return NULL;
-	}
-}
-
 static int ng_import_job_kind(int ed_idx)
 {
 	switch (ed_idx)
@@ -1902,65 +1890,54 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 		}
 		else if (ed_idx >= FS_ED_FABERH2 && ed_idx <= FS_ED_FABERHR)
 		{
-			float bar_y = btn_y - floorf(38.0f * s);
-			float var_y = bar_y - floorf(34.0f * s);
-			const char *pref = ng_cfg_source_ptr(&app->cfg, ed_idx);
+			float var_y = btn_y - floorf(36.0f * s);
 			char src_res[16] = "none", dir_res[600] = "";
 			int has_xb = 0, has_mc = 0;
-			int sel_auto = (!pref || _stricmp(pref, "auto") == 0);
-			int sel_mcc = (pref && _stricmp(pref, "mcc") == 0);
-			int sel_xb = (pref && _stricmp(pref, "xbox") == 0);
 			int is_h3_odst = (ed_idx == FS_ED_FABERH3 || ed_idx == FS_ED_FABERODST);
 			int has_odst_dlc = is_h3_odst ? fs_h3_odst_dlc_installed(app->suite_root) : 0;
 			const char *pv = (ed_idx == FS_ED_FABERH3) ? app->cfg.h3_play_variant : app->cfg.odst_play_variant;
 			const char *rv = (ed_idx == FS_ED_FABERH3) ? app->cfg.h3_x360_res : app->cfg.odst_x360_res;
 			int x360_on = is_h3_odst && (_stricmp(pv, "xbox360") == 0);
 			int x360_hd = (_stricmp(rv, "hd") == 0);
+			int ws_mods = (ed_idx == FS_ED_FABERH3) ? app->setup.workshop_h3_mods
+				: ((ed_idx == FS_ED_FABERODST) ? app->setup.workshop_odst_mods : 0);
 			const char *ng_pri_lbl;
 			char ng_info[256];
+			(void)ar; (void)ag; (void)ab;
 			fs_resolve_nextgen_content(ed_idx, app->suite_root, &app->cfg, src_res, sizeof(src_res), dir_res, sizeof(dir_res), &has_xb, &has_mc);
 			if (is_h3_odst)
-				snprintf(ng_info, sizeof(ng_info), "Source: %s   |   MCC: %s   |   ISO: %s   |   ODST Disc 2 DLC: %s",
-					src_res, has_mc ? "Detected" : "Not Found", has_xb ? "Extracted" : "Not Imported",
-					has_odst_dlc ? "13 Maps OK" : "Not Installed");
+				snprintf(ng_info, sizeof(ng_info), "Xbox ISO: %s   |   ODST Disc 2 DLC: %s   |   Workshop Mods: %d",
+					has_xb ? "Extracted" : "Not Imported",
+					has_odst_dlc ? "13 Maps OK" : "Not Installed",
+					ws_mods);
 			else
-				snprintf(ng_info, sizeof(ng_info), "Source: %s   |   MCC: %s   |   ISO: %s",
-					src_res, has_mc ? "Detected" : "Not Found", has_xb ? "Extracted" : "Not Imported");
+				snprintf(ng_info, sizeof(ng_info), "Xbox ISO: %s",
+					has_xb ? "Extracted" : "Not Imported");
 			fs_art_draw_text(&app->art, FS_FONT_REGULAR, ng_info,
-				det_x + 20.0f * s, (is_h3_odst ? var_y : bar_y) - 18.0f * s, fs_sc_px(10.0f, s), T->mut_r, T->mut_g, T->mut_b, 240, det_w - 40.0f * s);
+				det_x + 20.0f * s, (is_h3_odst ? var_y : btn_y) - 18.0f * s, fs_sc_px(10.0f, s), T->mut_r, T->mut_g, T->mut_b, 240, det_w - 40.0f * s);
 
 			if (is_h3_odst)
 			{
 				const char *pc_lbl = (ed_idx == FS_ED_FABERH3) ? "FABERH3 (PC)" : "FABERODST (PC)";
-				fs_art_pill_button(&app->art, det_x + 20.0f * s, var_y, 138.0f * s, 26.0f * s, pc_lbl,
-					fs_pt_in(app->mx, app->my, det_x + 20.0f * s, var_y, 138.0f * s, 26.0f * s), !x360_on, 56, 189, 248, fs_sc_px(9.6f, s));
-				fs_art_pill_button(&app->art, det_x + 164.0f * s, var_y, 148.0f * s, 26.0f * s, "XBOX 360 VERSION",
-					fs_pt_in(app->mx, app->my, det_x + 164.0f * s, var_y, 148.0f * s, 26.0f * s), x360_on, 101, 194, 31, fs_sc_px(9.6f, s));
+				fs_art_pill_button(&app->art, det_x + 20.0f * s, var_y, 134.0f * s, 28.0f * s, pc_lbl,
+					fs_pt_in(app->mx, app->my, det_x + 20.0f * s, var_y, 134.0f * s, 28.0f * s), !x360_on, 56, 189, 248, fs_sc_px(9.6f, s));
+				fs_art_pill_button(&app->art, det_x + 160.0f * s, var_y, 146.0f * s, 28.0f * s, "XBOX 360 VERSION",
+					fs_pt_in(app->mx, app->my, det_x + 160.0f * s, var_y, 146.0f * s, 28.0f * s), x360_on, 101, 194, 31, fs_sc_px(9.6f, s));
 				if (x360_on)
 				{
-					fs_art_pill_button(&app->art, det_x + 322.0f * s, var_y, 146.0f * s, 26.0f * s, "640p PURE (1152x640)",
-						fs_pt_in(app->mx, app->my, det_x + 322.0f * s, var_y, 146.0f * s, 26.0f * s), !x360_hd, 245, 166, 35, fs_sc_px(8.9f, s));
-					fs_art_pill_button(&app->art, det_x + 474.0f * s, var_y, 122.0f * s, 26.0f * s, "HD 360 (NATIVE)",
-						fs_pt_in(app->mx, app->my, det_x + 474.0f * s, var_y, 122.0f * s, 26.0f * s), x360_hd, 245, 166, 35, fs_sc_px(8.9f, s));
+					fs_art_pill_button(&app->art, det_x + 314.0f * s, var_y, 144.0f * s, 28.0f * s, "640p PURE (1152x640)",
+						fs_pt_in(app->mx, app->my, det_x + 314.0f * s, var_y, 144.0f * s, 28.0f * s), !x360_hd, 245, 166, 35, fs_sc_px(8.8f, s));
+					fs_art_pill_button(&app->art, det_x + 464.0f * s, var_y, 120.0f * s, 28.0f * s, "HD 360 (NATIVE)",
+						fs_pt_in(app->mx, app->my, det_x + 464.0f * s, var_y, 120.0f * s, 28.0f * s), x360_hd, 245, 166, 35, fs_sc_px(8.8f, s));
 				}
 				else
 				{
-					fs_art_draw_pill(&app->art, det_x + 322.0f * s, var_y + 2.0f * s, 204.0f * s, 22.0f * s, "PC ENHANCED + VULKAN",
-						T->chrome_r, T->chrome_g, T->chrome_b, 220, 56, 189, 248, 175, T->sec_r, T->sec_g, T->sec_b, 1, fs_sc_px(9.0f, s));
+					fs_art_pill_button(&app->art, det_x + 314.0f * s, var_y, 174.0f * s, 28.0f * s,
+						has_odst_dlc ? "ODST DISC 2: OK" : "+ ODST DISC 2 (DLC)",
+						fs_pt_in(app->mx, app->my, det_x + 314.0f * s, var_y, 174.0f * s, 28.0f * s),
+						has_odst_dlc, has_odst_dlc ? 52 : 245, has_odst_dlc ? 211 : 166, has_odst_dlc ? 153 : 35, fs_sc_px(9.4f, s));
 				}
 			}
-
-			fs_art_pill_button(&app->art, det_x + 20.0f * s, bar_y, 92.0f * s, 28.0f * s, "AUTO",
-				fs_pt_in(app->mx, app->my, det_x + 20.0f * s, bar_y, 92.0f * s, 28.0f * s), sel_auto, ar, ag, ab, fs_sc_px(10.0f, s));
-			fs_art_pill_button(&app->art, det_x + 118.0f * s, bar_y, 120.0f * s, 28.0f * s, "STEAM MCC",
-				fs_pt_in(app->mx, app->my, det_x + 118.0f * s, bar_y, 120.0f * s, 28.0f * s), sel_mcc, 52, 211, 153, fs_sc_px(10.0f, s));
-			fs_art_pill_button(&app->art, det_x + 244.0f * s, bar_y, 112.0f * s, 28.0f * s, "XBOX ISO",
-				fs_pt_in(app->mx, app->my, det_x + 244.0f * s, bar_y, 112.0f * s, 28.0f * s), sel_xb, 245, 166, 35, fs_sc_px(10.0f, s));
-			if (is_h3_odst)
-				fs_art_pill_button(&app->art, det_x + 362.0f * s, bar_y, 176.0f * s, 28.0f * s,
-					has_odst_dlc ? "ODST DISC 2: OK" : "+ ODST DISC 2 (DLC)",
-					fs_pt_in(app->mx, app->my, det_x + 362.0f * s, bar_y, 176.0f * s, 28.0f * s),
-					has_odst_dlc, has_odst_dlc ? 52 : 245, has_odst_dlc ? 211 : 166, has_odst_dlc ? 153 : 35, fs_sc_px(9.5f, s));
 
 			ng_pri_lbl = !r->exe_present ? "MISSING EXE"
 				: ((has_xb && ed_idx >= FS_ED_FABERH3 && ed_idx <= FS_ED_FABERHR) ? "PLAY" : "OPEN LAUNCHER");
@@ -3808,15 +3785,14 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 			}
 			else if (ed_idx >= FS_ED_FABERH2 && ed_idx <= FS_ED_FABERHR)
 			{
-				char *pref_dst = ng_cfg_source_ptr(&app->cfg, ed_idx);
 				if (ed_idx == FS_ED_FABERH3 || ed_idx == FS_ED_FABERODST)
 				{
-					float var_y = bar_y - floorf(34.0f * s);
+					float var_y = btn_y - floorf(36.0f * s);
 					char *pv_dst = (ed_idx == FS_ED_FABERH3) ? app->cfg.h3_play_variant : app->cfg.odst_play_variant;
 					char *rv_dst = (ed_idx == FS_ED_FABERH3) ? app->cfg.h3_x360_res : app->cfg.odst_x360_res;
 					const char *pc_val = (ed_idx == FS_ED_FABERH3) ? "faberh3" : "faberodst";
 					int x360_on = (_stricmp(pv_dst, "xbox360") == 0);
-					if (fs_pt_in(mx, my, det_x + 20.0f * s, var_y, 138.0f * s, 26.0f * s))
+					if (fs_pt_in(mx, my, det_x + 20.0f * s, var_y, 134.0f * s, 28.0f * s))
 					{
 						snprintf(pv_dst, 16, "%s", pc_val);
 						fs_config_save(&app->cfg, app->toml_path);
@@ -3824,7 +3800,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 						fs_show_toast(app, "Switched to PC Enhanced (Vulkan) mode.");
 						return;
 					}
-					if (fs_pt_in(mx, my, det_x + 164.0f * s, var_y, 148.0f * s, 26.0f * s))
+					if (fs_pt_in(mx, my, det_x + 160.0f * s, var_y, 146.0f * s, 28.0f * s))
 					{
 						snprintf(pv_dst, 16, "xbox360");
 						fs_config_save(&app->cfg, app->toml_path);
@@ -3832,7 +3808,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 						fs_show_toast(app, "Switched to Authentic Xbox 360 Version.");
 						return;
 					}
-					if (x360_on && fs_pt_in(mx, my, det_x + 322.0f * s, var_y, 146.0f * s, 26.0f * s))
+					if (x360_on && fs_pt_in(mx, my, det_x + 314.0f * s, var_y, 144.0f * s, 28.0f * s))
 					{
 						snprintf(rv_dst, 16, "640p");
 						fs_config_save(&app->cfg, app->toml_path);
@@ -3840,7 +3816,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 						fs_show_toast(app, "Xbox 360 resolution: 640p Pure (1152x640).");
 						return;
 					}
-					if (x360_on && fs_pt_in(mx, my, det_x + 474.0f * s, var_y, 122.0f * s, 26.0f * s))
+					if (x360_on && fs_pt_in(mx, my, det_x + 464.0f * s, var_y, 120.0f * s, 28.0f * s))
 					{
 						snprintf(rv_dst, 16, "hd");
 						fs_config_save(&app->cfg, app->toml_path);
@@ -3848,42 +3824,14 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 						fs_show_toast(app, "Xbox 360 resolution: HD 360 (Native).");
 						return;
 					}
-				}
-				if (pref_dst && fs_pt_in(mx, my, det_x + 20.0f * s, bar_y, 92.0f * s, 28.0f * s))
-				{
-					snprintf(pref_dst, 16, "auto");
-					fs_config_save(&app->cfg, app->toml_path);
-					fs_editions_refresh_status(app->suite_root, &app->cfg, app->rt);
-					fs_audio_play(&app->audio, FS_SFX_CLICK);
-					fs_show_toast(app, "Content source: AUTO (prefer Steam MCC, fallback Xbox ISO).");
-					return;
-				}
-				if (pref_dst && fs_pt_in(mx, my, det_x + 118.0f * s, bar_y, 120.0f * s, 28.0f * s))
-				{
-					snprintf(pref_dst, 16, "mcc");
-					fs_config_save(&app->cfg, app->toml_path);
-					fs_editions_refresh_status(app->suite_root, &app->cfg, app->rt);
-					fs_audio_play(&app->audio, FS_SFX_CLICK);
-					fs_show_toast(app, "Content source: Steam MCC.");
-					return;
-				}
-				if (pref_dst && fs_pt_in(mx, my, det_x + 244.0f * s, bar_y, 112.0f * s, 28.0f * s))
-				{
-					snprintf(pref_dst, 16, "xbox");
-					fs_config_save(&app->cfg, app->toml_path);
-					fs_editions_refresh_status(app->suite_root, &app->cfg, app->rt);
-					fs_audio_play(&app->audio, FS_SFX_CLICK);
-					fs_show_toast(app, "Content source: Xbox / Xbox 360 ISO.");
-					return;
-				}
-				if ((ed_idx == FS_ED_FABERH3 || ed_idx == FS_ED_FABERODST) &&
-					fs_pt_in(mx, my, det_x + 362.0f * s, bar_y, 176.0f * s, 28.0f * s))
-				{
-					fs_audio_play(&app->audio, FS_SFX_CLICK);
-					app->active_drawer = 2;
-					app->drawer_anim_ms = fs_now_ms();
-					fs_setup_start_import_job(&app->setup, FS_JOB_H3_ODST_DLC, app->suite_root, &app->cfg);
-					return;
+					if (!x360_on && fs_pt_in(mx, my, det_x + 314.0f * s, var_y, 174.0f * s, 28.0f * s))
+					{
+						fs_audio_play(&app->audio, FS_SFX_CLICK);
+						app->active_drawer = 2;
+						app->drawer_anim_ms = fs_now_ms();
+						fs_setup_start_import_job(&app->setup, FS_JOB_H3_ODST_DLC, app->suite_root, &app->cfg);
+						return;
+					}
 				}
 				if (fs_pt_in(mx, my, det_x + 20.0f * s, btn_y - 2.0f * s, 194.0f * s, 42.0f * s))
 				{

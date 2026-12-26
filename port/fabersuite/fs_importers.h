@@ -163,6 +163,12 @@ int fs_import_nextgen_iso_ex(
 /* Zero-copy Steam MCC auto-detection via Registry + libraryfolders.vdf */
 int fs_detect_steam_mcc_root(char *out_mcc_root, size_t cap);
 
+/* Zero-copy Steam Workshop (app 976730) auto-detection via cfg override, Registry + libraryfolders.vdf */
+int fs_detect_steam_workshop_root(const struct fs_config *cfg, char *out_ws_root, size_t cap);
+
+/* Count Workshop mods in ws_root whose ModInfo.json matches engine_name (e.g. "Halo3" or "Halo3ODST") */
+int fs_count_workshop_mods_for_engine(const char *ws_root, const char *engine_name);
+
 /* Resolve MCC maps folder for a next-gen title without copying any files */
 int fs_detect_mcc_game_dir(int edition_idx, const struct fs_config *cfg, char *out_dir, size_t cap);
 

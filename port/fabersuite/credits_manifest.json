@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "product": "FaberSuite",
-  "version": "5.18.1",
+  "version": "5.19.0",
   "tabs": [
     {
       "id": "lineage",
@@ -71,7 +71,7 @@
       "entries": [
         {
           "component": "FaberOnline Hub & FaberOnlineLite.dll",
-          "chain": "FaberOnline / FaberSuite (v5.18.1) over SDL3 + Clean-Room Assets",
+          "chain": "FaberOnline / FaberSuite (v5.19.0) over SDL3 + Clean-Room Assets",
           "author": "Mota-Lev / SutlabSol & FaberSuite Contributors",
           "license": "AGPL-3.0-or-later",
           "url": "https://github.com/SutlabSol/FaberSuite",

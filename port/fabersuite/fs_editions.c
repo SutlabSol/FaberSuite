@@ -1441,12 +1441,13 @@ static int session_spawn_edition(
 
 	if (ed_idx >= FS_ED_FABERH2 && ed_idx <= FS_ED_FABERHR)
 	{
-		char src_buf[16] = "none", res_dir[640] = "", mcc_dir[640] = "", xbox_dir[640] = "";
+		char src_buf[16] = "none", res_dir[640] = "", mcc_dir[640] = "", ws_dir[640] = "", xbox_dir[640] = "";
 		char saves_dir[640], hubs_abs[640], gid_buf[16], tok_buf[32];
 		int has_xb = 0, has_mc = 0;
 		const char *xsub = fs_nextgen_xbox_subdir(ed_idx);
 		fs_resolve_nextgen_content(ed_idx, suite_root, cfg, src_buf, sizeof(src_buf), res_dir, sizeof(res_dir), &has_xb, &has_mc);
 		fs_detect_mcc_game_dir(ed_idx, cfg, mcc_dir, sizeof(mcc_dir));
+		fs_detect_steam_workshop_root(cfg, ws_dir, sizeof(ws_dir));
 		snprintf(xbox_dir, sizeof(xbox_dir), "%s\\%s", maps_abs, xsub ? xsub : "");
 		snprintf(saves_dir, sizeof(saves_dir), "%s\\saves", dir);
 		ensure_dirs_recursive(saves_dir, 0);
@@ -1458,6 +1459,7 @@ static int session_spawn_edition(
 		SetEnvironmentVariableA("HALO_FABER_DATA_DIR", res_dir);
 		SetEnvironmentVariableA("HALO_FABER_XBOX_DIR", xbox_dir);
 		SetEnvironmentVariableA("HALO_FABER_MCC_DIR", mcc_dir);
+		SetEnvironmentVariableA("HALO_FABER_WORKSHOP_DIR", ws_dir);
 		SetEnvironmentVariableA("HALO_FABER_SAVES_DIR", saves_dir);
 		SetEnvironmentVariableA("HALO_FABER_HUBS_FILE", hubs_abs);
 		SetEnvironmentVariableA("HALO_FABER_MASTER_GAME_ID", gid_buf);
@@ -1538,7 +1540,7 @@ static void clear_halo_env_vars(void)
 		"HALO_COSMETICS_VISORS", "HALO_COSMETICS_ARMOR_FX",
 		"HALO_COSMETICS_WSKINS", "HALO_COSMETICS_ASKINS",
 		"HALO_FABER_CONTENT_SOURCE", "HALO_FABER_DATA_DIR", "HALO_FABER_XBOX_DIR",
-		"HALO_FABER_MCC_DIR", "HALO_FABER_SAVES_DIR", "HALO_FABER_HUBS_FILE", "HALO_FABER_MASTER_GAME_ID",
+		"HALO_FABER_MCC_DIR", "HALO_FABER_WORKSHOP_DIR", "HALO_FABER_SAVES_DIR", "HALO_FABER_HUBS_FILE", "HALO_FABER_MASTER_GAME_ID",
 		"HALO_FABER_RELAY_ADDR", "HALO_FABER_API_URL", "HALO_FABER_LAUNCH_TOKEN",
 		"HALO_XBOX360_MODE", "HALO_XBOX360_RES",
 		"HALO_UPDATE_AUTO", "HALO_DISABLE_SELF_UPDATE",

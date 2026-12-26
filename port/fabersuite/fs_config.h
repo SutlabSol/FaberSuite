@@ -42,6 +42,7 @@ struct fs_config
 	char odst_play_variant[16];   /* "faberodst" or "xbox360" */
 	char odst_x360_res[16];       /* "640p" or "hd" */
 	char mcc_root_override[512];  /* optional explicit MCC install root */
+	char workshop_dir_override[512]; /* optional explicit Steam Workshop (976730) / mods folder */
 	char faber_relay_addr[128];   /* optional CGNAT relay host:port */
 	int auto_check_updates;   /* default 1 */
 	char update_channel[16];  /* "stable" (default) or "testing" */
