@@ -236,6 +236,10 @@ static DWORD WINAPI setup_worker_proc(LPVOID param)
 		ok = fs_import_nextgen_iso_ex(FS_ED_FABERHR, args->source_path, args->suite_root, &args->cfg,
 			setup_worker_progress_cb, st, &st->job_cancel, msg, sizeof(msg));
 		break;
+	case FS_JOB_H3_ODST_DLC:
+		ok = fs_import_h3_odst_dlc_ex(args->source_path, args->suite_root, &args->cfg,
+			setup_worker_progress_cb, st, &st->job_cancel, msg, sizeof(msg));
+		break;
 	default:
 		break;
 	}
@@ -630,6 +634,9 @@ int fs_setup_start_import_job(
 	case FS_JOB_HR_ISO:
 		if (!fs_pick_file_dialog("Xbox 360 ISO (*.iso;*.xiso)\0*.iso;*.xiso\0All Files (*.*)\0*.*\0", "Select Halo: Reach Xbox 360 .ISO", picked, sizeof(picked))) return 0;
 		return start_async_job(st, FS_JOB_HR_ISO, FS_ED_FABERHR, "EXTRACTING REACH X360 .ISO", picked, suite_root, cfg, NULL);
+	case FS_JOB_H3_ODST_DLC:
+		if (!fs_pick_file_dialog("Xbox 360 ISO (*.iso;*.xiso)\0*.iso;*.xiso\0All Files (*.*)\0*.*\0", "Select Halo 3: ODST Disc 2 (Halo 3: Mythic) .ISO", picked, sizeof(picked))) return 0;
+		return start_async_job(st, FS_JOB_H3_ODST_DLC, FS_ED_FABERH3, "EXTRACTING ODST DISC 2 DLC", picked, suite_root, cfg, NULL);
 	default:
 		return 0;
 	}

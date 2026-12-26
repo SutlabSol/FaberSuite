@@ -4748,6 +4748,10 @@ int fs_faberlive_hubs_load_local(const char *suite_root, struct fs_suite_hubs_st
 				snprintf(h->global_service_tag, sizeof(h->global_service_tag), "%s", eq);
 			else if (strcmp(line, "combined_gamerscore") == 0)
 				h->combined_gamerscore = atoi(eq);
+			else if (strcmp(line, "vidmasters_done") == 0)
+				h->vidmasters_done = atoi(eq);
+			else if (strcmp(line, "recon_unlocked") == 0)
+				h->recon_unlocked = atoi(eq) ? 1 : 0;
 		}
 		else if (cur_game >= 0 && cur_game < FS_HUB_GAME_COUNT)
 		{
@@ -4760,7 +4764,12 @@ int fs_faberlive_hubs_load_local(const char *suite_root, struct fs_suite_hubs_st
 			else if (strcmp(line, "lobbies") == 0) gr->lobby_count = atoi(eq);
 			else if (strcmp(line, "species") == 0) snprintf(a->species, sizeof(a->species), "%s", eq);
 			else if (strcmp(line, "variant") == 0) snprintf(a->variant, sizeof(a->variant), "%s", eq);
-			else if (strcmp(line, "helmet") == 0) snprintf(a->helmet, sizeof(a->helmet), "%s", eq);
+			else if (strcmp(line, "helmet") == 0)
+			{
+				snprintf(a->helmet, sizeof(a->helmet), "%s", eq);
+				if (cur_game == 3) snprintf(a->helmet_toggle, sizeof(a->helmet_toggle), "%s", eq);
+			}
+			else if (strcmp(line, "visr_color") == 0) snprintf(a->visr_color, sizeof(a->visr_color), "%s", eq);
 			else if (strcmp(line, "attachment") == 0) snprintf(a->attachment, sizeof(a->attachment), "%s", eq);
 			else if (strcmp(line, "chest") == 0) snprintf(a->chest, sizeof(a->chest), "%s", eq);
 			else if (strcmp(line, "left_shoulder") == 0) snprintf(a->left_shoulder, sizeof(a->left_shoulder), "%s", eq);
@@ -4794,8 +4803,9 @@ int fs_faberlive_hubs_save_local(const char *suite_root, const struct fs_suite_h
 	snprintf(path, sizeof(path), "%s\\suite_hubs.ini", data_dir);
 	fp = fopen(path, "w");
 	if (!fp) return 0;
-	fprintf(fp, "[global]\nservice_tag=%s\ncombined_gamerscore=%d\n",
-		h->global_service_tag[0] ? h->global_service_tag : "FABR", h->combined_gamerscore);
+	fprintf(fp, "[global]\nservice_tag=%s\ncombined_gamerscore=%d\nvidmasters_done=%d\nrecon_unlocked=%d\n",
+		h->global_service_tag[0] ? h->global_service_tag : "FABR", h->combined_gamerscore,
+		h->vidmasters_done, h->recon_unlocked ? 1 : 0);
 	for (i = 0; i < FS_HUB_GAME_COUNT; i++)
 	{
 		const struct fs_hub_game_record *gr = &h->games[i];
@@ -4805,7 +4815,9 @@ int fs_faberlive_hubs_save_local(const char *suite_root, const struct fs_suite_h
 			gr->gamerscore, gr->ach_unlocked, gr->ach_total, gr->online_count, gr->lobby_count);
 		if (a->species[0]) fprintf(fp, "species=%s\n", a->species);
 		if (a->variant[0]) fprintf(fp, "variant=%s\n", a->variant);
-		if (a->helmet[0]) fprintf(fp, "helmet=%s\n", a->helmet);
+		if (i == 3 && a->helmet_toggle[0]) fprintf(fp, "helmet=%s\n", a->helmet_toggle);
+		else if (a->helmet[0]) fprintf(fp, "helmet=%s\n", a->helmet);
+		if (a->visr_color[0]) fprintf(fp, "visr_color=%s\n", a->visr_color);
 		if (a->attachment[0]) fprintf(fp, "attachment=%s\n", a->attachment);
 		if (a->chest[0]) fprintf(fp, "chest=%s\n", a->chest);
 		if (a->left_shoulder[0]) fprintf(fp, "left_shoulder=%s\n", a->left_shoulder);
@@ -4859,8 +4871,11 @@ static void format_game_armor_post_body(
 	{
 		snprintf(out, cap,
 			"{\"action\":\"save_game_armor\",\"player_id\":\"%s\",\"game_id\":\"%s\","
-			"\"armor\":{\"character\":\"%s\",\"primary\":\"%s\",\"trim\":\"%s\",\"visor\":\"%s\"}}",
-			pid, gid, a->character, a->primary_hex, a->trim_hex, a->visor);
+			"\"armor\":{\"character\":\"%s\",\"helmet\":\"%s\",\"primary\":\"%s\",\"trim\":\"%s\",\"visor\":\"%s\",\"visrColor\":\"%s\"}}",
+			pid, gid, a->character,
+			a->helmet_toggle[0] ? a->helmet_toggle : "On",
+			a->primary_hex, a->trim_hex, a->visor,
+			a->visr_color[0] ? a->visr_color : "Amber (Classic)");
 	}
 	else
 	{
@@ -4885,7 +4900,13 @@ static void parse_hub_armor_obj(const char *js, const jsmntok_t *toks, int obj_i
 		int val = cur + 1;
 		if (jsmn_eq(js, &toks[cur], "species")) jsmn_copy_str(js, &toks[val], a->species, sizeof(a->species));
 		else if (jsmn_eq(js, &toks[cur], "variant")) jsmn_copy_str(js, &toks[val], a->variant, sizeof(a->variant));
-		else if (jsmn_eq(js, &toks[cur], "helmet")) jsmn_copy_str(js, &toks[val], a->helmet, sizeof(a->helmet));
+		else if (jsmn_eq(js, &toks[cur], "helmet"))
+		{
+			jsmn_copy_str(js, &toks[val], a->helmet, sizeof(a->helmet));
+			if (strcmp(a->helmet, "On") == 0 || strcmp(a->helmet, "Off") == 0)
+				snprintf(a->helmet_toggle, sizeof(a->helmet_toggle), "%s", a->helmet);
+		}
+		else if (jsmn_eq(js, &toks[cur], "visrColor")) jsmn_copy_str(js, &toks[val], a->visr_color, sizeof(a->visr_color));
 		else if (jsmn_eq(js, &toks[cur], "attachment")) jsmn_copy_str(js, &toks[val], a->attachment, sizeof(a->attachment));
 		else if (jsmn_eq(js, &toks[cur], "chest")) jsmn_copy_str(js, &toks[val], a->chest, sizeof(a->chest));
 		else if (jsmn_eq(js, &toks[cur], "leftShoulder")) jsmn_copy_str(js, &toks[val], a->left_shoulder, sizeof(a->left_shoulder));
@@ -4928,6 +4949,17 @@ static void apply_game_hubs_json(struct fs_faberlive_state *st, const char *json
 		else if (jsmn_eq(json, &toks[i], "combined_gamerscore"))
 		{
 			st->hubs.combined_gamerscore = (int)jsmn_tolong(json, &toks[val]);
+		}
+		else if (jsmn_eq(json, &toks[i], "vidmaster_recon") && toks[val].type == JSMN_OBJECT)
+		{
+			int cur = val + 1, k;
+			for (k = 0; k < toks[val].size; k++)
+			{
+				int v = cur + 1;
+				if (jsmn_eq(json, &toks[cur], "done")) st->hubs.vidmasters_done = (int)jsmn_tolong(json, &toks[v]);
+				else if (jsmn_eq(json, &toks[cur], "recon_unlocked")) st->hubs.recon_unlocked = jsmn_is_true(json, &toks[v]) ? 1 : 0;
+				cur = jsmn_skip(toks, v);
+			}
 		}
 		else if (jsmn_eq(json, &toks[i], "online_by_game") && toks[val].type == JSMN_OBJECT)
 		{
@@ -5548,6 +5580,131 @@ void fs_faberlive_submit_report(struct fs_faberlive_state *st, const char *targe
 	if (st->worker_event) SetEvent((HANDLE)st->worker_event);
 #else
 	(void)category; (void)surface; (void)context_ref; (void)notes;
+#endif
+}
+
+int fs_faberlive_submit_bug_report(
+	struct fs_faberlive_state *st,
+	const char *product,
+	const char *category,
+	const char *severity,
+	const char *title,
+	const char *description,
+	const char *repro_steps,
+	const char *client_version,
+	const char *platform_json,
+	const char *log_excerpt,
+	char *out_msg,
+	size_t out_msg_cap)
+{
+#ifdef _WIN32
+	char *body = NULL, *resp = NULL;
+	char *esc_title = NULL, *esc_desc = NULL, *esc_repro = NULL, *esc_ver = NULL, *esc_log = NULL;
+	char hdrs[1024];
+	int ok = 0, signed_in = 0, linked = 0;
+	const size_t body_cap = 16384;
+	const size_t resp_cap = 4096;
+
+	if (out_msg && out_msg_cap > 0) out_msg[0] = '\0';
+	if (!st || !product || !title || !description)
+	{
+		if (out_msg && out_msg_cap > 0) snprintf(out_msg, out_msg_cap, "Missing required bug report fields.");
+		return 0;
+	}
+
+	body = (char *)malloc(body_cap);
+	resp = (char *)malloc(resp_cap);
+	esc_title = (char *)malloc(320);
+	esc_desc = (char *)malloc(2400);
+	esc_repro = (char *)malloc(1200);
+	esc_ver = (char *)malloc(160);
+	esc_log = (char *)malloc(8800);
+	if (!body || !resp || !esc_title || !esc_desc || !esc_repro || !esc_ver || !esc_log)
+	{
+		free(body); free(resp); free(esc_title); free(esc_desc); free(esc_repro); free(esc_ver); free(esc_log);
+		if (out_msg && out_msg_cap > 0) snprintf(out_msg, out_msg_cap, "Out of memory preparing report.");
+		return 0;
+	}
+
+	json_escape(title, esc_title, 320);
+	json_escape(description, esc_desc, 2400);
+	json_escape(repro_steps ? repro_steps : "", esc_repro, 1200);
+	json_escape(client_version ? client_version : "", esc_ver, 160);
+	json_escape(log_excerpt ? log_excerpt : "", esc_log, 8800);
+
+	snprintf(body, body_cap,
+		"{\"action\":\"submit\",\"product\":\"%s\",\"category\":\"%s\",\"severity\":\"%s\","
+		"\"title\":\"%s\",\"description\":\"%s\",\"repro_steps\":\"%s\","
+		"\"client_version\":\"%s\",\"platform\":%s,\"log_excerpt\":\"%s\"}",
+		product,
+		(category && category[0]) ? category : "other",
+		(severity && severity[0]) ? severity : "normal",
+		esc_title, esc_desc, esc_repro, esc_ver,
+		(platform_json && platform_json[0] == '{') ? platform_json : "{}",
+		esc_log);
+
+	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+	signed_in = st->account_signed_in && st->session_token[0];
+	linked = st->this_pc_linked;
+	if (signed_in && linked)
+		build_bearer_headers(st, hdrs, sizeof(hdrs));
+	else
+		build_signed_api_headers(st, "/api/bugs", body, hdrs, sizeof(hdrs));
+	if (st->worker_lock) LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
+
+	resp[0] = '\0';
+	if (faberlive_http_request_timeout(st->api_base_url, "POST", "/api/bugs", hdrs, body, resp, resp_cap, 12000))
+	{
+		if (strstr(resp, "\"ok\":true"))
+		{
+			const char *id_k = strstr(resp, "\"report_id\"");
+			long rid = 0;
+			if (id_k)
+			{
+				const char *col = strchr(id_k, ':');
+				if (col) rid = strtol(col + 1, NULL, 10);
+			}
+			ok = 1;
+			if (out_msg && out_msg_cap > 0)
+			{
+				if (rid > 0) snprintf(out_msg, out_msg_cap, "Bug report #%ld submitted! Thanks.", rid);
+				else snprintf(out_msg, out_msg_cap, "Bug report submitted! Thanks.");
+			}
+		}
+		else
+		{
+			const char *ek = strstr(resp, "\"error\":\"");
+			if (out_msg && out_msg_cap > 0)
+			{
+				if (ek)
+				{
+					size_t i = 0;
+					ek += 9;
+					while (ek[i] && ek[i] != '"' && i + 1 < out_msg_cap)
+					{
+						out_msg[i] = ek[i];
+						i++;
+					}
+					out_msg[i] = '\0';
+				}
+				else
+					snprintf(out_msg, out_msg_cap, "Report rejected by server.");
+			}
+		}
+	}
+	else if (out_msg && out_msg_cap > 0)
+	{
+		snprintf(out_msg, out_msg_cap, "Could not reach halostats.cc (offline?).");
+	}
+
+	free(body); free(resp); free(esc_title); free(esc_desc); free(esc_repro); free(esc_ver); free(esc_log);
+	return ok;
+#else
+	(void)st; (void)product; (void)category; (void)severity;
+	(void)title; (void)description; (void)repro_steps;
+	(void)client_version; (void)platform_json; (void)log_excerpt;
+	if (out_msg && out_msg_cap > 0) snprintf(out_msg, out_msg_cap, "Bug submission requires Windows.");
+	return 0;
 #endif
 }
 

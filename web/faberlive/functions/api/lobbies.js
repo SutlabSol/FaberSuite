@@ -44,6 +44,10 @@ async function ensureLobbiesTables(db) {
          connect_token TEXT DEFAULT '',
          nat_mode TEXT DEFAULT 'punch',
          relay_hint TEXT DEFAULT '',
+         mythic_dlc INTEGER DEFAULT 0,
+         lobby_code TEXT DEFAULT '',
+         difficulty TEXT DEFAULT '',
+         skulls TEXT DEFAULT '',
          is_private INTEGER DEFAULT 0,
          expires_at INTEGER NOT NULL,
          updated_at INTEGER NOT NULL
@@ -64,6 +68,10 @@ async function ensureLobbiesTables(db) {
   ]);
   try { await db.prepare("ALTER TABLE live_lobbies ADD COLUMN nat_mode TEXT DEFAULT 'punch'").run(); } catch (_) {}
   try { await db.prepare("ALTER TABLE live_lobbies ADD COLUMN relay_hint TEXT DEFAULT ''").run(); } catch (_) {}
+  try { await db.prepare("ALTER TABLE live_lobbies ADD COLUMN mythic_dlc INTEGER DEFAULT 0").run(); } catch (_) {}
+  try { await db.prepare("ALTER TABLE live_lobbies ADD COLUMN lobby_code TEXT DEFAULT ''").run(); } catch (_) {}
+  try { await db.prepare("ALTER TABLE live_lobbies ADD COLUMN difficulty TEXT DEFAULT ''").run(); } catch (_) {}
+  try { await db.prepare("ALTER TABLE live_lobbies ADD COLUMN skulls TEXT DEFAULT ''").run(); } catch (_) {}
 }
 
 export async function onRequestGet(context) {
@@ -80,7 +88,8 @@ export async function onRequestGet(context) {
 
     if (db) {
       let sql = `SELECT lobby_id, host_player_id, host_gamertag, edition, title, map_name, gametype,
-                        players, max_players, region, required_packs_json, connect_token, nat_mode, relay_hint, updated_at
+                        players, max_players, region, required_packs_json, connect_token, nat_mode, relay_hint,
+                        mythic_dlc, lobby_code, difficulty, skulls, updated_at
                  FROM live_lobbies WHERE expires_at > ?1 AND is_private = 0`;
       const args = [now];
       if (edFilter && edFilter !== "all") {
@@ -107,6 +116,10 @@ export async function onRequestGet(context) {
           connect_token: r.connect_token || "",
           nat_mode: r.nat_mode || "punch",
           relay_hint: r.relay_hint || "",
+          mythic_dlc: Number(r.mythic_dlc || 0),
+          lobby_code: r.lobby_code || r.connect_token || "",
+          difficulty: r.difficulty || "",
+          skulls: r.skulls || "",
           updated_at: Number(r.updated_at || now)
         };
       });
@@ -274,6 +287,10 @@ export async function onRequestPost(context) {
       const rawNat = String(body.nat_mode || "punch").trim().toLowerCase();
       const natMode = (rawNat === "direct" || rawNat === "relay") ? rawNat : "punch";
       const relayHint = String(body.relay_hint || "").trim().slice(0, 128);
+      const mythicDlc = body.mythic_dlc ? 1 : 0;
+      const lobbyCode = String(body.lobby_code || connectToken || "").trim().slice(0, 120);
+      const difficulty = String(body.difficulty || "").trim().slice(0, 24);
+      const skulls = String(body.skulls || "").trim().slice(0, 96);
       const isPriv = body.is_private ? 1 : 0;
       const exp = now + 120;
 
@@ -285,8 +302,9 @@ export async function onRequestPost(context) {
         await db
           .prepare(
             `INSERT INTO live_lobbies (lobby_id, host_player_id, host_gamertag, edition, title, map_name, gametype,
-                                       players, max_players, region, required_packs_json, connect_token, nat_mode, relay_hint, is_private, expires_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+                                       players, max_players, region, required_packs_json, connect_token, nat_mode, relay_hint,
+                                       mythic_dlc, lobby_code, difficulty, skulls, is_private, expires_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)
              ON CONFLICT(lobby_id) DO UPDATE SET
                host_gamertag = excluded.host_gamertag,
                edition = excluded.edition,
@@ -300,13 +318,18 @@ export async function onRequestPost(context) {
                connect_token = excluded.connect_token,
                nat_mode = excluded.nat_mode,
                relay_hint = excluded.relay_hint,
+               mythic_dlc = excluded.mythic_dlc,
+               lobby_code = excluded.lobby_code,
+               difficulty = excluded.difficulty,
+               skulls = excluded.skulls,
                is_private = excluded.is_private,
                expires_at = excluded.expires_at,
                updated_at = excluded.updated_at`
           )
           .bind(
             lobbyId, pid || actorId, gamertag, edition, title, mapName, gametype,
-            players, maxPlayers, region, JSON.stringify(reqPacks), connectToken, natMode, relayHint, isPriv, exp, now
+            players, maxPlayers, region, JSON.stringify(reqPacks), connectToken, natMode, relayHint,
+            mythicDlc, lobbyCode, difficulty, skulls, isPriv, exp, now
           )
           .run();
       } else {
@@ -318,7 +341,8 @@ export async function onRequestPost(context) {
           lobby_id: lobbyId, host_player_id: pid || actorId, host_gamertag: gamertag,
           edition, title, map_name: mapName, gametype, players, max_players: maxPlayers,
           region, required_packs: reqPacks, connect_token: connectToken, nat_mode: natMode,
-          relay_hint: relayHint, is_private: isPriv, expires_at: exp, updated_at: now
+          relay_hint: relayHint, mythic_dlc: mythicDlc, lobby_code: lobbyCode,
+          difficulty, skulls, is_private: isPriv, expires_at: exp, updated_at: now
         });
       }
       return jsonResponse({ ok: true, lobby_id: lobbyId, expires_at: exp });

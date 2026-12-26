@@ -71,7 +71,14 @@ void fs_live_ui_guide_select_row(struct fs_live_ui_state *ui, int row, int toggl
 	if (toggle_close && ui->guide_sub_open && ui->guide_sel_row == row)
 	{
 		ui->guide_sub_open = 0;
+		ui->guide_sub_anim_ms = fs_now_ms();
+		ui->guide_sub_anim_t = 0.0f;
 		return;
+	}
+	if (!ui->guide_sub_open)
+	{
+		ui->guide_sub_anim_ms = fs_now_ms();
+		ui->guide_sub_anim_t = 0.0f;
 	}
 	ui->guide_sel_row = row;
 	ui->guide_sub_open = 1;
@@ -271,18 +278,36 @@ void fs_live_ui_render_guide_overlay(
 			4, 14, 34, 215, 4, 14, 34, 88);
 	}
 
-	/* 2. Secondary Curved CE Sub-Blade (rendered BEHIND primary spine so it emerges cleanly) */
-	if (ui->guide_sub_open)
+	/* 2. Secondary Curved Sub-Blade (slides out cleanly from behind primary spine) */
+	if (ui->guide_sub_open || ui->guide_sub_anim_t > 0.02f)
 	{
 		struct fs_live_ui_state sub_ui = *ui;
+		float anim = ui->guide_sub_anim_t;
+		float full_w = G.right_x - G.seam_x;
+		float slide_off;
 		float sub_top_y = floorf(56.0f * G.s);
 		float sub_bot_y = mon_h - floorf(56.0f * G.s);
-		fs_art_draw_curved_subblade_shell(art, G.seam_x, G.right_x, sub_top_y, sub_bot_y, floorf(20.0f * G.s),
+		SDL_Rect sub_clip;
+
+		if (is_preview || (ui->guide_sub_open && ui->guide_sub_anim_ms == 0))
+			anim = 1.0f;
+		if (anim < 0.0f) anim = 0.0f;
+		if (anim > 1.0f) anim = 1.0f;
+		slide_off = -(1.0f - anim) * (full_w + 18.0f * G.s);
+
+		sub_clip.x = (int)(G.seam_x - 20.0f * G.s);
+		sub_clip.y = (int)(sub_top_y - 4.0f * G.s);
+		sub_clip.w = (int)(mon_w - sub_clip.x);
+		sub_clip.h = (int)(sub_bot_y - sub_top_y + 8.0f * G.s);
+		if (sub_clip.x < 0) sub_clip.x = 0;
+		SDL_SetRenderClipRect(art->renderer, &sub_clip);
+
+		fs_art_draw_curved_subblade_shell(art, G.seam_x + slide_off, G.right_x + slide_off, sub_top_y, sub_bot_y, floorf(20.0f * G.s),
 			ce_style, acc_r, acc_g, acc_b, G.s);
 		fs_art_draw_text(art, FS_FONT_HALO, k_sub_titles[ui->guide_sel_row >= 0 && ui->guide_sel_row < 6 ? ui->guide_sel_row : 0],
-			G.sub_top.x, G.sub_top.y + floorf(12.0f * G.s), lu_px(22.5f, G.s),
+			G.sub_top.x + slide_off, G.sub_top.y + floorf(12.0f * G.s), lu_px(22.5f, G.s),
 			T->txt_r, T->txt_g, T->txt_b, 255, G.sub_top.w - G.sub_close.w - 16.0f * G.s);
-		fs_art_pill_button(art, G.sub_close.x, G.sub_close.y, G.sub_close.w, G.sub_close.h, "< HIDE",
+		fs_art_pill_button(art, G.sub_close.x + slide_off, G.sub_close.y, G.sub_close.w, G.sub_close.h, "< HIDE",
 			lu_pt_in_rc(mx, my, &G.sub_close), 0, acc_r, acc_g, acc_b, lu_px(12.0f, G.s));
 
 		if (G.has_pair)
@@ -290,19 +315,37 @@ void fs_live_ui_render_guide_overlay(
 			const char *la = (ui->guide_sel_row == 4) ? "PROFILE & ACCOUNT" : "OVERLAY THEMES";
 			const char *lb = (ui->guide_sel_row == 4) ? "SERVICE RECORD" : "ASSET PACKS";
 			int is_a = (ui->guide_sel_row == 4) ? (ui->active_tab == FS_LIVE_TAB_PROFILE) : (ui->active_tab == FS_LIVE_TAB_THEMES);
-			fs_art_pill_button(art, G.sub_pair_a.x, G.sub_pair_a.y, G.sub_pair_a.w, G.sub_pair_a.h, la,
-				lu_pt_in_rc(mx, my, &G.sub_pair_a), is_a, acc_r, acc_g, acc_b, lu_px(12.0f, G.s));
-			fs_art_pill_button(art, G.sub_pair_b.x, G.sub_pair_b.y, G.sub_pair_b.w, G.sub_pair_b.h, lb,
-				lu_pt_in_rc(mx, my, &G.sub_pair_b), !is_a, acc_r, acc_g, acc_b, lu_px(12.0f, G.s));
+			/* Active pair tab uses bright pill w/ crisp black text; inactive uses readable grey */
+			if (is_a)
+			{
+				fs_art_draw_rounded_box(art, G.sub_pair_a.x + slide_off, G.sub_pair_a.y, G.sub_pair_a.w, G.sub_pair_a.h, floorf(7.0f * G.s), 240, 245, 250, 255);
+				fs_art_draw_text(art, FS_FONT_BOLD, la, G.sub_pair_a.x + slide_off + floorf(12.0f * G.s), G.sub_pair_a.y + floorf(7.0f * G.s), lu_px(11.5f, G.s), 11, 15, 20, 255, G.sub_pair_a.w - floorf(20.0f * G.s));
+			}
+			else
+			{
+				fs_art_pill_button(art, G.sub_pair_a.x + slide_off, G.sub_pair_a.y, G.sub_pair_a.w, G.sub_pair_a.h, la,
+					lu_pt_in_rc(mx, my, &G.sub_pair_a), 0, 154, 165, 180, lu_px(11.5f, G.s));
+			}
+			if (!is_a)
+			{
+				fs_art_draw_rounded_box(art, G.sub_pair_b.x + slide_off, G.sub_pair_b.y, G.sub_pair_b.w, G.sub_pair_b.h, floorf(7.0f * G.s), 163, 230, 53, 255);
+				fs_art_draw_text(art, FS_FONT_BOLD, lb, G.sub_pair_b.x + slide_off + floorf(14.0f * G.s), G.sub_pair_b.y + floorf(7.0f * G.s), lu_px(11.5f, G.s), 11, 15, 20, 255, G.sub_pair_b.w - floorf(20.0f * G.s));
+			}
+			else
+			{
+				fs_art_pill_button(art, G.sub_pair_b.x + slide_off, G.sub_pair_b.y, G.sub_pair_b.w, G.sub_pair_b.h, lb,
+					lu_pt_in_rc(mx, my, &G.sub_pair_b), 0, 154, 165, 180, lu_px(11.5f, G.s));
+			}
 		}
 		else
 		{
-			fs_art_draw_visor_bar(art, G.sub_top.x, G.sub_body.y - floorf(8.0f * G.s), G.sub_top.w, 2.0f * G.s, acc_r, acc_g, acc_b, 175);
+			fs_art_draw_visor_bar(art, G.sub_top.x + slide_off, G.sub_body.y - floorf(8.0f * G.s), G.sub_top.w, 2.0f * G.s, acc_r, acc_g, acc_b, 175);
 		}
 
 		sub_ui.hub_embed_mode = 3;
 		fs_live_ui_render(art, cos_ctx, ov_themes, packs, &sub_ui, live, cfg, rt, setup,
-			G.sub_body.x, G.sub_body.y, G.sub_body.w, G.sub_body.h, mx, my);
+			G.sub_body.x + slide_off, G.sub_body.y, G.sub_body.w, G.sub_body.h, mx, my);
+		SDL_SetRenderClipRect(art->renderer, NULL);
 	}
 
 	/* 3. Primary Left-Sliding Curved Guide Blade Shell (100% uniform silhouette in every app) */
@@ -581,6 +624,8 @@ int fs_live_ui_handle_guide_overlay_click(
 		if (lu_pt_in_rc(mx, my, &G.sub_close))
 		{
 			ui->guide_sub_open = 0;
+			ui->guide_sub_anim_ms = fs_now_ms();
+			ui->guide_sub_anim_t = 0.0f;
 			return FS_GUIDE_ACT_SUB_TOGGLED;
 		}
 		if (G.has_pair)
@@ -608,7 +653,7 @@ int fs_live_ui_handle_guide_overlay_click(
 				out_edition_idx, out_toast, toast_sz);
 			ui->hub_embed_mode = prev_embed;
 			if (act == FS_LIVE_ACT_OPEN_GUIDE) return FS_GUIDE_ACT_WEB_GUIDE;
-			if (act == FS_LIVE_ACT_CLOSE) { ui->guide_sub_open = 0; return FS_GUIDE_ACT_SUB_TOGGLED; }
+			if (act == FS_LIVE_ACT_CLOSE) { ui->guide_sub_open = 0; ui->guide_sub_anim_ms = fs_now_ms(); ui->guide_sub_anim_t = 0.0f; return FS_GUIDE_ACT_SUB_TOGGLED; }
 			if (act == FS_LIVE_ACT_THEME_CHANGED) return FS_GUIDE_ACT_THEME_CHANGED;
 			if (act == FS_LIVE_ACT_JOIN_FRIEND) return FS_GUIDE_ACT_JOIN_FRIEND;
 			if (act == FS_LIVE_ACT_TOAST) return FS_GUIDE_ACT_TOAST;
@@ -660,6 +705,8 @@ int fs_live_ui_handle_guide_nav(
 		if (cmd == FS_NAV_RIGHT || cmd == FS_NAV_ACCEPT)
 		{
 			ui->guide_sub_open = 1;
+			ui->guide_sub_anim_ms = fs_now_ms();
+			ui->guide_sub_anim_t = 0.0f;
 			ui->guide_focus_zone = 1;
 			ui->sub_focus_idx = 0;
 			ui->sub_focus_col = 0;
@@ -678,6 +725,8 @@ int fs_live_ui_handle_guide_nav(
 	{
 		ui->guide_focus_zone = 0;
 		ui->guide_sub_open = 0;
+		ui->guide_sub_anim_ms = fs_now_ms();
+		ui->guide_sub_anim_t = 0.0f;
 		return FS_GUIDE_ACT_SUB_TOGGLED;
 	}
 
@@ -890,7 +939,27 @@ int fs_live_ui_handle_guide_nav(
 		return FS_GUIDE_ACT_NONE;
 	}
 
-	if ((ui->active_tab == FS_LIVE_TAB_STATS || ui->active_tab == FS_LIVE_TAB_PROFILE) && cmd == FS_NAV_ACCEPT)
+	if (ui->active_tab == FS_LIVE_TAB_STATS)
+	{
+		if (cmd == FS_NAV_UP)
+		{
+			ui->stats_game_sel = (ui->stats_game_sel + 6) % 7;
+			return FS_GUIDE_ACT_NONE;
+		}
+		if (cmd == FS_NAV_DOWN)
+		{
+			ui->stats_game_sel = (ui->stats_game_sel + 1) % 7;
+			return FS_GUIDE_ACT_NONE;
+		}
+		if (cmd == FS_NAV_ACCEPT)
+		{
+			fs_faberlive_refresh_stats_async(live);
+			if (out_toast) snprintf(out_toast, toast_sz, "Refreshing service record stats...");
+			return FS_GUIDE_ACT_TOAST;
+		}
+		return FS_GUIDE_ACT_NONE;
+	}
+	if (ui->active_tab == FS_LIVE_TAB_PROFILE && cmd == FS_NAV_ACCEPT)
 	{
 		fs_faberlive_refresh_stats_async(live);
 		if (out_toast) snprintf(out_toast, toast_sz, "Refreshing service record stats...");

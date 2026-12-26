@@ -22,7 +22,8 @@ enum fs_dl_kind
 	FS_DL_PACK = 2,
 	FS_DL_SPV3_IMPORT = 3,
 	FS_DL_SELF_UPDATE = 4,
-	FS_DL_THEME = 5
+	FS_DL_THEME = 5,
+	FS_DL_FABERCE_UI_THEME = 6
 };
 
 struct fs_dl_item
@@ -128,6 +129,7 @@ int fs_downloads_queue_edition(struct fs_downloads_state *dl, int edition_idx, i
 int fs_downloads_queue_pack(struct fs_downloads_state *dl, const char *pack_id, const char *title, const char *url);
 int fs_downloads_queue_pack_verified(struct fs_downloads_state *dl, const char *pack_id, const char *title, const char *url, const char *expected_sha256);
 int fs_downloads_queue_theme(struct fs_downloads_state *dl, const char *theme_id, const char *title, const char *url, const char *expected_sha256);
+int fs_downloads_queue_faberce_theme(struct fs_downloads_state *dl, const char *theme_id, const char *title, const char *url, const char *expected_sha256);
 int fs_downloads_queue_spv3_import(struct fs_downloads_state *dl, const char *source_path);
 int fs_downloads_queue_self_update(struct fs_downloads_state *dl);
 void fs_downloads_check_installed_async(

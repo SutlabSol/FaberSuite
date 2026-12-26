@@ -323,9 +323,11 @@ export const ARMOR_SCHEMAS = {
   },
   faberodst: {
     character: ["The Rookie", "Buck", "Dare", "Dutch", "Mickey", "Romeo", "Johnson"],
+    helmet: ["On", "Off"],
     primary: ["#475569", "#0f172a", "#4d7c0f", "#2563eb", "#dc2626", "#d97706"],
     trim: ["#f5c430", "#38bdf8", "#e2e8f0", "#dc2626", "#475569"],
-    visor: ["#38bdf8", "#f5b041", "#cbd5e1", "#1e293b"]
+    visor: ["#38bdf8", "#f5b041", "#cbd5e1", "#1e293b"],
+    visrColor: ["Amber (Classic)", "Tactical Cyan", "Crimson", "Emerald", "Silver"]
   },
   faberhr: {
     species: ["Spartan", "Elite"],
@@ -346,7 +348,7 @@ export const DEFAULT_ARMOR_LOADOUTS = {
   faberce: { variant: "Mark V Classic", color: "#4d7c0f", trim: "#f5b041", visor: "#f5b041" },
   faberh2: { species: "Spartan", primary: "#2563eb", secondary: "#e2e8f0", visor: "#f5b041" },
   faberh3: { species: "Spartan", helmet: "Mark VI", chest: "Mark VI", leftShoulder: "Mark VI", rightShoulder: "Mark VI", primary: "#475569", secondary: "#38bdf8", visor: "#f5b041" },
-  faberodst: { character: "The Rookie", primary: "#475569", trim: "#f5c430", visor: "#38bdf8" },
+  faberodst: { character: "The Rookie", helmet: "On", primary: "#475569", trim: "#f5c430", visor: "#38bdf8", visrColor: "Amber (Classic)" },
   faberhr: { species: "Spartan", helmet: "Mark V [B]", attachment: "None", chest: "Default", leftShoulder: "Default", rightShoulder: "Default", visor: "Gold", effect: "None", voice: "Noble Six", primary: "#0f172a", secondary: "#78c6e0" }
 };
 

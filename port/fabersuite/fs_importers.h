@@ -129,6 +129,24 @@ int fs_import_stubbs_folder_ex(
 	char *msg_buf,
 	size_t msg_sz);
 
+/* Probe whether an Xbox 360 ISO is Halo 3: ODST Disc 2 (Halo 3: Mythic 13-map DLC disc) */
+int fs_is_odst_disc2_iso(const char *iso_path);
+
+/* Check whether Halo 3: ODST Disc 2 Mythic DLC maps are installed for FaberH3 */
+int fs_h3_odst_dlc_installed(const char *suite_root);
+
+/* Extract Halo 3: ODST Disc 2 (Halo 3: Mythic 13-map DLC + 1,750 G 4D5307E6.spa) into
+ * Suite\FaberH3\saves\dlc\odst_mythic\ using Suite\FaberH3\extract-odst-dlc.exe */
+int fs_import_h3_odst_dlc_ex(
+	const char *iso_path,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	volatile long *cancel_flag,
+	char *msg_buf,
+	size_t msg_sz);
+
 /* Extract Halo 2 (OG Xbox), Halo 3 (Xbox 360), Halo 3: ODST (Xbox 360), or
  * Halo: Reach (Xbox 360) disc image into GAME MAPS\<title>_xbox[360]\ */
 int fs_import_nextgen_iso_ex(

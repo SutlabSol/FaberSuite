@@ -29,6 +29,8 @@ import {
   stripPublicCombatStats,
   recomputeAchievements,
   recomputeAchievementsForGame,
+  computeVidmasterReconStatus,
+  mergeGameStatsMonotonic,
   FIRST_PARTY_GAME_IDS,
   normalizeGameId,
   normalizePresenceGame,
@@ -602,9 +604,27 @@ export async function onRequestGet(context) {
         if (r.ed25519_pubkey && !p.ed25519_pubkey) p.ed25519_pubkey = r.ed25519_pubkey;
         if (r.reset_epoch !== undefined && p.reset_epoch === undefined) p.reset_epoch = Number(r.reset_epoch || 0);
         const rowObj = attachMultiGameMetadata(stripPublicCombatStats(p, isOwner), gameProfilesByPlayer.get(pidUpper));
+        rowObj.vidmaster_recon = computeVidmasterReconStatus(rowObj.game_profiles || {});
+        const sanitizedRow = stripPublicCombatStats(rowObj, isOwner);
         players.push((!isOwner && viewerSafety.blockedByOwners.has(pidUpper))
-          ? maskPlayerForViewer(rowObj, viewerPid, viewerSafety.blockedByOwners)
-          : rowObj);
+          ? maskPlayerForViewer(sanitizedRow, viewerPid, viewerSafety.blockedByOwners)
+          : sanitizedRow);
+      }
+      if (activeGameFilter === "faberh3") {
+        players.sort((a, b) => {
+          const sa = (a.game_profiles && a.game_profiles.faberh3) || {};
+          const sb = (b.game_profiles && b.game_profiles.faberh3) || {};
+          return (Number((sb.stats && sb.stats.exp) || 0) - Number((sa.stats && sa.stats.exp) || 0))
+            || (Number(sb.gamerscore || 0) - Number(sa.gamerscore || 0))
+            || (Number((sb.stats && sb.stats.wins) || 0) - Number((sa.stats && sa.stats.wins) || 0));
+        });
+      } else if (activeGameFilter === "faberodst") {
+        players.sort((a, b) => {
+          const sa = (a.game_profiles && a.game_profiles.faberodst) || {};
+          const sb = (b.game_profiles && b.game_profiles.faberodst) || {};
+          return (Number((sb.stats && sb.stats.firefight_best_total) || 0) - Number((sa.stats && sa.stats.firefight_best_total) || 0))
+            || (Number(sb.gamerscore || 0) - Number(sa.gamerscore || 0));
+        });
       }
       return jsonResponse({ players, accounts: callerAcc ? [sanitizeAccountPublic(callerAcc)] : [], presence, active_game_filter: activeGameFilter });
     }
@@ -1397,19 +1417,17 @@ export async function onRequestPost(context) {
         stats: {}, gamerscore: 0, achievements: {}, pinned: []
       };
       const nextStatsSrc = (body.stats && typeof body.stats === "object") ? body.stats : body;
-      const mergedStats = { ...(prevRow.stats || {}) };
-      for (const [k, v] of Object.entries(nextStatsSrc)) {
-        if (k === "achievements" || k === "pinned_achievements" || k === "action" || k === "player_id" || k === "device_id") continue;
-        if (typeof v === "number" && Number.isFinite(v)) {
-          mergedStats[k] = Math.max(Number(mergedStats[k] || 0), Math.max(0, v));
-        } else if (typeof v === "string" || typeof v === "boolean") {
-          mergedStats[k] = v;
-        }
-      }
+      const mergedStats = mergeGameStatsMonotonic(prevRow.stats || {}, nextStatsSrc);
       const mergedAchRaw = { ...(prevRow.achievements || {}) };
       if (body.achievements && typeof body.achievements === "object") {
         for (const [k, v] of Object.entries(body.achievements)) {
           mergedAchRaw[k] = Math.max(Number(mergedAchRaw[k] || 0), Number(v || 0));
+        }
+      }
+      if (rawGameId === "faberh3") {
+        if (Number(mergedStats.exp || 0) >= 50) mergedAchRaw.h3_vid_lightswitch = 1;
+        if (mergedStats.played_on_seventh || (new Date().getUTCDate() === 7 && Number(mergedStats.exp || 0) >= 7)) {
+          mergedAchRaw.h3_vid_seven = 1;
         }
       }
       const verifiedGameAch = recomputeAchievementsForGame(rawGameId, mergedAchRaw);

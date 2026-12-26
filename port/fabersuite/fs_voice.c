@@ -1111,10 +1111,86 @@ int fs_voice_consume_endpoint_update(struct fs_voice_ctx *v, char out_stun[64], 
 	return dirty;
 }
 
+#ifdef _WIN32
+#pragma pack(push, 4)
+struct fs_voice_ipc_block
+{
+	unsigned int magic;
+	unsigned int version;
+	unsigned int seq;
+	unsigned int updated_tick_ms;
+	unsigned int party_active;
+	unsigned int mic_muted;
+	unsigned int talker_count;
+	struct {
+		char gamertag[40];
+		float level;
+	} talkers[FS_VOICE_MAX_MEMBERS];
+};
+#pragma pack(pop)
+
+static HANDLE g_voice_ipc_map = NULL;
+static struct fs_voice_ipc_block *g_voice_ipc_view = NULL;
+static unsigned int g_voice_ipc_seq = 0;
+static DWORD g_voice_ipc_last_ms = 0;
+
+static void fs_voice_publish_ipc(const struct fs_voice_ctx *v)
+{
+	char names[FS_VOICE_MAX_MEMBERS][40];
+	float levels[FS_VOICE_MAX_MEMBERS];
+	int n, i;
+	DWORD now_ms;
+
+	if (!v || v->headless) return;
+	now_ms = GetTickCount();
+	if (g_voice_ipc_view && !v->party_active && (now_ms - g_voice_ipc_last_ms) < 250)
+		return;
+	if (!v->party_active && (now_ms - g_voice_ipc_last_ms) < 60 && g_voice_ipc_view && g_voice_ipc_view->talker_count == 0)
+		return;
+	if (!g_voice_ipc_map)
+	{
+		g_voice_ipc_map = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0,
+			(DWORD)sizeof(struct fs_voice_ipc_block), "Local\\FaberOnline_VoiceTalkers_v1");
+		if (g_voice_ipc_map)
+			g_voice_ipc_view = (struct fs_voice_ipc_block *)MapViewOfFile(
+				g_voice_ipc_map, FILE_MAP_WRITE, 0, 0, sizeof(struct fs_voice_ipc_block));
+	}
+	if (!g_voice_ipc_view) return;
+	if (v->party_active && (now_ms - g_voice_ipc_last_ms) < 60)
+		return;
+
+	n = fs_voice_get_active_talkers(v, names, levels, FS_VOICE_MAX_MEMBERS);
+	g_voice_ipc_view->magic = 0x46565431u;
+	g_voice_ipc_view->version = 1u;
+	g_voice_ipc_view->party_active = v->party_active ? 1u : 0u;
+	g_voice_ipc_view->mic_muted = v->mic_muted ? 1u : 0u;
+	g_voice_ipc_view->talker_count = (unsigned int)n;
+	for (i = 0; i < FS_VOICE_MAX_MEMBERS; i++)
+	{
+		if (i < n)
+		{
+			snprintf(g_voice_ipc_view->talkers[i].gamertag, 40, "%s", names[i]);
+			g_voice_ipc_view->talkers[i].level = levels[i];
+		}
+		else
+		{
+			g_voice_ipc_view->talkers[i].gamertag[0] = '\0';
+			g_voice_ipc_view->talkers[i].level = 0.0f;
+		}
+	}
+	g_voice_ipc_view->updated_tick_ms = (unsigned int)now_ms;
+	g_voice_ipc_view->seq = ++g_voice_ipc_seq;
+	g_voice_ipc_last_ms = now_ms;
+}
+#endif
+
 void fs_voice_tick(struct fs_voice_ctx *v)
 {
 	int need_mic;
 	if (!v) return;
+#ifdef _WIN32
+	fs_voice_publish_ipc(v);
+#endif
 
 	need_mic = (v->rec_state == 1 || v->mic_test || (v->party_active && v->party_enabled && !v->mic_muted)) ? 1 : 0;
 	ensure_mic_open(v, need_mic);

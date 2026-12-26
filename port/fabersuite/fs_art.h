@@ -123,6 +123,36 @@ void fs_art_draw_text_vertical(
 	unsigned char b,
 	unsigned char a,
 	float max_h);
+void fs_art_draw_text_rotated(
+	struct fs_art_ctx *art,
+	int font_id,
+	const char *text,
+	float cx,
+	float cy,
+	int px_size,
+	double angle_deg,
+	unsigned char r,
+	unsigned char g,
+	unsigned char b,
+	unsigned char a,
+	float max_h);
+void fs_art_draw_text_curved_blade(
+	struct fs_art_ctx *art,
+	int font_id,
+	const char *text,
+	float lead_base_x,
+	float y,
+	float h,
+	float bow,
+	float ear_w,
+	float curve_dir,
+	float s,
+	int px_size,
+	unsigned char r,
+	unsigned char g,
+	unsigned char b,
+	unsigned char a,
+	int emboss);
 
 void fs_art_fill_rect(SDL_Renderer *ren, float x, float y, float w, float h, unsigned char r, unsigned char g, unsigned char b, unsigned char a);
 void fs_art_draw_rect(SDL_Renderer *ren, float x, float y, float w, float h, unsigned char r, unsigned char g, unsigned char b, unsigned char a);
@@ -213,6 +243,22 @@ void fs_art_draw_curved_blade_spine(
 	int is_right, int depth_ord, int is_edge_flush, int hovered,
 	unsigned char acc_r, unsigned char acc_g, unsigned char acc_b,
 	const char *num, const char *title, float s);
+void fs_art_draw_curved_blade_spine_ex(
+	struct fs_art_ctx *art,
+	float lead_base_x, float y, float w, float h,
+	float curve_dir, int depth_ord, int is_edge_flush, int hovered,
+	unsigned char acc_r, unsigned char acc_g, unsigned char acc_b,
+	const char *title, float s);
+void fs_art_draw_curved_page_wipe(
+	struct fs_art_ctx *art,
+	SDL_Texture *page_tex,
+	float tex_w, float tex_h,
+	float top_y, float body_h,
+	float lead_x, float end_lead_x,
+	float clip_l, float clip_r,
+	int going_right, float at,
+	unsigned char acc_r, unsigned char acc_g, unsigned char acc_b,
+	const char *title, float s);
 void fs_art_draw_curved_bezel_bar(
 	struct fs_art_ctx *art,
 	float x, float y, float w, float h,

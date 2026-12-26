@@ -953,111 +953,203 @@ static void render_games_tab(
 
 static void render_stats_tab(
 	struct fs_art_ctx *art,
+	const struct fs_live_ui_state *ui,
 	const struct fs_faberlive_state *live,
 	const struct fs_live_layout *L,
 	float mx, float my)
 {
+	/* Clean 2-column split: ZERO horizontal side-scroll for game names!
+	 * Left vertical rail shows all 7 entries simultaneously (OVERALL + 6 Suite titles). */
+	static const char *const k_rail_names[7] = {
+		"OVERALL", "FABERCE", "OPENFORGE", "FABER H2", "FABER H3", "FABER ODST", "FABER REACH"
+	};
+	static const char *const k_rail_titles[7] = {
+		"OVERALL SUITE CAREER", "HALO: COMBAT EVOLVED", "OPENFORGE STUDIO",
+		"HALO 2 (FABERH2)", "HALO 3 (FABERH3)", "HALO 3: ODST", "HALO: REACH"
+	};
+	static const unsigned char k_gc[7][3] = {
+		{163, 230, 53}, {56, 189, 248}, {52, 211, 153},
+		{96, 165, 250}, {235, 178, 52}, {245, 196, 48}, {120, 198, 224}
+	};
 	const struct fs_theme_palette *T = fs_art_get_theme(art);
 	float s = L->s;
-	float gap = floorf(12.0f * s);
+	float gap = floorf(10.0f * s);
+	float rail_w = floorf(154.0f * s);
 	float bot_h = floorf(42.0f * s);
-	float kh = floorf((L->ch - bot_h - floorf(26.0f * s)) * 0.28f);
-	float mid_y = L->cy + kh * 2.0f + gap + floorf(12.0f * s);
-	float mid_h = L->ch - (kh * 2.0f + gap + floorf(12.0f * s)) - bot_h - floorf(12.0f * s);
-	float cw = floorf((L->cw - gap * 2.0f) / 3.0f);
-	char vals[6][48], subs[6][64];
-	static const char *const k_labels[6] = {
-		"COMBINED GAMERSCORE", "CAREER PROGRESSION", "MATCHES & TIME",
-		"ACHIEVEMENTS", "MEDALS & BEST SPREE", "RANKED RECORD"
-	};
-	static const unsigned char kc[6][3] = {
-		{245, 166, 35}, {56, 189, 248}, {96, 165, 250},
-		{34, 197, 94}, {167, 139, 250}, {56, 189, 248}
-	};
+	float rx = L->cx + rail_w + floorf(12.0f * s);
+	float rw = L->cw - rail_w - floorf(12.0f * s);
+	float body_h = L->ch - bot_h - floorf(10.0f * s);
+	float row_h = floorf((body_h - gap * 0.5f * 6.0f) / 7.0f);
+	float card_h = floorf((body_h - gap * 2.0f) * 0.30f);
+	float prog_y = L->cy + card_h * 2.0f + gap * 2.0f;
+	float prog_h = body_h - (card_h * 2.0f + gap * 2.0f);
+	float cw3 = floorf((rw - gap * 2.0f) / 3.0f);
+	int sel = (ui ? ui->stats_game_sel : 0);
+	int gs_vals[7], ach_done[7], ach_tot[7], matches_vals[7], xp_vals[7];
 	int i;
+	char k_lbl[6][36], k_val[6][48], k_sub[6][64], g_badge[24];
+	int cur_gs, cur_done, cur_tot;
+	float pct;
 
-	snprintf(vals[0], sizeof(vals[0]), "%d / 5,000 G",
-		live->hubs.loaded ? live->hubs.combined_gamerscore : live->stats.combined_gamerscore);
-	snprintf(subs[0], sizeof(subs[0]), "5 Playable Halo Titles (1,000 G each)");
+	if (sel < 0 || sel >= 7) sel = 0;
 
-	snprintf(vals[1], sizeof(vals[1]), "%d XP", live->stats.career_xp);
-	snprintf(subs[1], sizeof(subs[1]), "MCC Tour %d  |  Rank %d",
+	/* Populate all 7 vertical rail records from live->hubs + live->stats */
+	gs_vals[0] = live->hubs.loaded ? live->hubs.combined_gamerscore : live->stats.combined_gamerscore;
+	ach_done[0] = live->stats.achievements_unlocked;
+	ach_tot[0] = 500;
+	matches_vals[0] = live->stats.total_matches;
+	xp_vals[0] = live->stats.career_xp;
+
+	gs_vals[1] = live->hubs.games[0].gamerscore > 0 ? live->hubs.games[0].gamerscore : live->stats.games[0].gamerscore;
+	ach_done[1] = live->hubs.games[0].ach_unlocked > 0 ? live->hubs.games[0].ach_unlocked : live->stats.games[0].achievements_unlocked;
+	ach_tot[1] = live->hubs.games[0].ach_total > 0 ? live->hubs.games[0].ach_total : 100;
+	matches_vals[1] = live->stats.games[0].matches;
+	xp_vals[1] = live->stats.games[0].career_xp;
+
+	gs_vals[2] = live->stats.games[1].gamerscore;
+	ach_done[2] = live->stats.games[1].achievements_unlocked;
+	ach_tot[2] = 60;
+	matches_vals[2] = live->stats.games[1].matches;
+	xp_vals[2] = live->stats.games[1].career_xp;
+
+	for (i = 0; i < 4; i++)
+	{
+		int dst = i + 3; /* H2=3, H3=4, ODST=5, Reach=6 -> hubs.games[1..4] */
+		int src = i + 1;
+		gs_vals[dst] = live->hubs.games[src].gamerscore;
+		ach_done[dst] = live->hubs.games[src].ach_unlocked;
+		ach_tot[dst] = live->hubs.games[src].ach_total > 0 ? live->hubs.games[src].ach_total : 100;
+		matches_vals[dst] = 0;
+		xp_vals[dst] = 0;
+	}
+
+	/* Left Vertical Game Rail (all 7 visible at once, black active / readable grey inactive) */
+	for (i = 0; i < 7; i++)
+	{
+		float ry = L->cy + (float)i * (row_h + gap * 0.5f);
+		int is_sel = (i == sel);
+		int hov = lu_pt_in(mx, my, L->cx, ry, rail_w, row_h);
+		snprintf(g_badge, sizeof(g_badge), "%dG", gs_vals[i]);
+		if (is_sel)
+		{
+			fs_art_draw_rounded_box(art, L->cx, ry, rail_w, row_h, floorf(7.0f * s), 163, 230, 53, 255);
+			fs_art_draw_text(art, FS_FONT_BOLD, k_rail_names[i],
+				L->cx + floorf(10.0f * s), ry + floorf((row_h - 14.0f * s) * 0.5f),
+				lu_px(12.0f, s), 11, 15, 20, 255, rail_w - floorf(56.0f * s));
+			fs_art_draw_text_right(art, FS_FONT_BOLD, g_badge,
+				L->cx + rail_w - floorf(8.0f * s), ry + floorf((row_h - 13.0f * s) * 0.5f),
+				lu_px(11.0f, s), 11, 15, 20, 215, floorf(48.0f * s));
+		}
+		else
+		{
+			fs_art_draw_rounded_box(art, L->cx, ry, rail_w, row_h, floorf(7.0f * s),
+				T->surf_r, T->surf_g, T->surf_b, hov ? 245 : 195);
+			fs_art_draw_rounded_outline(art, L->cx, ry, rail_w, row_h, floorf(7.0f * s),
+				hov ? k_gc[i][0] : T->border_r, hov ? k_gc[i][1] : T->border_g, hov ? k_gc[i][2] : T->border_b, hov ? 210 : 120);
+			fs_art_draw_text(art, FS_FONT_BOLD, k_rail_names[i],
+				L->cx + floorf(10.0f * s), ry + floorf((row_h - 14.0f * s) * 0.5f),
+				lu_px(12.0f, s), hov ? 242 : 154, hov ? 248 : 165, hov ? 255 : 180, 255, rail_w - floorf(56.0f * s));
+			fs_art_draw_text_right(art, FS_FONT_REGULAR, g_badge,
+				L->cx + rail_w - floorf(8.0f * s), ry + floorf((row_h - 13.0f * s) * 0.5f),
+				lu_px(11.0f, s), 132, 144, 158, 255, floorf(48.0f * s));
+		}
+	}
+	fs_art_fill_rect(art->renderer, L->cx + rail_w + floorf(5.0f * s), L->cy, 1.0f, body_h, 255, 255, 255, 36);
+
+	/* Right Detail Column: 6 Game-Tailored KPI Tiles + Achievements Progress Card */
+	cur_gs = gs_vals[sel];
+	cur_done = ach_done[sel];
+	cur_tot = ach_tot[sel] > 0 ? ach_tot[sel] : 100;
+	pct = (sel == 0) ? ((float)cur_gs / 5000.0f) : ((float)cur_gs / 1000.0f);
+	if (pct < 0.0f) pct = 0.0f;
+	if (pct > 1.0f) pct = 1.0f;
+
+	snprintf(k_lbl[0], sizeof(k_lbl[0]), "GAMERSCORE");
+	snprintf(k_val[0], sizeof(k_val[0]), sel == 0 ? "%d / 5,000 G" : "%d / 1,000 G", cur_gs);
+	snprintf(k_sub[0], sizeof(k_sub[0]), "%s", k_rail_titles[sel]);
+
+	snprintf(k_lbl[1], sizeof(k_lbl[1]), "CAREER PROGRESSION");
+	snprintf(k_val[1], sizeof(k_val[1]), "%d XP", xp_vals[sel]);
+	snprintf(k_sub[1], sizeof(k_sub[1]), "MCC Tour %d | Rank %d",
 		live->stats.mcc_tour > 0 ? live->stats.mcc_tour : 1, live->stats.mcc_rank > 0 ? live->stats.mcc_rank : 1);
 
-	snprintf(vals[2], sizeof(vals[2]), "%d Matches", live->stats.total_matches);
-	snprintf(subs[2], sizeof(subs[2]), "%.1f Hours Logged  |  %d Assists",
-		(double)live->stats.total_seconds / 3600.0, live->stats.total_assists);
+	snprintf(k_lbl[2], sizeof(k_lbl[2]), "SESSIONS LOGGED");
+	snprintf(k_val[2], sizeof(k_val[2]), "%d Matches", matches_vals[sel]);
+	snprintf(k_sub[2], sizeof(k_sub[2]), sel == 0 ? "%.1f Hours Logged" : "Synced via halostats.cc",
+		(double)live->stats.total_seconds / 3600.0);
 
-	snprintf(vals[3], sizeof(vals[3]), "%d Unlocked", live->stats.achievements_unlocked);
-	snprintf(subs[3], sizeof(subs[3]), "Positive-Progression Suite System");
+	snprintf(k_lbl[3], sizeof(k_lbl[3]), "ACHIEVEMENTS");
+	snprintf(k_val[3], sizeof(k_val[3]), "%d / %d", cur_done, cur_tot);
+	snprintf(k_sub[3], sizeof(k_sub[3]), "MCC-Mirrored Tracking");
 
-	snprintf(vals[4], sizeof(vals[4]), "%d Medals", live->stats.total_medals);
-	snprintf(subs[4], sizeof(subs[4]), "Best Killing Spree: %d", live->stats.best_spree);
-
-	snprintf(vals[5], sizeof(vals[5]), "%dW - %dL", live->stats.ranked_wins, live->stats.ranked_losses);
-	snprintf(subs[5], sizeof(subs[5]), "Ranked Skill Points: %d", live->stats.ranked_points);
+	if (sel == 0)
+	{
+		snprintf(k_lbl[4], sizeof(k_lbl[4]), "MEDALS & SPREE");
+		snprintf(k_val[4], sizeof(k_val[4]), "%d Medals", live->stats.total_medals);
+		snprintf(k_sub[4], sizeof(k_sub[4]), "Best Spree: %d", live->stats.best_spree);
+		snprintf(k_lbl[5], sizeof(k_lbl[5]), "RANKED RECORD");
+		snprintf(k_val[5], sizeof(k_val[5]), "%dW - %dL", live->stats.ranked_wins, live->stats.ranked_losses);
+		snprintf(k_sub[5], sizeof(k_sub[5]), "Skill Points: %d", live->stats.ranked_points);
+	}
+	else if (sel == 2)
+	{
+		snprintf(k_lbl[4], sizeof(k_lbl[4]), "FORGE STUDIO");
+		snprintf(k_val[4], sizeof(k_val[4]), "%d Runs", matches_vals[sel]);
+		snprintf(k_sub[4], sizeof(k_sub[4]), "Maps, Packs & Lightmaps");
+		snprintf(k_lbl[5], sizeof(k_lbl[5]), "ONLINE STATUS");
+		snprintf(k_val[5], sizeof(k_val[5]), "SharedForge");
+		snprintf(k_sub[5], sizeof(k_sub[5]), "Local + Cloud Verified");
+	}
+	else
+	{
+		int hidx = (sel == 1) ? 0 : (sel - 2);
+		snprintf(k_lbl[4], sizeof(k_lbl[4]), "ONLINE PLAYERS");
+		snprintf(k_val[4], sizeof(k_val[4]), "%d Online", live->hubs.games[hidx].online_count);
+		snprintf(k_sub[4], sizeof(k_sub[4]), "Active right now");
+		snprintf(k_lbl[5], sizeof(k_lbl[5]), "OPEN LOBBIES");
+		snprintf(k_val[5], sizeof(k_val[5]), "%d Lobbies", live->hubs.games[hidx].lobby_count);
+		snprintf(k_sub[5], sizeof(k_sub[5]), "Direct / Punch / Relay");
+	}
 
 	for (i = 0; i < 6; i++)
 	{
 		int col = i % 3, row = i / 3;
-		float kx = L->cx + (float)col * (cw + gap);
-		float ky = L->cy + (float)row * (kh + gap);
-		fs_art_draw_glass_panel(art, kx, ky, cw, kh, 11.0f * s,
-			T->panel_r, T->panel_g, T->panel_b, 238, kc[i][0], kc[i][1], kc[i][2], 185, 0);
-		fs_art_draw_visor_bar(art, kx + 14.0f * s, ky + 4.0f * s, cw - 28.0f * s, 2.5f * s, kc[i][0], kc[i][1], kc[i][2], 180);
-		fs_art_draw_text(art, FS_FONT_BOLD, k_labels[i], kx + 16.0f * s, ky + 12.0f * s, lu_px(11.5f, s), kc[i][0], kc[i][1], kc[i][2], 255, cw - 32.0f * s);
-		fs_art_draw_text(art, FS_FONT_BOLD, vals[i], kx + 16.0f * s, ky + 34.0f * s, lu_px(23.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, cw - 32.0f * s);
-		fs_art_draw_text(art, FS_FONT_REGULAR, subs[i], kx + 16.0f * s, ky + kh - floorf(26.0f * s), lu_px(12.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, cw - 32.0f * s);
+		float kx = rx + (float)col * (cw3 + gap);
+		float ky = L->cy + (float)row * (card_h + gap);
+		fs_art_draw_glass_panel(art, kx, ky, cw3, card_h, 10.0f * s,
+			T->panel_r, T->panel_g, T->panel_b, 236, k_gc[sel][0], k_gc[sel][1], k_gc[sel][2], 175, 0);
+		fs_art_draw_visor_bar(art, kx + 12.0f * s, ky + 3.0f * s, cw3 - 24.0f * s, 2.5f * s, k_gc[sel][0], k_gc[sel][1], k_gc[sel][2], 185);
+		fs_art_draw_text(art, FS_FONT_BOLD, k_lbl[i], kx + 14.0f * s, ky + 11.0f * s, lu_px(11.0f, s), k_gc[sel][0], k_gc[sel][1], k_gc[sel][2], 255, cw3 - 28.0f * s);
+		fs_art_draw_text(art, FS_FONT_BOLD, k_val[i], kx + 14.0f * s, ky + 30.0f * s, lu_px(19.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, cw3 - 28.0f * s);
+		fs_art_draw_text(art, FS_FONT_REGULAR, k_sub[i], kx + 14.0f * s, ky + card_h - floorf(22.0f * s), lu_px(11.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, cw3 - 28.0f * s);
 	}
 
-	fs_art_draw_glass_panel(art, L->cx, mid_y, L->cw, mid_h, 12.0f * s,
-		T->panel_r, T->panel_g, T->panel_b, 236, T->pri_r, T->pri_g, T->pri_b, 170, 0);
-	fs_art_draw_text(art, FS_FONT_BOLD, "PER-TITLE GAMERSCORE BREAKDOWN (5,000 G SUITE)",
-		L->cx + 16.0f * s, mid_y + 12.0f * s, lu_px(13.0f, s), T->pri_r, T->pri_g, T->pri_b, 255, L->cw - 32.0f * s);
+	/* Bottom Progress Panel */
+	fs_art_draw_glass_panel(art, rx, prog_y, rw, prog_h, 10.0f * s,
+		T->panel_r, T->panel_g, T->panel_b, 236, k_gc[sel][0], k_gc[sel][1], k_gc[sel][2], 175, 0);
+	fs_art_draw_text(art, FS_FONT_BOLD, k_rail_titles[sel],
+		rx + 16.0f * s, prog_y + 12.0f * s, lu_px(13.0f, s), k_gc[sel][0], k_gc[sel][1], k_gc[sel][2], 255, rw - 160.0f * s);
 	{
-		static const char *const k_gn[FS_HUB_GAME_COUNT] = { "HALO CE", "HALO 2", "HALO 3", "HALO 3: ODST", "HALO: REACH" };
-		static const unsigned char k_gc[FS_HUB_GAME_COUNT][3] = {
-			{56, 189, 248}, {72, 168, 255}, {235, 178, 52}, {245, 196, 48}, {120, 198, 224}
-		};
-		float bw = (L->cw - 32.0f * s - gap * (float)(FS_HUB_GAME_COUNT - 1)) / (float)FS_HUB_GAME_COUNT;
-		float by = mid_y + 40.0f * s;
-		float bh = mid_h - 52.0f * s;
-		for (i = 0; i < FS_HUB_GAME_COUNT; i++)
-		{
-			float bx = L->cx + 16.0f * s + (float)i * (bw + gap);
-			int gs = live->hubs.games[i].gamerscore;
-			int done = live->hubs.games[i].ach_unlocked;
-			int tot = live->hubs.games[i].ach_total;
-			int onl = live->hubs.games[i].online_count;
-			int lob = live->hubs.games[i].lobby_count;
-			char gtxt[40], stxt[64];
-			float pct;
-			if (i == 0 && gs == 0 && live->stats.games[0].gamerscore > 0)
-				gs = live->stats.games[0].gamerscore;
-			pct = (float)gs / 1000.0f;
-			if (pct < 0.0f) pct = 0.0f;
-			if (pct > 1.0f) pct = 1.0f;
-			snprintf(gtxt, sizeof(gtxt), "%d / 1,000 G", gs);
-			snprintf(stxt, sizeof(stxt), "%d/%d Ach | %d on | %d lob", done, tot, onl, lob);
-			fs_art_draw_glass_panel(art, bx, by, bw, bh, 9.0f * s,
-				T->surf_r, T->surf_g, T->surf_b, 232, k_gc[i][0], k_gc[i][1], k_gc[i][2], 185, 0);
-			fs_art_draw_visor_bar(art, bx + 10.0f * s, by + 3.0f * s, bw - 20.0f * s, 2.0f * s, k_gc[i][0], k_gc[i][1], k_gc[i][2], 200);
-			fs_art_draw_text(art, FS_FONT_BOLD, k_gn[i], bx + 10.0f * s, by + 10.0f * s, lu_px(12.0f, s), k_gc[i][0], k_gc[i][1], k_gc[i][2], 255, bw - 20.0f * s);
-			fs_art_draw_text(art, FS_FONT_BOLD, gtxt, bx + 10.0f * s, by + 30.0f * s, lu_px(13.5f, s), 245, 166, 35, 255, bw - 20.0f * s);
-			if (bh > 84.0f * s)
-				fs_art_draw_text(art, FS_FONT_REGULAR, stxt, bx + 10.0f * s, by + 54.0f * s, lu_px(10.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, bw - 20.0f * s);
-			fs_art_draw_rounded_box(art, bx + 10.0f * s, by + bh - 16.0f * s, bw - 20.0f * s, 8.0f * s, 4.0f * s, T->chrome_r, T->chrome_g, T->chrome_b, 240);
-			if (gs > 0)
-				fs_art_draw_visor_bar(art, bx + 10.0f * s, by + bh - 16.0f * s, (bw - 20.0f * s) * pct, 8.0f * s, k_gc[i][0], k_gc[i][1], k_gc[i][2], 255);
-		}
+		char pct_txt[32];
+		snprintf(pct_txt, sizeof(pct_txt), "%d%% Complete", (int)(pct * 100.0f + 0.5f));
+		fs_art_draw_text_right(art, FS_FONT_BOLD, pct_txt,
+			rx + rw - 16.0f * s, prog_y + 12.0f * s, lu_px(12.5f, s), 245, 196, 48, 255, 120.0f * s);
 	}
+	fs_art_draw_rounded_box(art, rx + 16.0f * s, prog_y + 38.0f * s, rw - 32.0f * s, 10.0f * s, 5.0f * s,
+		T->chrome_r, T->chrome_g, T->chrome_b, 240);
+	if (pct > 0.005f)
+		fs_art_draw_visor_bar(art, rx + 16.0f * s, prog_y + 38.0f * s, (rw - 32.0f * s) * pct, 10.0f * s,
+			k_gc[sel][0], k_gc[sel][1], k_gc[sel][2], 255);
+	fs_art_draw_text(art, FS_FONT_REGULAR,
+		"Use Up/Down or click any game on the left rail to switch records. Emblem & Nameplate stay shared across all Suite titles.",
+		rx + 16.0f * s, prog_y + 58.0f * s, lu_px(11.5f, s), T->mut_r, T->mut_g, T->mut_b, 255, rw - 32.0f * s);
 
 	{
 		float ay = L->cy + L->ch - bot_h + floorf(4.0f * s);
-		fs_art_button(art, L->cx, ay, floorf(196.0f * s), floorf(36.0f * s), "REFRESH LIVE STATS",
-			lu_pt_in(mx, my, L->cx, ay, floorf(196.0f * s), floorf(36.0f * s)), 1, T->pri_r, T->pri_g, T->pri_b, lu_px(12.0f, s));
-		fs_art_button(art, L->cx + floorf(208.0f * s), ay, floorf(276.0f * s), floorf(36.0f * s), "OPEN HALOSTATS.CC LEADERBOARD [F1]",
-			lu_pt_in(mx, my, L->cx + floorf(208.0f * s), ay, floorf(276.0f * s), floorf(36.0f * s)), 0, 245, 166, 35, lu_px(11.5f, s));
+		fs_art_button(art, rx, ay, floorf(192.0f * s), floorf(34.0f * s), "REFRESH LIVE STATS",
+			lu_pt_in(mx, my, rx, ay, floorf(192.0f * s), floorf(34.0f * s)), 1, T->pri_r, T->pri_g, T->pri_b, lu_px(11.5f, s));
+		fs_art_button(art, rx + floorf(204.0f * s), ay, floorf(268.0f * s), floorf(34.0f * s), "OPEN HALOSTATS.CC LEADERBOARD [F1]",
+			lu_pt_in(mx, my, rx + floorf(204.0f * s), ay, floorf(268.0f * s), floorf(34.0f * s)), 0, 245, 166, 35, lu_px(11.5f, s));
 	}
 }
 
@@ -1386,7 +1478,7 @@ void fs_live_ui_render(
 		else if (ui->active_tab == FS_LIVE_TAB_GAMES)
 			render_games_tab(art, ui, rt, setup, &L, mx, my);
 		else if (ui->active_tab == FS_LIVE_TAB_STATS)
-			render_stats_tab(art, live, &L, mx, my);
+			render_stats_tab(art, ui, live, &L, mx, my);
 		else if (ui->active_tab == FS_LIVE_TAB_CHAT)
 			fs_live_ui_render_chat(art, ui, live, &L, mx, my);
 		else if (ui->active_tab == FS_LIVE_TAB_PACKS && packs)
@@ -1518,7 +1610,7 @@ void fs_live_ui_render(
 	else if (ui->active_tab == FS_LIVE_TAB_GAMES)
 		render_games_tab(art, ui, rt, setup, &L, mx, my);
 	else if (ui->active_tab == FS_LIVE_TAB_STATS)
-		render_stats_tab(art, live, &L, mx, my);
+		render_stats_tab(art, ui, live, &L, mx, my);
 	else if (ui->active_tab == FS_LIVE_TAB_CHAT)
 		fs_live_ui_render_chat(art, ui, live, &L, mx, my);
 	else if (ui->active_tab == FS_LIVE_TAB_PACKS && packs)
@@ -1842,15 +1934,29 @@ int fs_live_ui_handle_click(
 	else if (ui->active_tab == FS_LIVE_TAB_STATS)
 	{
 		float s = L.s, bot_h = floorf(42.0f * s);
+		float gap = floorf(10.0f * s);
+		float rail_w = floorf(154.0f * s);
+		float rx = L.cx + rail_w + floorf(12.0f * s);
+		float body_h = L.ch - bot_h - floorf(10.0f * s);
+		float row_h = floorf((body_h - gap * 0.5f * 6.0f) / 7.0f);
 		float ay = L.cy + L.ch - bot_h + floorf(4.0f * s);
-		if (lu_pt_in(mx, my, L.cx, ay, floorf(196.0f * s), floorf(36.0f * s)))
+		for (i = 0; i < 7; i++)
+		{
+			float ry = L.cy + (float)i * (row_h + gap * 0.5f);
+			if (lu_pt_in(mx, my, L.cx, ry, rail_w, row_h))
+			{
+				ui->stats_game_sel = i;
+				return FS_LIVE_ACT_NONE;
+			}
+		}
+		if (lu_pt_in(mx, my, rx, ay, floorf(192.0f * s), floorf(34.0f * s)))
 		{
 			fs_faberlive_refresh_stats_async(live);
 			fs_faberlive_hubs_sync_async(live);
 			if (out_toast) snprintf(out_toast, toast_sz, "Refreshing 5-game stats & hubs...");
 			return FS_LIVE_ACT_TOAST;
 		}
-		if (lu_pt_in(mx, my, L.cx + floorf(208.0f * s), ay, floorf(276.0f * s), floorf(36.0f * s)))
+		if (lu_pt_in(mx, my, rx + floorf(204.0f * s), ay, floorf(268.0f * s), floorf(34.0f * s)))
 			return FS_LIVE_ACT_OPEN_GUIDE;
 	}
 	else if (ui->active_tab == FS_LIVE_TAB_CHAT)

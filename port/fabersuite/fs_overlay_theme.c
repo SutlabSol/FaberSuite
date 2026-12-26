@@ -933,3 +933,739 @@ int fs_overlay_theme_export_zip(
 	}
 	return 1;
 }
+
+/* ---------- FaberCE UI Theme Packs (<= 128 MB, streaming ZIP, auto-bundled custom ui.map) */
+
+#define FS_MAX_FABERCE_EXPORT_FILES 512
+
+static uint32_t ov_crc32_update(uint32_t crc, const uint8_t *data, size_t len)
+{
+	size_t i;
+	int b;
+	for (i = 0; i < len; i++)
+	{
+		crc ^= (uint32_t)data[i];
+		for (b = 0; b < 8; b++)
+			crc = (crc & 1u) ? ((crc >> 1) ^ 0xEDB88320u) : (crc >> 1);
+	}
+	return crc;
+}
+
+static int fce_ext_allowed(const char *name)
+{
+	static const char *const k_exts[] = {
+		".toml", ".xml", ".json", ".png", ".ttf", ".otf", ".txt", ".md", ".map", NULL
+	};
+	const char *dot = name ? strrchr(name, '.') : NULL;
+	int i;
+	if (!dot) return 0;
+	for (i = 0; k_exts[i]; i++)
+	{
+		if (_stricmp(dot, k_exts[i]) == 0)
+			return 1;
+	}
+	return 0;
+}
+
+static int fce_safe_id(const char *id)
+{
+	size_t i;
+	if (!id || strlen(id) < 1u || strlen(id) > 60u) return 0;
+	if (_stricmp(id, "default") == 0) return 0;
+	for (i = 0; id[i]; i++)
+	{
+		unsigned char c = (unsigned char)id[i];
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'))
+			return 0;
+	}
+	return 1;
+}
+
+static int fce_file_exists_local(const char *path)
+{
+	FILE *f = (path && path[0]) ? fopen(path, "rb") : NULL;
+	if (!f) return 0;
+	fclose(f);
+	return 1;
+}
+
+static int fce_read_toml_ui_map(const char *toml_path, char *out_spec, size_t cap)
+{
+	FILE *f;
+	char line[512];
+	if (out_spec && cap) out_spec[0] = '\0';
+	if (!toml_path || !toml_path[0]) return 0;
+	f = fopen(toml_path, "rb");
+	if (!f) return 0;
+	while (fgets(line, (int)sizeof(line), f))
+	{
+		char *p = line;
+		while (*p == ' ' || *p == '\t') p++;
+		if (*p == '[') break;
+		if (*p == '#') continue;
+		if (strncmp(p, "ui_map", 6) == 0)
+		{
+			char *eq = p + 6;
+			char *q1, *q2;
+			while (*eq == ' ' || *eq == '\t') eq++;
+			if (*eq != '=') continue;
+			eq++;
+			while (*eq == ' ' || *eq == '\t') eq++;
+			if (*eq == '"' || *eq == '\'')
+			{
+				char quote = *eq++;
+				q1 = eq;
+				q2 = strchr(q1, quote);
+				if (q2 && q2 > q1 && out_spec && cap)
+				{
+					size_t n = (size_t)(q2 - q1);
+					if (n >= cap) n = cap - 1;
+					memcpy(out_spec, q1, n);
+					out_spec[n] = '\0';
+					fclose(f);
+					return 1;
+				}
+			}
+		}
+	}
+	fclose(f);
+	return 0;
+}
+
+static int fce_spec_safe(const char *spec)
+{
+	const char *p;
+	if (!spec || !spec[0]) return 0;
+	if (spec[0] == '/' || spec[0] == '\\' || strchr(spec, ':') != NULL) return 0;
+	for (p = spec; *p; p++)
+	{
+		if (p[0] == '.' && p[1] == '.' && (p == spec || p[-1] == '/' || p[-1] == '\\'))
+			return 0;
+	}
+	return 1;
+}
+
+static int fce_collect_theme_files(
+	const char *base_dir,
+	const char *rel_prefix,
+	int depth,
+	struct fs_zip_exp_item *items,
+	int *io_count,
+	uint64_t *io_total_bytes,
+	int *io_has_toml,
+	char *out_err,
+	size_t err_cap)
+{
+#ifdef _WIN32
+	char pat[640];
+	WIN32_FIND_DATAA fd;
+	HANDLE h;
+	if (depth > 4) return 1;
+	if (rel_prefix && rel_prefix[0])
+		snprintf(pat, sizeof(pat), "%s\\%s\\*", base_dir, rel_prefix);
+	else
+		snprintf(pat, sizeof(pat), "%s\\*", base_dir);
+	h = FindFirstFileA(pat, &fd);
+	if (h == INVALID_HANDLE_VALUE)
+		return 1;
+	do
+	{
+		char next_rel[256];
+		if (strcmp(fd.cFileName, ".") == 0 || strcmp(fd.cFileName, "..") == 0)
+			continue;
+		if (depth == 0 && _stricmp(fd.cFileName, "backup_last_good") == 0)
+			continue;
+		if (rel_prefix && rel_prefix[0])
+			snprintf(next_rel, sizeof(next_rel), "%s/%s", rel_prefix, fd.cFileName);
+		else
+			snprintf(next_rel, sizeof(next_rel), "%s", fd.cFileName);
+		if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+		{
+			char win_rel[256];
+			size_t k;
+			snprintf(win_rel, sizeof(win_rel), "%s", next_rel);
+			for (k = 0; win_rel[k]; k++)
+				if (win_rel[k] == '/') win_rel[k] = '\\';
+			if (!fce_collect_theme_files(base_dir, win_rel, depth + 1, items, io_count, io_total_bytes, io_has_toml, out_err, err_cap))
+			{
+				FindClose(h);
+				return 0;
+			}
+		}
+		else if (fce_ext_allowed(fd.cFileName))
+		{
+			uint64_t fsz = ((uint64_t)fd.nFileSizeHigh << 32) | (uint64_t)fd.nFileSizeLow;
+			struct fs_zip_exp_item *it;
+			size_t k;
+			if (*io_count >= FS_MAX_FABERCE_EXPORT_FILES)
+			{
+				if (out_err) snprintf(out_err, err_cap, "Too many files in FaberCE theme (max %d)", FS_MAX_FABERCE_EXPORT_FILES);
+				FindClose(h);
+				return 0;
+			}
+			if (fsz > FS_MAX_FABERCE_THEME_ZIP_BYTES || (*io_total_bytes + fsz) > FS_MAX_FABERCE_THEME_ZIP_BYTES)
+			{
+				if (out_err) snprintf(out_err, err_cap, "FaberCE theme contents exceed 128 MB limit");
+				FindClose(h);
+				return 0;
+			}
+			it = &items[*io_count];
+			memset(it, 0, sizeof(*it));
+			if (rel_prefix && rel_prefix[0])
+				snprintf(it->disk_path, sizeof(it->disk_path), "%s\\%s\\%s", base_dir, rel_prefix, fd.cFileName);
+			else
+				snprintf(it->disk_path, sizeof(it->disk_path), "%s\\%s", base_dir, fd.cFileName);
+			snprintf(it->arc_name, sizeof(it->arc_name), "%s", next_rel);
+			for (k = 0; it->arc_name[k]; k++)
+				if (it->arc_name[k] == '\\') it->arc_name[k] = '/';
+			it->size = (uint32_t)fsz;
+			*io_total_bytes += fsz;
+			if (_stricmp(it->arc_name, "theme.toml") == 0)
+				*io_has_toml = 1;
+			(*io_count)++;
+		}
+	} while (FindNextFileA(h, &fd));
+	FindClose(h);
+	return 1;
+#else
+	(void)base_dir; (void)rel_prefix; (void)depth; (void)items; (void)io_count;
+	(void)io_total_bytes; (void)io_has_toml;
+	if (out_err) snprintf(out_err, err_cap, "FaberCE theme export is supported on Windows");
+	return 0;
+#endif
+}
+
+static char *fce_rewrite_toml_ui_map(const char *toml_path, const char *new_spec, uint32_t *out_len)
+{
+	FILE *f;
+	long sz;
+	char *src, *dst;
+	size_t dcap, dlen = 0;
+	int in_sec = 0, wrote = 0;
+	char *line;
+
+	*out_len = 0u;
+	f = fopen(toml_path, "rb");
+	if (!f) return NULL;
+	fseek(f, 0, SEEK_END);
+	sz = ftell(f);
+	fseek(f, 0, SEEK_SET);
+	if (sz < 0 || sz > 1024 * 1024) { fclose(f); return NULL; }
+	src = (char *)malloc((size_t)sz + 1u);
+	dcap = (size_t)sz + 256u;
+	dst = (char *)malloc(dcap);
+	if (!src || !dst) { free(src); free(dst); fclose(f); return NULL; }
+	if (sz > 0 && fread(src, 1, (size_t)sz, f) != (size_t)sz)
+	{
+		free(src); free(dst); fclose(f); return NULL;
+	}
+	fclose(f);
+	src[sz] = '\0';
+
+	line = src;
+	while (*line)
+	{
+		char *nl = strchr(line, '\n');
+		size_t llen = nl ? (size_t)(nl - line + 1) : strlen(line);
+		char *ws = line;
+		while (*ws == ' ' || *ws == '\t') ws++;
+		if (!in_sec && *ws == '[')
+		{
+			if (!wrote && new_spec && new_spec[0])
+			{
+				int n = snprintf(dst + dlen, dcap - dlen, "ui_map = \"%s\"\n", new_spec);
+				if (n > 0 && dlen + (size_t)n < dcap) dlen += (size_t)n;
+				wrote = 1;
+			}
+			in_sec = 1;
+		}
+		if (!in_sec && strncmp(ws, "ui_map", 6) == 0 && (ws[6] == ' ' || ws[6] == '\t' || ws[6] == '='))
+		{
+			if (!wrote && new_spec && new_spec[0])
+			{
+				int n = snprintf(dst + dlen, dcap - dlen, "ui_map = \"%s\"\n", new_spec);
+				if (n > 0 && dlen + (size_t)n < dcap) dlen += (size_t)n;
+				wrote = 1;
+			}
+		}
+		else if (dlen + llen < dcap)
+		{
+			memcpy(dst + dlen, line, llen);
+			dlen += llen;
+		}
+		line = nl ? (nl + 1) : (line + llen);
+	}
+	if (!wrote && new_spec && new_spec[0])
+	{
+		int n;
+		if (dlen > 0 && dst[dlen - 1] != '\n' && dlen + 1 < dcap) dst[dlen++] = '\n';
+		n = snprintf(dst + dlen, dcap - dlen, "ui_map = \"%s\"\n", new_spec);
+		if (n > 0 && dlen + (size_t)n < dcap) dlen += (size_t)n;
+	}
+	free(src);
+	*out_len = (uint32_t)dlen;
+	return dst;
+}
+
+int fs_faberce_theme_export_zip(
+	const char *suite_root,
+	const char *theme_dir,
+	const char *out_zip_path,
+	char *out_ui_map_name,
+	size_t ui_map_cap,
+	char *out_sha256,
+	size_t sha_cap,
+	uint64_t *out_size_bytes,
+	char *out_err,
+	size_t err_cap)
+{
+	struct fs_zip_exp_item *items;
+	int count = 0, has_toml = 0, i;
+	uint64_t total_raw = 0ULL;
+	char toml_path[640], ui_spec[256] = "", norm_spec[128] = "";
+	char *override_toml = NULL;
+	uint32_t override_toml_len = 0u;
+	FILE *zf;
+	uint8_t *io_buf;
+	long cd_start_l, cd_end_l, zsz_l;
+	uint32_t cd_start, cd_size;
+	uint8_t eocd[22];
+
+	if (out_err && err_cap) out_err[0] = '\0';
+	if (out_ui_map_name && ui_map_cap) out_ui_map_name[0] = '\0';
+	if (out_sha256 && sha_cap) out_sha256[0] = '\0';
+	if (out_size_bytes) *out_size_bytes = 0ULL;
+
+	if (!theme_dir || !theme_dir[0] || !out_zip_path || !out_zip_path[0])
+	{
+		if (out_err) snprintf(out_err, err_cap, "Invalid FaberCE theme folder or output ZIP path");
+		return 0;
+	}
+
+	items = (struct fs_zip_exp_item *)calloc(FS_MAX_FABERCE_EXPORT_FILES, sizeof(*items));
+	if (!items)
+	{
+		if (out_err) snprintf(out_err, err_cap, "Out of memory");
+		return 0;
+	}
+
+	if (!fce_collect_theme_files(theme_dir, "", 0, items, &count, &total_raw, &has_toml, out_err, err_cap))
+	{
+		free(items);
+		return 0;
+	}
+	if (!has_toml || count == 0)
+	{
+		free(items);
+		if (out_err) snprintf(out_err, err_cap, "FaberCE theme folder must contain theme.toml");
+		return 0;
+	}
+
+	/* Auto-bundle linked non-stock custom UI .map if not already inside theme_dir/maps/. */
+	snprintf(toml_path, sizeof(toml_path), "%s\\theme.toml", theme_dir);
+	if (fce_read_toml_ui_map(toml_path, ui_spec, sizeof(ui_spec)) && fce_spec_safe(ui_spec))
+	{
+		char clean[256], stripped[256], leaf[160];
+		size_t k, slen;
+		int is_stock_ui;
+		const char *slash;
+
+		snprintf(clean, sizeof(clean), "%s", ui_spec);
+		for (k = 0; clean[k]; k++)
+			if (clean[k] == '\\') clean[k] = '/';
+		if (_strnicmp(clean, "custom_maps/", 12) == 0)
+			snprintf(stripped, sizeof(stripped), "%s", clean + 12);
+		else if (_strnicmp(clean, "maps/", 5) == 0)
+			snprintf(stripped, sizeof(stripped), "%s", clean + 5);
+		else
+			snprintf(stripped, sizeof(stripped), "%s", clean);
+
+		slash = strrchr(stripped, '/');
+		snprintf(leaf, sizeof(leaf), "%s", slash ? (slash + 1) : stripped);
+		slen = strlen(leaf);
+		if (slen <= 4 || _stricmp(leaf + slen - 4, ".map") != 0)
+			snprintf(leaf + slen, sizeof(leaf) - slen, ".map");
+		is_stock_ui = (_stricmp(leaf, "ui.map") == 0 && _strnicmp(clean, "custom_maps/", 12) != 0);
+
+		if (!is_stock_ui && fce_spec_safe(leaf))
+		{
+			char arc_map[256];
+			int already = 0;
+			snprintf(arc_map, sizeof(arc_map), "maps/%s", leaf);
+			for (i = 0; i < count; i++)
+			{
+				if (_stricmp(items[i].arc_name, arc_map) == 0)
+				{
+					already = 1;
+					break;
+				}
+			}
+			if (already)
+			{
+				snprintf(norm_spec, sizeof(norm_spec), "%s", arc_map);
+			}
+			else if (suite_root && suite_root[0] && count < FS_MAX_FABERCE_EXPORT_FILES)
+			{
+				char cands[4][640];
+				int c;
+				snprintf(cands[0], sizeof(cands[0]), "%s\\External\\FaberCE\\custom_maps\\%s", suite_root, leaf);
+				snprintf(cands[1], sizeof(cands[1]), "%s\\External\\FaberCE\\maps\\%s", suite_root, leaf);
+				snprintf(cands[2], sizeof(cands[2]), "%s\\GAME MAPS\\custom_maps\\%s", suite_root, leaf);
+				snprintf(cands[3], sizeof(cands[3]), "%s\\GAME MAPS\\maps\\%s", suite_root, leaf);
+				for (c = 0; c < 4; c++)
+				{
+					FILE *mf = fopen(cands[c], "rb");
+					if (mf)
+					{
+						long long msz;
+						_fseeki64(mf, 0, SEEK_END);
+						msz = _ftelli64(mf);
+						fclose(mf);
+						if (msz > 0 && (uint64_t)msz + total_raw <= FS_MAX_FABERCE_THEME_ZIP_BYTES)
+						{
+							struct fs_zip_exp_item *it = &items[count++];
+							memset(it, 0, sizeof(*it));
+							snprintf(it->disk_path, sizeof(it->disk_path), "%s", cands[c]);
+							snprintf(it->arc_name, sizeof(it->arc_name), "%s", arc_map);
+							it->size = (uint32_t)msz;
+							total_raw += (uint64_t)msz;
+							snprintf(norm_spec, sizeof(norm_spec), "%s", arc_map);
+						}
+						break;
+					}
+				}
+			}
+			if (norm_spec[0])
+			{
+				if (out_ui_map_name && ui_map_cap)
+					snprintf(out_ui_map_name, ui_map_cap, "%s", norm_spec);
+				if (_stricmp(ui_spec, norm_spec) != 0)
+					override_toml = fce_rewrite_toml_ui_map(toml_path, norm_spec, &override_toml_len);
+			}
+		}
+	}
+
+	io_buf = (uint8_t *)malloc(65536u);
+	if (!io_buf)
+	{
+		free(override_toml);
+		free(items);
+		if (out_err) snprintf(out_err, err_cap, "Out of memory");
+		return 0;
+	}
+
+	remove(out_zip_path);
+	zf = fopen(out_zip_path, "wb");
+	if (!zf)
+	{
+		free(io_buf);
+		free(override_toml);
+		free(items);
+		if (out_err) snprintf(out_err, err_cap, "Cannot create output ZIP file");
+		return 0;
+	}
+
+	for (i = 0; i < count; i++)
+	{
+		uint8_t lfh[30];
+		uint16_t nlen = (uint16_t)strlen(items[i].arc_name);
+		long off_l = ftell(zf);
+		int use_override = (override_toml && _stricmp(items[i].arc_name, "theme.toml") == 0);
+		uint32_t fsize = use_override ? override_toml_len : items[i].size;
+		uint32_t crc = 0xFFFFFFFFu;
+
+		items[i].lfh_offset = (off_l >= 0) ? (uint32_t)off_l : 0u;
+		items[i].size = fsize;
+
+		if (use_override)
+		{
+			crc = ov_crc32_update(crc, (const uint8_t *)override_toml, fsize) ^ 0xFFFFFFFFu;
+		}
+		else if (fsize > 0u)
+		{
+			FILE *sf = fopen(items[i].disk_path, "rb");
+			size_t nr;
+			if (!sf)
+			{
+				fclose(zf); remove(out_zip_path); free(io_buf); free(override_toml); free(items);
+				if (out_err) snprintf(out_err, err_cap, "Failed opening file: %s", items[i].arc_name);
+				return 0;
+			}
+			while ((nr = fread(io_buf, 1, 65536u, sf)) > 0)
+				crc = ov_crc32_update(crc, io_buf, nr);
+			fclose(sf);
+			crc ^= 0xFFFFFFFFu;
+		}
+		else
+		{
+			crc = 0u;
+		}
+		items[i].crc32 = crc;
+
+		memset(lfh, 0, sizeof(lfh));
+		ov_w32(lfh + 0, 0x04034B50u);
+		ov_w16(lfh + 4, 20u);
+		ov_w16(lfh + 12, 0x5421u);
+		ov_w32(lfh + 14, crc);
+		ov_w32(lfh + 18, fsize);
+		ov_w32(lfh + 22, fsize);
+		ov_w16(lfh + 26, nlen);
+		if (fwrite(lfh, 1, sizeof(lfh), zf) != sizeof(lfh) ||
+			fwrite(items[i].arc_name, 1, nlen, zf) != nlen)
+		{
+			fclose(zf); remove(out_zip_path); free(io_buf); free(override_toml); free(items);
+			if (out_err) snprintf(out_err, err_cap, "Disk write error writing ZIP header");
+			return 0;
+		}
+
+		if (use_override)
+		{
+			if (fsize > 0u && fwrite(override_toml, 1, fsize, zf) != fsize)
+			{
+				fclose(zf); remove(out_zip_path); free(io_buf); free(override_toml); free(items);
+				if (out_err) snprintf(out_err, err_cap, "Disk write error writing theme.toml");
+				return 0;
+			}
+		}
+		else if (fsize > 0u)
+		{
+			FILE *sf = fopen(items[i].disk_path, "rb");
+			size_t nr;
+			if (!sf)
+			{
+				fclose(zf); remove(out_zip_path); free(io_buf); free(override_toml); free(items);
+				return 0;
+			}
+			while ((nr = fread(io_buf, 1, 65536u, sf)) > 0)
+			{
+				if (fwrite(io_buf, 1, nr, zf) != nr)
+				{
+					fclose(sf); fclose(zf); remove(out_zip_path); free(io_buf); free(override_toml); free(items);
+					if (out_err) snprintf(out_err, err_cap, "Disk write error streaming ZIP payload");
+					return 0;
+				}
+			}
+			fclose(sf);
+		}
+	}
+
+	cd_start_l = ftell(zf);
+	cd_start = (cd_start_l >= 0) ? (uint32_t)cd_start_l : 0u;
+	for (i = 0; i < count; i++)
+	{
+		uint8_t cdh[46];
+		uint16_t nlen = (uint16_t)strlen(items[i].arc_name);
+		memset(cdh, 0, sizeof(cdh));
+		ov_w32(cdh + 0, 0x02014B50u);
+		ov_w16(cdh + 4, 20u);
+		ov_w16(cdh + 6, 20u);
+		ov_w16(cdh + 14, 0x5421u);
+		ov_w32(cdh + 16, items[i].crc32);
+		ov_w32(cdh + 20, items[i].size);
+		ov_w32(cdh + 24, items[i].size);
+		ov_w16(cdh + 28, nlen);
+		ov_w32(cdh + 42, items[i].lfh_offset);
+		if (fwrite(cdh, 1, sizeof(cdh), zf) != sizeof(cdh) ||
+			fwrite(items[i].arc_name, 1, nlen, zf) != nlen)
+		{
+			fclose(zf); remove(out_zip_path); free(io_buf); free(override_toml); free(items);
+			if (out_err) snprintf(out_err, err_cap, "Disk write error finalizing central directory");
+			return 0;
+		}
+	}
+	cd_end_l = ftell(zf);
+	cd_size = (cd_end_l >= cd_start_l) ? (uint32_t)(cd_end_l - cd_start_l) : 0u;
+	memset(eocd, 0, sizeof(eocd));
+	ov_w32(eocd + 0, 0x06054B50u);
+	ov_w16(eocd + 8, (uint16_t)count);
+	ov_w16(eocd + 10, (uint16_t)count);
+	ov_w32(eocd + 12, cd_size);
+	ov_w32(eocd + 16, cd_start);
+	fwrite(eocd, 1, sizeof(eocd), zf);
+	fflush(zf);
+	fseek(zf, 0, SEEK_END);
+	zsz_l = ftell(zf);
+	fclose(zf);
+	free(io_buf);
+	free(override_toml);
+	free(items);
+
+	if (zsz_l <= 0 || (uint64_t)zsz_l > FS_MAX_FABERCE_THEME_ZIP_BYTES)
+	{
+		remove(out_zip_path);
+		if (out_err) snprintf(out_err, err_cap, "Packaged FaberCE ZIP exceeds 128 MB cap");
+		return 0;
+	}
+	if (out_size_bytes) *out_size_bytes = (uint64_t)zsz_l;
+	if (!fs_updater_verify_file_sha256(out_zip_path, NULL, out_sha256, sha_cap))
+	{
+		if (out_err) snprintf(out_err, err_cap, "Failed computing SHA-256 of exported ZIP");
+		return 0;
+	}
+	return 1;
+}
+
+int fs_faberce_theme_is_installed(const char *suite_root, const char *theme_id)
+{
+	char path[640];
+	if (!suite_root || !suite_root[0] || !fce_safe_id(theme_id))
+		return 0;
+	snprintf(path, sizeof(path), "%s\\External\\FaberCE\\Faber_data\\themes\\%s\\theme.toml", suite_root, theme_id);
+	return fce_file_exists_local(path);
+}
+
+int fs_faberce_read_active_theme(const char *suite_root, char *out_id, size_t cap)
+{
+	char cfg_path[640], line[512];
+	FILE *f;
+	if (out_id && cap) out_id[0] = '\0';
+	if (!suite_root || !suite_root[0]) return 0;
+	snprintf(cfg_path, sizeof(cfg_path), "%s\\External\\FaberCE\\config.toml", suite_root);
+	f = fopen(cfg_path, "rb");
+	if (!f) return 0;
+	while (fgets(line, (int)sizeof(line), f))
+	{
+		char *p = line;
+		while (*p == ' ' || *p == '\t') p++;
+		if (strncmp(p, "ui_theme", 8) == 0 && (p[8] == ' ' || p[8] == '\t' || p[8] == '='))
+		{
+			char *eq = strchr(p, '=');
+			char *q1, *q2;
+			if (!eq) continue;
+			eq++;
+			while (*eq == ' ' || *eq == '\t') eq++;
+			if (*eq == '"' || *eq == '\'')
+			{
+				char q = *eq++;
+				q1 = eq;
+				q2 = strchr(q1, q);
+				if (q2 && q2 > q1 && out_id && cap)
+				{
+					size_t n = (size_t)(q2 - q1);
+					if (n >= cap) n = cap - 1;
+					memcpy(out_id, q1, n);
+					out_id[n] = '\0';
+					fclose(f);
+					return 1;
+				}
+			}
+		}
+	}
+	fclose(f);
+	return 0;
+}
+
+int fs_faberce_apply_ui_theme(const char *suite_root, const char *theme_id, char *out_msg, size_t msg_cap)
+{
+	char cfg_path[640], trig_path[640], themes_dir[640];
+	FILE *f;
+	long sz = 0;
+	char *src = NULL, *dst = NULL;
+	size_t dcap, dlen = 0;
+	int in_display = 0, replaced = 0;
+
+	if (out_msg && msg_cap) out_msg[0] = '\0';
+	if (!suite_root || !suite_root[0] || !fce_safe_id(theme_id))
+	{
+		if (out_msg) snprintf(out_msg, msg_cap, "Invalid FaberCE UI theme ID.");
+		return 0;
+	}
+	if (!fs_faberce_theme_is_installed(suite_root, theme_id))
+	{
+		if (out_msg) snprintf(out_msg, msg_cap, "FaberCE UI theme '%s' is not installed.", theme_id);
+		return 0;
+	}
+
+	snprintf(cfg_path, sizeof(cfg_path), "%s\\External\\FaberCE\\config.toml", suite_root);
+	snprintf(themes_dir, sizeof(themes_dir), "%s\\External\\FaberCE\\Faber_data\\themes", suite_root);
+	snprintf(trig_path, sizeof(trig_path), "%s\\.reload_trigger", themes_dir);
+
+	f = fopen(cfg_path, "rb");
+	if (f)
+	{
+		fseek(f, 0, SEEK_END);
+		sz = ftell(f);
+		fseek(f, 0, SEEK_SET);
+		if (sz > 0 && sz < 2 * 1024 * 1024)
+		{
+			src = (char *)malloc((size_t)sz + 1u);
+			if (src)
+			{
+				if (fread(src, 1, (size_t)sz, f) != (size_t)sz) { free(src); src = NULL; }
+				else src[sz] = '\0';
+			}
+		}
+		fclose(f);
+	}
+
+	dcap = (src ? strlen(src) : 0u) + 256u;
+	dst = (char *)malloc(dcap);
+	if (!dst) { free(src); return 0; }
+	if (src)
+	{
+		char *line = src;
+		while (*line)
+		{
+			char *nl = strchr(line, '\n');
+			size_t llen = nl ? (size_t)(nl - line + 1) : strlen(line);
+			char *ws = line;
+			while (*ws == ' ' || *ws == '\t') ws++;
+			if (*ws == '[')
+			{
+				if (in_display && !replaced)
+				{
+					int n = snprintf(dst + dlen, dcap - dlen, "ui_theme = \"%s\"\n", theme_id);
+					if (n > 0 && dlen + (size_t)n < dcap) dlen += (size_t)n;
+					replaced = 1;
+				}
+				in_display = (_strnicmp(ws, "[display]", 9) == 0);
+			}
+			if (in_display && strncmp(ws, "ui_theme", 8) == 0 && (ws[8] == ' ' || ws[8] == '\t' || ws[8] == '='))
+			{
+				if (!replaced)
+				{
+					int n = snprintf(dst + dlen, dcap - dlen, "ui_theme = \"%s\"\n", theme_id);
+					if (n > 0 && dlen + (size_t)n < dcap) dlen += (size_t)n;
+					replaced = 1;
+				}
+			}
+			else if (dlen + llen < dcap)
+			{
+				memcpy(dst + dlen, line, llen);
+				dlen += llen;
+			}
+			line = nl ? (nl + 1) : (line + llen);
+		}
+	}
+	if (!replaced)
+	{
+		int n;
+		if (dlen > 0 && dst[dlen - 1] != '\n' && dlen + 1 < dcap) dst[dlen++] = '\n';
+		n = in_display
+			? snprintf(dst + dlen, dcap - dlen, "ui_theme = \"%s\"\n", theme_id)
+			: snprintf(dst + dlen, dcap - dlen, "\n[display]\nui_theme = \"%s\"\n", theme_id);
+		if (n > 0 && dlen + (size_t)n < dcap) dlen += (size_t)n;
+	}
+	free(src);
+
+	f = fopen(cfg_path, "wb");
+	if (!f || (dlen > 0 && fwrite(dst, 1, dlen, f) != dlen))
+	{
+		if (f) fclose(f);
+		free(dst);
+		if (out_msg) snprintf(out_msg, msg_cap, "Failed updating FaberCE config.toml.");
+		return 0;
+	}
+	fclose(f);
+	free(dst);
+
+	f = fopen(trig_path, "wb");
+	if (f)
+	{
+		fprintf(f, "%lu\n", (unsigned long)GetTickCount());
+		fclose(f);
+	}
+	if (out_msg)
+		snprintf(out_msg, msg_cap, "Applied FaberCE UI Theme '%s' (+ linked ui.map)!", theme_id);
+	return 1;
+}

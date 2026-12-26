@@ -80,7 +80,7 @@ void sync_lite_dll_to_localappdata(const char *suite_root)
 			src_attr.nFileSizeLow == dst_attr.nFileSizeLow &&
 			CompareFileTime(&src_attr.ftLastWriteTime, &dst_attr.ftLastWriteTime) <= 0)
 		{
-			return;
+			break;
 		}
 		if (CopyFileA(src_candidates[i], tmp_path, FALSE))
 		{
@@ -100,7 +100,38 @@ void sync_lite_dll_to_localappdata(const char *suite_root)
 			FILE *vf = fopen(ver_path, "w");
 			if (vf) { fprintf(vf, "%s\n", FABERONLINE_VERSION_STRING); fclose(vf); }
 		}
-		return;
+		break;
+	}
+	/* Also mirror 64-bit FaberOnlineLite64.dll (for native x64 Suite games such as FaberH3 & FaberODST) */
+	{
+		char src64[640], dst64[640], tmp64[640], old64[640];
+		WIN32_FILE_ATTRIBUTE_DATA sa64, da64;
+		snprintf(src64, sizeof(src64), "%s\\Suite\\HubAssets\\FaberOnlineLite64.dll", suite_root);
+		snprintf(dst64, sizeof(dst64), "%s\\FaberOnlineLite64.dll", dst_dir);
+		snprintf(tmp64, sizeof(tmp64), "%s\\FaberOnlineLite64.dll.tmp", dst_dir);
+		snprintf(old64, sizeof(old64), "%s\\FaberOnlineLite64.dll.old", dst_dir);
+		DeleteFileA(old64);
+		if (GetFileAttributesExA(src64, GetFileExInfoStandard, &sa64) &&
+			!(sa64.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+		{
+			int up_to_date = 0;
+			if (GetFileAttributesExA(dst64, GetFileExInfoStandard, &da64) &&
+				sa64.nFileSizeHigh == da64.nFileSizeHigh &&
+				sa64.nFileSizeLow == da64.nFileSizeLow &&
+				CompareFileTime(&sa64.ftLastWriteTime, &da64.ftLastWriteTime) <= 0)
+			{
+				up_to_date = 1;
+			}
+			if (!up_to_date && CopyFileA(src64, tmp64, FALSE))
+			{
+				if (!MoveFileExA(tmp64, dst64, MOVEFILE_REPLACE_EXISTING))
+				{
+					MoveFileExA(dst64, old64, MOVEFILE_REPLACE_EXISTING);
+					if (!MoveFileExA(tmp64, dst64, MOVEFILE_REPLACE_EXISTING))
+						DeleteFileA(tmp64);
+				}
+			}
+		}
 	}
 #else
 	(void)suite_root;
@@ -328,6 +359,41 @@ void overlay_expand_for_webview(struct fs_app *app)
 }
 #endif
 
+void overlay_capture_hub_window_state(struct fs_app *app)
+{
+	SDL_WindowFlags flags;
+#ifdef _WIN32
+	HWND hwnd;
+#endif
+	if (!app || !app->window)
+		return;
+	flags = SDL_GetWindowFlags(app->window);
+	app->saved_hub_fullscreen = (app->big_picture_mode || (flags & SDL_WINDOW_FULLSCREEN) != 0) ? 1 : 0;
+	app->saved_hub_maximized = ((flags & SDL_WINDOW_MAXIMIZED) != 0) ? 1 : 0;
+	app->saved_hub_pos_valid = 0;
+#ifdef _WIN32
+	app->saved_hub_wp_valid = 0;
+	hwnd = fs_get_app_hwnd(app->window);
+	if (hwnd)
+	{
+		memset(&app->saved_hub_wp, 0, sizeof(app->saved_hub_wp));
+		app->saved_hub_wp.length = sizeof(app->saved_hub_wp);
+		if (GetWindowPlacement(hwnd, &app->saved_hub_wp))
+		{
+			app->saved_hub_wp_valid = 1;
+			if (app->saved_hub_wp.showCmd == SW_SHOWMAXIMIZED)
+				app->saved_hub_maximized = 1;
+		}
+	}
+#endif
+	if (!app->saved_hub_maximized && !app->saved_hub_fullscreen)
+	{
+		SDL_GetWindowPosition(app->window, &app->saved_hub_x, &app->saved_hub_y);
+		SDL_GetWindowSize(app->window, &app->saved_hub_w, &app->saved_hub_h);
+		app->saved_hub_pos_valid = (app->saved_hub_w > 64 && app->saved_hub_h > 64) ? 1 : 0;
+	}
+}
+
 void overlay_apply_window_style(struct fs_app *app, int enable_overlay)
 {
 	HWND hwnd = fs_get_app_hwnd(app->window);
@@ -336,13 +402,18 @@ void overlay_apply_window_style(struct fs_app *app, int enable_overlay)
 		HWND ghwnd = (HWND)fs_session_get_game_hwnd(&app->session);
 		HMONITOR mon;
 		MONITORINFO mi;
+		SDL_WindowFlags wflags;
 		int mx = 0, my = 0, mw = app->win_w, mh = app->win_h;
-		if (!app->saved_hub_pos_valid)
+		if (!app->saved_hub_pos_valid && !app->saved_hub_wp_valid &&
+			!app->saved_hub_maximized && !app->saved_hub_fullscreen)
 		{
-			SDL_GetWindowPosition(app->window, &app->saved_hub_x, &app->saved_hub_y);
-			SDL_GetWindowSize(app->window, &app->saved_hub_w, &app->saved_hub_h);
-			app->saved_hub_pos_valid = 1;
+			overlay_capture_hub_window_state(app);
 		}
+		wflags = SDL_GetWindowFlags(app->window);
+		if ((wflags & SDL_WINDOW_FULLSCREEN) != 0)
+			SDL_SetWindowFullscreen(app->window, false);
+		if ((wflags & SDL_WINDOW_MAXIMIZED) != 0)
+			SDL_RestoreWindow(app->window);
 		mon = MonitorFromWindow((ghwnd && IsWindow(ghwnd)) ? ghwnd : hwnd, MONITOR_DEFAULTTONEAREST);
 		memset(&mi, 0, sizeof(mi));
 		mi.cbSize = sizeof(mi);
@@ -367,26 +438,25 @@ void overlay_apply_window_style(struct fs_app *app, int enable_overlay)
 			SetLayeredWindowAttributes(hwnd, 0, 244, LWA_ALPHA);
 		}
 		overlay_update_curved_rgn(app);
+		app->ov_style_applied = 1;
 	}
 	else
 	{
 		if (app->ov_dim_hwnd)
 			ShowWindow(app->ov_dim_hwnd, SW_HIDE);
-		if (hwnd)
+		if (app->ov_style_applied)
 		{
-			LONG_PTR ex = GetWindowLongPtrA(hwnd, GWL_EXSTYLE);
-			SetWindowRgn(hwnd, NULL, TRUE);
-			SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
-			SetWindowLongPtrA(hwnd, GWL_EXSTYLE, ex & ~(LONG_PTR)(WS_EX_LAYERED | WS_EX_TOPMOST));
-			SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-		}
-		SDL_SetWindowAlwaysOnTop(app->window, false);
-		SDL_SetWindowBordered(app->window, true);
-		if (app->saved_hub_pos_valid)
-		{
-			SDL_SetWindowSize(app->window, app->saved_hub_w, app->saved_hub_h);
-			SDL_SetWindowPosition(app->window, app->saved_hub_x, app->saved_hub_y);
-			app->saved_hub_pos_valid = 0;
+			if (hwnd)
+			{
+				LONG_PTR ex = GetWindowLongPtrA(hwnd, GWL_EXSTYLE);
+				SetWindowRgn(hwnd, NULL, TRUE);
+				SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+				SetWindowLongPtrA(hwnd, GWL_EXSTYLE, ex & ~(LONG_PTR)(WS_EX_LAYERED | WS_EX_TOPMOST));
+				SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+			}
+			SDL_SetWindowAlwaysOnTop(app->window, false);
+			SDL_SetWindowBordered(app->window, true);
+			app->ov_style_applied = 0;
 		}
 		{
 			int pw = 0, ph = 0;
@@ -422,6 +492,7 @@ void overlay_show(struct fs_app *app, int open_guide)
 	fs_force_foreground_hwnd(fs_get_app_hwnd(app->window));
 #endif
 	SDL_StartTextInput(app->window);
+	fs_audio_play(&app->audio, FS_SFX_GUIDE_OPEN);
 	fs_faberlive_poll_async(&app->live);
 	if (!app->live_ui.overlay_is_external)
 		fs_faberlive_refresh_stats_async(&app->live);
@@ -441,6 +512,7 @@ static void overlay_hide(struct fs_app *app)
 		fs_faberlive_guide_close(&app->live);
 	SDL_StopTextInput(app->window);
 	app->overlay_visible = 0;
+	fs_audio_play(&app->audio, FS_SFX_GUIDE_CLOSE);
 #ifdef _WIN32
 	if (app->ov_dim_hwnd)
 		ShowWindow(app->ov_dim_hwnd, SW_HIDE);
@@ -482,9 +554,62 @@ void overlay_exit_to_hub(struct fs_app *app, int exited_ok, const char *err)
 #ifdef _WIN32
 	overlay_apply_window_style(app, 0);
 #endif
-	SDL_ShowWindow(app->window);
-	SDL_RestoreWindow(app->window);
+	if (app->saved_hub_fullscreen || app->big_picture_mode)
+	{
+		SDL_ShowWindow(app->window);
+		SDL_SetWindowFullscreen(app->window, true);
+	}
+	else if (app->saved_hub_maximized)
+	{
+		SDL_ShowWindow(app->window);
+#ifdef _WIN32
+		{
+			HWND hwnd = fs_get_app_hwnd(app->window);
+			if (hwnd && app->saved_hub_wp_valid)
+			{
+				app->saved_hub_wp.showCmd = SW_SHOWMAXIMIZED;
+				SetWindowPlacement(hwnd, &app->saved_hub_wp);
+			}
+		}
+#endif
+		SDL_MaximizeWindow(app->window);
+	}
+	else
+	{
+		SDL_RestoreWindow(app->window);
+		if (app->saved_hub_pos_valid && app->saved_hub_w > 64 && app->saved_hub_h > 64)
+		{
+			SDL_SetWindowSize(app->window, app->saved_hub_w, app->saved_hub_h);
+			SDL_SetWindowPosition(app->window, app->saved_hub_x, app->saved_hub_y);
+		}
+#ifdef _WIN32
+		else if (app->saved_hub_wp_valid)
+		{
+			HWND hwnd = fs_get_app_hwnd(app->window);
+			if (hwnd)
+			{
+				app->saved_hub_wp.showCmd = SW_SHOWNORMAL;
+				SetWindowPlacement(hwnd, &app->saved_hub_wp);
+			}
+		}
+#endif
+		SDL_ShowWindow(app->window);
+	}
+	app->saved_hub_pos_valid = 0;
+	app->saved_hub_maximized = 0;
+	app->saved_hub_fullscreen = 0;
+#ifdef _WIN32
+	app->saved_hub_wp_valid = 0;
+#endif
 	SDL_RaiseWindow(app->window);
+	{
+		int pw = 0, ph = 0;
+		if (SDL_GetWindowSizeInPixels(app->window, &pw, &ph) && pw > 0 && ph > 0)
+		{
+			app->win_w = pw;
+			app->win_h = ph;
+		}
+	}
 
 	fs_faberlive_set_presence(&app->live, "faberonline", "In FaberOnline Hub", 0);
 	fs_discord_set_activity(&app->discord, "In FaberOnline Hub", "Browsing Lobbies & Workshop", 1, 16);
@@ -552,7 +677,7 @@ void overlay_poll_hotkeys_and_events(struct fs_app *app)
 	int switched = 0, exited = 0;
 	char err[256] = "";
 	int ok_poll;
-	int toggle_req = 0, guide_req = 0;
+	int toggle_req = 0, guide_req = 0, sr_req = 0, emblem_req = 0;
 	int i, guide_dn = 0, back_ls_dn = 0;
 	int fg_ok = 0;
 
@@ -575,6 +700,48 @@ void overlay_poll_hotkeys_and_events(struct fs_app *app)
 			fs_faberlive_set_presence(&app->live, ced->slug, ced->title, untracked);
 		}
 	}
+	if (app->overlay_ed_idx == FS_ED_FABERH3 || app->overlay_ed_idx == FS_ED_FABERODST)
+	{
+		static unsigned long s_last_pres_ms = 0;
+		static char s_last_pres_line[256] = "";
+		int pres_ed = app->overlay_ed_idx;
+		unsigned long now_ms = fs_now_ms();
+		if (now_ms - s_last_pres_ms >= 2000UL)
+		{
+			char ppath[640], pline[256];
+			FILE *pfp;
+			s_last_pres_ms = now_ms;
+			snprintf(ppath, sizeof(ppath), "%s\\Suite\\%s\\saves\\faber_presence.txt",
+				app->suite_root, (pres_ed == FS_ED_FABERODST) ? "FaberODST" : "FaberH3");
+			pfp = fopen(ppath, "r");
+			if (pfp)
+			{
+				if (fgets(pline, (int)sizeof(pline), pfp) && pline[0])
+				{
+					size_t pn = strlen(pline);
+					while (pn > 0 && (pline[pn - 1] == '\r' || pline[pn - 1] == '\n')) pline[--pn] = '\0';
+					if (strcmp(pline, s_last_pres_line) != 0)
+					{
+						char mode[32] = "", map[48] = "", gt[48] = "", det[64] = "";
+						int pcur = 1, pmax = 16;
+						const struct fs_edition_desc *ped = fs_editions_get(pres_ed);
+						snprintf(s_last_pres_line, sizeof(s_last_pres_line), "%s", pline);
+						if (sscanf(pline, "%31[^|]|%47[^|]|%47[^|]|%d|%d|%63[^\n]", mode, map, gt, &pcur, &pmax, det) >= 2)
+						{
+							char state_buf[128];
+							snprintf(state_buf, sizeof(state_buf), "%s%s%s",
+								gt[0] ? gt : mode, map[0] ? " - " : "", map);
+							fs_faberlive_set_presence(&app->live, ped ? ped->slug : "faberh3", state_buf, 0);
+							fs_discord_set_activity(&app->discord, ped ? ped->title : "Halo", state_buf,
+								pcur > 0 ? pcur : 1, pmax > 0 ? pmax : 16);
+						}
+					}
+				}
+				fclose(pfp);
+			}
+		}
+	}
+
 	if (exited || !ok_poll)
 	{
 		if (app->attach_only_mode)
@@ -596,6 +763,10 @@ void overlay_poll_hotkeys_and_events(struct fs_app *app)
 		toggle_req = 1;
 	if (app->ev_overlay_guide && WaitForSingleObject(app->ev_overlay_guide, 0) == WAIT_OBJECT_0)
 		guide_req = 1;
+	if (app->ev_overlay_service_record && WaitForSingleObject(app->ev_overlay_service_record, 0) == WAIT_OBJECT_0)
+		sr_req = 1;
+	if (app->ev_overlay_emblem && WaitForSingleObject(app->ev_overlay_emblem, 0) == WAIT_OBJECT_0)
+		emblem_req = 1;
 	if (app->ev_legacy_guide && WaitForSingleObject(app->ev_legacy_guide, 0) == WAIT_OBJECT_0)
 		guide_req = 1;
 	if (app->ev_attach_guide && WaitForSingleObject(app->ev_attach_guide, 0) == WAIT_OBJECT_0)
@@ -643,6 +814,51 @@ void overlay_poll_hotkeys_and_events(struct fs_app *app)
 	app->prev_gp_guide = guide_dn;
 	app->prev_gp_back_ls = back_ls_dn;
 
+	if (emblem_req)
+	{
+		app->live_ui.guide_sel_row = 3;
+		app->live_ui.guide_sub_open = 1;
+		app->live_ui.guide_focus_zone = 1;
+		app->live_ui.active_tab = FS_LIVE_TAB_CUSTOMIZE;
+		app->live_ui.custom_subtab = 0;
+		app->live_ui.guide_sub_anim_ms = fs_now_ms();
+		app->live_ui.guide_sub_anim_t = 0.0f;
+		if (!app->overlay_visible)
+			overlay_show(app, 0);
+		else
+			fs_audio_play(&app->audio, FS_SFX_GUIDE_OPEN);
+#ifdef _WIN32
+		overlay_update_curved_rgn(app);
+#endif
+		fs_cosmetics_ensure_emblem_atlases(&app->cosmetics, app->cfg.api_base_url, 1);
+		return;
+	}
+	if (sr_req)
+	{
+		app->live_ui.guide_sel_row = 4;
+		app->live_ui.guide_sub_open = 1;
+		app->live_ui.guide_focus_zone = 1;
+		app->live_ui.active_tab = FS_LIVE_TAB_STATS;
+		app->live_ui.guide_sub_anim_ms = fs_now_ms();
+		app->live_ui.guide_sub_anim_t = 0.0f;
+		if (app->overlay_ed_idx == FS_ED_OPENFORGE) app->live_ui.stats_game_sel = 2;
+		else if (app->overlay_ed_idx == FS_ED_FABERH2) app->live_ui.stats_game_sel = 3;
+		else if (app->overlay_ed_idx == FS_ED_FABERH3) app->live_ui.stats_game_sel = 4;
+		else if (app->overlay_ed_idx == FS_ED_FABERODST) app->live_ui.stats_game_sel = 5;
+		else if (app->overlay_ed_idx == FS_ED_FABERHR) app->live_ui.stats_game_sel = 6;
+		else if (app->overlay_ed_idx == FS_ED_FABERCE) app->live_ui.stats_game_sel = 1;
+		else app->live_ui.stats_game_sel = 0;
+		if (!app->overlay_visible)
+			overlay_show(app, 0);
+		else
+			fs_audio_play(&app->audio, FS_SFX_GUIDE_OPEN);
+#ifdef _WIN32
+		overlay_update_curved_rgn(app);
+#endif
+		fs_faberlive_refresh_stats_async(&app->live);
+		fs_faberlive_hubs_sync_async(&app->live);
+		return;
+	}
 	if (guide_req || toggle_req)
 	{
 		if (app->overlay_visible)

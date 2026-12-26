@@ -528,7 +528,7 @@ const MCC_NAMEPLATE_THEMES = [
   { name: "[ANIM] Inheritor", bg: "linear-gradient(90deg, rgba(16,38,68,0.95), rgba(52,18,62,0.95))", border: "#88ecff" }
 ];
 
-const COSMETICS_CACHE_VER = "5.12.0";
+const COSMETICS_CACHE_VER = "5.18.1";
 
 const EMBLEM_BASE_24 = [
   "Wolf", "Falcon", "Anvil", "Orbital Compass", "Crossed Sabers", "Sentinel Eye",
@@ -846,7 +846,7 @@ function renderMccRankIconSvg(tourNumber = 1, rankInTour = 1, size = 36) {
   const offX = r * size;
   const offY = t * size;
   const title = `${MCC_RANK_NAMES[r] || "Rookie"} — ${MCC_TOUR_NAMES[t] || "Tour 1"}`;
-  return `<span class="mcc-rank-svg" role="img" aria-label="${title}" title="${title}" style="display:inline-block;width:${size}px;height:${size}px;min-width:${size}px;background-image:url('/mcc_ranks_sheet.png?v=5.12.0');background-repeat:no-repeat;background-size:${bgW}px ${bgH}px;background-position:-${offX}px -${offY}px;vertical-align:middle;flex-shrink:0;"></span>`;
+  return `<span class="mcc-rank-svg" role="img" aria-label="${title}" title="${title}" style="display:inline-block;width:${size}px;height:${size}px;min-width:${size}px;background-image:url('/mcc_ranks_sheet.png?v=5.18.1');background-repeat:no-repeat;background-size:${bgW}px ${bgH}px;background-position:-${offX}px -${offY}px;vertical-align:middle;flex-shrink:0;"></span>`;
 }
 
 function renderH3RankedIconSvg(rankIndex = 0, size = 36) {
@@ -855,7 +855,7 @@ function renderH3RankedIconSvg(rankIndex = 0, size = 36) {
   const bgH = size;
   const offX = idx * size;
   const title = `Halo 3 Ranked: ${H3_RANKED_NAMES[idx] || "Recruit"}`;
-  return `<span class="mcc-rank-svg h3-ranked-svg" role="img" aria-label="${title}" title="${title}" style="display:inline-block;width:${size}px;height:${size}px;min-width:${size}px;background-image:url('/h3_ranked_sheet.png?v=5.12.0');background-repeat:no-repeat;background-size:${bgW}px ${bgH}px;background-position:-${offX}px 0px;vertical-align:middle;flex-shrink:0;"></span>`;
+  return `<span class="mcc-rank-svg h3-ranked-svg" role="img" aria-label="${title}" title="${title}" style="display:inline-block;width:${size}px;height:${size}px;min-width:${size}px;background-image:url('/h3_ranked_sheet.png?v=5.18.1');background-repeat:no-repeat;background-size:${bgW}px ${bgH}px;background-position:-${offX}px 0px;vertical-align:middle;flex-shrink:0;"></span>`;
 }
 
 const s_emblemDataUrlCache = new Map();
@@ -3387,23 +3387,28 @@ async function reviewPendingTheme(themeId, decision) {
 
 function renderThemesView() {
   const td = state.overlayThemesData || {};
-  const themes = td.themes || [];
+  const kindFilter = state.themesKindFilter || "all";
+  const themes = (td.themes || []).filter((t) => kindFilter === "all" || (t.theme_kind || "overlay") === kindFilter);
   const instSet = new Set(td.installed_ids || []);
   const grid = document.getElementById("themesApprovedGrid");
   if (grid) {
     grid.innerHTML = themes.length
       ? themes.map((t) => {
           const isInst = instSet.has(t.theme_id);
+          const isFce = (t.theme_kind || "overlay") === "faberce_ui";
           const pri = escapeHtml(t.primary_color || "#5EC8FA");
           const acc = escapeHtml(t.accent_color || "#F5A623");
+          const uiMapBadge = isFce && t.ui_map_name
+            ? `<span class="nav-badge" style="border-color:var(--emerald);color:var(--emerald);">+ ${escapeHtml(t.ui_map_name)}</span>`
+            : "";
           return `
             <div class="sub-card ${isInst ? "emerald-border" : ""}" style="display:flex;flex-direction:column;gap:8px;">
               <div class="theme-mini-preview" style="border:1px solid ${pri}55;background:#0a1524;border-radius:8px;padding:7px 9px;display:flex;flex-direction:column;gap:5px;">
                 <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid ${pri}44;padding-bottom:4px;">
                   <span style="display:inline-flex;align-items:center;gap:5px;font-family:var(--font-mono);font-size:0.62rem;color:${pri};font-weight:700;">
-                    <span style="width:7px;height:7px;border-radius:50%;background:${pri};display:inline-block;"></span>OVERLAY PREVIEW
+                    <span style="width:7px;height:7px;border-radius:50%;background:${pri};display:inline-block;"></span>${isFce ? "FABERCE UI PACK" : "OVERLAY PREVIEW"}
                   </span>
-                  <span style="padding:1px 6px;border-radius:99px;background:${acc}28;border:1px solid ${acc}99;color:${acc};font-family:var(--font-mono);font-size:0.58rem;">[Alt+F1]</span>
+                  <span style="padding:1px 6px;border-radius:99px;background:${acc}28;border:1px solid ${acc}99;color:${acc};font-family:var(--font-mono);font-size:0.58rem;">${isFce ? "MENU UI" : "[Alt+F1]"}</span>
                 </div>
                 <div style="display:flex;gap:5px;">
                   <span style="flex:1;height:10px;border-radius:4px;background:${pri}cc;"></span>
@@ -3412,14 +3417,17 @@ function renderThemesView() {
                   <span style="flex:1;height:10px;border-radius:4px;background:#0f2035;border:1px solid ${pri}44;"></span>
                 </div>
               </div>
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
                 <span style="font-family:var(--font-display);font-weight:700;font-size:1.05rem;color:#fff;">${escapeHtml(t.title)}</span>
-                <span class="nav-badge">ZIP</span>
+                <span style="display:inline-flex;gap:4px;flex-wrap:wrap;">
+                  <span class="nav-badge" style="${isFce ? "border-color:var(--gold);color:var(--gold);" : ""}">${isFce ? "FABERCE UI" : "OVERLAY"}</span>
+                  ${uiMapBadge}
+                </span>
               </div>
               <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--cyan-bright);">
                 ${escapeHtml(t.theme_id)} &bull; v${escapeHtml(t.version)} &bull; by ${escapeHtml(t.author_name)}
               </div>
-              <p style="font-size:0.82rem;color:var(--text-dim);margin:0;">${escapeHtml(t.description || "Custom FaberOnline overlay skin")}</p>
+              <p style="font-size:0.82rem;color:var(--text-dim);margin:0;">${escapeHtml(t.description || (isFce ? "Custom FaberCE menu & HUD theme pack" : "Custom FaberOnline overlay skin"))}</p>
               <div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text-muted);margin-top:auto;">
                 Size: ${formatPackBytes(t.size_bytes)} &bull; Installs: ${Number(t.install_count || 0)} &bull; SHA: ${escapeHtml(String(t.sha256 || "").slice(0, 12))}...
               </div>
@@ -3430,7 +3438,7 @@ function renderThemesView() {
             </div>
           `;
         }).join("")
-      : `<div class="sub-card" style="grid-column:1 / -1;">No approved community overlay themes yet. Sign in below to submit a custom theme!</div>`;
+      : `<div class="sub-card" style="grid-column:1 / -1;">No approved themes match this filter yet. Sign in below to submit one!</div>`;
   }
 
   const adminPanel = document.getElementById("themesAdminPanel");
@@ -3443,7 +3451,7 @@ function renderThemesView() {
       ? pend.map((t) => `
           <div class="sub-card gold-border" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
             <div>
-              <div style="font-family:var(--font-display);font-weight:700;color:#fff;">${escapeHtml(t.title)} <span style="font-family:var(--font-mono);font-size:0.75rem;color:var(--gold);">[${escapeHtml(t.theme_id)} v${escapeHtml(t.version)}]</span></div>
+              <div style="font-family:var(--font-display);font-weight:700;color:#fff;">${escapeHtml(t.title)} <span style="font-family:var(--font-mono);font-size:0.75rem;color:var(--gold);">[${escapeHtml(t.theme_id)} v${escapeHtml(t.version)} &bull; ${escapeHtml((t.theme_kind || "overlay").toUpperCase())}]</span>${t.ui_map_name ? ` <span style="font-size:0.72rem;color:var(--emerald);">+ ${escapeHtml(t.ui_map_name)}</span>` : ""}</div>
               <div style="font-size:0.78rem;color:var(--text-dim);">By ${escapeHtml(t.author_name)} &bull; ${formatPackBytes(t.size_bytes)} &bull; SHA-256: <code>${escapeHtml(String(t.sha256 || "").slice(0, 16))}...</code></div>
               <div style="font-size:0.76rem;color:var(--cyan-bright);">${escapeHtml(t.download_url)}</div>
             </div>
@@ -4235,19 +4243,43 @@ function bindEvents() {
     });
   });
 
+  document.querySelectorAll("#themesKindFilterBar [data-themekind]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.themesKindFilter = btn.getAttribute("data-themekind") || "all";
+      document.querySelectorAll("#themesKindFilterBar [data-themekind]").forEach((b) => b.classList.toggle("active", b === btn));
+      renderThemesView();
+    });
+  });
+
+  document.getElementById("themeSubmitKind")?.addEventListener("change", (e) => {
+    const isFce = e.target.value === "faberce_ui";
+    const sizeInp = document.getElementById("themeSubmitSizeBytes");
+    const uiMapInp = document.getElementById("themeSubmitUiMap");
+    if (sizeInp) {
+      sizeInp.max = isFce ? "134217728" : "15728640";
+      sizeInp.placeholder = isFce
+        ? "Exact ZIP Size in Bytes (<= 134217728)"
+        : "Exact ZIP Size in Bytes (<= 15728640)";
+    }
+    uiMapInp?.classList.toggle("hidden", !isFce);
+  });
+
   document.getElementById("submitThemeForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const msg = document.getElementById("themeSubmitMsg");
     if (!state.sessionToken) {
-      if (msg) { msg.textContent = "Sign in first to submit an overlay theme."; msg.style.color = "#fb7185"; }
+      if (msg) { msg.textContent = "Sign in first to submit a theme."; msg.style.color = "#fb7185"; }
       return;
     }
     try {
+      const themeKind = document.getElementById("themeSubmitKind")?.value || "overlay";
       const res = await fetch("/api/themes", {
         method: "POST",
         headers: authHeaders({ "Content-Type": "application/json" }),
         body: JSON.stringify({
           action: "submit",
+          theme_kind: themeKind,
+          ui_map_name: themeKind === "faberce_ui" ? (document.getElementById("themeSubmitUiMap")?.value.trim() || "") : "",
           theme_id: document.getElementById("themeSubmitId")?.value.trim(),
           title: document.getElementById("themeSubmitTitle")?.value.trim(),
           version: document.getElementById("themeSubmitVersion")?.value.trim(),
@@ -4263,6 +4295,7 @@ function bindEvents() {
       if (!res.ok || !data.ok) throw new Error(data.error || "Theme submission failed");
       if (msg) { msg.textContent = data.message || "Submitted for admin review!"; msg.style.color = "#34d399"; }
       e.target.reset();
+      document.getElementById("themeSubmitUiMap")?.classList.add("hidden");
       await fetchOverlayThemes();
     } catch (err) {
       if (msg) { msg.textContent = err.message; msg.style.color = "#fb7185"; }
@@ -5369,7 +5402,7 @@ function renderCloudView() {
           <div class="release-card">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <strong style="color:#fff;">FaberOnline Hub</strong>
-              <span class="panel-tag">v${escapeHtml(m.hub_version || "5.12.0")}</span>
+              <span class="panel-tag">v${escapeHtml(m.hub_version || "5.18.1")}</span>
             </div>
             <div class="tabular" style="font-size:0.72rem;color:var(--text-muted);word-break:break-all;">SHA-256: ${escapeHtml(String(m.hub_zip_sha256 || "").slice(0, 24))}...</div>
             <a href="${escapeHtml(hubUrl)}" target="_blank" rel="noopener" class="btn-connect" style="text-decoration:none;justify-content:center;margin-top:4px;">Download ZIP</a>
@@ -5377,7 +5410,7 @@ function renderCloudView() {
           <div class="release-card">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <strong style="color:#fff;">FaberOnlineLite.dll</strong>
-              <span class="panel-tag">v${escapeHtml(m.lite_dll_version || "5.12.0")}</span>
+              <span class="panel-tag">v${escapeHtml(m.lite_dll_version || "5.18.1")}</span>
             </div>
             <div class="tabular" style="font-size:0.72rem;color:var(--text-muted);word-break:break-all;">SHA-256: ${escapeHtml(String(m.lite_dll_sha256 || "").slice(0, 24))}...</div>
             <a href="${escapeHtml(dllUrl)}" target="_blank" rel="noopener" class="btn-ghost" style="text-decoration:none;justify-content:center;margin-top:4px;">Download DLL</a>
@@ -5967,5 +6000,233 @@ document.addEventListener("DOMContentLoaded", initHaloStats);
     });
 
     window.FaberSafety = { refreshModQueue, refreshInbox };
+
+    /* ============================================================
+     * First-Party Bug Report Modal & Admin Bug Triage Queue (v5.16.0)
+     * ============================================================ */
+    let bugFilter = "open";
+    let bugProdFilter = "all";
+    let bugCache = { bugs: [], counts: {} };
+
+    function openBugModal(tab = "form") {
+      const m = document.getElementById("bugReportModal");
+      if (!m) return;
+      m.classList.remove("hidden");
+      const authNote = document.getElementById("bugAuthNotice");
+      const tok = getToken();
+      if (authNote) authNote.classList.toggle("hidden", Boolean(tok));
+      const statusEl = document.getElementById("bugSubmitStatus");
+      if (statusEl) statusEl.textContent = "";
+      switchBugTab(tab);
+      if (tok) refreshMyBugs();
+    }
+
+    function closeBugModal() {
+      document.getElementById("bugReportModal")?.classList.add("hidden");
+    }
+
+    function switchBugTab(tab) {
+      document.querySelectorAll("#bugModalTabs [data-bugtab]").forEach((b) => {
+        b.classList.toggle("active", b.getAttribute("data-bugtab") === tab);
+      });
+      document.getElementById("bugTabForm")?.classList.toggle("hidden", tab !== "form");
+      document.getElementById("bugTabMine")?.classList.toggle("hidden", tab !== "mine");
+    }
+
+    async function refreshMyBugs() {
+      const tok = getToken();
+      const listEl = document.getElementById("myBugsList");
+      const cntEl = document.getElementById("myBugsCount");
+      if (!tok || !listEl) return;
+      try {
+        const res = await fetch(`/api/bugs?t=${Date.now()}`, { headers: { Authorization: `Bearer ${tok}` } });
+        const data = await res.json();
+        if (!res.ok || !data.ok) return;
+        const rows = data.my_bugs || data.bugs || [];
+        if (cntEl) cntEl.textContent = String(rows.length);
+        listEl.innerHTML = rows.length ? rows.map((b) => `
+          <div class="mod-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div>
+                <span class="panel-tag">${esc(b.status)}</span>
+                <span class="panel-tag">${esc(b.severity)}</span>
+                <span style="font-size:0.74rem;color:var(--text-muted);margin-left:4px;">${esc(b.bug_id)} &bull; ${esc(b.product)}</span>
+              </div>
+              <span style="font-size:0.72rem;color:var(--text-muted);">${new Date((b.created_at || 0) * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC</span>
+            </div>
+            <div style="font-weight:700;color:#fff;margin-top:4px;">${esc(b.title)}</div>
+            ${b.admin_notes ? `<div style="font-size:0.78rem;color:var(--cyan-bright);margin-top:4px;"><strong>Admin Note:</strong> ${esc(b.admin_notes)}</div>` : `<div style="font-size:0.75rem;color:var(--text-dim);margin-top:4px;">Awaiting triage review.</div>`}
+          </div>
+        `).join("") : `<div style="color:var(--text-muted);font-size:0.82rem;">You haven't submitted any bug reports yet.</div>`;
+      } catch (_) {}
+    }
+
+    function renderBugQueue() {
+      const bodyEl = document.getElementById("adminBugQueueBody");
+      const c = bugCache.counts || {};
+      const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v || 0); };
+      setTxt("bugCntOpen", c.open);
+      setTxt("bugCntTriaged", c.triaged);
+      setTxt("bugCntProgress", c.in_progress);
+      setTxt("bugCntFixed", c.fixed);
+      setTxt("bugCntWontfix", c.wontfix);
+      setTxt("bugCntDuplicate", c.duplicate);
+      if (!bodyEl) return;
+
+      const rows = (bugCache.bugs || [])
+        .filter((b) => b.status === bugFilter)
+        .filter((b) => bugProdFilter === "all" || b.product === bugProdFilter);
+
+      bodyEl.innerHTML = rows.length ? rows.map((b) => `
+        <div class="mod-card" data-bug-card="${esc(b.bug_id)}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div>
+              <span class="nav-badge ${b.severity === "blocker" || b.severity === "high" ? "gold" : ""}">${esc(b.severity)}</span>
+              <span class="panel-tag">${esc(b.product_name || b.product)}</span>
+              <span class="panel-tag">${esc(b.category)}</span>
+              <span style="font-size:0.74rem;color:var(--text-muted);margin-left:4px;">${esc(b.bug_id)} &bull; ${esc(b.reporter_name || b.reporter_id)} &bull; ${esc(b.client_version || b.source)}</span>
+            </div>
+            <button type="button" class="btn-ghost" data-copy-bug-gh="${esc(b.bug_id)}" style="padding:3px 9px;font-size:0.72rem;">Copy GitHub Issue</button>
+          </div>
+          <div style="font-weight:700;color:#fff;margin-top:5px;">${esc(b.title)}</div>
+          <div style="font-size:0.8rem;color:var(--text-dim);margin-top:3px;">${esc(b.description)}</div>
+          ${b.repro_steps ? `<div style="font-size:0.76rem;color:var(--text-muted);margin-top:4px;"><strong>Repro:</strong> ${esc(b.repro_steps)}</div>` : ""}
+          ${b.log_excerpt ? `<details style="margin-top:6px;"><summary style="cursor:pointer;font-size:0.74rem;color:var(--cyan-bright);">View Redacted Diagnostics</summary><pre class="mod-evidence" style="white-space:pre-wrap;font-size:0.7rem;max-height:180px;overflow:auto;">${esc(b.log_excerpt)}</pre></details>` : ""}
+          <div class="mod-actions" style="margin-top:8px;">
+            <select class="inline-select" data-bug-status="${esc(b.bug_id)}">
+              <option value="open"${b.status === "open" ? " selected" : ""}>open</option>
+              <option value="triaged"${b.status === "triaged" ? " selected" : ""}>triaged</option>
+              <option value="in_progress"${b.status === "in_progress" ? " selected" : ""}>in_progress</option>
+              <option value="fixed"${b.status === "fixed" ? " selected" : ""}>fixed</option>
+              <option value="wontfix"${b.status === "wontfix" ? " selected" : ""}>wontfix</option>
+              <option value="duplicate"${b.status === "duplicate" ? " selected" : ""}>duplicate</option>
+            </select>
+            <input type="text" class="inline-input" data-bug-note="${esc(b.bug_id)}" value="${esc(b.admin_notes || "")}" placeholder="Resolution note visible to reporter..." style="flex:1;min-width:180px;" />
+            <button type="button" class="btn-connect" data-bug-save="${esc(b.bug_id)}" style="padding:5px 12px;font-size:0.74rem;">Save Update</button>
+          </div>
+        </div>
+      `).join("") : `<div style="font-size:0.82rem;color:var(--text-muted);">No bug reports in "${esc(bugFilter)}".</div>`;
+    }
+
+    async function refreshBugQueue() {
+      const tok = getToken();
+      if (!tok) return;
+      try {
+        const res = await fetch(`/api/bugs?t=${Date.now()}`, { headers: { Authorization: `Bearer ${tok}` } });
+        const data = await res.json();
+        if (res.ok && data.ok && data.is_admin) {
+          bugCache = data;
+          renderBugQueue();
+        }
+      } catch (_) {}
+    }
+
+    document.getElementById("openBugReportModalBtn")?.addEventListener("click", () => openBugModal("form"));
+    document.getElementById("footerBugReportBtn")?.addEventListener("click", () => openBugModal("form"));
+    document.getElementById("closeBugReportModalBtn")?.addEventListener("click", closeBugModal);
+    document.getElementById("cancelBugReportBtn")?.addEventListener("click", closeBugModal);
+    document.getElementById("bugReportModal")?.addEventListener("click", (ev) => {
+      if (ev.target && ev.target.id === "bugReportModal") closeBugModal();
+    });
+    document.getElementById("bugModalTabs")?.addEventListener("click", (ev) => {
+      const tab = ev.target.closest("[data-bugtab]");
+      if (!tab) return;
+      const t = tab.getAttribute("data-bugtab") || "form";
+      switchBugTab(t);
+      if (t === "mine" && getToken()) refreshMyBugs();
+    });
+    document.getElementById("bugReportForm")?.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const statusEl = document.getElementById("bugSubmitStatus");
+      const tok = getToken();
+      if (!tok) {
+        if (statusEl) statusEl.textContent = "Sign in first to submit a bug report.";
+        return;
+      }
+      const payload = {
+        action: "submit",
+        product: document.getElementById("bugProductSelect")?.value || "faberonline",
+        category: document.getElementById("bugCategorySelect")?.value || "other",
+        severity: document.getElementById("bugSeveritySelect")?.value || "normal",
+        title: (document.getElementById("bugTitleInput")?.value || "").trim(),
+        description: (document.getElementById("bugDescInput")?.value || "").trim(),
+        repro_steps: (document.getElementById("bugReproInput")?.value || "").trim(),
+        log_excerpt: document.getElementById("bugLogInput")?.value || "",
+        client_version: "halostats.cc v5.16.0",
+        source: "web"
+      };
+      if (statusEl) statusEl.textContent = "Submitting...";
+      try {
+        const res = await fetch("/api/bugs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          if (statusEl) statusEl.textContent = data.error || "Could not submit bug report.";
+          return;
+        }
+        document.getElementById("bugReportForm")?.reset();
+        if (statusEl) statusEl.textContent = `Submitted ${data.bug_id}`;
+        if (typeof showToast === "function") showToast(`Bug report submitted: ${data.bug_id}`);
+        refreshMyBugs();
+        switchBugTab("mine");
+      } catch (_) {
+        if (statusEl) statusEl.textContent = "Network error submitting bug report.";
+      }
+    });
+
+    document.getElementById("refreshBugQueueBtn")?.addEventListener("click", refreshBugQueue);
+    document.getElementById("adminBugProdFilter")?.addEventListener("change", (ev) => {
+      bugProdFilter = ev.target.value || "all";
+      renderBugQueue();
+    });
+    document.getElementById("adminBugFilterTabs")?.addEventListener("click", (ev) => {
+      const tab = ev.target.closest("[data-bugfilter]");
+      if (!tab) return;
+      bugFilter = tab.getAttribute("data-bugfilter") || "open";
+      document.querySelectorAll("#adminBugFilterTabs [data-bugfilter]").forEach((b) => b.classList.toggle("active", b === tab));
+      renderBugQueue();
+    });
+    document.getElementById("adminBugQueueBody")?.addEventListener("click", async (ev) => {
+      const copyBtn = ev.target.closest("[data-copy-bug-gh]");
+      if (copyBtn) {
+        const bid = copyBtn.getAttribute("data-copy-bug-gh");
+        const b = (bugCache.bugs || []).find((x) => x.bug_id === bid);
+        if (!b) return;
+        const md = `### [${b.product_name || b.product}] ${b.title}\n- **Ticket:** \`${b.bug_id}\`\n- **Category / Severity:** \`${b.category}\` / \`${b.severity}\`\n- **Version:** ${b.client_version || b.source}\n- **Reporter:** ${b.reporter_name || b.reporter_id} (\`${b.reporter_id}\`)\n\n${b.description}${b.repro_steps ? `\n\n#### Steps to Reproduce\n${b.repro_steps}` : ""}${b.log_excerpt ? `\n\n#### Diagnostics (Redacted)\n\`\`\`text\n${b.log_excerpt}\n\`\`\`` : ""}`;
+        try {
+          await navigator.clipboard.writeText(md);
+          if (typeof showToast === "function") showToast(`Copied ${bid} as GitHub Issue Markdown.`);
+        } catch (_) {
+          if (typeof showToast === "function") showToast("Clipboard unavailable.");
+        }
+        return;
+      }
+      const saveBtn = ev.target.closest("[data-bug-save]");
+      if (!saveBtn) return;
+      const tok = getToken();
+      if (!tok) return;
+      const bid = saveBtn.getAttribute("data-bug-save");
+      const status = document.querySelector(`[data-bug-status="${bid}"]`)?.value || "open";
+      const adminNotes = document.querySelector(`[data-bug-note="${bid}"]`)?.value || "";
+      const res = await fetch("/api/bugs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` },
+        body: JSON.stringify({ action: "update_status", bug_id: bid, status, admin_notes: adminNotes })
+      });
+      if (res.ok) {
+        if (typeof showToast === "function") showToast(`Updated ${bid} -> ${status}`);
+        refreshBugQueue();
+      }
+    });
+
+    const origNavModBtn = document.getElementById("navAdminModBtn");
+    origNavModBtn?.addEventListener("click", () => {
+      if (getToken()) refreshBugQueue();
+    });
+
+    window.FaberBugs = { openBugModal, refreshMyBugs, refreshBugQueue };
   });
 })();

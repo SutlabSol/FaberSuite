@@ -29,7 +29,9 @@ static const char *const k_scope_names[FS_CLOUD_SCOPE_COUNT] = {
 	"suite",
 	"faberce",
 	"openforge",
-	"stubbs"
+	"stubbs",
+	"faberh3",
+	"faberodst"
 };
 
 const char *fs_cloud_scope_name(int scope_idx)
@@ -63,6 +65,10 @@ int fs_cloud_scope_for_edition(int edition_idx)
 			return FS_CLOUD_SCOPE_OPENFORGE;
 		case FS_ED_STUBBS:
 			return FS_CLOUD_SCOPE_STUBBS;
+		case FS_ED_FABERH3:
+			return FS_CLOUD_SCOPE_FABERH3;
+		case FS_ED_FABERODST:
+			return FS_CLOUD_SCOPE_FABERODST;
 		default:
 			return -1;
 	}
@@ -228,6 +234,12 @@ static void scope_root_dir(const char *suite_root, int scope_idx, char *out, siz
 		case FS_CLOUD_SCOPE_STUBBS:
 			snprintf(out, cap, "%s\\Suite\\Stubbs", suite_root);
 			break;
+		case FS_CLOUD_SCOPE_FABERH3:
+			snprintf(out, cap, "%s\\Suite\\FaberH3\\saves", suite_root);
+			break;
+		case FS_CLOUD_SCOPE_FABERODST:
+			snprintf(out, cap, "%s\\Suite\\FaberODST\\saves", suite_root);
+			break;
 		default:
 			out[0] = '\0';
 			break;
@@ -315,7 +327,19 @@ static int is_safe_archive_rel_path(int scope_idx, const char *rel)
 	if (scope_idx == FS_CLOUD_SCOPE_SUITE)
 	{
 		return strcmp(rel, "profile_local.txt") == 0 ||
-			strcmp(rel, "faberce_cosmetics.txt") == 0;
+			strcmp(rel, "faberce_cosmetics.txt") == 0 ||
+			strcmp(rel, "suite_hubs.ini") == 0;
+	}
+	if (scope_idx == FS_CLOUD_SCOPE_FABERH3 || scope_idx == FS_CLOUD_SCOPE_FABERODST)
+	{
+		if (strncmp(rel, "dlc/", 4) == 0 || strstr(rel, ".map") != NULL)
+			return 0;
+		return strcmp(rel, "halo3.ini") == 0 ||
+			strcmp(rel, "halo3_odst.ini") == 0 ||
+			strcmp(rel, "faberh3_progress.json") == 0 ||
+			strcmp(rel, "faberodst_progress.json") == 0 ||
+			strcmp(rel, "profiles/catalog.txt") == 0 ||
+			strncmp(rel, "profiles/", 9) == 0;
 	}
 	if (strcmp(rel, "z/lastprof.txt") == 0 ||
 		strcmp(rel, "z/lastmpvr.txt") == 0 ||
@@ -509,6 +533,60 @@ static int pack_scope_pass(const char *suite_root, int scope_idx, int include_ch
 	{
 		add_collected_file(base_dir, "profile_local.txt", &files, &count, &cap);
 		add_collected_file(base_dir, "faberce_cosmetics.txt", &files, &count, &cap);
+		add_collected_file(base_dir, "suite_hubs.ini", &files, &count, &cap);
+	}
+	else if (scope_idx == FS_CLOUD_SCOPE_FABERH3 || scope_idx == FS_CLOUD_SCOPE_FABERODST)
+	{
+		add_collected_file(base_dir, "halo3.ini", &files, &count, &cap);
+		add_collected_file(base_dir, "halo3_odst.ini", &files, &count, &cap);
+		add_collected_file(base_dir, "faberh3_progress.json", &files, &count, &cap);
+		add_collected_file(base_dir, "faberodst_progress.json", &files, &count, &cap);
+		add_collected_file(base_dir, "profiles/catalog.txt", &files, &count, &cap);
+#ifdef _WIN32
+		{
+			char prof_pat[700];
+			WIN32_FIND_DATAA fd_p;
+			HANDLE h_p;
+			snprintf(prof_pat, sizeof(prof_pat), "%s\\profiles\\*", base_dir);
+			h_p = FindFirstFileA(prof_pat, &fd_p);
+			if (h_p != INVALID_HANDLE_VALUE)
+			{
+				do
+				{
+					char sub_pat[700], rel[224];
+					WIN32_FIND_DATAA fd_f;
+					HANDLE h_f;
+					if (!(fd_p.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
+					if (strcmp(fd_p.cFileName, ".") == 0 || strcmp(fd_p.cFileName, "..") == 0) continue;
+					snprintf(rel, sizeof(rel), "profiles/%s/profile.txt", fd_p.cFileName);
+					add_collected_file(base_dir, rel, &files, &count, &cap);
+					snprintf(rel, sizeof(rel), "profiles/%s/profile_settings.bin", fd_p.cFileName);
+					add_collected_file(base_dir, rel, &files, &count, &cap);
+					snprintf(rel, sizeof(rel), "profiles/%s/achievements.bin", fd_p.cFileName);
+					add_collected_file(base_dir, rel, &files, &count, &cap);
+					snprintf(rel, sizeof(rel), "profiles/%s/odst-campaign.bin", fd_p.cFileName);
+					add_collected_file(base_dir, rel, &files, &count, &cap);
+					snprintf(rel, sizeof(rel), "profiles/%s/odst-gpdt.bin", fd_p.cFileName);
+					add_collected_file(base_dir, rel, &files, &count, &cap);
+					snprintf(rel, sizeof(rel), "profiles/%s/4D530877/profile_settings.bin", fd_p.cFileName);
+					add_collected_file(base_dir, rel, &files, &count, &cap);
+					snprintf(rel, sizeof(rel), "profiles/%s/4D530877/achievements.bin", fd_p.cFileName);
+					add_collected_file(base_dir, rel, &files, &count, &cap);
+					if (include_checkpoints)
+					{
+						snprintf(sub_pat, sizeof(sub_pat), "%s\\profiles\\%s\\mmiof.bmf", base_dir, fd_p.cFileName);
+						if (GetFileAttributesA(sub_pat) != INVALID_FILE_ATTRIBUTES)
+						{
+							snprintf(rel, sizeof(rel), "profiles/%s/mmiof.bmf", fd_p.cFileName);
+							add_collected_file(base_dir, rel, &files, &count, &cap);
+						}
+					}
+					(void)h_f; (void)fd_f;
+				} while (FindNextFileA(h_p, &fd_p));
+				FindClose(h_p);
+			}
+		}
+#endif
 	}
 	else
 	{

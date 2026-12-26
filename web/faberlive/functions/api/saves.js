@@ -12,7 +12,7 @@ import {
   verifyGameClientRequest
 } from "../_lib/security.js";
 
-const VALID_SCOPES = new Set(["suite", "faberce", "openforge", "stubbs"]);
+const VALID_SCOPES = new Set(["suite", "faberce", "openforge", "stubbs", "faberh3", "faberodst"]);
 const MAX_CHUNKS = 24;
 const MAX_CHUNK_B64_LEN = 270000;
 

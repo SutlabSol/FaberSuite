@@ -8,8 +8,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=5.12.0" />
-  <link rel="stylesheet" href="multigame_hubs.css?v=5.11.0" />
+  <link rel="stylesheet" href="styles.css?v=5.18.1" />
+  <link rel="stylesheet" href="multigame_hubs.css?v=5.15.0" />
 </head>
 <body>
   <div class="bg-grid"></div>
@@ -25,7 +25,7 @@
         <img src="faber_logo.png" alt="FaberOnline" class="brand-logo" />
         <div class="brand-stack">
           <div class="brand-title">FABER<span class="cc">ONLINE</span></div>
-          <div class="brand-sub">HALOSTATS.CC &bull; v5.12.0</div>
+          <div class="brand-sub">HALOSTATS.CC &bull; v5.18.1</div>
         </div>
       </a>
 
@@ -146,10 +146,11 @@
       </nav>
 
       <div class="rail-download-card" id="railDownloadBox">
-        <div class="rail-dl-title">FaberOnline v5.12.0</div>
+        <div class="rail-dl-title">FaberOnline v5.18.1</div>
         <div class="rail-dl-sub">Desktop Hub &amp; Lite DLL</div>
         <a href="https://github.com/SutlabSol/FaberSuite/releases" target="_blank" rel="noopener" class="btn-connect rail-dl-btn">Download Hub</a>
         <button type="button" class="btn-ghost rail-credits-btn" id="openCreditsModalBtn" style="width:100%;margin-top:6px;font-size:0.7rem;padding:5px 8px;">Credits &amp; Licenses</button>
+        <button type="button" class="btn-ghost" id="openBugReportModalBtn" style="width:100%;margin-top:6px;font-size:0.7rem;padding:5px 8px;border-color:rgba(245,184,61,0.48);color:var(--gold);">Report a Bug</button>
       </div>
     </aside>
 
@@ -195,7 +196,7 @@
           <section id="viewHome">
             <div class="panel home-hero">
               <div class="home-hero-copy">
-                <div class="hero-kicker">UNSC WAYPOINT COMMAND // FABERONLINE v5.12.0</div>
+                <div class="hero-kicker">UNSC WAYPOINT COMMAND // FABERONLINE v5.18.1</div>
                 <h1>Command Your Halo CE Career, Fireteams &amp; SharedForge Hub</h1>
                 <p>
                   Unified desktop &amp; in-game overlay network (<strong>FaberOnline</strong> + <strong>FaberOnlineLite</strong>) across <strong>FaberCE</strong>, <strong>Halo SPV3</strong> &amp; <strong>Stubbs</strong>, with dedicated <strong>OpenForge Studio</strong> custom map authoring, live lobbies, Cloud Saves, and Ed25519 device verification.
@@ -262,7 +263,7 @@
           <section id="viewDirectory" class="hidden">
             <div class="panel dir-hero">
               <div>
-                <div class="hero-kicker">HALO CE LEADERBOARDS // FABERONLINE v5.12.0</div>
+                <div class="hero-kicker">HALO CE LEADERBOARDS // FABERONLINE v5.18.1</div>
                 <h1>UNSC Service Records &amp; Leaderboards</h1>
                 <p>
                   Positive-progression standings across <strong>FaberCE</strong>, <strong>Halo SPV3</strong>, and <strong>Stubbs the Zombie</strong>. No public K/D shaming &mdash; track matches, objectives, medals, weapon mastery nameplates, and 1,000G achievement tracks with Ed25519 device verification.
@@ -716,18 +717,23 @@
             <div id="themesSubView" class="hidden">
               <div class="panel" style="margin-bottom:18px;">
                 <div class="panel-head">
-                  <h3>COMMUNITY OVERLAY THEMES (.ZIP)</h3>
-                  <span class="panel-tag">GITHUB RELEASES &lt;= 15 MB &bull; SHA-256 VERIFIED &bull; ALLOWLIST SAFE</span>
+                  <h3>COMMUNITY THEMES &amp; UI PACKS (.ZIP)</h3>
+                  <span class="panel-tag">OVERLAY (&lt;= 15 MB) &bull; FABERCE UI + UI.MAP (&lt;= 128 MB) &bull; SHA-256 VERIFIED</span>
                 </div>
                 <div class="panel-body">
+                  <div id="themesKindFilterBar" class="filter-bar" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+                    <button type="button" class="btn-ghost active" data-themekind="all">ALL</button>
+                    <button type="button" class="btn-ghost" data-themekind="overlay">OVERLAY THEMES</button>
+                    <button type="button" class="btn-ghost" data-themekind="faberce_ui">FABERCE UI THEMES</button>
+                  </div>
                   <div id="themesApprovedGrid" class="card-grid-3" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:14px;"></div>
                 </div>
               </div>
 
               <div id="themesAdminPanel" class="panel hidden" style="margin-bottom:18px;border-color:var(--gold);">
                 <div class="panel-head">
-                  <h3 style="color:var(--gold);">ADMIN OVERLAY THEME REVIEW QUEUE</h3>
-                  <span class="panel-tag">APPROVE OR REJECT COMMUNITY OVERLAY THEME SUBMISSIONS</span>
+                  <h3 style="color:var(--gold);">ADMIN THEME REVIEW QUEUE</h3>
+                  <span class="panel-tag">APPROVE OR REJECT OVERLAY &amp; FABERCE UI THEME SUBMISSIONS</span>
                 </div>
                 <div class="panel-body">
                   <div id="themesPendingList" style="display:flex;flex-direction:column;gap:10px;"></div>
@@ -736,14 +742,18 @@
 
               <div class="panel">
                 <div class="panel-head">
-                  <h3>SUBMIT OVERLAY THEME FOR REVIEW</h3>
-                  <span class="panel-tag">ZIP MUST CONTAIN theme.toml (&lt;= 15 MB, .toml/.png/.ttf/.otf/.txt/.md ONLY)</span>
+                  <h3>SUBMIT THEME FOR REVIEW</h3>
+                  <span class="panel-tag">OVERLAY (&lt;= 15 MB) OR FABERCE UI + OPTIONAL CUSTOM UI.MAP (&lt;= 128 MB)</span>
                 </div>
                 <div class="panel-body">
                   <p style="font-size:0.84rem;color:var(--text-dim);margin-bottom:12px;">
-                    Package your custom <code>theme.toml</code>, 9-slice <code>.png</code> assets, and fonts into a <code>.zip</code> (&le; 15 MB) on GitHub Releases and submit its direct HTTPS URL and SHA-256 digest below or from <strong>FaberOnline &rarr; 04 Workshop &rarr; Overlay Themes</strong>.
+                    Package your custom <code>theme.toml</code>, assets, and (for <strong>FaberCE UI Themes</strong>) optional bundled custom <code>maps/*.map</code> into a <code>.zip</code> on GitHub Releases and submit its direct HTTPS URL and SHA-256 digest below or from <strong>FaberOnline &rarr; 04 Workshop &rarr; Themes</strong>.
                   </p>
                   <form id="submitThemeForm" class="submit-grid-form">
+                    <select id="themeSubmitKind">
+                      <option value="overlay">Overlay Theme (&lt;= 15 MB)</option>
+                      <option value="faberce_ui">FaberCE UI Theme + UI Map (&lt;= 128 MB)</option>
+                    </select>
                     <input type="text" id="themeSubmitId" placeholder="theme_id (e.g. reach_nobles)" required />
                     <input type="text" id="themeSubmitTitle" placeholder="Theme Title" required />
                     <input type="text" id="themeSubmitVersion" placeholder="Version (e.g. 1.0.0)" value="1.0.0" required />
@@ -752,12 +762,13 @@
                       <input type="color" id="themeSubmitPrimary" value="#5EC8FA" title="Primary Color" />
                       <input type="color" id="themeSubmitAccent" value="#F5A623" title="Accent Color" />
                     </div>
+                    <input type="text" id="themeSubmitUiMap" placeholder="Bundled UI Map (FaberCE UI only, e.g. maps/halo3_ui.map)" class="span-all hidden" />
                     <input type="url" id="themeSubmitUrl" placeholder="https://github.com/owner/repo/releases/download/v1.0/my_theme.zip" required class="span-all" />
                     <input type="text" id="themeSubmitSha256" placeholder="SHA-256 (64 lowercase hex chars)" required />
                     <input type="number" id="themeSubmitSizeBytes" placeholder="Exact ZIP Size in Bytes (<= 15728640)" min="1" max="15728640" required />
-                    <input type="text" id="themeSubmitDesc" placeholder="Brief description of your overlay theme..." class="span-all" />
+                    <input type="text" id="themeSubmitDesc" placeholder="Brief description of your theme..." class="span-all" />
                     <div class="span-all form-submit-row">
-                      <button type="submit" class="btn-ghost" style="border-color:var(--cyan-bright);color:var(--cyan-bright);">Submit Overlay Theme for Review</button>
+                      <button type="submit" class="btn-ghost" style="border-color:var(--cyan-bright);color:var(--cyan-bright);">Submit Theme for Review</button>
                       <span id="themeSubmitMsg" style="font-size:0.82rem;color:var(--text-dim);"></span>
                     </div>
                   </form>
@@ -920,7 +931,7 @@
           <section id="viewPhilosophy" class="hidden">
             <div class="panel" style="margin-bottom:18px;">
               <div class="panel-head">
-                <h3>HOW ACCOUNT VERIFICATION &amp; PRIVACY WORK // FABERONLINE v5.12.0</h3>
+                <h3>HOW ACCOUNT VERIFICATION &amp; PRIVACY WORK // FABERONLINE v5.18.1</h3>
                 <span class="panel-tag">ZERO PII &bull; ED25519 HARDWARE KEYS &bull; 6-DIGIT LINKING</span>
               </div>
               <div class="panel-body card-grid-4">
@@ -983,13 +994,52 @@
                 <div id="modQueueBody" style="display:flex;flex-direction:column;gap:10px;"></div>
               </div>
             </div>
+
+            <!-- ADMIN BUG REPORTS TRIAGE QUEUE (Visible ONLY when account.is_admin === true) -->
+            <div class="panel" id="adminBugQueuePanel" style="margin-bottom:18px;border-color:rgba(245,166,35,0.45);">
+              <div class="panel-head">
+                <h3 style="color:var(--gold);">ADMIN BUG REPORTS TRIAGE</h3>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                  <select class="inline-select" id="adminBugProdFilter" style="font-size:0.74rem;padding:4px 8px;">
+                    <option value="all">All First-Party</option>
+                    <option value="faberonline">FaberOnline Hub</option>
+                    <option value="halostats">halostats.cc</option>
+                    <option value="faberce">FaberCE</option>
+                    <option value="openforge">OpenForge</option>
+                    <option value="xbox">Xbox Mode</option>
+                    <option value="spv3">SPV3.4</option>
+                    <option value="stubbs">Stubbs</option>
+                    <option value="faberh2">FaberH2</option>
+                    <option value="faberh3">FaberH3</option>
+                    <option value="faberodst">FaberODST</option>
+                    <option value="faberhr">FaberHR</option>
+                  </select>
+                  <button type="button" class="btn-ghost" id="refreshBugQueueBtn">Refresh</button>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="callout-banner gold" style="margin-bottom:14px;">
+                  <div><strong>First-Party Queue Only:</strong> OpenCE, Content Evolved, Chupathingy CE, Mantle CS, and Custom EXEs are rejected server-side (<code>HTTP 400</code>) and redirected upstream.</div>
+                </div>
+                <div class="sr-subtabs" id="adminBugFilterTabs" style="margin-bottom:14px;">
+                  <button type="button" class="sr-tab active" data-bugfilter="open">Open (<span id="bugCntOpen">0</span>)</button>
+                  <button type="button" class="sr-tab" data-bugfilter="triaged">Triaged (<span id="bugCntTriaged">0</span>)</button>
+                  <button type="button" class="sr-tab" data-bugfilter="in_progress">In Progress (<span id="bugCntProgress">0</span>)</button>
+                  <button type="button" class="sr-tab" data-bugfilter="fixed">Fixed (<span id="bugCntFixed">0</span>)</button>
+                  <button type="button" class="sr-tab" data-bugfilter="wontfix">Won't Fix (<span id="bugCntWontfix">0</span>)</button>
+                  <button type="button" class="sr-tab" data-bugfilter="duplicate">Duplicate (<span id="bugCntDuplicate">0</span>)</button>
+                </div>
+                <div id="adminBugQueueBody" style="display:flex;flex-direction:column;gap:10px;"></div>
+              </div>
+            </div>
           </section>
 
           <footer class="site-footer inline-footer">
-            <div><strong>FABERONLINE (HALOSTATS.CC)</strong> &mdash; UNSC Waypoint Command v5.12.0 (Ed25519 Device Keys &bull; 3,000G Playable Suite + OpenForge Studio).</div>
+            <div><strong>FABERONLINE (HALOSTATS.CC)</strong> &mdash; UNSC Waypoint Command v5.18.1 (Ed25519 Device Keys &bull; 3,000G Playable Suite + OpenForge Studio).</div>
             <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;">
               <span>Overlay: <strong>[Alt+F1] FaberOnline / FaberOnlineLite</strong></span>
-              <a href="https://github.com/SutlabSol/FaberSuite/releases" target="_blank" rel="noopener" style="color:var(--cyan-bright);text-decoration:none;font-weight:600;">Releases v5.12.0 &rarr;</a>
+              <button type="button" class="btn-ghost" id="footerBugReportBtn" style="padding:3px 9px;font-size:0.72rem;border-color:rgba(245,184,61,0.45);color:var(--gold);">Report a Bug</button>
+              <a href="https://github.com/SutlabSol/FaberSuite/releases" target="_blank" rel="noopener" style="color:var(--cyan-bright);text-decoration:none;font-weight:600;">Releases v5.18.1 &rarr;</a>
             </div>
           </footer>
         </main>
@@ -1239,6 +1289,111 @@
     </div>
   </div>
 
+  <!-- MODAL: Report a Bug (First-Party FaberSuite Only) -->
+  <div class="modal-backdrop hidden" id="bugReportModal">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="bugReportModalTitle" style="max-width:700px;">
+      <div class="modal-top">
+        <h3 id="bugReportModalTitle">Report a Bug &mdash; FaberSuite Tracker</h3>
+        <button type="button" class="modal-x" id="closeBugReportModalBtn" aria-label="Close bug report dialog">&times;</button>
+      </div>
+      <div class="modal-content" style="display:grid;gap:12px;">
+        <div class="sr-subtabs" id="bugModalTabs">
+          <button type="button" class="sr-tab active" data-bugtab="form">Submit a Bug</button>
+          <button type="button" class="sr-tab" data-bugtab="mine">My Submitted Bugs (<span id="myBugsCount">0</span>)</button>
+        </div>
+
+        <div id="bugTabForm" style="display:grid;gap:10px;">
+          <div class="callout-banner gold" style="font-size:0.77rem;line-height:1.45;">
+            <div>
+              <strong>Scope Notice:</strong> Only first-party FaberSuite products are tracked here. Using <strong>OpenCE</strong>, <strong>Content Evolved</strong>, or <strong>Chupathingy CE</strong>? Please file game bugs directly on their upstream GitHub trackers:
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
+                <a class="btn-ghost" style="padding:2px 8px;font-size:0.72rem;border-color:rgba(245,184,61,0.45);color:var(--gold);text-decoration:none;" href="https://github.com/OpenCommunityEdition/OpenCE/issues" target="_blank" rel="noopener">OpenCE Issues &nearr;</a>
+                <a class="btn-ghost" style="padding:2px 8px;font-size:0.72rem;border-color:rgba(245,184,61,0.45);color:var(--gold);text-decoration:none;" href="https://github.com/Watanoge/halo-content-evolved/issues" target="_blank" rel="noopener">Content Evolved Issues &nearr;</a>
+                <a class="btn-ghost" style="padding:2px 8px;font-size:0.72rem;border-color:rgba(245,184,61,0.45);color:var(--gold);text-decoration:none;" href="https://github.com/ChupathingyCE/chupathingyce/issues" target="_blank" rel="noopener">Chupathingy CE Issues &nearr;</a>
+              </div>
+            </div>
+          </div>
+
+          <div id="bugAuthNotice" class="sub-card hidden" style="border-color:rgba(239,68,68,0.45);color:#fecaca;font-size:0.8rem;">
+            Please sign in with your halostats.cc account to submit a bug report (or submit directly from inside <code>FaberOnline.exe</code>).
+          </div>
+
+          <form id="bugReportForm" style="display:grid;gap:10px;">
+            <div style="display:grid;grid-template-columns:1.2fr 1fr 0.8fr;gap:8px;">
+              <label class="field">
+                <span>First-Party Product</span>
+                <select id="bugProductSelect">
+                  <option value="faberonline">FaberOnline Desktop Hub</option>
+                  <option value="halostats">halostats.cc Website &amp; API</option>
+                  <option value="faberce">FaberCE (MP / Forge / FF)</option>
+                  <option value="openforge">OpenForge Studio</option>
+                  <option value="xbox">Original Xbox Mode</option>
+                  <option value="spv3">Halo SPV3.4 Integration</option>
+                  <option value="stubbs">Stubbs the Zombie</option>
+                  <option value="faberh2">FaberH2 (Halo 2)</option>
+                  <option value="faberh3">FaberH3 (Halo 3)</option>
+                  <option value="faberodst">FaberODST (Halo 3: ODST)</option>
+                  <option value="faberhr">FaberHR (Halo: Reach)</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Category</span>
+                <select id="bugCategorySelect">
+                  <option value="crash">Crash</option>
+                  <option value="networking">Networking</option>
+                  <option value="graphics">Graphics</option>
+                  <option value="audio">Audio</option>
+                  <option value="input">Input</option>
+                  <option value="ui">UI</option>
+                  <option value="progression">Progression</option>
+                  <option value="updater">Updater</option>
+                  <option value="other">Other</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Severity</span>
+                <select id="bugSeveritySelect">
+                  <option value="low">Low</option>
+                  <option value="normal" selected>Normal</option>
+                  <option value="high">High</option>
+                  <option value="blocker">Blocker</option>
+                </select>
+              </label>
+            </div>
+            <label class="field">
+              <span>Short Title (6&ndash;120 chars)</span>
+              <input type="text" id="bugTitleInput" maxlength="120" required placeholder="Concise summary of what went wrong..." />
+            </label>
+            <label class="field">
+              <span>Description (15&ndash;2,000 chars)</span>
+              <textarea id="bugDescInput" maxlength="2000" rows="3" required placeholder="What happened vs. what you expected..." style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:rgba(10,18,30,0.8);color:#fff;font-family:inherit;resize:vertical;"></textarea>
+            </label>
+            <label class="field">
+              <span>Steps to Reproduce (Optional)</span>
+              <textarea id="bugReproInput" maxlength="1500" rows="2" placeholder="1. Open... 2. Click..." style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:rgba(10,18,30,0.8);color:#fff;font-family:inherit;resize:vertical;"></textarea>
+            </label>
+            <label class="field">
+              <span>Optional Log Snippet (max 4 KB, auto-redacted server-side)</span>
+              <textarea id="bugLogInput" maxlength="4096" rows="2" placeholder="Paste relevant log lines (Windows usernames &amp; tokens are automatically redacted)..." style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:rgba(10,18,30,0.8);color:#fff;font-family:var(--mono, monospace);font-size:0.74rem;resize:vertical;"></textarea>
+            </label>
+            <div id="bugSubmitStatus" style="font-size:0.8rem;color:var(--text-dim);"></div>
+            <div style="display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;">
+              <span style="font-size:0.72rem;color:var(--text-muted);">Signed-in accounts only &bull; Limit: 5 reports / 24h</span>
+              <div style="display:flex;gap:8px;">
+                <button type="button" class="btn-ghost" id="cancelBugReportBtn">Cancel</button>
+                <button type="submit" class="btn-connect" id="submitBugReportBtn">Submit Bug Report</button>
+              </div>
+            </div>
+          </form>
+        </div>
+
+        <div id="bugTabMine" class="hidden" style="display:grid;gap:8px;max-height:380px;overflow-y:auto;">
+          <div id="myBugsList" style="display:grid;gap:8px;font-size:0.82rem;color:var(--text-muted);">Sign in to view your submitted bug reports.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL: Credits, Git Lineage & Licenses -->
   <div class="modal-backdrop hidden" id="creditsModal">
     <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="creditsModalTitle" style="max-width:680px;">
@@ -1273,7 +1428,7 @@
 
   <div class="toast hidden" id="toastEl"></div>
 
-  <script src="app.js?v=5.12.0"></script>
-  <script src="multigame_hubs.js?v=5.12.0"></script>
+  <script src="app.js?v=5.18.1"></script>
+  <script src="multigame_hubs.js?v=5.15.0"></script>
 </body>
 </html>

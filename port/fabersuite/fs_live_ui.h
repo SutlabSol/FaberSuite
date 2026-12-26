@@ -139,6 +139,9 @@ struct fs_live_ui_state
 	int guide_sub_open;     /* 0=compact curved Guide Blade only, 1=expanded secondary sub-blade */
 	int guide_sel_row;      /* 0..5 uniform rows */
 	int guide_focus_zone;   /* 0=primary Guide Blade rows, 1=open sub-blade */
+	int stats_game_sel;     /* 0=OVERALL, 1=FABERCE, 2=OPENFORGE, 3=H2, 4=H3, 5=ODST, 6=REACH */
+	float guide_sub_anim_t; /* 0..1 smooth extension of secondary sub-blade */
+	unsigned long guide_sub_anim_ms;
 	int sub_focus_idx;
 	int sub_focus_col;
 	char quick_chat_input[160];

@@ -29,7 +29,8 @@ enum fs_setup_job_kind
 	FS_JOB_H2_ISO = 11,
 	FS_JOB_H3_ISO = 12,
 	FS_JOB_ODST_ISO = 13,
-	FS_JOB_HR_ISO = 14
+	FS_JOB_HR_ISO = 14,
+	FS_JOB_H3_ODST_DLC = 15
 };
 
 struct fs_setup_state

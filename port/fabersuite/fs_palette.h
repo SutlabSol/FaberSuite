@@ -34,7 +34,8 @@ enum fs_palette_cmd_id
 	FS_PAL_CMD_FIRETEAM  = 4,
 	FS_PAL_CMD_CREDITS   = 5,
 	FS_PAL_CMD_LICENSES  = 6,
-	FS_PAL_CMD_GITHUB    = 7
+	FS_PAL_CMD_GITHUB    = 7,
+	FS_PAL_CMD_BUG_REPORT = 8
 };
 
 struct fs_palette_item

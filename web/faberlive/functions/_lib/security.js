@@ -37,6 +37,7 @@ export const MEM_STORE = {
   recentPlayers: new Map(),    // "owner_id|peer_id" -> recent player row
   playerReports: [],           // moderation report rows
   moderationActions: [],       // active & historical sanction rows
+  bugReports: [],              // first-party bug report rows
   nextDmId: 1
 };
 
@@ -56,14 +57,14 @@ export const VALID_CHAT_ROOMS = [
 
 export function normalizeGameId(raw) {
   const s = String(raw || "faberce").trim().toLowerCase().replace(/[^a-z0-9_]/g, "");
-  if (s === "faberce" || s === "halo" || s === "ce") return "faberce";
+  if (s === "1" || s === "faberce" || s === "halo" || s === "ce") return "faberce";
   if (s === "openforge" || s === "forge_studio") return "openforge";
   if (s === "spv3") return "spv3";
   if (s === "stubbs" || s === "confluence_stubbs") return "stubbs";
-  if (s === "faberh2" || s === "halo2" || s === "h2") return "faberh2";
-  if (s === "faberh3" || s === "halo3" || s === "h3") return "faberh3";
-  if (s === "faberodst" || s === "halo3odst" || s === "odst") return "faberodst";
-  if (s === "faberhr" || s === "haloreach" || s === "reach") return "faberhr";
+  if (s === "2" || s === "faberh2" || s === "halo2" || s === "h2") return "faberh2";
+  if (s === "3" || s === "faberh3" || s === "halo3" || s === "h3") return "faberh3";
+  if (s === "4" || s === "faberodst" || s === "halo3odst" || s === "odst") return "faberodst";
+  if (s === "5" || s === "faberhr" || s === "haloreach" || s === "reach") return "faberhr";
   if (s === "opence") return "opence";
   if (s === "content_evolved" || s === "contentevolved") return "content_evolved";
   if (s === "chupathingy" || s === "chupathingyce") return "chupathingy";
@@ -741,7 +742,82 @@ export function stripPublicCombatStats(profile, isOwner = false) {
     delete out.match_attestation.kills;
     delete out.match_attestation.deaths;
   }
+  if (out.game_profiles && typeof out.game_profiles === "object") {
+    const cleanGp = {};
+    for (const [gid, gp] of Object.entries(out.game_profiles)) {
+      if (!gp || typeof gp !== "object") { cleanGp[gid] = gp; continue; }
+      const copy = { ...gp };
+      if (copy.stats && typeof copy.stats === "object") {
+        const st = { ...copy.stats };
+        delete st.kills;
+        delete st.deaths;
+        delete st.kd;
+        delete st.betrayals;
+        delete st.suicides;
+        delete st.total_kills;
+        delete st.total_deaths;
+        copy.stats = st;
+      }
+      cleanGp[gid] = copy;
+    }
+    out.game_profiles = cleanGp;
+  }
   return out;
+}
+
+export const VIDMASTER_KEYS = [
+  { game: "faberh3", key: "h3_vid_annual", name: "Vidmaster: Annual" },
+  { game: "faberh3", key: "h3_vid_lightswitch", name: "Vidmaster: Lightswitch" },
+  { game: "faberh3", key: "h3_vid_brainpan", name: "Vidmaster: Brainpan" },
+  { game: "faberh3", key: "h3_vid_seven", name: "Vidmaster: 7 on the 7th" },
+  { game: "faberodst", key: "odst_vid_endure", name: "Vidmaster: Endure" },
+  { game: "faberodst", key: "odst_vid_deja_vu", name: "Vidmaster: Déjà Vu" },
+  { game: "faberodst", key: "odst_vid_classic", name: "Vidmaster: Classic" }
+];
+
+export function computeVidmasterReconStatus(gameProfilesMap) {
+  const gp = gameProfilesMap && typeof gameProfilesMap === "object" ? gameProfilesMap : {};
+  const completed = [];
+  for (const v of VIDMASTER_KEYS) {
+    const gEntry = gp[v.game] || {};
+    const ach = gEntry.achievements || gEntry.unlocked || {};
+    const vmStats = (gEntry.stats && gEntry.stats.vidmasters) || {};
+    if (Number(ach[v.key] || 0) > 0 || Boolean(vmStats[v.key])) {
+      completed.push(v.key);
+    }
+  }
+  return {
+    done: completed.length,
+    total: VIDMASTER_KEYS.length,
+    recon_unlocked: completed.length === VIDMASTER_KEYS.length,
+    completed
+  };
+}
+
+export function mergeGameStatsMonotonic(prevStats, nextSrc) {
+  const merged = (prevStats && typeof prevStats === "object" && !Array.isArray(prevStats)) ? { ...prevStats } : {};
+  const src = (nextSrc && typeof nextSrc === "object" && !Array.isArray(nextSrc)) ? nextSrc : {};
+  for (const [k, v] of Object.entries(src)) {
+    if (k === "achievements" || k === "pinned_achievements" || k === "action" || k === "player_id" || k === "device_id") continue;
+    if (typeof v === "number" && Number.isFinite(v)) {
+      merged[k] = Math.max(Number(merged[k] || 0), Math.max(0, v));
+    } else if (typeof v === "boolean") {
+      merged[k] = Boolean(merged[k]) || v;
+    } else if (typeof v === "string") {
+      if (v) merged[k] = v;
+    } else if (Array.isArray(v)) {
+      const set = new Set(Array.isArray(merged[k]) ? merged[k] : []);
+      for (const item of v) {
+        if (item !== null && item !== undefined && (typeof item === "number" || typeof item === "string")) {
+          set.add(item);
+        }
+      }
+      merged[k] = Array.from(set).slice(0, 128);
+    } else if (v && typeof v === "object") {
+      merged[k] = mergeGameStatsMonotonic(merged[k], v);
+    }
+  }
+  return merged;
 }
 
 export const ACHIEVEMENT_POINTS = {

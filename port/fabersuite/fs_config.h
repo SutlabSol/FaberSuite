@@ -36,6 +36,11 @@ struct fs_config
 	char h3_content_source[16];   /* "auto", "mcc", or "xbox" */
 	char odst_content_source[16]; /* "auto", "mcc", or "xbox" */
 	char hr_content_source[16];   /* "auto", "mcc", or "xbox" */
+	char ce_play_variant[16];     /* "faberce" or "xbox" */
+	char h3_play_variant[16];     /* "faberh3" or "xbox360" */
+	char h3_x360_res[16];         /* "640p" or "hd" */
+	char odst_play_variant[16];   /* "faberodst" or "xbox360" */
+	char odst_x360_res[16];       /* "640p" or "hd" */
 	char mcc_root_override[512];  /* optional explicit MCC install root */
 	char faber_relay_addr[128];   /* optional CGNAT relay host:port */
 	int auto_check_updates;   /* default 1 */

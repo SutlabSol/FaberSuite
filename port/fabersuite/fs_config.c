@@ -35,6 +35,11 @@ void fs_config_set_defaults(struct fs_config *cfg)
 	snprintf(cfg->h3_content_source, sizeof(cfg->h3_content_source), "auto");
 	snprintf(cfg->odst_content_source, sizeof(cfg->odst_content_source), "auto");
 	snprintf(cfg->hr_content_source, sizeof(cfg->hr_content_source), "auto");
+	snprintf(cfg->ce_play_variant, sizeof(cfg->ce_play_variant), "faberce");
+	snprintf(cfg->h3_play_variant, sizeof(cfg->h3_play_variant), "faberh3");
+	snprintf(cfg->h3_x360_res, sizeof(cfg->h3_x360_res), "640p");
+	snprintf(cfg->odst_play_variant, sizeof(cfg->odst_play_variant), "faberodst");
+	snprintf(cfg->odst_x360_res, sizeof(cfg->odst_x360_res), "640p");
 	cfg->mcc_root_override[0] = '\0';
 	cfg->faber_relay_addr[0] = '\0';
 	cfg->auto_check_updates = 1;
@@ -234,6 +239,21 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 	read_str_key(res.toptab, "nextgen.h3_source", cfg->h3_content_source, sizeof(cfg->h3_content_source));
 	read_str_key(res.toptab, "nextgen.odst_source", cfg->odst_content_source, sizeof(cfg->odst_content_source));
 	read_str_key(res.toptab, "nextgen.hr_source", cfg->hr_content_source, sizeof(cfg->hr_content_source));
+	read_str_key(res.toptab, "play.ce_variant", cfg->ce_play_variant, sizeof(cfg->ce_play_variant));
+	read_str_key(res.toptab, "play.h3_variant", cfg->h3_play_variant, sizeof(cfg->h3_play_variant));
+	read_str_key(res.toptab, "play.h3_x360_res", cfg->h3_x360_res, sizeof(cfg->h3_x360_res));
+	read_str_key(res.toptab, "play.odst_variant", cfg->odst_play_variant, sizeof(cfg->odst_play_variant));
+	read_str_key(res.toptab, "play.odst_x360_res", cfg->odst_x360_res, sizeof(cfg->odst_x360_res));
+	if (_stricmp(cfg->ce_play_variant, "xbox") != 0)
+		snprintf(cfg->ce_play_variant, sizeof(cfg->ce_play_variant), "faberce");
+	if (_stricmp(cfg->h3_play_variant, "xbox360") != 0)
+		snprintf(cfg->h3_play_variant, sizeof(cfg->h3_play_variant), "faberh3");
+	if (_stricmp(cfg->h3_x360_res, "hd") != 0)
+		snprintf(cfg->h3_x360_res, sizeof(cfg->h3_x360_res), "640p");
+	if (_stricmp(cfg->odst_play_variant, "xbox360") != 0)
+		snprintf(cfg->odst_play_variant, sizeof(cfg->odst_play_variant), "faberodst");
+	if (_stricmp(cfg->odst_x360_res, "hd") != 0)
+		snprintf(cfg->odst_x360_res, sizeof(cfg->odst_x360_res), "640p");
 	read_str_key(res.toptab, "nextgen.mcc_root", cfg->mcc_root_override, sizeof(cfg->mcc_root_override));
 	read_str_key(res.toptab, "network.relay_addr", cfg->faber_relay_addr, sizeof(cfg->faber_relay_addr));
 
@@ -393,7 +413,12 @@ int fs_config_save(const struct fs_config *cfg, const char *toml_path)
 		cfg->odst_content_source[0] ? cfg->odst_content_source : "auto",
 		cfg->hr_content_source[0] ? cfg->hr_content_source : "auto");
 	write_toml_escaped(f, cfg->mcc_root_override);
-	fprintf(f, "\n\n[network]\nrelay_addr = ");
+	fprintf(f, "\n\n[play]\nce_variant = \"%s\"\nh3_variant = \"%s\"\nh3_x360_res = \"%s\"\nodst_variant = \"%s\"\nodst_x360_res = \"%s\"\n\n[network]\nrelay_addr = ",
+		(_stricmp(cfg->ce_play_variant, "xbox") == 0) ? "xbox" : "faberce",
+		(_stricmp(cfg->h3_play_variant, "xbox360") == 0) ? "xbox360" : "faberh3",
+		(_stricmp(cfg->h3_x360_res, "hd") == 0) ? "hd" : "640p",
+		(_stricmp(cfg->odst_play_variant, "xbox360") == 0) ? "xbox360" : "faberodst",
+		(_stricmp(cfg->odst_x360_res, "hd") == 0) ? "hd" : "640p");
 	write_toml_escaped(f, cfg->faber_relay_addr);
 	fprintf(f, "\n\n");
 	fprintf(f, "[tools]\nmantlecs_channel = \"%s\"\n\n",

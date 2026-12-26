@@ -1,5 +1,75 @@
 # Changelog
 
+## [5.18.1] - FaberOnline v5.18.1
+- **Pre-Launch Window State Persistence Fix:**
+  - Captured exact pre-launch Hub window state (Win32 `WINDOWPLACEMENT` via `GetWindowPlacement`, maximized flag, Big Picture fullscreen flag, and custom normal size/position) right before `SDL_HideWindow` in both `launch_edition_full()` and `launch_custom_game()`.
+  - Preserved the saved pre-launch state across `[Alt+F1]` overlay open/close and restored the exact window mode (maximized, fullscreen, or normal rect) in `overlay_exit_to_hub()` when returning from a game.
+
+## [5.18.0] - FaberOnline v5.18.0
+- **Overlay Sub-Blade Animation Fix, Maximized Hub Startup & Direct Emblem Overlay IPC:**
+  - Fixed blank extending sub-blade cards in the `[Alt+F1]` overlay (ODST/H3) by calling `update_hub_animations(app)` inside `render_overlay_frame()` so `guide_sub_anim_t` slides cleanly from `0.0 -> 1.0`.
+  - Opened desktop `FaberOnline.exe` maximized by default (`SDL_WINDOW_MAXIMIZED` when not headless/attached) and preserved/restored maximized state across game sessions (`saved_hub_maximized` in `fs_overlay_host.c`).
+  - Added `Local\FaberOnline_OverlayEmblem_<pid>` named event IPC (`ev_overlay_emblem`) opening the curved overlay directly to **Customize -> Emblem**, documented in `FABERONLINE_CONTRACT.md` for `FaberH3`, `FaberODST`, and future `FaberH2`.
+
+## [5.17.2] - FaberOnline v5.17.2
+- **Curved 360 Blade "Page-Pull" Transition:**
+  - Added GPU offscreen page render targets (`blade_old_tex`, `blade_new_tex`) in `fs_app_internal.h` and `fs_main.c` plus `fs_art_draw_curved_page_wipe()` in `fs_art.{h,c}`.
+  - Switching blades now captures the old blade page underneath (subtly receding and dimming) and sweeps the opening blade's full contents over the top along the curved 360 silhouette in `240ms` cubic ease-out, complete with a soft curved cast shadow, brushed-aluminum leading lip with accent strip and specular rim, and properly layered left/right spines.
+
+## [5.17.1] - FaberOnline v5.17.1
+- **Bug Sweep & Polish:**
+  - Fixed Guide Sub-Blade animation clock mismatch (`SDL_GetTicks()` vs `GetTickCount()`/`fs_now_ms()`) and added missing animation resets on `sub_close`, `FS_LIVE_ACT_CLOSE`, keyboard `RIGHT`/`ACCEPT`, and `BACK` transitions (`fs_live_ui_guide.c`, `fs_live_ui_internal.h`).
+  - Snapped `guide_sub_anim_t` cleanly when `smooth_motion` is disabled (`fs_main.c:update_hub_animations()`).
+  - Fixed curved blade cross-screen glide curvature interpolation crossing `0.0f` and collapsing engraved label offsets mid-transition (`fs_main.c`).
+  - Upgraded directional swipe audio (`FS_SFX_BLADE_LEFT` / `FS_SFX_BLADE_RIGHT`) across Setup/Spartan/Workshop gamepad navigation and Guide toggle audio (`FS_SFX_GUIDE_OPEN` / `FS_SFX_GUIDE_CLOSE`).
+
+## [5.17.0] - FaberOnline v5.17.0
+- **Studio-Grade Curved 360 Blades, Cross-Screen Glide & Directional Swipe Audio:**
+  - Added `fs_art_draw_text_rotated()`, `fs_art_draw_text_curved_blade()`, and `fs_art_draw_curved_blade_spine_ex()` (`fs_art.{h,c}`) — rendering every glyph along the blade's exact mathematical tangent via `SDL_RenderTextureRotated()` with engraved metallic emboss.
+  - Removed all `01..06` blade numbers from spines and active shoulder bars; bright depth-stepped brushed aluminum keeps engraved slate-grey inactive labels (`#4B5560`) crisp across all stacked spines, while active blade titles render in bold solid black (`#0B0F14`).
+  - Added smooth `290ms` cubic ease-out cross-screen blade glide & curvature morph (`prev_hub_panel` in `fs_main.c`) so crossing blades sweep across the viewport and bend dynamically into their new side's curve.
+  - Replaced the generic blade sine beep with original 44.1 kHz procedural Xbox 360-inspired directional swipe audio (`FS_SFX_BLADE_LEFT`, `FS_SFX_BLADE_RIGHT`: bandpass-swept air whoosh + warm pneumatic sub-body glide + soft aluminum rail detent) and Guide whoosh cues (`FS_SFX_GUIDE_OPEN`, `FS_SFX_GUIDE_CLOSE`).
+- **Two-Stage Extending Per-Game Service Record Sub-Blade & `OverlayServiceRecord` Host Event:**
+  - Animated the secondary curved Guide Sub-Blade (`guide_sub_anim_t`) extending cleanly out from behind the primary Guide Blade's metallic spine (`fs_live_ui_guide.c`), matching Friends/Comms/Fireteam/Customize/Themes.
+  - Replaced the horizontal breakdown cards in `render_stats_tab()` (`fs_live_ui.c`) with a zero-scroll 2-column split: left vertical 7-game rail (`OVERALL`, `FABERCE`, `OPENFORGE`, `FABER H2`, `FABER H3`, `FABER ODST`, `FABER REACH`, black active / readable grey inactive) + right game-tailored KPI tiles & MCC-mirrored achievement progress bar.
+  - Added `Local\FaberOnline_OverlayServiceRecord_<pid>` host event (`fs_overlay_host.c`, `fs_main.c`) so child games (`FaberCE` Option A) can open the extending Service Record sub-blade directly on the active game.
+
+## [5.16.0] - FaberOnline v5.16.0
+- **First-Party Bug Report System (`halostats.cc` + Desktop Hub):**
+  - Added `/api/bugs` (`web/faberlive/functions/api/bugs.js`, `functions/_lib/bugs.js`, `bug_reports` D1 table + 3 indexes) enforcing first-party product scope (11 accepted slugs; third-party clients return HTTP `400` with upstream GitHub Issues URLs), authenticated submissions only (`Bearer` or signed `X-Faber-*` headers), PII/token redaction, 5/24h & duplicate rate limiting, `my_bugs` history, and Admin Bug Triage Queue (`is_admin === true`) with status/product filters and 1-click Copy GitHub Issue Markdown (no Discord webhook).
+  - Added `halostats.cc` Bug Report modal (`#bugReportModal`) & rail/footer buttons plus `#adminBugQueuePanel` inside `#viewModeration`.
+  - Added native `FaberOnline.exe` Bug Report modal (`fs_bug_report.{h,c}`, `FS_SCREEN_BUG_REPORT`, bottom bar `REPORT BUG` pill, command palette `FS_PAL_CMD_BUG_REPORT`), third-party guard banner with upstream redirect, redacted diagnostics opt-in (checked by default) + clipboard copy, and async `CreateThread` submission (`fs_faberlive_submit_bug_report`).
+- **Unified `PLAY` Blade Cards + Authentic Xbox 360 Mode (`FaberH3 v0.4.0` & `FaberODST v0.4.0`):**
+  - Merged duplicate Halo: Combat Evolved cards into one row with in-card **`FABERCE` | `XBOX VERSION`** toggle (`ce_play_variant`).
+  - Added in-card **`FABERH3 (PC)` / `FABERODST (PC)` | `XBOX 360 VERSION`** toggle plus **`640p PURE (1152x640)` | `HD 360 (NATIVE)`** sub-pills (`h3_play_variant`, `h3_x360_res`, `odst_play_variant`, `odst_x360_res`) passing `HALO_XBOX360_MODE` and `HALO_XBOX360_RES` (and disabling `HALO_NAMEPLATE_ENABLED` in authentic Xbox 360 mode).
+  - Upgraded `FaberH3` & `FaberODST` wrappers to `v0.4.0` with `--xbox360`, `--x360-res=640p|hd`, isolated `saves\xbox360\`, local disc-built Xenos shader pack runner (`xex2pe.exe` + `shaderpack.exe --xenos --xenos-abi 5`), console-parity env locks + `*_XBOX360_PURE=1`, and extended `--smoke-test` JSON telemetry.
+
+## [5.15.0] - FaberOnline v5.15.0
+- **Halo 3 (`FaberH3 v0.3.0`) & Halo 3: ODST (`FaberODST v0.3.0`) Full Base-Level Integration + Extended `FaberRelay` (`H3RL`):**
+  - Extended `tools/faber_relay/faber_relay.c` with native Halo 3 / ODST `H3RL` UDP hole-punch + automatic relay forwarding (`RELAY_REGISTER` -> `RELAY_REGISTER_ACK`, `RELAY_PUNCH_REQUEST` -> `RELAY_PUNCH_PEER`, `RELAY_DATA`) alongside `FTSQ`/`FTR1`, and wired `FaberRelay.exe` directly into `ninja faberonline_all`.
+  - Upgraded `halostats.cc` backend (`functions/api/matches.js`, `match_history` table, `game_hubs.js`, `stats.js`, `challenges.js`, `saves.js`, `lobbies.js`, `security.js`, `mcc_catalog.js`) with numeric `game_id` normalization, deep monotonic nested stats merge, K/D privacy filtering on `game_profiles`, per-game Halo 3 & ODST leaderboards, cross-game weekly/seasonal challenges, `faberh3`/`faberodst` Cloud Save scopes, `mythic_dlc`/`lobby_code` lobby metadata, ODST `helmet` + `visrColor` customization, and **classic 7/7 Vidmaster "Road to Recon"** enforcement.
+  - Added `Local\FaberOnline_VoiceTalkers_v1` shared-memory IPC in `fs_voice.c` + optional ABI-v1-preserving `faber_lite_get_voice_talkers()` export in `FaberOnlineLite.dll` / `FaberOnlineLite64.dll` for the in-game party voice talking HUD indicator.
+  - Updated Hub Customize lockers (Halo 3 Road to Recon 7/7 progress & lock; ODST Helmet + VISR Color), Hub Lobbies (`HALO 3` / `ODST` filter tabs, `DIRECT`/`RELAY` & `MYTHIC DLC` badges), Fireteam edition selectors, `suite_hubs.ini` Cloud Save sync, and rich presence polling (`faber_presence.txt`).
+
+## [5.14.1] - FaberOnline v5.14.1
+- **Halo 3 & Halo 3: ODST Launch Crash Fix (`v0.2.1`) + ODST Disc 2 (Halo 3: Mythic DLC) Importer:**
+  - Fixed instant `XShowDirtyDiscErrorUI` launch crash in `FaberH3 v0.2.1` and `FaberODST v0.2.1` by passing `HALO3_DISC`/`ODST_DISC` for the extracted disc folder, `HALO3_DATA`/`ODST_DATA` for `saves/`, `HALO3_CONFIG`/`ODST_CONFIG` pointing to `halo3.ini`/`halo3_odst.ini`, `profiles/`, `dlc/`, `HALO3_VULKAN`/`ODST_VULKAN=1`, `HALO3_WINDOW`/`ODST_WINDOW=1`, and stdout/stderr log redirection (`logs\halo3.log`, `logs\odst.log`).
+  - Added read-only XDVDFS probe `fs_is_odst_disc2_iso()`, `fs_h3_odst_dlc_installed()`, and streaming `extract-odst-dlc.exe` runner `fs_import_h3_odst_dlc_ex()` (13 Halo 3 Mythic DLC maps + 79-achievement `4D5307E6.spa`, 1,750 G) with smart auto-routing inside `fs_import_nextgen_iso_ex()`.
+  - Added `FS_JOB_H3_ODST_DLC = 15`, ODST Disc 2 DLC status readout, `+ ODST DISC 2 (DLC)` / `ODST DISC 2: OK` pill button, and `"PLAY"` primary button label for extracted Halo 3 / ODST / Reach installs in `FaberOnline.exe`.
+
+## [5.14.0] - FaberOnline v5.14.0
+- **64-bit `FaberOnlineLite64.dll` & Native Halo 3 (`FaberH3`) / Halo 3: ODST (`FaberODST`) Suite Wiring:**
+  - Built 64-bit `FaberOnlineLite64.dll` (frozen ABI `1U`) alongside x86 `FaberOnlineLite.dll` into `Suite\HubAssets\` and mirrored it to `%LOCALAPPDATA%\FaberOnline\runtime\FaberOnlineLite64.dll` (both at build time and via `sync_lite_dll_to_localappdata()`).
+  - Updated `port/faberlite_sdk/faber_lite_loader.c` to select `FaberOnlineLite64.dll` under `_WIN64` while keeping `FaberOnlineLite.dll` on 32-bit x86.
+  - Updated `port/fabersuite/fs_editions.c` to pass `HALO_FABER_COSMETICS_FILE`, `HALO_FABER_COSMETICS_DIR`, `HALO_FABER_HUBS_FILE` (`suite_hubs.ini`), and live `version.txt` versions to `FS_ED_FABERH2..FS_ED_FABERHR`, with updated native Vulkan PC port subtitles for `FaberH3` and `FaberODST`.
+
+## [5.13.0] - FaberOnline v5.13.0
+- **FaberCE UI Theme Pack Workshop & Bundled Custom `ui.map` Support:**
+  - Extended `/api/themes` (`web/faberlive/functions/api/themes.js`, `schema.sql`) with idempotent `theme_kind` (`overlay` <= 15 MiB | `faberce_ui` <= 128 MiB) and sanitized `ui_map_name` columns, `?kind=` filtering, and kind/UI-map badges + submission selector on `halostats.cc`.
+  - Added streaming 64 KiB ZIP packager `fs_faberce_theme_export_zip()` (auto-bundling linked non-stock custom `ui.map` files as `maps/<name>.map` and normalizing `theme.toml` inside the archive), `fs_faberce_theme_is_installed()`, `fs_faberce_read_active_theme()`, and `fs_faberce_apply_ui_theme()` (updates `External\FaberCE\config.toml` and touches `.reload_trigger`) in `port/fabersuite/fs_overlay_theme.{h,c}`.
+  - Added `FS_DL_FABERCE_UI_THEME` download/verify/extract job in `port/fabersuite/fs_downloads.{h,c}` (SHA-256 verified, <= 128 MiB, `.toml/.xml/.json/.png/.ttf/.otf/.txt/.md/.map` allowlist).
+  - Upgraded `port/fabersuite/fs_theme_workshop.{h,c}` and `fs_main.c` with `ALL | OVERLAY | FABERCE UI` filters, `TARGET: OVERLAY / FABERCE UI` submission toggle, auto-bundled packaging, and 1-click `INSTALL` / `APPLY` for FaberCE UI Theme Packs.
+
 ## [5.12.0] - FaberOnline v5.12.0
 - **Safety, Granular Mute, Full Block with Placeholder Name Masking, Reporting & Moderation Queue:**
   - Added independent **Voice Mute** (`mute_voice`) and **Chat Mute** (`mute_chat`) toggles plus full **Block** (`blocked=1`) in `social_blocks`, auto-unfriending, rejecting DMs/friend requests/invites/Fireteam joins (`403`), hiding lobbies & LFG beacons, and masking the blocker's identity to the blocked viewer as a deterministic neutral placeholder (`Spartan #XXXX`) across `/api/stats`, `/api/social?action=profile`, and `/api/party`.

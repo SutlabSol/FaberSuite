@@ -8,24 +8,24 @@ import { CORS_HEADERS, jsonResponse } from "../_lib/security.js";
 
 const STABLE_MANIFEST = {
   channel: "stable",
-  hub_version: "5.5.0",
-  hub_release_tag: "v5.5.0",
+  hub_version: "5.18.1",
+  hub_release_tag: "v5.18.1",
   hub_zip_url: "https://github.com/SutlabSol/FaberSuite/releases/latest/download/FaberOnline-windows-release.zip",
-  hub_zip_sha256: "595bf4ec1f6725c6017e5368007e38766acdc25b935a4dc2efb361c96c1c7041",
-  lite_dll_version: "5.5.0",
+  hub_zip_sha256: "1f68d0251f496398ec3bc086b3083206f9a9e4a4744961ff1dd759bd4f9a651f",
+  lite_dll_version: "5.18.1",
   lite_dll_url: "https://github.com/SutlabSol/FaberSuite/releases/latest/download/FaberOnlineLite.dll",
-  lite_dll_sha256: "e24af55cd71ebfe34fd7ef23f3e867f2c912937678a8f5a9aaeb45bfc65ab63f"
+  lite_dll_sha256: "e0e09606bd5c9b8a8a7d1428e6084603f20baf52eadd1f87fdfad0f740ddf017"
 };
 
 const TESTING_MANIFEST = {
   channel: "testing",
-  hub_version: "5.7.3",
-  hub_release_tag: "v5.7.3-testing",
-  hub_zip_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v5.7.3-testing/FaberOnline-windows-release.zip",
-  hub_zip_sha256: "e2d52dc3772caef32a7f9d822baeb46fdf6716decf2f545dbe28b5def0c5f553",
-  lite_dll_version: "5.7.3",
-  lite_dll_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v5.7.3-testing/FaberOnlineLite.dll",
-  lite_dll_sha256: "fb8a0271b3e44bddffd34a376094ae0062b5824d93610a7d22e52ef67764d212"
+  hub_version: "5.18.1",
+  hub_release_tag: "v5.18.1-testing",
+  hub_zip_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v5.18.1-testing/FaberOnline-windows-release.zip",
+  hub_zip_sha256: "1f68d0251f496398ec3bc086b3083206f9a9e4a4744961ff1dd759bd4f9a651f",
+  lite_dll_version: "5.18.1",
+  lite_dll_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v5.18.1-testing/FaberOnlineLite.dll",
+  lite_dll_sha256: "e0e09606bd5c9b8a8a7d1428e6084603f20baf52eadd1f87fdfad0f740ddf017"
 };
 
 export async function onRequestOptions() {
@@ -54,7 +54,7 @@ export async function onRequestGet(context) {
     lite_dll_version: active.lite_dll_version,
     lite_dll_url: active.lite_dll_url,
     lite_dll_sha256: active.lite_dll_sha256,
-    cosmetics_version: "5.12.0",
+    cosmetics_version: "5.18.1",
     emblems_fg_url: "https://halostats.cc/emblems_fg_atlas.png",
     emblems_bg_url: "https://halostats.cc/emblems_bg_atlas.png",
     nameplate_url_template: "https://halostats.cc/nameplates/np_{id}.png",

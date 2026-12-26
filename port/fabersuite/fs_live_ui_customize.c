@@ -1326,10 +1326,12 @@ void fs_live_ui_render_customize(
 			}
 			else if (ag == 3)
 			{
-				slot_lbls[nslots] = "CHARACTER"; slot_vals[nslots++] = ga->character;
-				slot_lbls[nslots] = "PRIMARY";   slot_vals[nslots++] = ga->primary_hex;
-				slot_lbls[nslots] = "TRIM";      slot_vals[nslots++] = ga->trim_hex;
-				slot_lbls[nslots] = "VISOR";     slot_vals[nslots++] = ga->visor;
+				slot_lbls[nslots] = "CHARACTER";  slot_vals[nslots++] = ga->character;
+				slot_lbls[nslots] = "HELMET";     slot_vals[nslots++] = ga->helmet_toggle[0] ? ga->helmet_toggle : "On";
+				slot_lbls[nslots] = "PRIMARY";    slot_vals[nslots++] = ga->primary_hex;
+				slot_lbls[nslots] = "TRIM";       slot_vals[nslots++] = ga->trim_hex;
+				slot_lbls[nslots] = "VISOR";      slot_vals[nslots++] = ga->visor;
+				slot_lbls[nslots] = "VISR COLOR"; slot_vals[nslots++] = ga->visr_color[0] ? ga->visr_color : "Amber (Classic)";
 			}
 			else
 			{
@@ -1384,8 +1386,18 @@ void fs_live_ui_render_customize(
 				fs_art_draw_rounded_box(art, rx + floorf(14.0f * s), pv_y + floorf(14.0f * s), floorf(28.0f * s), floorf(22.0f * s), 4.0f * s, pr, pg, pb, 255);
 				fs_art_draw_rounded_box(art, rx + floorf(50.0f * s), pv_y + floorf(14.0f * s), floorf(28.0f * s), floorf(22.0f * s), 4.0f * s, sr, sg, sb, 255);
 				fs_art_draw_rounded_box(art, rx + floorf(86.0f * s), pv_y + floorf(14.0f * s), floorf(28.0f * s), floorf(22.0f * s), 4.0f * s, vr, vg, vb, 255);
-				snprintf(line, sizeof(line), "[%s] Global Nameplate/Emblem synced  |  Click any slot above to cycle",
-					live->hubs.global_service_tag[0] ? live->hubs.global_service_tag : "FABR");
+				if (ag == 2)
+					snprintf(line, sizeof(line), "[%s] Road to Recon: %d/7 Vidmasters (%s)  |  Click any slot to cycle",
+						live->hubs.global_service_tag[0] ? live->hubs.global_service_tag : "FABR",
+						(int)live->hubs.vidmasters_done,
+						live->hubs.recon_unlocked ? "RECON UNLOCKED" : "RECON LOCKED");
+				else if (ag == 3)
+					snprintf(line, sizeof(line), "[%s] ODST VISR: %s  |  Global Nameplate/Emblem synced",
+						live->hubs.global_service_tag[0] ? live->hubs.global_service_tag : "FABR",
+						ga->visr_color[0] ? ga->visr_color : "Amber (Classic)");
+				else
+					snprintf(line, sizeof(line), "[%s] Global Nameplate/Emblem synced  |  Click any slot above to cycle",
+						live->hubs.global_service_tag[0] ? live->hubs.global_service_tag : "FABR");
 				fs_art_draw_text(art, FS_FONT_REGULAR, line,
 					rx + floorf(126.0f * s), pv_y + floorf(16.0f * s), lu_px(10.5f, s), T->sec_r, T->sec_g, T->sec_b, 255, rw - floorf(138.0f * s));
 			}
@@ -2027,7 +2039,12 @@ int fs_live_ui_click_customize(
 					else if (ag == 2)
 					{
 						if (si == 0) cycle_str_opt(ga->species, sizeof(ga->species), k_species, 2);
-						else if (si == 1) cycle_str_opt(ga->helmet, sizeof(ga->helmet), k_h3_helm, 8);
+						else if (si == 1)
+						{
+							cycle_str_opt(ga->helmet, sizeof(ga->helmet), k_h3_helm, 8);
+							if (_stricmp(ga->helmet, "Recon") == 0 && !live->hubs.recon_unlocked)
+								cycle_str_opt(ga->helmet, sizeof(ga->helmet), k_h3_helm, 8);
+						}
 						else if (si == 2) cycle_str_opt(ga->chest, sizeof(ga->chest), k_h3_chest, 6);
 						else if (si == 3) cycle_str_opt(ga->left_shoulder, sizeof(ga->left_shoulder), k_h3_sh, 5);
 						else if (si == 4) cycle_str_opt(ga->right_shoulder, sizeof(ga->right_shoulder), k_h3_sh, 5);
@@ -2037,10 +2054,14 @@ int fs_live_ui_click_customize(
 					}
 					else if (ag == 3)
 					{
+						static const char *const k_odst_helm[2] = { "On", "Off" };
+						static const char *const k_odst_visr[5] = { "Amber (Classic)", "Tactical Cyan", "Crimson", "Emerald", "Silver" };
 						if (si == 0) cycle_str_opt(ga->character, sizeof(ga->character), k_odst_char, 7);
-						else if (si == 1) cycle_str_opt(ga->primary_hex, sizeof(ga->primary_hex), k_hex_pal, 8);
-						else if (si == 2) cycle_str_opt(ga->trim_hex, sizeof(ga->trim_hex), k_hex_pal, 8);
-						else if (si == 3) cycle_str_opt(ga->visor, sizeof(ga->visor), k_vis_hex, 4);
+						else if (si == 1) cycle_str_opt(ga->helmet_toggle, sizeof(ga->helmet_toggle), k_odst_helm, 2);
+						else if (si == 2) cycle_str_opt(ga->primary_hex, sizeof(ga->primary_hex), k_hex_pal, 8);
+						else if (si == 3) cycle_str_opt(ga->trim_hex, sizeof(ga->trim_hex), k_hex_pal, 8);
+						else if (si == 4) cycle_str_opt(ga->visor, sizeof(ga->visor), k_vis_hex, 4);
+						else if (si == 5) cycle_str_opt(ga->visr_color, sizeof(ga->visr_color), k_odst_visr, 5);
 					}
 					else if (ag == 4)
 					{

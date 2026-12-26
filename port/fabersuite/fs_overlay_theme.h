@@ -159,6 +159,8 @@ void fs_overlay_theme_draw_9slice(
 	unsigned char fb_br_r, unsigned char fb_br_g, unsigned char fb_br_b, unsigned char fb_br_a,
 	int glow);
 
+#define FS_MAX_FABERCE_THEME_ZIP_BYTES (128ULL * 1024ULL * 1024ULL)
+
 /* Packages a local Overlay Theme folder into a stored .zip archive (<= 15 MB) and returns SHA-256 & byte size. */
 int fs_overlay_theme_export_zip(
 	const char *theme_dir,
@@ -168,6 +170,24 @@ int fs_overlay_theme_export_zip(
 	uint64_t *out_size_bytes,
 	char *out_err,
 	size_t err_cap);
+
+/* Packages a FaberCE UI Theme folder into a streaming stored .zip (<= 128 MB), auto-bundling its
+ * linked non-stock custom ui.map into maps/<name>.map and normalizing theme.toml inside the archive. */
+int fs_faberce_theme_export_zip(
+	const char *suite_root,
+	const char *theme_dir,
+	const char *out_zip_path,
+	char *out_ui_map_name,
+	size_t ui_map_cap,
+	char *out_sha256,
+	size_t sha_cap,
+	uint64_t *out_size_bytes,
+	char *out_err,
+	size_t err_cap);
+
+int fs_faberce_theme_is_installed(const char *suite_root, const char *theme_id);
+int fs_faberce_read_active_theme(const char *suite_root, char *out_id, size_t cap);
+int fs_faberce_apply_ui_theme(const char *suite_root, const char *theme_id, char *out_msg, size_t msg_cap);
 
 #ifdef __cplusplus
 }

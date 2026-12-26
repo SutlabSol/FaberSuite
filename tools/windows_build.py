@@ -634,6 +634,61 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
             variables={"ldflags": lite_ldflags, "libs": lite_libs, "rsp": str(WORK / "FaberOnlineLite.dll.rsp")})
     n.build(outputs="faberonline_lite", rule="phony", inputs=[lite_dll])
 
+    # 64-bit FaberOnlineLite64.dll (frozen ABI 1U) for native x64 Suite games (FaberH3, FaberODST, etc.)
+    abi64 = " ".join([
+        "--target=x86_64-pc-windows-msvc",
+        "-fms-extensions",
+        "-fno-strict-aliasing",
+        "-fwrapv",
+        "-fno-delete-null-pointer-checks",
+        "-ffp-contract=off",
+        OPTIMISATION,
+        "-g",
+        "-gcodeview",
+        "-D_CRT_SECURE_NO_WARNINGS",
+        "-D_CRT_NONSTDC_NO_WARNINGS",
+        "-D_WINSOCK_DEPRECATED_NO_WARNINGS",
+        *configuration_defines(sln),
+    ])
+    lite64_obj_dir = WORK / "faberlite64_obj"
+    lite64_cflags = " ".join([
+        abi64,
+        "-std=gnu11",
+        "-DWIN32_LEAN_AND_MEAN",
+        "-DNOMINMAX",
+        "-D_WIN32_WINNT=0x0A00",
+        "-D_CRT_SECURE_NO_WARNINGS",
+        f"-I{posix_include}",
+        f"-I{LINUX_DIR / 'src'}",
+        f"-I{MONOCYPHER_DIR}",
+        "-Iport/faberlite_sdk",
+        "-Wall", "-Wextra", "-Wno-unused-parameter",
+    ])
+    lite64_third_cflags = " ".join([abi64, "-D_CRT_SECURE_NO_WARNINGS", f"-I{MONOCYPHER_DIR}", "-w"])
+    lite64_objs: List[Path] = []
+    for src in sorted(Path("port/faberlite").glob("*.c")):
+        o = lite64_obj_dir / (src.stem + ".o")
+        n.build(outputs=o, rule="windows_cc", inputs=src,
+                implicit=[Path("port/faberlite_sdk/faber_lite_loader.h"), *sorted(Path("port/faberlite").glob("*.h"))],
+                variables={"cflags": lite64_cflags})
+        lite64_objs.append(o)
+    for src in (LINUX_DIR / "src" / "sha256.c", *(MONOCYPHER_DIR / m for m in MONOCYPHER_SOURCES)):
+        o = lite64_obj_dir / (src.stem + ".o")
+        n.build(outputs=o, rule="windows_cc", inputs=src, variables={"cflags": lite64_third_cflags})
+        lite64_objs.append(o)
+    lite64_dll = BUILD / "Suite" / "HubAssets" / "FaberOnlineLite64.dll"
+    lite64_ldflags = " ".join([
+        "--target=x86_64-pc-windows-msvc",
+        "-fuse-ld=lld",
+        "-shared",
+        "-g",
+        f"-Wl,/PDB:{(WORK / 'FaberOnlineLite64.pdb').as_posix()}",
+        f"-Wl,/IMPLIB:{(WORK / 'FaberOnlineLite64.lib').as_posix()}",
+    ])
+    n.build(outputs=lite64_dll, rule="windows_link", inputs=lite64_objs,
+            variables={"ldflags": lite64_ldflags, "libs": lite_libs, "rsp": str(WORK / "FaberOnlineLite64.dll.rsp")})
+    n.build(outputs="faberonline_lite64", rule="phony", inputs=[lite64_dll])
+
     # FaberOnline Thin Launchpad Hub & Process Supervisor (build/windows/FaberOnline.exe)
     hub_assets_dir = BUILD / "Suite" / "HubAssets"
     hub_sdl_dll = hub_assets_dir / "SDL3.dll"
@@ -784,7 +839,7 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
     ])
     n.build(outputs=fs_exe, rule="windows_link", inputs=fs_objs + [fs_res],
             variables={"ldflags": fs_ldflags, "libs": fs_libs, "rsp": str(WORK / "FaberOnline.exe.rsp")})
-    n.build(outputs="faberonline", rule="phony", inputs=[fs_exe, lite_dll, hub_sdl_dll, hub_wv2_dll, webview2_lic, credits_header])
+    n.build(outputs="faberonline", rule="phony", inputs=[fs_exe, lite_dll, lite64_dll, hub_sdl_dll, hub_wv2_dll, webview2_lic, credits_header])
     n.build(outputs="fabersuite", rule="phony", inputs=["faberonline"])
 
     suite_stage_marker = WORK / "suite_stage.stamp"
@@ -793,12 +848,21 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
         command="$python -m tools.windows_build --stage-suite",
         description="SUITE STAGE Suite/HubAssets + FaberOnline root + fonts/art + GAME MAPS/",
     )
+    relay_exe = str(BUILD / "Suite" / "Tools" / "FaberRelay.exe")
+    n.rule(
+        name="faberrelay_build",
+        command="clang -O2 -Wall -Wextra -target x86_64-pc-windows-msvc -fuse-ld=lld $in -lws2_32 -o $out",
+        description="WINDOWS LINK $out",
+    )
+    n.build(outputs=relay_exe, rule="faberrelay_build", inputs=[str(Path("tools/faber_relay/faber_relay.c"))])
+    n.build(outputs="faberrelay_windows", rule="phony", inputs=[relay_exe])
+
     n.build(outputs=suite_stage_marker, rule="suite_stage_rule",
-            inputs=[fs_exe, lite_dll, suite_core_exe, core_sdl_dll, core_wv2_dll, core_brokers, core_masters, core_timer,
-                    hub_sdl_dll, hub_wv2_dll, webview2_lic, BUILD / "Suite" / "Stubbs" / "Stubbs.exe"])
+            inputs=[fs_exe, lite_dll, lite64_dll, suite_core_exe, core_sdl_dll, core_wv2_dll, core_brokers, core_masters, core_timer,
+                    hub_sdl_dll, hub_wv2_dll, webview2_lic, BUILD / "Suite" / "Stubbs" / "Stubbs.exe", relay_exe])
     n.build(outputs="suite_stage", rule="phony", inputs=[suite_stage_marker])
     n.build(outputs="faberonline_all", rule="phony",
-            inputs=["fabercore_windows", "stubbs_windows", "faberonline_lite", "faberonline", "suite_stage"])
+            inputs=["fabercore_windows", "stubbs_windows", "faberrelay_windows", "faberonline_lite", "faberonline_lite64", "faberonline", "suite_stage"])
     n.build(outputs="fabersuite_all", rule="phony", inputs=["faberonline_all"])
     n.build(outputs="windows", rule="phony", inputs=["faberonline_all"])
     n.newline()
@@ -991,19 +1055,23 @@ def stage_suite_fonts_and_faberce(root: Path = Path(".")) -> None:
             if sub.is_dir():
                 shutil.copytree(sub, themes_dst / sub.name, dirs_exist_ok=True)
 
-    # Mirror FaberOnlineLite.dll to %LOCALAPPDATA%\FaberOnline\runtime so standalone FaberCE & OpenForge load the latest overlay immediately
+    # Mirror FaberOnlineLite.dll & FaberOnlineLite64.dll to %LOCALAPPDATA%\FaberOnline\runtime
     local_app = os.environ.get("LOCALAPPDATA", "").strip()
-    lite_src = build / "FaberOnlineLite.dll"
-    if local_app and lite_src.is_file():
-        try:
-            rt_dir = Path(local_app) / "FaberOnline" / "runtime"
-            rt_dir.mkdir(parents=True, exist_ok=True)
-            rt_dst = rt_dir / "FaberOnlineLite.dll"
-            rt_tmp = rt_dir / "FaberOnlineLite.dll.tmp"
-            shutil.copy2(lite_src, rt_tmp)
-            os.replace(rt_tmp, rt_dst)
-        except OSError:
-            pass
+    if local_app:
+        rt_dir = Path(local_app) / "FaberOnline" / "runtime"
+        for src_p, dst_name in (
+            (build / "FaberOnlineLite.dll", "FaberOnlineLite.dll"),
+            (build / "Suite" / "HubAssets" / "FaberOnlineLite64.dll", "FaberOnlineLite64.dll"),
+        ):
+            if src_p.is_file():
+                try:
+                    rt_dir.mkdir(parents=True, exist_ok=True)
+                    rt_dst = rt_dir / dst_name
+                    rt_tmp = rt_dir / (dst_name + ".tmp")
+                    shutil.copy2(src_p, rt_tmp)
+                    os.replace(rt_tmp, rt_dst)
+                except OSError:
+                    pass
 
     stamp = work / "suite_stage.stamp"
     stamp.parent.mkdir(parents=True, exist_ok=True)

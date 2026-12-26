@@ -497,13 +497,28 @@
         <button class="mg-tab ${tab === "service" ? "active" : ""}" data-sub-gid="faberh3" data-sub-tab="service">Service Record</button>
         <button class="mg-tab ${tab === "vidmasters" ? "active" : ""}" data-sub-gid="faberh3" data-sub-tab="vidmasters">Vidmasters &amp; Medals</button>
         <button class="mg-tab ${tab === "campaign" ? "active" : ""}" data-sub-gid="faberh3" data-sub-tab="campaign">Campaign (9) &amp; Skulls</button>
+        <button class="mg-tab ${tab === "matches" ? "active" : ""}" data-sub-gid="faberh3" data-sub-tab="matches">Matches &amp; Leaderboard</button>
         <button class="mg-tab ${tab === "ach" ? "active" : ""}" data-sub-gid="faberh3" data-sub-tab="ach">Achievements (1,000G)</button>
       </div>
+      ${tab === "matches" ? renderMatchesAndLeaderboard("faberh3", m.accent) : ""}
       ${tab === "service" ? renderAchPanel("faberh3") : ""}
-      ${tab === "vidmasters" ? `<div class="mg-grid-2"><div class="mg-card mg-card-pad"><h3 style="font-family:var(--font-display);font-size:1.3rem;color:#fff;margin-bottom:10px;">Vidmaster Challenges (Road to Recon)</h3><div style="display:flex;flex-direction:column;gap:8px;">${m.vidmasters.map((v) => {
-        const done = Boolean(stats.vidmasters && stats.vidmasters[v.key]);
-        return `<div class="mg-sub" style="display:flex;justify-content:space-between;gap:10px;align-items:center;"><div><strong style="color:#fff;">${esc(v.name)}</strong> <span class="mg-badge">${esc(v.game)}</span><div class="mg-note">${esc(v.desc)}</div></div><span style="font-family:var(--font-mono);font-size:0.72rem;color:${done ? '#4ade80' : 'var(--text-muted)'};">${done ? "DONE" : "OPEN"}</span></div>`;
-      }).join("")}</div></div><div class="mg-card mg-card-pad"><h3 style="font-family:var(--font-display);font-size:1.3rem;color:#fff;margin-bottom:10px;">Classic Halo 3 Medals</h3><div class="mg-grid-4">${m.medals.map((md) => `<div class="mg-sub" style="text-align:center;"><div style="font-family:var(--font-mono);font-size:1.2rem;font-weight:700;color:${m.accent};">${Number((stats.medals && stats.medals[md]) || 0)}</div><div class="mg-note">${esc(md)}</div></div>`).join("")}</div></div></div>` : ""}
+      ${tab === "vidmasters" ? (() => {
+        const vr = mgState.data.vidmaster_recon || { done: 0, total: 7, recon_unlocked: false, completed: [] };
+        const compSet = new Set(vr.completed || []);
+        const allVm = [
+          { game: "faberh3", key: "h3_vid_annual", name: "Vidmaster: Annual", desc: "4P Ghost run on Halo (Legendary, Iron)" },
+          { game: "faberh3", key: "h3_vid_lightswitch", name: "Vidmaster: Lightswitch", desc: "Earn 50 Halo 3 EXP" },
+          { game: "faberh3", key: "h3_vid_brainpan", name: "Vidmaster: Brainpan", desc: "All Mythic map pack skulls (ODST Disc 2)" },
+          { game: "faberh3", key: "h3_vid_seven", name: "Vidmaster: 7 on the 7th", desc: "Play on the 7th with 7+ EXP" },
+          { game: "faberodst", key: "odst_vid_endure", name: "Vidmaster: Endure", desc: "Pass Set 4 in 4P Heroic Firefight" },
+          { game: "faberodst", key: "odst_vid_deja_vu", name: "Vidmaster: Déjà Vu", desc: "4P Legendary Coastal Highway (Iron)" },
+          { game: "faberodst", key: "odst_vid_classic", name: "Vidmaster: Classic", desc: "Solo Legendary mission, no shots/grenades" }
+        ];
+        return `<div class="mg-grid-2"><div class="mg-card mg-card-pad"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><h3 style="font-family:var(--font-display);font-size:1.3rem;color:#fff;">Road to Recon (7/7 Vidmasters)</h3><span class="mg-badge" style="border-color:${vr.recon_unlocked ? '#4ade80' : m.accent};color:${vr.recon_unlocked ? '#4ade80' : m.accent};">${vr.done} / ${vr.total} ${vr.recon_unlocked ? "RECON UNLOCKED" : "IN PROGRESS"}</span></div><div class="mg-bar" style="margin-bottom:10px;"><div style="width:${Math.round((vr.done/7)*100)}%;background:${vr.recon_unlocked ? '#22c55e' : m.accent};"></div></div><div style="display:flex;flex-direction:column;gap:8px;">${allVm.map((v) => {
+          const done = compSet.has(v.key) || Boolean(stats.vidmasters && stats.vidmasters[v.key]);
+          return `<div class="mg-sub" style="display:flex;justify-content:space-between;gap:10px;align-items:center;"><div><strong style="color:#fff;">${esc(v.name)}</strong> <span class="mg-badge">${v.game === "faberh3" ? "HALO 3" : "ODST"}</span><div class="mg-note">${esc(v.desc)}</div></div><span style="font-family:var(--font-mono);font-size:0.72rem;color:${done ? '#4ade80' : 'var(--text-muted)'};">${done ? "DONE" : "OPEN"}</span></div>`;
+        }).join("")}</div></div><div class="mg-card mg-card-pad"><h3 style="font-family:var(--font-display);font-size:1.3rem;color:#fff;margin-bottom:10px;">Classic Halo 3 Medals</h3><div class="mg-grid-4">${m.medals.map((md) => `<div class="mg-sub" style="text-align:center;"><div style="font-family:var(--font-mono);font-size:1.2rem;font-weight:700;color:${m.accent};">${Number((stats.medals && stats.medals[md]) || 0)}</div><div class="mg-note">${esc(md)}</div></div>`).join("")}</div></div></div>`;
+      })() : ""}
       ${tab === "campaign" ? `<div class="mg-grid-2"><div class="mg-card mg-card-pad mg-table-wrap"><h3 style="font-family:var(--font-display);font-size:1.3rem;color:#fff;margin-bottom:8px;">9 Campaign Missions — Meta-Score</h3><table class="mg-table"><thead><tr><th>#</th><th>MISSION</th><th>PAR</th><th>BEST</th></tr></thead><tbody>${m.missions.map((ms) => `<tr><td class="tabular">0${ms.n}</td><td style="color:#fff;font-weight:600;">${esc(ms.name)}</td><td class="tabular" style="color:var(--text-dim);">${ms.par.toLocaleString()}</td><td class="tabular">${esc((stats.missions && stats.missions[ms.name]) || "—")}</td></tr>`).join("")}</tbody></table></div><div class="mg-card mg-card-pad"><h3 style="font-family:var(--font-display);font-size:1.3rem;color:#fff;margin-bottom:10px;">13 Gold &amp; Silver Skulls</h3><div class="mg-grid-skulls">${m.skulls.map((s) => `<div class="mg-sub" style="display:flex;justify-content:space-between;"><strong style="color:#fff;font-size:0.78rem;">${esc(s.name)}</strong><span style="font-family:var(--font-mono);font-size:0.68rem;color:${s.tier === "Gold" ? m.accent : '#cbd5e1'};">${s.tier[0]}</span></div>`).join("")}</div></div></div>` : ""}
       ${tab === "ach" ? renderAchPanel("faberh3") : ""}
     </div>`;
@@ -522,8 +537,10 @@
         <button class="mg-tab ${tab === "firefight" ? "active" : ""}" data-sub-gid="faberodst" data-sub-tab="firefight">Firefight Matrix (8 Maps)</button>
         <button class="mg-tab ${tab === "logs" ? "active" : ""}" data-sub-gid="faberodst" data-sub-tab="logs">Audio Logs (30)</button>
         <button class="mg-tab ${tab === "streets" ? "active" : ""}" data-sub-gid="faberodst" data-sub-tab="streets">Mombasa Streets</button>
+        <button class="mg-tab ${tab === "matches" ? "active" : ""}" data-sub-gid="faberodst" data-sub-tab="matches">Runs &amp; Leaderboard</button>
         <button class="mg-tab ${tab === "ach" ? "active" : ""}" data-sub-gid="faberodst" data-sub-tab="ach">Achievements (1,000G)</button>
       </div>
+      ${tab === "matches" ? renderMatchesAndLeaderboard("faberodst", m.accent) : ""}
       ${tab === "firefight" ? `<div class="mg-card mg-card-pad"><h3 style="font-family:var(--font-display);font-size:1.3rem;color:#fff;margin-bottom:10px;">Firefight 200,000-Point Career Matrix</h3><div class="mg-grid-2">${m.firefight_maps.map((mp) => {
         const sc = Number(ffScores[mp] || 0);
         const pct = Math.min(100, Math.round((sc / 200000) * 100));
@@ -565,9 +582,47 @@
     </div>`;
   }
 
+  function renderMatchesAndLeaderboard(gid, accent) {
+    const cache = (mgState.extra = mgState.extra || {});
+    const key = gid;
+    if (!cache[key] && !cache[key + "_loading"]) {
+      cache[key + "_loading"] = true;
+      const sess = readSession();
+      const pidQ = sess.playerId ? `&player_id=${encodeURIComponent(sess.playerId)}` : "";
+      Promise.all([
+        fetch(`/api/matches?game=${encodeURIComponent(gid)}${pidQ}&limit=15`).then((r) => r.json()).catch(() => ({ matches: [] })),
+        fetch(`/api/stats?game=${encodeURIComponent(gid)}`).then((r) => r.json()).catch(() => ({ players: [] }))
+      ]).then(([mj, lj]) => {
+        cache[key] = { matches: mj.matches || [], players: (lj.players || []).slice(0, 20) };
+        cache[key + "_loading"] = false;
+        if (mgState.activeView === (gid === "faberh3" ? "hub_h3" : "hub_odst")) renderActiveHub(mgState.activeView);
+      });
+    }
+    const d = cache[key] || { matches: [], players: [] };
+    return `<div class="mg-grid-2">
+      <div class="mg-card mg-card-pad mg-table-wrap">
+        <h3 style="font-family:var(--font-display);font-size:1.3rem;color:#fff;margin-bottom:8px;">Recent Matches</h3>
+        ${d.matches.length ? `<table class="mg-table"><thead><tr><th>MAP</th><th>MODE</th><th>SCORE</th><th>RESULT</th></tr></thead><tbody>
+          ${d.matches.map((mt) => `<tr><td style="color:#fff;font-weight:600;">${esc(mt.map_name)}</td><td>${esc(mt.gametype || mt.mode)}</td><td class="tabular" style="color:${accent};">${Number(mt.score || 0).toLocaleString()}</td><td>${mt.par_met ? "PAR MET" : (mt.won ? "WIN" : "DONE")}</td></tr>`).join("")}
+        </tbody></table>` : `<div class="mg-note">${cache[key + "_loading"] ? "Loading matches..." : "No matches synced yet. Finish a match in-game to populate!"}</div>`}
+      </div>
+      <div class="mg-card mg-card-pad mg-table-wrap">
+        <h3 style="font-family:var(--font-display);font-size:1.3rem;color:#fff;margin-bottom:8px;">${gid === "faberh3" ? "Halo 3 Leaderboard (EXP)" : "ODST Firefight Leaderboard"}</h3>
+        ${d.players.length ? `<table class="mg-table"><thead><tr><th>#</th><th>SPARTAN</th><th>${gid === "faberh3" ? "EXP" : "FF TOTAL"}</th><th>G</th></tr></thead><tbody>
+          ${d.players.map((pl, idx) => {
+            const gp = (pl.game_profiles && pl.game_profiles[gid]) || {};
+            const val = gid === "faberh3" ? Number((gp.stats && gp.stats.exp) || 0) : Number((gp.stats && gp.stats.firefight_best_total) || 0);
+            return `<tr><td class="tabular">${idx + 1}</td><td style="color:#fff;font-weight:600;">${esc(pl.gamertag || pl.player_id)}</td><td class="tabular" style="color:${accent};">${val.toLocaleString()}</td><td class="tabular">${Number(gp.gamerscore || 0)}G</td></tr>`;
+          }).join("")}
+        </tbody></table>` : `<div class="mg-note">${cache[key + "_loading"] ? "Loading leaderboard..." : "No leaderboard entries yet."}</div>`}
+      </div>
+    </div>`;
+  }
+
   function renderArmorControls(gid) {
     const schema = mgState.data.armor_schemas[gid] || {};
     const cur = mgState.data.armor_loadouts[gid] || DEFAULT_ARMOR[gid];
+    const vr = mgState.data.vidmaster_recon || { done: 0, total: 7, recon_unlocked: false };
     const entries = Object.entries(schema).length
       ? Object.entries(schema)
       : Object.entries(cur).map(([k, v]) => [k, [v]]);
@@ -580,7 +635,10 @@
           </div></div>`;
         }
         return `<div class="mg-field"><label>${esc(field.toUpperCase())}</label>
-          <select data-mg-aselect="${esc(field)}">${allowed.map((opt) => `<option value="${esc(opt)}" ${cur[field] === opt ? "selected" : ""}>${esc(opt)}</option>`).join("")}</select>
+          <select data-mg-aselect="${esc(field)}">${allowed.map((opt) => {
+            const lockedRecon = (gid === "faberh3" && opt === "Recon" && !vr.recon_unlocked);
+            return `<option value="${esc(opt)}" ${cur[field] === opt ? "selected" : ""} ${lockedRecon ? "disabled" : ""}>${esc(opt)}${lockedRecon ? ` [Locked: ${vr.done}/7 Vidmasters]` : ""}</option>`;
+          }).join("")}</select>
         </div>`;
       }).join("")}
     </div>`;

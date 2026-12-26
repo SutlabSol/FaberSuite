@@ -117,7 +117,13 @@ static void tw_sync_installed_flags(struct fs_theme_workshop_state *st, const st
 	for (i = 0; i < st->catalog_count; i++)
 	{
 		st->catalog[i].installed = 0;
-		if (ov_themes)
+		st->catalog[i].installed = 0;
+		if (_stricmp(st->catalog[i].theme_kind, "faberce_ui") == 0)
+		{
+			if (fs_faberce_theme_is_installed(st->suite_root, st->catalog[i].theme_id))
+				st->catalog[i].installed = 1;
+		}
+		else if (ov_themes)
 		{
 			for (j = 0; j < ov_themes->count; j++)
 			{
@@ -167,6 +173,7 @@ static int tw_parse_themes_json(const char *json, struct fs_remote_theme_entry *
 					memset(&item, 0, sizeof(item));
 					snprintf(item.primary_color, sizeof(item.primary_color), "#5EC8FA");
 					snprintf(item.accent_color, sizeof(item.accent_color), "#F5A623");
+					snprintf(item.theme_kind, sizeof(item.theme_kind), "overlay");
 					for (ok_idx = 0; ok_idx < obj_keys && m + 1 < r; ok_idx++)
 					{
 						const jsmntok_t *kt = &toks[m];
@@ -181,6 +188,8 @@ static int tw_parse_themes_json(const char *json, struct fs_remote_theme_entry *
 						else if (tw_jsmn_eq(json, kt, "sha256")) tw_jsmn_str(json, vt, item.sha256, sizeof(item.sha256));
 						else if (tw_jsmn_eq(json, kt, "primary_color")) tw_jsmn_str(json, vt, item.primary_color, sizeof(item.primary_color));
 						else if (tw_jsmn_eq(json, kt, "accent_color")) tw_jsmn_str(json, vt, item.accent_color, sizeof(item.accent_color));
+						else if (tw_jsmn_eq(json, kt, "theme_kind")) tw_jsmn_str(json, vt, item.theme_kind, sizeof(item.theme_kind));
+						else if (tw_jsmn_eq(json, kt, "ui_map_name")) tw_jsmn_str(json, vt, item.ui_map_name, sizeof(item.ui_map_name));
 						else if (tw_jsmn_eq(json, kt, "size_bytes")) { tw_jsmn_str(json, vt, tmp, sizeof(tmp)); item.size_bytes = _strtoui64(tmp, NULL, 10); }
 						else if (tw_jsmn_eq(json, kt, "install_count")) { tw_jsmn_str(json, vt, tmp, sizeof(tmp)); item.install_count = atoi(tmp); }
 						m = tw_jsmn_skip(toks, m + 1);
@@ -291,10 +300,12 @@ static void tw_pick_local_zip(struct fs_theme_workshop_state *st)
 
 	memset(&ofn, 0, sizeof(ofn));
 	ofn.lStructSize = sizeof(ofn);
-	ofn.lpstrFilter = "Overlay Theme Archives (*.zip)\0*.zip\0All Files (*.*)\0*.*\0";
+	ofn.lpstrFilter = "Theme Archives (*.zip)\0*.zip\0All Files (*.*)\0*.*\0";
 	ofn.lpstrFile = path_buf;
 	ofn.nMaxFile = (DWORD)sizeof(path_buf);
-	ofn.lpstrTitle = "Select Overlay Theme .zip (<= 15 MB, contains theme.toml)";
+	ofn.lpstrTitle = st->sub_is_faberce
+		? "Select FaberCE UI Theme .zip (<= 128 MB, contains theme.toml)"
+		: "Select Overlay Theme .zip (<= 15 MB, contains theme.toml)";
 	ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
 	if (!GetOpenFileNameA(&ofn) || !path_buf[0])
 		return;
@@ -309,9 +320,10 @@ static void tw_pick_local_zip(struct fs_theme_workshop_state *st)
 	_fseeki64(f, 0, SEEK_END);
 	fsz = _ftelli64(f);
 	fclose(f);
-	if (fsz <= 0 || (unsigned long long)fsz > FS_MAX_THEME_ZIP_BYTES)
+	if (fsz <= 0 || (unsigned long long)fsz > (st->sub_is_faberce ? FS_MAX_FABERCE_THEME_ZIP_BYTES : FS_MAX_THEME_ZIP_BYTES))
 	{
-		snprintf(st->status_msg, sizeof(st->status_msg), "Selected .zip exceeds strict 15 MB Overlay Theme cap.");
+		snprintf(st->status_msg, sizeof(st->status_msg),
+			st->sub_is_faberce ? "Selected .zip exceeds 128 MB FaberCE UI Theme cap." : "Selected .zip exceeds strict 15 MB Overlay Theme cap.");
 		st->status_ok = 0;
 		return;
 	}
@@ -343,6 +355,56 @@ static void tw_pick_local_zip(struct fs_theme_workshop_state *st)
 
 static void tw_package_active_theme_zip(struct fs_theme_workshop_state *st, const struct fs_overlay_theme_mgr *ov_themes)
 {
+	if (st && st->sub_is_faberce)
+	{
+		char active_id[64] = "", theme_dir[640], out_dir[600], out_zip[640];
+		char ui_map_out[96] = "", sha[68] = "", err[192] = "";
+		uint64_t zsz = 0ULL;
+		size_t i = 0;
+		if (!fs_faberce_read_active_theme(st->suite_root, active_id, sizeof(active_id)) ||
+			!active_id[0] || _stricmp(active_id, "default") == 0)
+		{
+			snprintf(st->status_msg, sizeof(st->status_msg), "Activate a custom FaberCE UI theme first (Settings > UI).");
+			st->status_ok = 0;
+			return;
+		}
+		snprintf(theme_dir, sizeof(theme_dir), "%s\\External\\FaberCE\\Faber_data\\themes\\%s", st->suite_root, active_id);
+		snprintf(out_dir, sizeof(out_dir), "%s\\Suite\\FaberCEThemePacks", st->suite_root);
+		CreateDirectoryA(out_dir, NULL);
+		snprintf(out_zip, sizeof(out_zip), "%s\\%s.zip", out_dir, active_id);
+		if (!fs_faberce_theme_export_zip(st->suite_root, theme_dir, out_zip, ui_map_out, sizeof(ui_map_out), sha, sizeof(sha), &zsz, err, sizeof(err)))
+		{
+			snprintf(st->status_msg, sizeof(st->status_msg), "%s", err[0] ? err : "Failed packaging FaberCE UI theme .zip.");
+			st->status_ok = 0;
+			return;
+		}
+		while (active_id[i] && i + 1 < 48)
+		{
+			char c = (char)tolower((unsigned char)active_id[i]);
+			st->sub_theme_id[i] = ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-') ? c : '_';
+			i++;
+		}
+		st->sub_theme_id[i] = '\0';
+		snprintf(st->sub_title, sizeof(st->sub_title), "%s", active_id);
+		snprintf(st->sub_sha256, sizeof(st->sub_sha256), "%s", sha);
+		snprintf(st->sub_size_str, sizeof(st->sub_size_str), "%llu", (unsigned long long)zsz);
+		snprintf(st->sub_ui_map, sizeof(st->sub_ui_map), "%s", ui_map_out);
+		if (ui_map_out[0])
+		{
+			snprintf(st->status_msg, sizeof(st->status_msg),
+				"Packaged %s.zip + %s (%llu B, SHA-256 filled) - upload to GitHub!",
+				active_id, ui_map_out, (unsigned long long)zsz);
+		}
+		else
+		{
+			snprintf(st->status_msg, sizeof(st->status_msg),
+				"Packaged %s.zip (%llu B, SHA-256 filled) - upload to GitHub!",
+				active_id, (unsigned long long)zsz);
+		}
+		st->status_ok = 1;
+		return;
+	}
+	{
 	const struct fs_overlay_theme_entry *cur = fs_overlay_theme_active(ov_themes);
 	char themes_dir[600], out_zip[640], sha[68] = "", err[192] = "";
 	uint64_t zsz = 0ULL;
@@ -386,6 +448,7 @@ static void tw_package_active_theme_zip(struct fs_theme_workshop_state *st, cons
 		"Packaged %s.zip (%llu B, SHA-256 filled) - upload to GitHub Release & paste URL!",
 		cur->folder[0] ? cur->folder : "theme", (unsigned long long)zsz);
 	st->status_ok = 1;
+	}
 }
 #endif
 
@@ -500,8 +563,9 @@ static void tw_submit_async(struct fs_theme_workshop_state *st, const struct fs_
 #ifdef _WIN32
 	struct tw_job_args *a;
 	HANDLE h;
-	char eid[96], etit[96], ever[48], eurl[768], esha[96], edesc[384];
+	char eid[96], etit[96], ever[48], eurl[768], esha[96], edesc[384], euimap[144];
 	unsigned long long szb = _strtoui64(st->sub_size_str, NULL, 10);
+	unsigned long long max_sz = st->sub_is_faberce ? FS_MAX_FABERCE_THEME_ZIP_BYTES : FS_MAX_THEME_ZIP_BYTES;
 
 	if (!st || st->job_active) return;
 	if (!live || !live->account_signed_in || !live->session_token[0])
@@ -512,9 +576,12 @@ static void tw_submit_async(struct fs_theme_workshop_state *st, const struct fs_
 	}
 	if (strlen(st->sub_theme_id) < 3u || strlen(st->sub_title) < 2u ||
 		!st->sub_url[0] || strlen(st->sub_sha256) != 64u ||
-		szb == 0ULL || szb > FS_MAX_THEME_ZIP_BYTES)
+		szb == 0ULL || szb > max_sz)
 	{
-		snprintf(st->status_msg, sizeof(st->status_msg), "Fill valid theme_id, title, GitHub .zip URL, 64-hex SHA-256, and size <= 15 MB.");
+		snprintf(st->status_msg, sizeof(st->status_msg),
+			st->sub_is_faberce
+				? "Fill valid theme_id, title, GitHub .zip URL, 64-hex SHA-256, and size <= 128 MB."
+				: "Fill valid theme_id, title, GitHub .zip URL, 64-hex SHA-256, and size <= 15 MB.");
 		st->status_ok = 0;
 		return;
 	}
@@ -536,9 +603,12 @@ static void tw_submit_async(struct fs_theme_workshop_state *st, const struct fs_
 	tw_json_escape(st->sub_url, eurl, sizeof(eurl));
 	tw_json_escape(st->sub_sha256, esha, sizeof(esha));
 	tw_json_escape(st->sub_desc, edesc, sizeof(edesc));
+	tw_json_escape(st->sub_is_faberce ? st->sub_ui_map : "", euimap, sizeof(euimap));
 	snprintf(a->body, sizeof(a->body),
-		"{\"action\":\"submit\",\"theme_id\":\"%s\",\"title\":\"%s\",\"version\":\"%s\","
+		"{\"action\":\"submit\",\"theme_kind\":\"%s\",\"ui_map_name\":\"%s\","
+		"\"theme_id\":\"%s\",\"title\":\"%s\",\"version\":\"%s\","
 		"\"download_url\":\"%s\",\"sha256\":\"%s\",\"size_bytes\":%llu,\"description\":\"%s\"}",
+		st->sub_is_faberce ? "faberce_ui" : "overlay", euimap,
 		eid, etit, ever, eurl, esha, szb, edesc);
 	st->job_active = 1;
 	st->job_finished = 0;
@@ -609,6 +679,17 @@ void fs_theme_workshop_render(
 
 	if (st->tab == FS_TW_TAB_COMMUNITY)
 	{
+		static const char *const k_kf[3] = { "ALL", "OVERLAY", "FABERCE UI" };
+		float kf_x = x + w - 420.0f * sc;
+		float kf_w = 90.0f * sc;
+		int kf;
+		for (kf = 0; kf < 3; kf++)
+		{
+			float fx = kf_x + (float)kf * (kf_w + 5.0f * sc);
+			fs_art_pill_button(art, fx, y + 6.0f * sc, kf_w, tab_h, k_kf[kf],
+				tw_pt_in(mx, my, fx, y + 6.0f * sc, kf_w, tab_h),
+				st->kind_filter == kf, 245, 166, 35, tw_px(9.2f, sc));
+		}
 		fs_art_pill_button(art, x + w - 122.0f * sc, y + 6.0f * sc, 110.0f * sc, tab_h,
 			st->job_active ? "SYNCING..." : "REFRESH",
 			tw_pt_in(mx, my, x + w - 122.0f * sc, y + 6.0f * sc, 110.0f * sc, tab_h), 0, T->pri_r, T->pri_g, T->pri_b, tw_px(10.0f, sc));
@@ -618,17 +699,26 @@ void fs_theme_workshop_render(
 			float cgap = floorf(10.0f * sc);
 			int rows_fit = (int)(body_h / (ch + cgap));
 			int max_cards = (rows_fit < 1 ? 1 : rows_fit) * 2;
+			int vis_idx = 0;
 			int start = st->scroll_offset * 2;
 			int drawn = 0;
-			if (start >= st->catalog_count) start = 0;
-			for (i = start; i < st->catalog_count && drawn < max_cards; i++)
+			for (i = 0; i < st->catalog_count && drawn < max_cards; i++)
 			{
 				const struct fs_remote_theme_entry *te = &st->catalog[i];
-				int col = drawn % 2, row = drawn / 2;
-				float cx = x + 12.0f * sc + (float)col * (cw + 12.0f * sc);
-				float cy = body_y + (float)row * (ch + cgap);
+				int is_fce = (_stricmp(te->theme_kind, "faberce_ui") == 0);
+				int col, row;
+				float cx, cy;
 				unsigned char pr = 94, pg = 200, pb = 250, ar = 245, ag = 166, ab = 35;
 				char sz_txt[32];
+
+				if (st->kind_filter == 1 && is_fce) continue;
+				if (st->kind_filter == 2 && !is_fce) continue;
+				if (vis_idx++ < start) continue;
+
+				col = drawn % 2;
+				row = drawn / 2;
+				cx = x + 12.0f * sc + (float)col * (cw + 12.0f * sc);
+				cy = body_y + (float)row * (ch + cgap);
 
 				tw_parse_hex_rgb(te->primary_color, &pr, &pg, &pb, 94, 200, 250);
 				tw_parse_hex_rgb(te->accent_color, &ar, &ag, &ab, 245, 166, 35);
@@ -640,7 +730,13 @@ void fs_theme_workshop_render(
 				fs_art_fill_rect(art->renderer, cx + 10.0f * sc + (cw - 20.0f * sc) * 0.55f, cy + 8.0f * sc, (cw - 20.0f * sc) * 0.45f, 4.0f * sc, ar, ag, ab, 255);
 
 				fs_art_draw_text(art, FS_FONT_BOLD, te->title, cx + 12.0f * sc, cy + 16.0f * sc, tw_px(12.5f, sc), T->txt_r, T->txt_g, T->txt_b, 255, cw - 124.0f * sc);
-				snprintf(line, sizeof(line), "%s  |  v%s  |  by %s  |  %s", te->theme_id, te->version, te->author_name, sz_txt);
+				if (_stricmp(te->theme_kind, "faberce_ui") == 0)
+					snprintf(line, sizeof(line), "[FABERCE UI%s%s]  %s  |  v%s  |  %s",
+						te->ui_map_name[0] ? " + " : "", te->ui_map_name[0] ? te->ui_map_name : "",
+						te->author_name, te->version, sz_txt);
+				else
+					snprintf(line, sizeof(line), "[OVERLAY]  %s  |  v%s  |  by %s  |  %s",
+						te->theme_id, te->version, te->author_name, sz_txt);
 				fs_art_draw_text(art, FS_FONT_REGULAR, line, cx + 12.0f * sc, cy + 36.0f * sc, tw_px(9.8f, sc), T->sec_r, T->sec_g, T->sec_b, 255, cw - 124.0f * sc);
 				fs_art_draw_text(art, FS_FONT_REGULAR, te->description[0] ? te->description : "Approved Overlay Theme (.zip)",
 					cx + 12.0f * sc, cy + 56.0f * sc, tw_px(10.0f, sc), T->mut_r, T->mut_g, T->mut_b, 255, cw - 124.0f * sc);
@@ -651,9 +747,9 @@ void fs_theme_workshop_render(
 					1, te->installed ? 56 : 34, te->installed ? 189 : 197, te->installed ? 248 : 94, tw_px(10.0f, sc));
 				drawn++;
 			}
-			if (st->catalog_count == 0)
+			if (drawn == 0)
 			{
-				fs_art_draw_text(art, FS_FONT_REGULAR, "No approved community themes found yet. Check INSTALLED THEMES or SUBMIT THEME!",
+				fs_art_draw_text(art, FS_FONT_REGULAR, "No approved themes match this filter yet. Check INSTALLED THEMES or SUBMIT THEME!",
 					x + 16.0f * sc, body_y + 20.0f * sc, tw_px(11.5f, sc), T->mut_r, T->mut_g, T->mut_b, 255, w - 32.0f * sc);
 			}
 		}
@@ -695,6 +791,10 @@ void fs_theme_workshop_render(
 		static const char *const k_lbls[7] = { "THEME ID:", "TITLE:", "VERSION:", "GITHUB .ZIP URL:", "SHA-256 HEX:", "SIZE (BYTES):", "DESCRIPTION:" };
 		const char *vals[7] = { st->sub_theme_id, st->sub_title, st->sub_version, st->sub_url, st->sub_sha256, st->sub_size_str, st->sub_desc };
 		float row_h = floorf(28.0f * sc), gap = floorf(6.0f * sc);
+		fs_art_pill_button(art, x + w - 538.0f * sc, y + 6.0f * sc, 170.0f * sc, tab_h,
+			st->sub_is_faberce ? "TARGET: FABERCE UI" : "TARGET: OVERLAY",
+			tw_pt_in(mx, my, x + w - 538.0f * sc, y + 6.0f * sc, 170.0f * sc, tab_h),
+			st->sub_is_faberce, 245, 166, 35, tw_px(9.5f, sc));
 		fs_art_pill_button(art, x + w - 360.0f * sc, y + 6.0f * sc, 174.0f * sc, tab_h, "PACKAGE ACTIVE .ZIP",
 			tw_pt_in(mx, my, x + w - 360.0f * sc, y + 6.0f * sc, 174.0f * sc, tab_h), 0, 56, 189, 248, tw_px(9.5f, sc));
 		fs_art_pill_button(art, x + w - 178.0f * sc, y + 6.0f * sc, 166.0f * sc, tab_h, "PICK LOCAL .ZIP",
@@ -715,7 +815,7 @@ void fs_theme_workshop_render(
 			1, 34, 197, 94, tw_px(10.5f, sc));
 	}
 
-	fs_art_draw_text(art, FS_FONT_REGULAR, st->status_msg[0] ? st->status_msg : "Strict Overlay Theme guard: <= 15 MB, SHA-256 verified, .toml/.png/.ttf/.otf/.txt/.md only.",
+	fs_art_draw_text(art, FS_FONT_REGULAR, st->status_msg[0] ? st->status_msg : "Overlay <= 15 MB (.toml/.png/.ttf/.otf/.txt/.md)  |  FaberCE UI <= 128 MB (+ bundled custom ui.map).",
 		x + 14.0f * sc, foot_y, tw_px(10.0f, sc),
 		st->status_ok ? 52 : T->mut_r, st->status_ok ? 211 : T->mut_g, st->status_ok ? 153 : T->mut_b, 255, w - 28.0f * sc);
 }
@@ -764,29 +864,49 @@ int fs_theme_workshop_handle_click(
 		int rows_fit = (int)(body_h / (ch + cgap));
 		int max_cards = (rows_fit < 1 ? 1 : rows_fit) * 2;
 		int start = st->scroll_offset * 2;
+		int vis_idx = 0;
 		int drawn = 0;
+		float kf_x = x + w - 420.0f * sc;
+		float kf_w = 90.0f * sc;
+		int kf;
 
+		for (kf = 0; kf < 3; kf++)
+		{
+			float fx = kf_x + (float)kf * (kf_w + 5.0f * sc);
+			if (tw_pt_in(mx, my, fx, y + 6.0f * sc, kf_w, tab_h))
+			{
+				st->kind_filter = kf;
+				st->scroll_offset = 0;
+				return FS_TW_ACT_NONE;
+			}
+		}
 		if (tw_pt_in(mx, my, x + w - 122.0f * sc, y + 6.0f * sc, 110.0f * sc, tab_h))
 		{
 			fs_theme_workshop_refresh_async(st, live);
-			if (out_toast) snprintf(out_toast, toast_sz, "Refreshing Community Overlay Themes...");
+			if (out_toast) snprintf(out_toast, toast_sz, "Refreshing Community Themes...");
 			return FS_TW_ACT_TOAST;
 		}
-		if (start >= st->catalog_count) start = 0;
-		for (i = start; i < st->catalog_count && drawn < max_cards; i++)
+		for (i = 0; i < st->catalog_count && drawn < max_cards; i++)
 		{
-			int col = drawn % 2, row = drawn / 2;
-			float cx = x + 12.0f * sc + (float)col * (cw + 12.0f * sc);
-			float cy = body_y + (float)row * (ch + cgap);
+			int is_fce = (_stricmp(st->catalog[i].theme_kind, "faberce_ui") == 0);
+			int col, row;
+			float cx, cy;
+			if (st->kind_filter == 1 && is_fce) continue;
+			if (st->kind_filter == 2 && !is_fce) continue;
+			if (vis_idx++ < start) continue;
+			col = drawn % 2;
+			row = drawn / 2;
+			cx = x + 12.0f * sc + (float)col * (cw + 12.0f * sc);
+			cy = body_y + (float)row * (ch + cgap);
 			if (tw_pt_in(mx, my, cx + cw - 102.0f * sc, cy + 28.0f * sc, 90.0f * sc, 30.0f * sc))
 			{
 				if (st->catalog[i].installed)
 				{
 					if (out_theme_folder) snprintf(out_theme_folder, folder_cap, "%s", st->catalog[i].theme_id);
-					return FS_TW_ACT_APPLY_THEME;
+					return is_fce ? FS_TW_ACT_APPLY_FABERCE_THEME : FS_TW_ACT_APPLY_THEME;
 				}
 				if (out_catalog_idx) *out_catalog_idx = i;
-				return FS_TW_ACT_QUEUE_INSTALL;
+				return is_fce ? FS_TW_ACT_QUEUE_FABERCE_INSTALL : FS_TW_ACT_QUEUE_INSTALL;
 			}
 			drawn++;
 		}
@@ -824,6 +944,17 @@ int fs_theme_workshop_handle_click(
 	{
 		float row_h = floorf(28.0f * sc), gap = floorf(6.0f * sc);
 #ifdef _WIN32
+		if (tw_pt_in(mx, my, x + w - 538.0f * sc, y + 6.0f * sc, 170.0f * sc, tab_h))
+		{
+			st->sub_is_faberce = st->sub_is_faberce ? 0 : 1;
+			st->sub_ui_map[0] = '\0';
+			snprintf(st->status_msg, sizeof(st->status_msg),
+				st->sub_is_faberce
+					? "Mode: FaberCE UI Theme Pack (<= 128 MB, auto-bundles linked custom ui.map)."
+					: "Mode: FaberOnline Overlay Theme (<= 15 MB, .toml/.png/.ttf/.otf/.txt/.md).");
+			st->status_ok = 1;
+			return FS_TW_ACT_NONE;
+		}
 		if (tw_pt_in(mx, my, x + w - 360.0f * sc, y + 6.0f * sc, 174.0f * sc, tab_h))
 		{
 			tw_package_active_theme_zip(st, ov_themes);

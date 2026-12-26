@@ -11,7 +11,8 @@ import {
   resolveAccountByToken
 } from "../_lib/security.js";
 
-const MAX_THEME_BYTES = 15 * 1024 * 1024; // 15 MiB strict cap
+const MAX_THEME_BYTES = 15 * 1024 * 1024; // 15 MiB strict cap for Overlay Themes
+const MAX_FABERCE_UI_THEME_BYTES = 128 * 1024 * 1024; // 128 MiB cap for FaberCE UI Themes (supports bundled custom ui.map)
 const RESERVED_STOCK_THEMES = new Set([
   "halo_ce_classic",
   "forerunner_abyss",
@@ -19,6 +20,19 @@ const RESERVED_STOCK_THEMES = new Set([
   "covenant_plasma",
   "silent_cartographer"
 ]);
+
+function normalizeThemeKind(raw) {
+  const s = String(raw || "").trim().toLowerCase();
+  return (s === "faberce_ui" || s === "faberce" || s === "ui") ? "faberce_ui" : "overlay";
+}
+
+function sanitizeUiMapName(raw) {
+  const s = String(raw || "").replace(/\\/g, "/").trim().slice(0, 96);
+  if (!s) return "";
+  if (s.startsWith("/") || s.includes(":") || s.split("/").some((p) => p === "..")) return "";
+  if (!/^[a-zA-Z0-9 _./-]+$/.test(s)) return "";
+  return s;
+}
 
 const MEM_THEMES = new Map();
 const MEM_THEME_INSTALLS = new Map(); // `${user_id}|${theme_id}` -> created_at
@@ -39,6 +53,8 @@ async function ensureThemesSchema(db) {
         size_bytes INTEGER DEFAULT 0,
         primary_color TEXT DEFAULT '#5EC8FA',
         accent_color TEXT DEFAULT '#F5A623',
+        theme_kind TEXT DEFAULT 'overlay',
+        ui_map_name TEXT DEFAULT '',
         status TEXT DEFAULT 'pending',
         review_notes TEXT DEFAULT '',
         reviewer_user_id TEXT DEFAULT '',
@@ -58,6 +74,13 @@ async function ensureThemesSchema(db) {
     db.prepare(`CREATE INDEX IF NOT EXISTS idx_overlay_themes_status ON overlay_themes(status, install_count DESC, updated_at DESC)`),
     db.prepare(`CREATE INDEX IF NOT EXISTS idx_overlay_theme_inst_user ON overlay_theme_installs(user_id, created_at DESC)`)
   ]);
+  // Idempotent migration for existing D1 tables created prior to FaberOnline v5.13.0
+  try {
+    await db.prepare("ALTER TABLE overlay_themes ADD COLUMN theme_kind TEXT DEFAULT 'overlay'").run();
+  } catch (_) {}
+  try {
+    await db.prepare("ALTER TABLE overlay_themes ADD COLUMN ui_map_name TEXT DEFAULT ''").run();
+  } catch (_) {}
 }
 
 function isValidThemeZipUrl(raw) {
@@ -97,6 +120,8 @@ function normalizeThemeRow(r) {
     size_bytes: Number(r.size_bytes || 0),
     primary_color: normHexColor(r.primary_color, "#5EC8FA"),
     accent_color: normHexColor(r.accent_color, "#F5A623"),
+    theme_kind: normalizeThemeKind(r.theme_kind),
+    ui_map_name: sanitizeUiMapName(r.ui_map_name),
     status: String(r.status || "pending"),
     review_notes: String(r.review_notes || ""),
     reviewer_user_id: String(r.reviewer_user_id || ""),
@@ -120,6 +145,9 @@ export async function onRequestGet(context) {
     const bearer = auth.replace(/^Bearer\s+/i, "").trim();
     const acc = bearer ? await resolveAccountByToken(env, bearer) : null;
     const isAdmin = Boolean(acc && Number(acc.is_admin || 0) === 1);
+    const reqUrl = new URL(request.url);
+    const kindRaw = (reqUrl.searchParams.get("kind") || "").trim().toLowerCase();
+    const kindFilter = (kindRaw === "overlay" || kindRaw === "faberce_ui") ? kindRaw : "";
 
     let themes = [];
     let pending_themes = [];
@@ -127,9 +155,13 @@ export async function onRequestGet(context) {
     let installed_ids = [];
 
     if (db) {
-      const appRes = await db.prepare(
-        "SELECT * FROM overlay_themes WHERE status = 'approved' ORDER BY install_count DESC, updated_at DESC LIMIT 200"
-      ).all();
+      const appRes = kindFilter
+        ? await db.prepare(
+            "SELECT * FROM overlay_themes WHERE status = 'approved' AND COALESCE(theme_kind, 'overlay') = ?1 ORDER BY install_count DESC, updated_at DESC LIMIT 200"
+          ).bind(kindFilter).all()
+        : await db.prepare(
+            "SELECT * FROM overlay_themes WHERE status = 'approved' ORDER BY install_count DESC, updated_at DESC LIMIT 200"
+          ).all();
       themes = (appRes.results || []).map(normalizeThemeRow);
 
       if (acc) {
@@ -152,7 +184,7 @@ export async function onRequestGet(context) {
       }
     } else {
       const all = Array.from(MEM_THEMES.values()).map(normalizeThemeRow);
-      themes = all.filter((t) => t.status === "approved");
+      themes = all.filter((t) => t.status === "approved" && (!kindFilter || t.theme_kind === kindFilter));
       if (acc) {
         for (const k of MEM_THEME_INSTALLS.keys()) {
           if (k.startsWith(`${acc.user_id}|`)) installed_ids.push(k.split("|")[1]);
@@ -203,12 +235,16 @@ export async function onRequestPost(context) {
       const sizeBytes = Number(body.size_bytes || 0);
       const primaryColor = normHexColor(body.primary_color, "#5EC8FA");
       const accentColor = normHexColor(body.accent_color, "#F5A623");
+      const themeKind = normalizeThemeKind(body.theme_kind);
+      const uiMapName = themeKind === "faberce_ui" ? sanitizeUiMapName(body.ui_map_name) : "";
+      const maxAllowedBytes = themeKind === "faberce_ui" ? MAX_FABERCE_UI_THEME_BYTES : MAX_THEME_BYTES;
 
       if (!/^[a-z0-9_-]{3,48}$/.test(themeId)) {
         return jsonResponse({ ok: false, error: "theme_id must be 3-48 lowercase letters, digits, _ or -." }, 400);
       }
-      if (RESERVED_STOCK_THEMES.has(themeId)) {
-        return jsonResponse({ ok: false, error: "That theme_id is reserved for a stock OverlayTheme preset." }, 400);
+      if ((themeKind === "overlay" && RESERVED_STOCK_THEMES.has(themeId)) ||
+          (themeKind === "faberce_ui" && themeId === "default")) {
+        return jsonResponse({ ok: false, error: "That theme_id is reserved for a stock theme preset." }, 400);
       }
       if (!title || title.length < 2) {
         return jsonResponse({ ok: false, error: "Theme title is required." }, 400);
@@ -222,8 +258,13 @@ export async function onRequestPost(context) {
       if (!/^[0-9a-f]{64}$/.test(sha256)) {
         return jsonResponse({ ok: false, error: "sha256 must be a valid 64-character hex digest." }, 400);
       }
-      if (!Number.isFinite(sizeBytes) || sizeBytes <= 0 || sizeBytes > MAX_THEME_BYTES) {
-        return jsonResponse({ ok: false, error: "size_bytes must be between 1 byte and 15 MiB (15,728,640 bytes)." }, 400);
+      if (!Number.isFinite(sizeBytes) || sizeBytes <= 0 || sizeBytes > maxAllowedBytes) {
+        return jsonResponse({
+          ok: false,
+          error: themeKind === "faberce_ui"
+            ? "size_bytes must be between 1 byte and 128 MiB (134,217,728 bytes) for FaberCE UI themes."
+            : "size_bytes must be between 1 byte and 15 MiB (15,728,640 bytes) for Overlay themes."
+        }, 400);
       }
 
       const authorName = String(acc.profile_name || acc.username || "Spartan").slice(0, 40);
@@ -237,19 +278,20 @@ export async function onRequestPost(context) {
           await db.prepare(
             `UPDATE overlay_themes SET title = ?2, author_name = ?3, description = ?4, version = ?5,
              download_url = ?6, sha256 = ?7, size_bytes = ?8, primary_color = ?9, accent_color = ?10,
-             status = 'pending', review_notes = '', reviewer_user_id = '', updated_at = ?11
+             theme_kind = ?11, ui_map_name = ?12,
+             status = 'pending', review_notes = '', reviewer_user_id = '', updated_at = ?13
              WHERE theme_id = ?1`
           ).bind(themeId, title, authorName, description, version, downloadUrl, sha256,
-            Math.floor(sizeBytes), primaryColor, accentColor, nowSec).run();
+            Math.floor(sizeBytes), primaryColor, accentColor, themeKind, uiMapName, nowSec).run();
         } else {
           await db.prepare(
             `INSERT INTO overlay_themes
              (theme_id, title, author_name, author_user_id, description, version, download_url,
-              sha256, size_bytes, primary_color, accent_color, status, review_notes, reviewer_user_id,
-              install_count, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'pending', '', '', 0, ?12, ?12)`
+              sha256, size_bytes, primary_color, accent_color, theme_kind, ui_map_name,
+              status, review_notes, reviewer_user_id, install_count, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'pending', '', '', 0, ?14, ?14)`
           ).bind(themeId, title, authorName, acc.user_id, description, version, downloadUrl,
-            sha256, Math.floor(sizeBytes), primaryColor, accentColor, nowSec).run();
+            sha256, Math.floor(sizeBytes), primaryColor, accentColor, themeKind, uiMapName, nowSec).run();
         }
       } else {
         const existing = MEM_THEMES.get(themeId);
@@ -268,6 +310,8 @@ export async function onRequestPost(context) {
           size_bytes: Math.floor(sizeBytes),
           primary_color: primaryColor,
           accent_color: accentColor,
+          theme_kind: themeKind,
+          ui_map_name: uiMapName,
           status: "pending",
           review_notes: "",
           reviewer_user_id: "",
@@ -280,8 +324,12 @@ export async function onRequestPost(context) {
       return jsonResponse({
         ok: true,
         theme_id: themeId,
+        theme_kind: themeKind,
+        ui_map_name: uiMapName,
         status: "pending",
-        message: "Overlay theme submitted for admin review."
+        message: themeKind === "faberce_ui"
+          ? "FaberCE UI theme pack submitted for admin review."
+          : "Overlay theme submitted for admin review."
       });
     }
 

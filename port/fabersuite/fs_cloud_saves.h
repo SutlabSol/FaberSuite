@@ -9,11 +9,13 @@ extern "C" {
 
 enum fs_cloud_scope
 {
-	FS_CLOUD_SCOPE_SUITE = 0,     /* Suite/FaberLive_data/ (profile_local.txt, faberce_cosmetics.txt) */
+	FS_CLOUD_SCOPE_SUITE = 0,     /* Suite/FaberLive_data/ (profile_local.txt, faberce_cosmetics.txt, suite_hubs.ini) */
 	FS_CLOUD_SCOPE_FABERCE = 1,   /* Suite/FaberCE/ (Xbox, FaberCE, SPV3 save data) */
 	FS_CLOUD_SCOPE_OPENFORGE = 2, /* Suite/OpenForge/ */
 	FS_CLOUD_SCOPE_STUBBS = 3,    /* Suite/Stubbs/ */
-	FS_CLOUD_SCOPE_COUNT = 4
+	FS_CLOUD_SCOPE_FABERH3 = 4,   /* Suite/FaberH3/saves/ (profiles & campaign saves, no Forge maps/DLC) */
+	FS_CLOUD_SCOPE_FABERODST = 5, /* Suite/FaberODST/saves/ (profiles & campaign saves, no DLC) */
+	FS_CLOUD_SCOPE_COUNT = 6
 };
 
 #define FS_CLOUD_CHUNK_RAW_MAX (180000U)

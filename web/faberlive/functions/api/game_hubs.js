@@ -19,7 +19,9 @@ import {
   resolveAccountByToken,
   verifyGameClientRequest,
   normalizeGameId,
-  recomputeAchievementsForGame
+  recomputeAchievementsForGame,
+  computeVidmasterReconStatus,
+  mergeGameStatsMonotonic
 } from "../_lib/security.js";
 import {
   GAME_HUB_META,
@@ -249,6 +251,7 @@ export async function onRequestGet({ request, env }) {
   const armorLoadouts = playerId ? await loadAllArmorLoadouts(db, playerId) : { ...DEFAULT_ARMOR_LOADOUTS };
   const playerProfiles = playerId ? await loadPlayerGameProfiles(db, playerId) : {};
   const combinedGamerscore = Object.values(playerProfiles).reduce((s, p) => s + Number(p.gamerscore || 0), 0);
+  const vidmasterRecon = computeVidmasterReconStatus(playerProfiles);
 
   if (gameId !== "all" && !HUB_GAME_IDS.includes(gameId)) {
     return jsonResponse({ ok: false, error: `Unknown hub game_id: ${rawGame}` }, 400);
@@ -267,7 +270,8 @@ export async function onRequestGet({ request, env }) {
     armor_loadouts: armorLoadouts,
     player_profiles: playerProfiles,
     combined_gamerscore: combinedGamerscore,
-    max_suite_gamerscore: HUB_GAME_IDS.length * 1000
+    max_suite_gamerscore: HUB_GAME_IDS.length * 1000,
+    vidmaster_recon: vidmasterRecon
   });
 }
 
@@ -337,6 +341,22 @@ export async function onRequestPost({ request, env }) {
       return jsonResponse({ ok: false, error: `Unsupported armor game_id: ${body.game_id}` }, 400);
     }
     const clean = sanitizeGameArmor(gid, body.armor || body.loadout || {});
+    if (gid === "faberh3") {
+      const wantsRecon =
+        clean.helmet === "Recon" || clean.chest === "Recon" ||
+        clean.leftShoulder === "Recon" || clean.rightShoulder === "Recon";
+      if (wantsRecon) {
+        const gpAll = await loadPlayerGameProfiles(db, pid);
+        const vr = computeVidmasterReconStatus(gpAll);
+        if (!vr.recon_unlocked) {
+          return jsonResponse({
+            ok: false,
+            error: `Recon requires all 7 Vidmaster Challenges across Halo 3 and ODST (${vr.done}/7 complete).`,
+            vidmaster_recon: vr
+          }, 403);
+        }
+      }
+    }
     const aJson = JSON.stringify(clean);
 
     MEM_STORE.gameArmor.set(`${pid}|${gid}`, {
@@ -362,9 +382,23 @@ export async function onRequestPost({ request, env }) {
     if (!HUB_GAME_IDS.includes(gid)) {
       return jsonResponse({ ok: false, error: `Unsupported stats game_id: ${body.game_id}` }, 400);
     }
-    const statsObj = (body.stats && typeof body.stats === "object" && !Array.isArray(body.stats)) ? body.stats : {};
-    const { achievements, achievement_score } = recomputeAchievementsForGame(gid, body.achievements || {});
-    const sJson = JSON.stringify(statsObj);
+    const existingAll = await loadPlayerGameProfiles(db, pid);
+    const prevEntry = existingAll[gid] || { stats: {}, achievements: {}, gamerscore: 0 };
+    const mergedStats = mergeGameStatsMonotonic(prevEntry.stats, body.stats || {});
+    const mergedAchRaw = { ...(prevEntry.achievements || {}) };
+    if (body.achievements && typeof body.achievements === "object") {
+      for (const [ak, av] of Object.entries(body.achievements)) {
+        mergedAchRaw[ak] = Math.max(Number(mergedAchRaw[ak] || 0), Number(av || 0));
+      }
+    }
+    if (gid === "faberh3") {
+      if (Number(mergedStats.exp || 0) >= 50) mergedAchRaw.h3_vid_lightswitch = 1;
+      if (mergedStats.played_on_seventh || (new Date().getUTCDate() === 7 && Number(mergedStats.exp || 0) >= 7)) {
+        mergedAchRaw.h3_vid_seven = 1;
+      }
+    }
+    const { achievements, achievement_score } = recomputeAchievementsForGame(gid, mergedAchRaw);
+    const sJson = JSON.stringify(mergedStats);
     const uJson = JSON.stringify(achievements);
     const pJson = JSON.stringify(Array.isArray(body.pinned) ? body.pinned.slice(0, 4) : []);
 
@@ -391,6 +425,9 @@ export async function onRequestPost({ request, env }) {
       ).bind(pid, gid, sJson, achievement_score, uJson, pJson).run();
     }
 
+    const updatedAll = await loadPlayerGameProfiles(db, pid);
+    const vidmasterRecon = computeVidmasterReconStatus(updatedAll);
+
     return jsonResponse({
       ok: true,
       action,
@@ -398,7 +435,8 @@ export async function onRequestPost({ request, env }) {
       game_id: gid,
       gamerscore: achievement_score,
       achievements,
-      stats: statsObj
+      stats: mergedStats,
+      vidmaster_recon: vidmasterRecon
     });
   }
 

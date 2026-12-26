@@ -39,6 +39,152 @@ static int synth_tone_cue(struct fs_sfx_clip *clip, float dur_s, float f0, float
 	return 1;
 }
 
+static unsigned int sfx_rng_next(unsigned int *state)
+{
+	*state = (*state) * 1664525U + 1013904223U;
+	return *state;
+}
+
+static float sfx_rng_f(unsigned int *state)
+{
+	return ((float)(sfx_rng_next(state) & 0xFFFFFFU) / (float)0x800000U) - 1.0f;
+}
+
+static int synth_blade_swipe_cue(struct fs_sfx_clip *clip, int forward)
+{
+	/* Original procedural 3-layer Xbox 360-inspired pneumatic aluminum blade swipe */
+	const float dur_s = 0.245f;
+	const int n = (int)(dur_s * (float)FS_AUDIO_RATE);
+	unsigned int rng = forward ? 0x360B1AD1U : 0x360B1AD2U;
+	float svf_lp = 0.0f, svf_bp = 0.0f;
+	float sub_ph = 0.0f, clk_ph = 0.0f;
+	float q = 2.6f;
+	float damp = 1.0f / q;
+	int i;
+
+	if (n <= 0) return 0;
+	clip->samples = (float *)calloc((size_t)n, sizeof(float));
+	if (!clip->samples) return 0;
+	clip->frame_count = n;
+
+	for (i = 0; i < n; i++)
+	{
+		float t = (float)i / (float)FS_AUDIO_RATE;
+		float u = (float)i / (float)n;
+		float noise = sfx_rng_f(&rng);
+		float fc, f_norm, n_env, s_freq, s_env, c_sample = 0.0f;
+		float svf_hp, out;
+
+		/* Layer 1: Silky resonant bandpass air whoosh (arch sweep) */
+		if (u < 0.35f)
+		{
+			float a = u / 0.35f;
+			fc = forward ? (360.0f * powf(2150.0f / 360.0f, a)) : (520.0f * powf(1550.0f / 520.0f, a));
+		}
+		else
+		{
+			float d = (u - 0.35f) / 0.65f;
+			fc = forward ? (2150.0f * powf(780.0f / 2150.0f, d)) : (1550.0f * powf(440.0f / 1550.0f, d));
+		}
+		f_norm = 2.0f * sinf(3.14159265f * fc / (float)FS_AUDIO_RATE);
+		if (f_norm > 0.85f) f_norm = 0.85f;
+		svf_hp = noise - svf_lp - damp * svf_bp;
+		svf_bp += f_norm * svf_hp;
+		svf_lp += f_norm * svf_bp;
+		if (t < 0.035f)
+			n_env = t / 0.035f;
+		else
+			n_env = expf(-(t - 0.035f) / 0.072f);
+
+		/* Layer 2: Warm pneumatic sub-body sine sweep */
+		s_freq = forward ? (145.0f * powf(210.0f / 145.0f, u)) : (195.0f * powf(125.0f / 195.0f, u));
+		sub_ph += (FS_TWO_PI * s_freq) / (float)FS_AUDIO_RATE;
+		s_env = (t < 0.018f ? (t / 0.018f) : expf(-(t - 0.018f) / 0.055f));
+
+		/* Layer 3: Soft micro-detent aluminum settle transient at t=12ms..40ms */
+		if (t >= 0.012f && t <= 0.045f)
+		{
+			float ct = t - 0.012f;
+			float cu = ct / 0.033f;
+			float c_freq = forward ? (1180.0f * powf(760.0f / 1180.0f, cu)) : (960.0f * powf(620.0f / 960.0f, cu));
+			float c_env = (ct < 0.004f ? (ct / 0.004f) : expf(-(ct - 0.004f) / 0.009f));
+			float tri;
+			clk_ph += c_freq / (float)FS_AUDIO_RATE;
+			clk_ph -= floorf(clk_ph);
+			tri = 4.0f * fabsf(clk_ph - 0.5f) - 1.0f;
+			c_sample = tri * c_env * 0.055f;
+		}
+
+		out = svf_bp * n_env * 0.28f + sinf(sub_ph) * s_env * 0.09f + c_sample;
+		clip->samples[i] = tanhf(out * 1.15f);
+	}
+	return 1;
+}
+
+static int synth_guide_whoosh_cue(struct fs_sfx_clip *clip, int opening)
+{
+	const float dur_s = opening ? 0.275f : 0.205f;
+	const int n = (int)(dur_s * (float)FS_AUDIO_RATE);
+	unsigned int rng = opening ? 0x901DE001U : 0x901DE002U;
+	float svf_lp = 0.0f, svf_bp = 0.0f;
+	float ph1 = 0.0f, ph2 = 0.0f;
+	float damp = 1.0f / 2.4f;
+	int i;
+
+	if (n <= 0) return 0;
+	clip->samples = (float *)calloc((size_t)n, sizeof(float));
+	if (!clip->samples) return 0;
+	clip->frame_count = n;
+
+	for (i = 0; i < n; i++)
+	{
+		float t = (float)i / (float)FS_AUDIO_RATE;
+		float u = (float)i / (float)n;
+		float noise = sfx_rng_f(&rng);
+		float fc, f_norm, n_env, svf_hp, out;
+		float shim = 0.0f;
+
+		if (opening)
+		{
+			if (u < 0.38f)
+				fc = 280.0f * powf(1850.0f / 280.0f, u / 0.38f);
+			else
+				fc = 1850.0f * powf(920.0f / 1850.0f, (u - 0.38f) / 0.62f);
+			n_env = (t < 0.040f) ? (t / 0.040f) : expf(-(t - 0.040f) / 0.088f);
+		}
+		else
+		{
+			fc = 1250.0f * powf(320.0f / 1250.0f, u);
+			n_env = (t < 0.025f) ? (t / 0.025f) : expf(-(t - 0.025f) / 0.062f);
+		}
+		f_norm = 2.0f * sinf(3.14159265f * fc / (float)FS_AUDIO_RATE);
+		if (f_norm > 0.85f) f_norm = 0.85f;
+		svf_hp = noise - svf_lp - damp * svf_bp;
+		svf_bp += f_norm * svf_hp;
+		svf_lp += f_norm * svf_bp;
+
+		if (opening)
+		{
+			/* Soft glassy two-note harmonic shimmer (E4 + B4) */
+			float t1 = t;
+			float t2 = t - 0.032f;
+			float e1 = (t1 < 0.020f ? (t1 / 0.020f) : expf(-(t1 - 0.020f) / 0.078f));
+			ph1 += (FS_TWO_PI * 329.63f) / (float)FS_AUDIO_RATE;
+			shim += sinf(ph1) * e1 * 0.045f;
+			if (t2 > 0.0f)
+			{
+				float e2 = (t2 < 0.020f ? (t2 / 0.020f) : expf(-(t2 - 0.020f) / 0.078f));
+				ph2 += (FS_TWO_PI * 493.88f) / (float)FS_AUDIO_RATE;
+				shim += sinf(ph2) * e2 * 0.045f;
+			}
+		}
+
+		out = svf_bp * n_env * (opening ? 0.25f : 0.20f) + shim;
+		clip->samples[i] = tanhf(out * 1.15f);
+	}
+	return 1;
+}
+
 static int synth_bloop_cue(struct fs_sfx_clip *clip)
 {
 	/* Iconic warm ascending two-note Xbox 360 notification chime */
@@ -93,14 +239,18 @@ int fs_audio_init(struct fs_audio_ctx *audio, int headless)
 	}
 	audio->intro_stream = (void *)SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
 
-	/* Subtle Halo CE-inspired synthesized hologram UI chimes */
+	/* Subtle Halo CE & Xbox 360-inspired synthesized UI cues */
 	synth_tone_cue(&audio->clips[FS_SFX_HOVER],  0.045f, 920.0f,  1180.0f, 1840.0f, 0.14f, 0);
 	synth_tone_cue(&audio->clips[FS_SFX_CLICK],  0.095f, 680.0f,  1020.0f, 1530.0f, 0.26f, 0);
-	synth_tone_cue(&audio->clips[FS_SFX_BLADE],  0.145f, 420.0f,   760.0f, 1140.0f, 0.24f, 1);
+	synth_blade_swipe_cue(&audio->clips[FS_SFX_BLADE], 1);
 	synth_tone_cue(&audio->clips[FS_SFX_BACK],   0.105f, 760.0f,   430.0f,  860.0f, 0.22f, 0);
 	synth_tone_cue(&audio->clips[FS_SFX_INVITE], 0.240f, 587.3f,   880.0f, 1318.5f, 0.28f, 1);
 	synth_tone_cue(&audio->clips[FS_SFX_LAUNCH], 0.260f, 440.0f,   880.0f, 1320.0f, 0.30f, 1);
 	synth_bloop_cue(&audio->clips[FS_SFX_BLOOP]);
+	synth_blade_swipe_cue(&audio->clips[FS_SFX_BLADE_LEFT], 0);
+	synth_blade_swipe_cue(&audio->clips[FS_SFX_BLADE_RIGHT], 1);
+	synth_guide_whoosh_cue(&audio->clips[FS_SFX_GUIDE_OPEN], 1);
+	synth_guide_whoosh_cue(&audio->clips[FS_SFX_GUIDE_CLOSE], 0);
 
 	SDL_ResumeAudioStreamDevice((SDL_AudioStream *)audio->stream);
 	if (audio->intro_stream)

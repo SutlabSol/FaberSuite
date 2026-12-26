@@ -294,6 +294,76 @@ static DWORD WINAPI dl_worker_proc(LPVOID param)
 		else
 			snprintf(msg, sizeof(msg), "%s", err[0] ? err : "Overlay theme install failed");
 	}
+	else if (a->item.kind == FS_DL_FABERCE_UI_THEME)
+	{
+		static const char *const k_fce_theme_exts[] = {
+			".toml", ".xml", ".json", ".png", ".ttf", ".otf", ".txt", ".md", ".map", NULL
+		};
+		char suite_dir[600], tmp_dir[600], zip_path[600], themes_dir[600], dest_dir[600], err[160] = "";
+		int th_ok = 1;
+		size_t th_i;
+		for (th_i = 0; a->item.id[th_i]; th_i++)
+		{
+			unsigned char c = (unsigned char)a->item.id[th_i];
+			if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'))
+			{
+				th_ok = 0;
+				break;
+			}
+		}
+		if (!a->item.id[0] || _stricmp(a->item.id, "default") == 0)
+			th_ok = 0;
+		snprintf(suite_dir, sizeof(suite_dir), "%s\\Suite", a->suite_root);
+		CreateDirectoryA(suite_dir, NULL);
+		snprintf(tmp_dir, sizeof(tmp_dir), "%s\\Temp", suite_dir);
+		CreateDirectoryA(tmp_dir, NULL);
+		snprintf(themes_dir, sizeof(themes_dir), "%s\\External\\FaberCE\\Faber_data\\themes", a->suite_root);
+		CreateDirectoryA(themes_dir, NULL);
+		snprintf(zip_path, sizeof(zip_path), "%s\\fce_%s.zip", tmp_dir, th_ok ? a->item.id : "theme");
+		snprintf(dest_dir, sizeof(dest_dir), "%s\\%s", themes_dir, th_ok ? a->item.id : "theme");
+		remove(zip_path);
+		if (!th_ok || !fs_updater_url_is_trusted(a->item.source) || strlen(a->item.expected_sha256) != 64u)
+		{
+			ok = 0;
+			snprintf(err, sizeof(err), "Invalid FaberCE theme ID, untrusted URL, or missing SHA-256");
+		}
+		else if (fs_updater_download_to_file_resumable(
+			a->item.source, zip_path, dl_worker_progress_cb, dl,
+			&dl->pause_flag, &dl->cancel_flag, err, sizeof(err)))
+		{
+			FILE *zf = fopen(zip_path, "rb");
+			long long zsz = -1;
+			if (zf)
+			{
+				_fseeki64(zf, 0, SEEK_END);
+				zsz = _ftelli64(zf);
+				fclose(zf);
+			}
+			if (zsz <= 0 || (unsigned long long)zsz > 128ULL * 1024ULL * 1024ULL)
+			{
+				remove(zip_path);
+				ok = 0;
+				snprintf(err, sizeof(err), "FaberCE UI theme archive exceeds 128 MB cap");
+			}
+			else if (!fs_updater_verify_file_sha256(zip_path, a->item.expected_sha256, NULL, 0))
+			{
+				remove(zip_path);
+				ok = 0;
+				snprintf(err, sizeof(err), "SHA-256 mismatch on FaberCE UI theme (deleted)");
+			}
+			else
+			{
+				ok = fs_zip_extract_checked(
+					zip_path, dest_dir, "theme.toml", k_fce_theme_exts,
+					128ULL * 1024ULL * 1024ULL, dl_worker_progress_cb, dl, &dl->cancel_flag, err, sizeof(err));
+				remove(zip_path);
+			}
+		}
+		if (ok)
+			snprintf(msg, sizeof(msg), "Installed FaberCE UI Theme %s (+ ui.map)", a->item.title);
+		else
+			snprintf(msg, sizeof(msg), "%s", err[0] ? err : "FaberCE UI theme install failed");
+	}
 	else if (a->item.kind == FS_DL_SPV3_IMPORT)
 	{
 		ok = fs_import_spv3_ex(
@@ -616,6 +686,30 @@ int fs_downloads_queue_theme(struct fs_downloads_state *dl, const char *theme_id
 	}
 	memset(&item, 0, sizeof(item));
 	item.kind = FS_DL_THEME;
+	item.edition_idx = -1;
+	snprintf(item.id, sizeof(item.id), "%s", theme_id);
+	snprintf(item.title, sizeof(item.title), "%s", (title && title[0]) ? title : theme_id);
+	snprintf(item.source, sizeof(item.source), "%s", url);
+	snprintf(item.expected_sha256, sizeof(item.expected_sha256), "%s", expected_sha256);
+	return dl_enqueue(dl, &item);
+}
+
+int fs_downloads_queue_faberce_theme(struct fs_downloads_state *dl, const char *theme_id, const char *title, const char *url, const char *expected_sha256)
+{
+	struct fs_dl_item item;
+	size_t i;
+	if (!dl || !theme_id || strlen(theme_id) < 3u || !url || !url[0] || !expected_sha256 || strlen(expected_sha256) != 64u)
+		return 0;
+	if (_stricmp(theme_id, "default") == 0)
+		return 0;
+	for (i = 0; theme_id[i]; i++)
+	{
+		unsigned char c = (unsigned char)theme_id[i];
+		if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'))
+			return 0;
+	}
+	memset(&item, 0, sizeof(item));
+	item.kind = FS_DL_FABERCE_UI_THEME;
 	item.edition_idx = -1;
 	snprintf(item.id, sizeof(item.id), "%s", theme_id);
 	snprintf(item.title, sizeof(item.title), "%s", (title && title[0]) ? title : theme_id);

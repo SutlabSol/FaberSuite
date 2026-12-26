@@ -1126,13 +1126,14 @@ void fs_art_draw_text_right(
 	fs_art_draw_text(art, font_id, text, right_x - draw_w, y, px_size, r, g, b, a, max_w);
 }
 
-void fs_art_draw_text_vertical(
+void fs_art_draw_text_rotated(
 	struct fs_art_ctx *art,
 	int font_id,
 	const char *text,
 	float cx,
 	float cy,
 	int px_size,
+	double angle_deg,
 	unsigned char r,
 	unsigned char g,
 	unsigned char b,
@@ -1181,7 +1182,125 @@ void fs_art_draw_text_vertical(
 
 	SDL_SetTextureColorMod(e->tex, r, g, b);
 	SDL_SetTextureAlphaMod(e->tex, a);
-	SDL_RenderTextureRotated(art->renderer, e->tex, &src, &dst, -90.0, &center, SDL_FLIP_NONE);
+	SDL_RenderTextureRotated(art->renderer, e->tex, &src, &dst, angle_deg, &center, SDL_FLIP_NONE);
+}
+
+void fs_art_draw_text_vertical(
+	struct fs_art_ctx *art,
+	int font_id,
+	const char *text,
+	float cx,
+	float cy,
+	int px_size,
+	unsigned char r,
+	unsigned char g,
+	unsigned char b,
+	unsigned char a,
+	float max_h)
+{
+	fs_art_draw_text_rotated(art, font_id, text, cx, cy, px_size, -90.0, r, g, b, a, max_h);
+}
+
+void fs_art_draw_text_curved_blade(
+	struct fs_art_ctx *art,
+	int font_id,
+	const char *text,
+	float lead_base_x,
+	float y,
+	float h,
+	float bow,
+	float ear_w,
+	float curve_dir,
+	float s,
+	int px_size,
+	unsigned char r,
+	unsigned char g,
+	unsigned char b,
+	unsigned char a,
+	int emboss)
+{
+	float adv[64];
+	float total_len = 0.0f;
+	float track = 0.0f;
+	float cur_dist;
+	/* Position right in the curved upper shoulder of the blade */
+	float center_y = y + h * 0.26f;
+	float start_y;
+	size_t n = 0, i;
+	int pass;
+
+	if (!art || !art->renderer || !text || !text[0] || h < 60.0f) return;
+	for (i = 0; text[i] && i < 63; i++)
+	{
+		char ch[2];
+		int gw;
+		ch[0] = text[i];
+		ch[1] = '\0';
+		gw = fs_art_measure_text(art, font_id, px_size, ch);
+		if (gw < 2) gw = (int)(px_size * 0.30f);
+		/* Tight natural kerning for rotated engraved typography */
+		adv[i] = (float)gw * 0.80f + track;
+		if (adv[i] < (float)px_size * 0.20f) adv[i] = (float)px_size * 0.20f;
+		total_len += adv[i];
+		n++;
+	}
+	if (n == 0) return;
+	if (total_len > h * 0.31f)
+	{
+		float sc = (h * 0.31f) / total_len;
+		for (i = 0; i < n; i++) adv[i] *= sc;
+		total_len = h * 0.31f;
+	}
+	start_y = center_y + total_len * 0.5f;
+
+	for (pass = emboss ? 0 : 1; pass < 2; pass++)
+	{
+		unsigned char cr = (pass == 0) ? 248 : r;
+		unsigned char cg = (pass == 0) ? 250 : g;
+		unsigned char cb = (pass == 0) ? 252 : b;
+		unsigned char ca = (pass == 0) ? (unsigned char)((int)a * 62 / 100) : a;
+		float off = (pass == 0) ? (0.85f * s) : 0.0f;
+		cur_dist = 0.0f;
+		for (i = 0; i < n; i++)
+		{
+			char ch[2];
+			struct fs_text_cache_entry *e;
+			float mid_d = cur_dist + adv[i] * 0.5f;
+			float gy = start_y - mid_d;
+			float t = (gy - y) / h;
+			float t0, t1, x0, x1, dx_dt, gx, angle_deg;
+			SDL_FRect src, dst;
+			SDL_FPoint center;
+
+			cur_dist += adv[i];
+			if (text[i] == ' ') continue;
+			if (t < 0.05f) t = 0.05f;
+			if (t > 0.95f) t = 0.95f;
+			t0 = (t > 0.015f) ? (t - 0.015f) : 0.0f;
+			t1 = (t < 0.985f) ? (t + 0.015f) : 1.0f;
+			x0 = curve_dir * (sinf(3.14159265f * t0) * bow + fs_blade_tab_ear(t0) * ear_w);
+			x1 = curve_dir * (sinf(3.14159265f * t1) * bow + fs_blade_tab_ear(t1) * ear_w);
+			dx_dt = (x1 - x0) / (t1 - t0);
+			/* Exact tangent angle moving bottom-to-top (-y direction) matching blade edge (SDL clockwise +) */
+			angle_deg = -90.0 - atan2((double)dx_dt, (double)h) * (180.0 / 3.14159265358979);
+			gx = lead_base_x + curve_dir * (sinf(3.14159265f * t) * bow + fs_blade_tab_ear(t) * ear_w) - curve_dir * (19.5f * s);
+
+			ch[0] = text[i];
+			ch[1] = '\0';
+			e = get_or_rasterize_text(art, font_id, px_size, ch);
+			if (!e || !e->tex) continue;
+			src.x = 0.0f; src.y = 0.0f; src.w = (float)e->w; src.h = (float)e->h;
+			dst.x = gx + off - src.w * 0.5f;
+			dst.y = gy + off - src.h * 0.5f;
+			dst.w = src.w;
+			dst.h = src.h;
+			center.x = src.w * 0.5f;
+			center.y = src.h * 0.5f;
+			SDL_SetTextureColorMod(e->tex, cr, cg, cb);
+			SDL_SetTextureAlphaMod(e->tex, ca);
+			SDL_RenderTextureRotated(art->renderer, e->tex, &src, &dst, angle_deg, &center, SDL_FLIP_NONE);
+		}
+	}
 }
 
 void fs_art_fill_rect(SDL_Renderer *ren, float x, float y, float w, float h, unsigned char r, unsigned char g, unsigned char b, unsigned char a)
@@ -1819,25 +1938,20 @@ void fs_art_draw_blade_chrome_spine(
 	fs_art_draw_rounded_box(art, strip_x, y + floorf(22.0f * s), floorf(3.0f * s), h - floorf(44.0f * s),
 		floorf(1.5f * s), acc_r, acc_g, acc_b, hovered ? 255 : 220);
 
-	/* Crisp blade number & smooth linear-filtered vertical label */
-	num_px = (int)(13.5f * s + 0.5f);
-	if (num_px < 12) num_px = 12;
-	if (num && num[0])
-	{
-		float nx;
-		num_w = fs_art_measure_text(art, FS_FONT_BOLD, num_px, num);
-		nx = x + (w - (float)num_w) * 0.5f + (is_right ? -1.5f : 1.5f) * s;
-		if (!is_classic)
-			fs_art_draw_text(art, FS_FONT_BOLD, num, nx, y + floorf(20.0f * s), num_px, 0, 0, 0, 180, w - 6.0f * s);
-		fs_art_draw_text(art, FS_FONT_BOLD, num, nx, y + floorf(19.0f * s), num_px, ink_r, ink_g, ink_b, 255, w - 6.0f * s);
-	}
+	/* Larger readable vertical label (blade numbers removed) */
+	(void)num;
+	(void)num_px;
+	(void)num_w;
 	if (title && title[0])
 	{
-		lbl_px = (int)(12.5f * s + 0.5f);
-		if (lbl_px < 11) lbl_px = 11;
+		lbl_px = (int)(15.5f * s + 0.5f);
+		if (lbl_px < 13) lbl_px = 13;
 		fs_art_draw_text_vertical(art, FS_FONT_BOLD, title,
-			x + w * 0.5f + (is_right ? -1.5f : 1.5f) * s, y + h * 0.54f, lbl_px,
-			ink_r, ink_g, ink_b, hovered ? 255 : 238, h - floorf(96.0f * s));
+			x + w * 0.5f + (is_right ? -1.5f : 1.5f) * s, y + h * 0.44f, lbl_px,
+			is_classic ? (hovered ? 31 : 75) : ink_r,
+			is_classic ? (hovered ? 38 : 85) : ink_g,
+			is_classic ? (hovered ? 46 : 96) : ink_b,
+			hovered ? 255 : 242, h - floorf(76.0f * s));
 	}
 }
 
@@ -1937,18 +2051,20 @@ static void draw_quad_ribbon_strip(
 	SDL_RenderGeometry(ren, NULL, verts, n * 2, indices, (n - 1) * 6);
 }
 
-void fs_art_draw_curved_blade_spine(
+void fs_art_draw_curved_blade_spine_ex(
 	struct fs_art_ctx *art,
-	float x, float y, float w, float h,
-	int is_right, int depth_ord, int is_edge_flush, int hovered,
+	float lead_base_x, float y, float w, float h,
+	float curve_dir, int depth_ord, int is_edge_flush, int hovered,
 	unsigned char acc_r, unsigned char acc_g, unsigned char acc_b,
-	const char *num, const char *title, float s)
+	const char *title, float s)
 {
 	enum { SEGS = 96 };
 	const struct fs_theme_palette *T;
 	int is_classic;
-	float bow = floorf(18.0f * s);
+	int is_right = (curve_dir < 0.0f) ? 1 : 0;
+	float bow = floorf(20.0f * s);
 	float ear_w = floorf(9.0f * s);
+	float x = is_right ? lead_base_x : (lead_base_x - w);
 	float lx[SEGS + 1], rx[SEGS + 1], ys[SEGS + 1];
 	float body_lx[SEGS + 1], body_rx[SEGS + 1];
 	float slx[SEGS + 1], srx[SEGS + 1];
@@ -1957,7 +2073,7 @@ void fs_art_draw_curved_blade_spine(
 	unsigned char rt_r, rt_g, rt_b, rb_r, rb_g, rb_b;
 	unsigned char rim_t_r, rim_t_g, rim_t_b, rim_b_r, rim_b_g, rim_b_b;
 	unsigned char ink_r, ink_g, ink_b;
-	int i, num_px, lbl_px;
+	int i, lbl_px;
 	char low_title[48];
 	size_t ti;
 
@@ -1965,20 +2081,19 @@ void fs_art_draw_curved_blade_spine(
 	T = fs_art_get_theme(art);
 	is_classic = (T->short_name && _stricmp(T->short_name, "360 BLADES") == 0);
 
-	depth_k = (float)depth_ord * 0.16f;
-	if (depth_k > 0.48f) depth_k = 0.48f;
+	depth_k = (float)depth_ord * 0.22f;
+	if (depth_k > 1.0f) depth_k = 1.0f;
 
 	for (i = 0; i <= SEGS; i++)
 	{
 		float t = (float)i / (float)SEGS;
-		float cx = fs_art_blade_curve_x(t, bow, is_right);
-		float ear = fs_art_blade_tab_ear(t) * ear_w;
+		float cx = curve_dir * (sinf(3.14159265f * t) * bow + fs_art_blade_tab_ear(t) * ear_w);
+		float lead_x = lead_base_x + cx;
 		ys[i] = y + h * t;
 		if (is_right)
 		{
-			/* Parallel curved nested blades: leading edge bows left with tab ear; outer blade pins flush right */
-			lx[i] = x + cx - ear;
-			rx[i] = is_edge_flush ? (x + w + bow + 12.0f * s) : (x + w + cx + 8.0f * s);
+			lx[i] = lead_x;
+			rx[i] = is_edge_flush ? (lead_base_x + w + bow + 20.0f * s) : (lead_base_x + w + cx + 14.0f * s);
 			body_lx[i] = lx[i] + 0.5f * s;
 			body_rx[i] = rx[i];
 			slx[i] = lx[i] - 12.0f * s;
@@ -1986,9 +2101,8 @@ void fs_art_draw_curved_blade_spine(
 		}
 		else
 		{
-			/* Pin outermost left blade flush to viewport x=0 so no gap ever shows */
-			lx[i] = (is_edge_flush || x <= 2.0f) ? 0.0f : (x + cx - 8.0f * s);
-			rx[i] = x + w + cx + ear;
+			lx[i] = (is_edge_flush || x <= 2.0f) ? 0.0f : (lead_base_x - w + cx - 14.0f * s);
+			rx[i] = lead_x;
 			body_lx[i] = lx[i];
 			body_rx[i] = rx[i] - 0.5f * s;
 			slx[i] = rx[i] - 2.0f * s;
@@ -2000,45 +2114,45 @@ void fs_art_draw_curved_blade_spine(
 	if (is_right)
 		draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
 			0, 0, 0, 0, 0, 0, 0, 0,
-			0, 0, 0, hovered ? 145 : 120, 0, 0, 0, hovered ? 145 : 120);
+			0, 0, 0, hovered ? 145 : 118, 0, 0, 0, hovered ? 145 : 118);
 	else
 		draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
-			0, 0, 0, hovered ? 145 : 120, 0, 0, 0, hovered ? 145 : 120,
+			0, 0, 0, hovered ? 145 : 118, 0, 0, 0, hovered ? 145 : 118,
 			0, 0, 0, 0, 0, 0, 0, 0);
 
-	/* 2. Depth-stepped brushed metallic body gradient (bright aluminum nearest, darker pewter outward) */
+	/* 2. Bright depth-stepped brushed aluminum gradient (keeps grey inactive labels crisp on ALL blades!) */
 	if (is_classic)
 	{
-		unsigned char bright_top = (unsigned char)((hovered ? 236 : 214) - (int)(depth_k * 108.0f));
-		unsigned char bright_bot = (unsigned char)((hovered ? 182 : 162) - (int)(depth_k * 96.0f));
-		unsigned char edge_top = (unsigned char)((hovered ? 168 : 148) - (int)(depth_k * 92.0f));
-		unsigned char edge_bot = (unsigned char)((hovered ? 116 : 98) - (int)(depth_k * 76.0f));
+		unsigned char bright_top = (unsigned char)((hovered ? 242 : 230) - (int)(depth_k * 34.0f));
+		unsigned char bright_bot = (unsigned char)((hovered ? 204 : 192) - (int)(depth_k * 32.0f));
+		unsigned char edge_top = (unsigned char)((hovered ? 216 : 204) - (int)(depth_k * 30.0f));
+		unsigned char edge_bot = (unsigned char)((hovered ? 174 : 160) - (int)(depth_k * 28.0f));
 		if (is_right)
 		{
-			lt_r = bright_top; lt_g = clamp_u8(bright_top + 2); lt_b = clamp_u8(bright_top + 5);
-			lb_r = bright_bot; lb_g = clamp_u8(bright_bot + 2); lb_b = clamp_u8(bright_bot + 5);
-			rt_r = edge_top;   rt_g = clamp_u8(edge_top + 2);   rt_b = clamp_u8(edge_top + 6);
-			rb_r = edge_bot;   rb_g = clamp_u8(edge_bot + 2);   rb_b = clamp_u8(edge_bot + 6);
+			lt_r = bright_top; lt_g = clamp_u8(bright_top + 4); lt_b = clamp_u8(bright_top + 9);
+			lb_r = bright_bot; lb_g = clamp_u8(bright_bot + 5); lb_b = clamp_u8(bright_bot + 10);
+			rt_r = edge_top;   rt_g = clamp_u8(edge_top + 4);   rt_b = clamp_u8(edge_top + 9);
+			rb_r = edge_bot;   rb_g = clamp_u8(edge_bot + 5);   rb_b = clamp_u8(edge_bot + 10);
 		}
 		else
 		{
-			rt_r = bright_top; rt_g = clamp_u8(bright_top + 2); rt_b = clamp_u8(bright_top + 5);
-			rb_r = bright_bot; rb_g = clamp_u8(bright_bot + 2); rb_b = clamp_u8(bright_bot + 5);
-			lt_r = edge_top;   lt_g = clamp_u8(edge_top + 2);   lt_b = clamp_u8(edge_top + 6);
-			lb_r = edge_bot;   lb_g = clamp_u8(edge_bot + 2);   lb_b = clamp_u8(edge_bot + 6);
+			rt_r = bright_top; rt_g = clamp_u8(bright_top + 4); rt_b = clamp_u8(bright_top + 9);
+			rb_r = bright_bot; rb_g = clamp_u8(bright_bot + 5); rb_b = clamp_u8(bright_bot + 10);
+			lt_r = edge_top;   lt_g = clamp_u8(edge_top + 4);   lt_b = clamp_u8(edge_top + 9);
+			lb_r = edge_bot;   lb_g = clamp_u8(edge_bot + 5);   lb_b = clamp_u8(edge_bot + 10);
 		}
-		ink_r = (depth_ord >= 2) ? 236 : 22;
-		ink_g = (depth_ord >= 2) ? 240 : 28;
-		ink_b = (depth_ord >= 2) ? 244 : 34;
+		ink_r = hovered ? 31 : 75;
+		ink_g = hovered ? 38 : 85;
+		ink_b = hovered ? 46 : 96;
 	}
 	else
 	{
 		unsigned char b0 = fs_mix_u8(hovered ? 74 : 58, T->surf_r, 0.40f);
 		unsigned char g0 = fs_mix_u8(hovered ? 90 : 72, T->surf_g, 0.40f);
 		unsigned char bl0 = fs_mix_u8(hovered ? 114 : 94, T->surf_b, 0.40f);
-		lt_r = fs_mix_u8(b0, T->chrome_r, depth_k);
-		lt_g = fs_mix_u8(g0, T->chrome_g, depth_k);
-		lt_b = fs_mix_u8(bl0, T->chrome_b, depth_k);
+		lt_r = fs_mix_u8(b0, T->chrome_r, depth_k * 0.48f);
+		lt_g = fs_mix_u8(g0, T->chrome_g, depth_k * 0.48f);
+		lt_b = fs_mix_u8(bl0, T->chrome_b, depth_k * 0.48f);
 		lb_r = fs_mix_u8(lt_r, 8, 0.35f);
 		lb_g = fs_mix_u8(lt_g, 12, 0.35f);
 		lb_b = fs_mix_u8(lt_b, 18, 0.35f);
@@ -2048,7 +2162,9 @@ void fs_art_draw_curved_blade_spine(
 		rb_r = fs_mix_u8(lb_r, 6, 0.25f);
 		rb_g = fs_mix_u8(lb_g, 8, 0.25f);
 		rb_b = fs_mix_u8(lb_b, 12, 0.25f);
-		ink_r = 238; ink_g = 246; ink_b = 255;
+		ink_r = hovered ? 255 : 196;
+		ink_g = hovered ? 255 : 206;
+		ink_b = hovered ? 255 : 220;
 	}
 	draw_quad_ribbon_strip(art->renderer, body_lx, body_rx, ys, SEGS + 1,
 		lt_r, lt_g, lt_b, 255, lb_r, lb_g, lb_b, 255,
@@ -2078,7 +2194,7 @@ void fs_art_draw_curved_blade_spine(
 		SDL_RenderGeometry(art->renderer, art->brushed_tex, bverts, (SEGS + 1) * 2, bind, SEGS * 6);
 	}
 
-	/* 4. Continuous 3-strip AA plateau specular rim burying the tucked body edge at e +/- 0.5*s */
+	/* 4. Continuous 3-strip AA plateau specular rim */
 	if (hovered)
 	{
 		rim_t_r = acc_r; rim_t_g = acc_g; rim_t_b = acc_b;
@@ -2086,26 +2202,23 @@ void fs_art_draw_curved_blade_spine(
 	}
 	else
 	{
-		rim_t_r = is_classic ? 248 : fs_mix_u8(190, acc_r, 0.35f);
-		rim_t_g = is_classic ? 250 : fs_mix_u8(205, acc_g, 0.35f);
-		rim_t_b = is_classic ? 252 : fs_mix_u8(224, acc_b, 0.35f);
-		rim_b_r = is_classic ? 210 : fs_mix_u8(140, acc_r, 0.35f);
-		rim_b_g = is_classic ? 216 : fs_mix_u8(154, acc_g, 0.35f);
-		rim_b_b = is_classic ? 222 : fs_mix_u8(172, acc_b, 0.35f);
+		rim_t_r = is_classic ? 255 : fs_mix_u8(190, acc_r, 0.35f);
+		rim_t_g = is_classic ? 255 : fs_mix_u8(205, acc_g, 0.35f);
+		rim_t_b = is_classic ? 255 : fs_mix_u8(224, acc_b, 0.35f);
+		rim_b_r = is_classic ? 226 : fs_mix_u8(140, acc_r, 0.35f);
+		rim_b_g = is_classic ? 232 : fs_mix_u8(154, acc_g, 0.35f);
+		rim_b_b = is_classic ? 238 : fs_mix_u8(172, acc_b, 0.35f);
 	}
 	if (is_right)
 	{
-		/* Outer AA feather [e - 2.1*s, e - 0.6*s]: alpha 0 -> 255 */
 		for (i = 0; i <= SEGS; i++) { slx[i] = lx[i] - 2.1f * s; srx[i] = lx[i] - 0.6f * s; }
 		draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
 			rim_t_r, rim_t_g, rim_t_b, 0,   rim_b_r, rim_b_g, rim_b_b, 0,
 			rim_t_r, rim_t_g, rim_t_b, 255, rim_b_r, rim_b_g, rim_b_b, 255);
-		/* Opaque plateau [e - 0.6*s, e + 0.6*s]: alpha 255 -> 255 */
 		for (i = 0; i <= SEGS; i++) { slx[i] = lx[i] - 0.6f * s; srx[i] = lx[i] + 0.6f * s; }
 		draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
 			rim_t_r, rim_t_g, rim_t_b, 255, rim_b_r, rim_b_g, rim_b_b, 255,
 			rim_t_r, rim_t_g, rim_t_b, 255, rim_b_r, rim_b_g, rim_b_b, 255);
-		/* Inner feather [e + 0.6*s, e + 3.0*s]: alpha 248 -> 0 */
 		for (i = 0; i <= SEGS; i++) { slx[i] = lx[i] + 0.6f * s; srx[i] = lx[i] + 3.0f * s; }
 		draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
 			rim_t_r, rim_t_g, rim_t_b, 248, rim_b_r, rim_b_g, rim_b_b, 248,
@@ -2113,24 +2226,21 @@ void fs_art_draw_curved_blade_spine(
 	}
 	else
 	{
-		/* Inner feather [e - 3.0*s, e - 0.6*s]: alpha 0 -> 248 */
 		for (i = 0; i <= SEGS; i++) { slx[i] = rx[i] - 3.0f * s; srx[i] = rx[i] - 0.6f * s; }
 		draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
 			rim_t_r, rim_t_g, rim_t_b, 0,   rim_b_r, rim_b_g, rim_b_b, 0,
 			rim_t_r, rim_t_g, rim_t_b, 248, rim_b_r, rim_b_g, rim_b_b, 248);
-		/* Opaque plateau [e - 0.6*s, e + 0.6*s]: alpha 255 -> 255 */
 		for (i = 0; i <= SEGS; i++) { slx[i] = rx[i] - 0.6f * s; srx[i] = rx[i] + 0.6f * s; }
 		draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
 			rim_t_r, rim_t_g, rim_t_b, 255, rim_b_r, rim_b_g, rim_b_b, 255,
 			rim_t_r, rim_t_g, rim_t_b, 255, rim_b_r, rim_b_g, rim_b_b, 255);
-		/* Outer AA feather [e + 0.6*s, e + 2.1*s]: alpha 255 -> 0 */
 		for (i = 0; i <= SEGS; i++) { slx[i] = rx[i] + 0.6f * s; srx[i] = rx[i] + 2.1f * s; }
 		draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
 			rim_t_r, rim_t_g, rim_t_b, 255, rim_b_r, rim_b_g, rim_b_b, 255,
 			rim_t_r, rim_t_g, rim_t_b, 0,   rim_b_r, rim_b_g, rim_b_b, 0);
 	}
 
-	/* Symmetrical soft 2-strip inner groove centered at 4.2*s (0 -> 62 -> 0, zero dashing) */
+	/* 5. Milled inner channel groove centered at 4.2*s */
 	if (is_right)
 	{
 		for (i = 0; i <= SEGS; i++) { slx[i] = lx[i] + 2.4f * s; srx[i] = lx[i] + 4.2f * s; }
@@ -2154,31 +2264,14 @@ void fs_art_draw_curved_blade_spine(
 			14, 18, 24, 0,  14, 18, 24, 0);
 	}
 
-	/* Subtle colored indicator dot/bar near top of blade ear */
+	/* 6. Colored indicator pill nestled cleanly at t = 0.115 + curved engraved label (ZERO blade numbers!) */
 	{
-		float tab_cx = is_right
-			? (x + fs_art_blade_curve_x(0.24f, bow, 1) - ear_w * 0.55f + w * 0.44f)
-			: (x + w + fs_art_blade_curve_x(0.24f, bow, 0) + ear_w * 0.55f - w * 0.44f);
-		float bar_y = y + h * 0.145f;
-		fs_art_draw_rounded_box(art, tab_cx - 10.0f * s, bar_y, 20.0f * s, 3.0f * s, 1.5f * s,
-			acc_r, acc_g, acc_b, hovered ? 255 : 215);
+		float pill_t = 0.115f;
+		float pill_cx = lead_base_x + curve_dir * (sinf(3.14159265f * pill_t) * bow + fs_art_blade_tab_ear(pill_t) * ear_w) - curve_dir * (19.5f * s);
+		float bar_y = y + h * pill_t;
+		fs_art_draw_rounded_box(art, pill_cx - 9.5f * s, bar_y - 1.8f * s, 19.0f * s, 3.6f * s, 1.8f * s,
+			acc_r, acc_g, acc_b, hovered ? 255 : 230);
 
-		/* Blade number near upper curve */
-		num_px = (int)(12.5f * s + 0.5f);
-		if (num_px < 11) num_px = 11;
-		if (num && num[0])
-		{
-			int nw = fs_art_measure_text(art, FS_FONT_BOLD, num_px, num);
-			float ny = y + h * 0.042f;
-			float num_cx = is_right
-				? (x + fs_art_blade_curve_x(0.06f, bow, 1) + w * 0.46f)
-				: (x + w + fs_art_blade_curve_x(0.06f, bow, 0) - w * 0.46f);
-			if (is_classic && depth_ord < 2)
-				fs_art_draw_text(art, FS_FONT_BOLD, num, num_cx - (float)nw * 0.5f, ny + 1.0f, num_px, 255, 255, 255, 110, w);
-			fs_art_draw_text(art, FS_FONT_BOLD, num, num_cx - (float)nw * 0.5f, ny, num_px, ink_r, ink_g, ink_b, 245, w);
-		}
-
-		/* Vertical blade label nestled inside the stepped upper-middle ear */
 		if (title && title[0])
 		{
 			for (ti = 0; title[ti] && ti + 1 < sizeof(low_title); ti++)
@@ -2187,11 +2280,165 @@ void fs_art_draw_curved_blade_spine(
 				low_title[ti] = (is_classic && ch >= 'A' && ch <= 'Z') ? (char)(ch - 'A' + 'a') : ch;
 			}
 			low_title[ti] = '\0';
-			lbl_px = (int)(12.5f * s + 0.5f);
-			if (lbl_px < 11) lbl_px = 11;
-			fs_art_draw_text_vertical(art, FS_FONT_BOLD, low_title,
-				tab_cx, y + h * 0.285f, lbl_px,
-				ink_r, ink_g, ink_b, hovered ? 255 : 235, h * 0.25f);
+			lbl_px = (int)(16.0f * s + 0.5f);
+			if (lbl_px < 13) lbl_px = 13;
+			fs_art_draw_text_curved_blade(art, FS_FONT_BOLD, low_title,
+				lead_base_x, y, h, bow, ear_w, curve_dir, s, lbl_px,
+				ink_r, ink_g, ink_b, hovered ? 255 : 245, is_classic ? 1 : 0);
+		}
+	}
+}
+
+void fs_art_draw_curved_blade_spine(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	int is_right, int depth_ord, int is_edge_flush, int hovered,
+	unsigned char acc_r, unsigned char acc_g, unsigned char acc_b,
+	const char *num, const char *title, float s)
+{
+	(void)num;
+	fs_art_draw_curved_blade_spine_ex(art,
+		is_right ? x : (x + w), y, w, h,
+		is_right ? -1.0f : 1.0f, depth_ord, is_edge_flush, hovered,
+		acc_r, acc_g, acc_b, title, s);
+}
+
+void fs_art_draw_curved_page_wipe(
+	struct fs_art_ctx *art,
+	SDL_Texture *page_tex,
+	float tex_w, float tex_h,
+	float top_y, float body_h,
+	float lead_x, float end_lead_x,
+	float clip_l, float clip_r,
+	int going_right, float at,
+	unsigned char acc_r, unsigned char acc_g, unsigned char acc_b,
+	const char *title, float s)
+{
+	enum { SEGS = 96 };
+	const struct fs_theme_palette *T;
+	int is_classic;
+	float bow = floorf(20.0f * s);
+	float ear_w = floorf(9.0f * s);
+	float curve_dir = going_right ? -1.0f : 1.0f;
+	float page_dx = lead_x - end_lead_x;
+	float ys[SEGS + 1], seam[SEGS + 1];
+	float slx[SEGS + 1], srx[SEGS + 1];
+	SDL_Vertex verts[(SEGS + 1) * 2];
+	int indices[SEGS * 6];
+	float lip_fade;
+	int i;
+
+	(void)title;
+	if (!art || !art->renderer || !page_tex || tex_w < 16.0f || tex_h < 16.0f || body_h < 40.0f) return;
+	T = fs_art_get_theme(art);
+	is_classic = (T->short_name && _stricmp(T->short_name, "360 BLADES") == 0);
+
+	for (i = 0; i <= SEGS; i++)
+	{
+		float t = (float)i / (float)SEGS;
+		ys[i] = top_y + body_h * t;
+		seam[i] = lead_x + curve_dir * (sinf(3.14159265f * t) * bow + fs_art_blade_tab_ear(t) * ear_w);
+	}
+
+	/* 1. Curved drop shadow cast ahead onto the receding old blade underneath */
+	if (going_right)
+	{
+		for (i = 0; i <= SEGS; i++) { slx[i] = seam[i] - 30.0f * s; srx[i] = seam[i] + 2.0f * s; }
+		draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
+			0, 0, 0, 0,   0, 0, 0, 0,
+			0, 0, 0, 165, 0, 0, 0, 165);
+	}
+	else
+	{
+		for (i = 0; i <= SEGS; i++) { slx[i] = seam[i] - 2.0f * s; srx[i] = seam[i] + 30.0f * s; }
+		draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
+			0, 0, 0, 165, 0, 0, 0, 165,
+			0, 0, 0, 0,   0, 0, 0, 0);
+	}
+
+	/* 2. Textured curved opening page sweeping cleanly over the old page */
+	for (i = 0; i <= SEGS; i++)
+	{
+		float x0 = going_right ? seam[i] : clip_l;
+		float x1 = going_right ? clip_r : seam[i];
+		float u0, u1, tv;
+		int v0 = i * 2, v1 = v0 + 1;
+		if (x1 < x0)
+		{
+			if (going_right) x0 = x1;
+			else x1 = x0;
+		}
+		u0 = (x0 - page_dx) / tex_w;
+		u1 = (x1 - page_dx) / tex_w;
+		tv = ys[i] / tex_h;
+		if (u0 < 0.0f) u0 = 0.0f;
+		if (u0 > 1.0f) u0 = 1.0f;
+		if (u1 < 0.0f) u1 = 0.0f;
+		if (u1 > 1.0f) u1 = 1.0f;
+		if (tv < 0.0f) tv = 0.0f;
+		if (tv > 1.0f) tv = 1.0f;
+		verts[v0].position.x = x0; verts[v0].position.y = ys[i];
+		verts[v0].color.r = 1.0f; verts[v0].color.g = 1.0f; verts[v0].color.b = 1.0f; verts[v0].color.a = 1.0f;
+		verts[v0].tex_coord.x = u0; verts[v0].tex_coord.y = tv;
+		verts[v1].position.x = x1; verts[v1].position.y = ys[i];
+		verts[v1].color.r = 1.0f; verts[v1].color.g = 1.0f; verts[v1].color.b = 1.0f; verts[v1].color.a = 1.0f;
+		verts[v1].tex_coord.x = u1; verts[v1].tex_coord.y = tv;
+	}
+	for (i = 0; i < SEGS; i++)
+	{
+		int v0 = i * 2, v1 = v0 + 1, v2 = v0 + 2, v3 = v0 + 3;
+		indices[i * 6 + 0] = v0; indices[i * 6 + 1] = v1; indices[i * 6 + 2] = v3;
+		indices[i * 6 + 3] = v0; indices[i * 6 + 4] = v3; indices[i * 6 + 5] = v2;
+	}
+	SDL_SetRenderDrawBlendMode(art->renderer, SDL_BLENDMODE_BLEND);
+	SDL_RenderGeometry(art->renderer, page_tex, verts, (SEGS + 1) * 2, indices, SEGS * 6);
+
+	/* 3. Sculpted curved brushed-aluminum leading lip / pulling handle fading smoothly into rest */
+	lip_fade = (at < 0.70f) ? 1.0f : (1.0f - (at - 0.70f) / 0.30f);
+	if (lip_fade < 0.0f) lip_fade = 0.0f;
+	if (lip_fade > 1.0f) lip_fade = 1.0f;
+	if (lip_fade > 0.02f)
+	{
+		float lip_w = floorf(26.0f * s);
+		unsigned char a_hi = (unsigned char)(238.0f * lip_fade);
+		unsigned char a_lo = (unsigned char)(24.0f * lip_fade);
+		unsigned char a_acc = (unsigned char)(230.0f * lip_fade);
+		unsigned char a_rim = (unsigned char)(255.0f * lip_fade);
+		unsigned char bt_r = is_classic ? 236 : fs_mix_u8(T->chrome_r, acc_r, 0.25f);
+		unsigned char bt_g = is_classic ? 240 : fs_mix_u8(T->chrome_g, acc_g, 0.25f);
+		unsigned char bt_b = is_classic ? 245 : fs_mix_u8(T->chrome_b, acc_b, 0.25f);
+		unsigned char bb_r = is_classic ? 194 : T->chrome_r;
+		unsigned char bb_g = is_classic ? 200 : T->chrome_g;
+		unsigned char bb_b = is_classic ? 208 : T->chrome_b;
+		if (going_right)
+		{
+			for (i = 0; i <= SEGS; i++) { slx[i] = seam[i]; srx[i] = seam[i] + lip_w; }
+			draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
+				bt_r, bt_g, bt_b, a_hi, bb_r, bb_g, bb_b, a_hi,
+				bt_r, bt_g, bt_b, a_lo, bb_r, bb_g, bb_b, a_lo);
+			for (i = 0; i <= SEGS; i++) { slx[i] = seam[i] + 5.0f * s; srx[i] = seam[i] + 8.5f * s; }
+			draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
+				acc_r, acc_g, acc_b, a_acc, acc_r, acc_g, acc_b, a_acc,
+				acc_r, acc_g, acc_b, a_acc, acc_r, acc_g, acc_b, a_acc);
+			for (i = 0; i <= SEGS; i++) { slx[i] = seam[i] - 0.8f * s; srx[i] = seam[i] + 1.4f * s; }
+			draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
+				255, 255, 255, a_rim, 236, 244, 252, a_rim,
+				255, 255, 255, a_rim, 236, 244, 252, a_rim);
+		}
+		else
+		{
+			for (i = 0; i <= SEGS; i++) { slx[i] = seam[i] - lip_w; srx[i] = seam[i]; }
+			draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
+				bt_r, bt_g, bt_b, a_lo, bb_r, bb_g, bb_b, a_lo,
+				bt_r, bt_g, bt_b, a_hi, bb_r, bb_g, bb_b, a_hi);
+			for (i = 0; i <= SEGS; i++) { slx[i] = seam[i] - 8.5f * s; srx[i] = seam[i] - 5.0f * s; }
+			draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
+				acc_r, acc_g, acc_b, a_acc, acc_r, acc_g, acc_b, a_acc,
+				acc_r, acc_g, acc_b, a_acc, acc_r, acc_g, acc_b, a_acc);
+			for (i = 0; i <= SEGS; i++) { slx[i] = seam[i] - 1.4f * s; srx[i] = seam[i] + 0.8f * s; }
+			draw_quad_ribbon_strip(art->renderer, slx, srx, ys, SEGS + 1,
+				255, 255, 255, a_rim, 236, 244, 252, a_rim,
+				255, 255, 255, a_rim, 236, 244, 252, a_rim);
 		}
 	}
 }

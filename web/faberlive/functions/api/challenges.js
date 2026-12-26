@@ -48,6 +48,9 @@ async function computeChallengesForPlayer(db, playerId, ownerId) {
   let totalKills = 0;
   let campaignCoop = 0;
   let achScore = 0;
+  let h3Matches = 0;
+  let odstFfWaves = 0;
+  let crossGameKills = 0;
 
   if (db && playerId) {
     try {
@@ -61,6 +64,29 @@ async function computeChallengesForPlayer(db, playerId, ownerId) {
         campaignCoop = Number(car.campaign_missions_completed || 0);
         achScore = Number(parsed.combined_gamerscore || parsed.achievement_score || car.achievement_score || 0);
       }
+    } catch (_) {}
+    try {
+      const gpRows = (await db.prepare(
+        "SELECT game_id, stats_json, gamerscore FROM game_profiles WHERE player_id = ?1"
+      ).bind(playerId).all())?.results || [];
+      let gpSum = 0;
+      for (const r of gpRows) {
+        gpSum += Number(r.gamerscore || 0);
+        let st = {};
+        try { st = JSON.parse(r.stats_json || "{}"); } catch (_) { st = {}; }
+        if (r.game_id === "faberh3") {
+          h3Matches += Number(st.total_matches || 0);
+          totalMatches += Number(st.total_matches || 0);
+          totalHeadshots += Number(st.total_headshots || 0);
+          crossGameKills += Number(st.total_kills || 0);
+        } else if (r.game_id === "faberodst") {
+          odstFfWaves += Number(st.firefight_waves || 0);
+          totalMatches += Number(st.total_matches || 0);
+          crossGameKills += Number(st.total_kills || 0);
+        }
+      }
+      achScore = Math.max(achScore, gpSum);
+      totalKills += crossGameKills;
     } catch (_) {}
   } else if (playerId) {
     const pm = MEM_STORE.profileMetrics.get(playerId);
@@ -130,6 +156,26 @@ async function computeChallengesForPlayer(db, playerId, ownerId) {
       current: Math.min(500, achScore),
       target: 500,
       reward_cr: 450
+    },
+    {
+      id: "h3_finish_the_fight_wk",
+      title: "Finish the Fight (H3 Matches)",
+      edition: "Halo 3",
+      group: "weekly",
+      period_key: periodKey,
+      current: Math.min(3, h3Matches),
+      target: 3,
+      reward_cr: 350
+    },
+    {
+      id: "odst_hold_the_line_wk",
+      title: "Hold the Line (ODST Waves)",
+      edition: "Halo 3: ODST",
+      group: "weekly",
+      period_key: periodKey,
+      current: Math.min(15, odstFfWaves),
+      target: 15,
+      reward_cr: 400
     }
   ];
 

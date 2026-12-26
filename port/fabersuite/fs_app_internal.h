@@ -6,6 +6,7 @@
 #include "fs_editions.h"
 #include "fs_credits.h"
 #include "fs_credits_generated.h"
+#include "fs_bug_report.h"
 #include "fs_faberlive.h"
 #include "fs_cloud_saves.h"
 #include "fs_cosmetics.h"
@@ -50,7 +51,8 @@ enum fs_active_screen
 	FS_SCREEN_MAIN = 0,
 	FS_SCREEN_CREDITS = 2,
 	FS_SCREEN_LIVE = 3,
-	FS_SCREEN_WELCOME = 4
+	FS_SCREEN_WELCOME = 4,
+	FS_SCREEN_BUG_REPORT = 5
 };
 
 struct fs_play_row
@@ -98,6 +100,7 @@ struct fs_app
 	int vis_indices[FS_EDITION_COUNT];
 	int vis_count;
 	int hub_panel;         /* enum fs_hub_panel_id */
+	int prev_hub_panel;    /* previous panel for cross-screen blade glide */
 	int selected_list_idx; /* Index into built-in/custom/extra rows */
 	int list_scroll;
 	int play_show_more;    /* Expand uninstalled editions on 02 PLAY */
@@ -111,6 +114,7 @@ struct fs_app
 	struct fs_setup_state setup;
 	struct fs_downloads_state downloads;
 	struct fs_credits_state credits;
+	struct fs_bug_report_state bug_report;
 	struct fs_overlay_theme_mgr ov_themes;
 	struct fs_custom_games_mgr custom_games;
 	struct fs_pack_workshop_state packs;
@@ -153,6 +157,11 @@ struct fs_app
 	float blade_anim_t;
 	float drawer_anim_t;
 	float rail_anim_t;
+	SDL_Texture *blade_old_tex;
+	SDL_Texture *blade_new_tex;
+	int blade_rt_w;
+	int blade_rt_h;
+	int blade_old_captured;
 	int last_cos_signed_in;
 	int last_cos_np;
 	int last_account_signed_in;
@@ -186,12 +195,21 @@ struct fs_app
 	struct fs_game_session session;
 	int saved_hub_x, saved_hub_y, saved_hub_w, saved_hub_h;
 	int saved_hub_pos_valid;
+	int saved_hub_maximized;
+	int saved_hub_fullscreen;
+	int ov_style_applied;
+#ifdef _WIN32
+	WINDOWPLACEMENT saved_hub_wp;
+	int saved_hub_wp_valid;
+#endif
 	int prev_global_alt_f1;
 	int prev_global_shift_tab;
 	unsigned long last_overlay_toggle_ms;
 #ifdef _WIN32
 	HANDLE ev_overlay_toggle;
 	HANDLE ev_overlay_guide;
+	HANDLE ev_overlay_service_record;
+	HANDLE ev_overlay_emblem;
 	HANDLE ev_legacy_toggle;
 	HANDLE ev_legacy_guide;
 	HANDLE attach_mutex;
@@ -248,6 +266,7 @@ void fs_force_foreground_hwnd(HWND target);
 void overlay_update_curved_rgn(struct fs_app *app);
 void overlay_expand_for_webview(struct fs_app *app);
 #endif
+void overlay_capture_hub_window_state(struct fs_app *app);
 void overlay_apply_window_style(struct fs_app *app, int enable_overlay);
 void overlay_show(struct fs_app *app, int open_guide);
 void overlay_hide(struct fs_app *app);
@@ -260,6 +279,8 @@ void cg_handle_text_input(struct fs_app *app, const char *text);
 void cg_handle_backspace(struct fs_app *app);
 int handle_cg_modal_click(struct fs_app *app, float w, float h, float s, float mx, float my);
 void render_credits_modal(struct fs_app *app, float x, float y, float w, float h, float s);
+void render_bug_report_modal(struct fs_app *app, float x, float y, float w, float h, float s);
+int handle_bug_report_modal_click(struct fs_app *app, float x, float y, float w, float h, float s, float mx, float my);
 void render_guide_modal_chrome(struct fs_app *app, const struct fs_theme_palette *T,
 	const struct fs_chrome_metrics *M, float w);
 void fs_x360_toast_push(struct fs_app *app, const struct fs_x360_toast *t);

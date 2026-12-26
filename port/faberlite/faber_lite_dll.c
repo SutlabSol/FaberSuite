@@ -2302,3 +2302,69 @@ __declspec(dllexport) int __cdecl faber_lite_set_local_armor(const char *armor_l
 		cb_fn();
 	return 1;
 }
+
+#pragma pack(push, 4)
+struct fl_voice_ipc_block
+{
+	unsigned int magic;
+	unsigned int version;
+	unsigned int seq;
+	unsigned int updated_tick_ms;
+	unsigned int party_active;
+	unsigned int mic_muted;
+	unsigned int talker_count;
+	struct {
+		char gamertag[40];
+		float level;
+	} talkers[8];
+};
+#pragma pack(pop)
+
+/* Optional ABI-v1-preserving export: reads active Fireteam voice speakers from FaberOnline.exe shared memory. */
+__declspec(dllexport) int __cdecl faber_lite_get_voice_talkers(char *out_buf, size_t cap)
+{
+	HANDLE hmap;
+	const struct fl_voice_ipc_block *blk;
+	DWORD now_ms;
+	unsigned int i, n;
+	size_t used = 0;
+	int w;
+
+	if (!out_buf || cap < 8)
+		return 0;
+	out_buf[0] = '\0';
+	hmap = OpenFileMappingA(FILE_MAP_READ, FALSE, "Local\\FaberOnline_VoiceTalkers_v1");
+	if (!hmap)
+		return 0;
+	blk = (const struct fl_voice_ipc_block *)MapViewOfFile(hmap, FILE_MAP_READ, 0, 0, sizeof(*blk));
+	if (!blk)
+	{
+		CloseHandle(hmap);
+		return 0;
+	}
+	now_ms = GetTickCount();
+	if (blk->magic != 0x46565431u || blk->version != 1u || (now_ms - blk->updated_tick_ms) > 2000u)
+	{
+		UnmapViewOfFile(blk);
+		CloseHandle(hmap);
+		return 0;
+	}
+	w = snprintf(out_buf, cap, "%u|%u|", blk->party_active ? 1u : 0u, blk->mic_muted ? 1u : 0u);
+	if (w > 0) used = (size_t)w;
+	n = blk->talker_count;
+	if (n > 8u) n = 8u;
+	for (i = 0; i < n && used + 8 < cap; i++)
+	{
+		char name[40];
+		size_t j;
+		snprintf(name, sizeof(name), "%s", blk->talkers[i].gamertag);
+		for (j = 0; name[j]; j++)
+			if (name[j] == '|' || name[j] == ',' || name[j] == ':') name[j] = '_';
+		w = snprintf(out_buf + used, cap - used, "%s%s:%.2f",
+			(i > 0) ? "," : "", name, (double)blk->talkers[i].level);
+		if (w > 0 && used + (size_t)w < cap) used += (size_t)w;
+	}
+	UnmapViewOfFile(blk);
+	CloseHandle(hmap);
+	return (int)n;
+}

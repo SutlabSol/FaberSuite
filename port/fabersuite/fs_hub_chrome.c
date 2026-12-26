@@ -154,11 +154,16 @@ void fs_compute_chrome_metrics_raw(
 	{
 		float th_w = floorf(220.0f * s);
 		float cr_w = floorf(192.0f * s);
+		float bg_w = floorf(122.0f * s);
 		M->btn_bot_credits.w = cr_w;
 		M->btn_bot_credits.h = M->bot_h - floorf(12.0f * s);
 		M->btn_bot_credits.y = h - M->bot_h + floorf(6.0f * s);
 		M->btn_bot_credits.x = w - th_w - floorf(14.0f * s) - cr_w - floorf(8.0f * s);
 		M->btn_credits = M->btn_bot_credits;
+		M->btn_bot_bug.w = bg_w;
+		M->btn_bot_bug.h = M->btn_bot_credits.h;
+		M->btn_bot_bug.y = M->btn_bot_credits.y;
+		M->btn_bot_bug.x = M->btn_bot_credits.x - bg_w - floorf(8.0f * s);
 	}
 	M->btn_ver_pill.x = floorf(206.0f * s);
 	M->btn_ver_pill.y = floorf(14.0f * s);

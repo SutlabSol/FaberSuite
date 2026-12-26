@@ -35,6 +35,9 @@ struct fs_lobby_entry
 	char required_packs[8][48];
 	int required_pack_count;
 	char connect_token[240];
+	char nat_mode[16];
+	char lobby_code[120];
+	int mythic_dlc;
 	int ping_ms;
 };
 

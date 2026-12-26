@@ -1,3 +1,32 @@
+CREATE TABLE IF NOT EXISTS match_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  match_id TEXT NOT NULL,
+  player_id TEXT NOT NULL,
+  game_id TEXT NOT NULL,
+  mode TEXT NOT NULL,
+  map_name TEXT NOT NULL,
+  gametype TEXT NOT NULL,
+  difficulty TEXT DEFAULT '',
+  won INTEGER DEFAULT 0,
+  score INTEGER DEFAULT 0,
+  kills INTEGER DEFAULT 0,
+  deaths INTEGER DEFAULT 0,
+  assists INTEGER DEFAULT 0,
+  headshots INTEGER DEFAULT 0,
+  best_spree INTEGER DEFAULT 0,
+  duration_sec INTEGER DEFAULT 0,
+  sets_completed INTEGER DEFAULT 0,
+  waves_completed INTEGER DEFAULT 0,
+  skulls_mask INTEGER DEFAULT 0,
+  par_met INTEGER DEFAULT 0,
+  medals_json TEXT DEFAULT '{}',
+  weapons_json TEXT DEFAULT '{}',
+  players_json TEXT DEFAULT '[]',
+  created_at TEXT NOT NULL,
+  UNIQUE(match_id, player_id, game_id)
+);
+CREATE INDEX IF NOT EXISTS idx_match_history_player ON match_history(player_id, game_id, created_at DESC);
+
 -- Cloudflare D1 Schema for https://halostats.cc (FaberCE)
 CREATE TABLE IF NOT EXISTS spartan_profiles (
   player_id TEXT PRIMARY KEY,
@@ -368,6 +397,8 @@ CREATE TABLE IF NOT EXISTS overlay_themes (
   size_bytes INTEGER DEFAULT 0,
   primary_color TEXT DEFAULT '#5EC8FA',
   accent_color TEXT DEFAULT '#F5A623',
+  theme_kind TEXT DEFAULT 'overlay',
+  ui_map_name TEXT DEFAULT '',
   status TEXT DEFAULT 'pending',
   review_notes TEXT DEFAULT '',
   reviewer_user_id TEXT DEFAULT '',
@@ -478,3 +509,29 @@ CREATE TABLE IF NOT EXISTS game_armor_loadouts (
 );
 
 CREATE INDEX IF NOT EXISTS idx_game_armor_game ON game_armor_loadouts(game_id);
+
+-- v5.16.0 First-Party Bug Report Tracker (OpenCE, Content Evolved, Chupathingy CE, MantleCS & Custom excluded)
+CREATE TABLE IF NOT EXISTS bug_reports (
+  bug_id TEXT PRIMARY KEY,
+  reporter_id TEXT NOT NULL,
+  reporter_name TEXT DEFAULT '',
+  product TEXT NOT NULL,
+  category TEXT NOT NULL,
+  severity TEXT DEFAULT 'normal',
+  title TEXT NOT NULL,
+  description TEXT NOT NULL,
+  repro_steps TEXT DEFAULT '',
+  client_version TEXT DEFAULT '',
+  platform_json TEXT DEFAULT '{}',
+  log_excerpt TEXT DEFAULT '',
+  source TEXT DEFAULT 'desktop',
+  status TEXT DEFAULT 'open',
+  admin_notes TEXT DEFAULT '',
+  reviewer_user_id TEXT DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_bug_reports_status ON bug_reports(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bug_reports_product ON bug_reports(product, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bug_reports_reporter ON bug_reports(reporter_id, created_at DESC);

@@ -1978,6 +1978,463 @@ static void imp_nextgen_xiso_progress(void *ctx_v, const char *file, unsigned lo
 		(total > 0ULL) ? (float)((double)done / (double)total) : 0.0f);
 }
 
+static unsigned long imp_xdv_u16(const unsigned char *p)
+{
+	return (unsigned long)p[0] | ((unsigned long)p[1] << 8);
+}
+
+static unsigned long imp_xdv_u32(const unsigned char *p)
+{
+	return imp_xdv_u16(p) | (imp_xdv_u16(p + 2) << 16);
+}
+
+#ifdef _WIN32
+static int imp_xdv_read_at(HANDLE hf, unsigned long long off, void *buf, unsigned long sz)
+{
+	LARGE_INTEGER li;
+	unsigned long total = 0;
+	DWORD got = 0;
+	li.QuadPart = (LONGLONG)off;
+	if (!SetFilePointerEx(hf, li, NULL, FILE_BEGIN))
+		return 0;
+	while (total < sz)
+	{
+		DWORD chunk = (sz - total > 0x100000UL) ? 0x100000UL : (sz - total);
+		if (!ReadFile(hf, (char *)buf + total, chunk, &got, NULL) || got == 0)
+			return 0;
+		total += (unsigned long)got;
+	}
+	return 1;
+}
+
+static int imp_xdv_find_maps_dir(
+	const unsigned char *table,
+	unsigned long table_sz,
+	unsigned long *out_sector,
+	unsigned long *out_size)
+{
+	unsigned long stack[512];
+	unsigned char *visited;
+	int sp = 0, visits = 0, found = 0;
+	size_t vis_sz;
+
+	if (!table || table_sz < 16)
+		return 0;
+	vis_sz = (size_t)((table_sz / 4UL + 7UL) / 8UL + 1UL);
+	visited = (unsigned char *)calloc(1, vis_sz);
+	if (!visited)
+		return 0;
+
+	stack[sp++] = 0;
+	while (sp > 0 && visits < 4096)
+	{
+		unsigned long off_units = stack[--sp];
+		unsigned long byte_off = off_units * 4UL;
+		unsigned long left, right, esec, esz;
+		unsigned char attr, nlen;
+		char ename[256];
+
+		if (byte_off + 14UL > table_sz)
+			continue;
+		if (visited[off_units >> 3] & (1u << (off_units & 7)))
+			continue;
+		visited[off_units >> 3] |= (unsigned char)(1u << (off_units & 7));
+		visits++;
+
+		left = imp_xdv_u16(table + byte_off);
+		right = imp_xdv_u16(table + byte_off + 2);
+		if (left == 0xFFFFUL)
+			continue;
+		esec = imp_xdv_u32(table + byte_off + 4);
+		esz = imp_xdv_u32(table + byte_off + 8);
+		attr = table[byte_off + 12];
+		nlen = table[byte_off + 13];
+		if (nlen == 0 || byte_off + 14UL + (unsigned long)nlen > table_sz)
+			continue;
+		memcpy(ename, table + byte_off + 14, nlen);
+		ename[nlen] = '\0';
+		if ((attr & 0x10u) && _stricmp(ename, "maps") == 0)
+		{
+			*out_sector = esec;
+			*out_size = esz;
+			found = 1;
+			break;
+		}
+		if (left != 0 && left != 0xFFFFUL && sp < 512)
+			stack[sp++] = left;
+		if (right != 0 && right != 0xFFFFUL && sp < 512)
+			stack[sp++] = right;
+	}
+	free(visited);
+	return found;
+}
+
+static void imp_xdv_scan_maps_flags(
+	const unsigned char *table,
+	unsigned long table_sz,
+	int *out_armory,
+	int *out_docks,
+	int *out_midship,
+	int *out_005_intro,
+	int *out_h100)
+{
+	unsigned long stack[512];
+	unsigned char *visited;
+	int sp = 0, visits = 0;
+	size_t vis_sz;
+
+	*out_armory = 0;
+	*out_docks = 0;
+	*out_midship = 0;
+	*out_005_intro = 0;
+	*out_h100 = 0;
+	if (!table || table_sz < 16)
+		return;
+	vis_sz = (size_t)((table_sz / 4UL + 7UL) / 8UL + 1UL);
+	visited = (unsigned char *)calloc(1, vis_sz);
+	if (!visited)
+		return;
+
+	stack[sp++] = 0;
+	while (sp > 0 && visits < 4096)
+	{
+		unsigned long off_units = stack[--sp];
+		unsigned long byte_off = off_units * 4UL;
+		unsigned long left, right;
+		unsigned char attr, nlen;
+		char ename[256];
+
+		if (byte_off + 14UL > table_sz)
+			continue;
+		if (visited[off_units >> 3] & (1u << (off_units & 7)))
+			continue;
+		visited[off_units >> 3] |= (unsigned char)(1u << (off_units & 7));
+		visits++;
+
+		left = imp_xdv_u16(table + byte_off);
+		right = imp_xdv_u16(table + byte_off + 2);
+		if (left == 0xFFFFUL)
+			continue;
+		attr = table[byte_off + 12];
+		nlen = table[byte_off + 13];
+		if (nlen == 0 || byte_off + 14UL + (unsigned long)nlen > table_sz)
+			continue;
+		memcpy(ename, table + byte_off + 14, nlen);
+		ename[nlen] = '\0';
+		if (!(attr & 0x10u))
+		{
+			if (_stricmp(ename, "armory.map") == 0) *out_armory = 1;
+			else if (_stricmp(ename, "docks.map") == 0) *out_docks = 1;
+			else if (_stricmp(ename, "midship.map") == 0) *out_midship = 1;
+			else if (_stricmp(ename, "005_intro.map") == 0) *out_005_intro = 1;
+			else if (_stricmp(ename, "h100.map") == 0) *out_h100 = 1;
+		}
+		if (left != 0 && left != 0xFFFFUL && sp < 512)
+			stack[sp++] = left;
+		if (right != 0 && right != 0xFFFFUL && sp < 512)
+			stack[sp++] = right;
+	}
+	free(visited);
+}
+#endif
+
+int fs_is_odst_disc2_iso(const char *iso_path)
+{
+#ifdef _WIN32
+	static const unsigned long long parts[4] = {
+		0x00000000ULL, 0x0FD90000ULL, 0x02080000ULL, 0x18300000ULL
+	};
+	HANDLE hf;
+	unsigned char desc[2048];
+	unsigned long long part_base = 0;
+	unsigned long root_sec = 0, root_sz = 0, maps_sec = 0, maps_sz = 0;
+	unsigned char *root_tbl = NULL, *maps_tbl = NULL;
+	int i, found_vol = 0, res = 0;
+	int has_armory = 0, has_docks = 0, has_midship = 0, has_intro = 0, has_h100 = 0;
+
+	if (!iso_path || !iso_path[0])
+		return 0;
+	hf = CreateFileA(iso_path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+		NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (hf == INVALID_HANDLE_VALUE)
+		return 0;
+
+	for (i = 0; i < 4; i++)
+	{
+		if (imp_xdv_read_at(hf, parts[i] + 0x10000ULL, desc, sizeof(desc)) &&
+			memcmp(desc, "MICROSOFT*XBOX*MEDIA", 20) == 0 &&
+			memcmp(desc + 0x7EC, "MICROSOFT*XBOX*MEDIA", 20) == 0)
+		{
+			part_base = parts[i];
+			root_sec = imp_xdv_u32(desc + 0x14);
+			root_sz = imp_xdv_u32(desc + 0x18);
+			found_vol = 1;
+			break;
+		}
+	}
+	if (!found_vol || root_sz == 0 || root_sz > (4UL * 1024UL * 1024UL))
+	{
+		CloseHandle(hf);
+		return 0;
+	}
+
+	root_tbl = (unsigned char *)malloc(root_sz);
+	if (!root_tbl || !imp_xdv_read_at(hf, part_base + (unsigned long long)root_sec * 2048ULL, root_tbl, root_sz))
+	{
+		free(root_tbl);
+		CloseHandle(hf);
+		return 0;
+	}
+	if (!imp_xdv_find_maps_dir(root_tbl, root_sz, &maps_sec, &maps_sz) ||
+		maps_sz == 0 || maps_sz > (4UL * 1024UL * 1024UL))
+	{
+		free(root_tbl);
+		CloseHandle(hf);
+		return 0;
+	}
+	free(root_tbl);
+
+	maps_tbl = (unsigned char *)malloc(maps_sz);
+	if (!maps_tbl || !imp_xdv_read_at(hf, part_base + (unsigned long long)maps_sec * 2048ULL, maps_tbl, maps_sz))
+	{
+		free(maps_tbl);
+		CloseHandle(hf);
+		return 0;
+	}
+	imp_xdv_scan_maps_flags(maps_tbl, maps_sz, &has_armory, &has_docks, &has_midship, &has_intro, &has_h100);
+	free(maps_tbl);
+	CloseHandle(hf);
+
+	res = (has_armory && (has_docks || has_midship) && !has_intro && !has_h100) ? 1 : 0;
+	return res;
+#else
+	(void)iso_path;
+	return 0;
+#endif
+}
+
+int fs_h3_odst_dlc_installed(const char *suite_root)
+{
+	char p1[700], p2[700], p3[700];
+	if (!suite_root || !suite_root[0])
+		return 0;
+	snprintf(p1, sizeof(p1), "%s\\Suite\\FaberH3\\saves\\dlc\\odst_mythic\\midship.map", suite_root);
+	snprintf(p2, sizeof(p2), "%s\\Suite\\FaberH3\\saves\\dlc\\odst_mythic\\armory.map", suite_root);
+	snprintf(p3, sizeof(p3), "%s\\Suite\\FaberH3\\saves\\dlc\\odst_mythic\\sandbox.map", suite_root);
+	return (ng_file_exists(p1) && ng_file_exists(p2) && ng_file_exists(p3)) ? 1 : 0;
+}
+
+static void imp_parse_odst_dlc_line(
+	const char *line,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	int *cur_done,
+	char *last_err,
+	size_t err_cap)
+{
+	const char *p;
+	if (!line || !line[0])
+		return;
+	if (line[0] == '[')
+	{
+		int num = 0, tot = 0;
+		if (sscanf(line, "[%d/%d]", &num, &tot) == 2 && tot > 0)
+		{
+			char label[128];
+			const char *bar = strchr(line, ']');
+			snprintf(label, sizeof(label), "%s", bar ? (bar + 1) : line);
+			while (label[0] == ' ') memmove(label, label + 1, strlen(label));
+			*cur_done = num;
+			imp_emit_progress(progress_cb, progress_user,
+				"Extracting ODST Disc 2 (Halo 3: Mythic DLC)...",
+				label, num, tot + 1, 0ULL, 0ULL,
+				(float)num / (float)(tot + 1));
+		}
+		else if (strstr(line, "[ SPA ]"))
+		{
+			*cur_done = 13;
+			imp_emit_progress(progress_cb, progress_user,
+				"Extracting 1,750 G Achievement SPA...",
+				"4D5307E6.spa", 13, 14, 0ULL, 0ULL, 13.0f / 14.0f);
+		}
+	}
+	p = strstr(line, "error:");
+	if (p && last_err && err_cap > 0)
+		snprintf(last_err, err_cap, "%s", p);
+}
+
+int fs_import_h3_odst_dlc_ex(
+	const char *iso_path,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	fs_import_progress_fn progress_cb,
+	void *progress_user,
+	volatile long *cancel_flag,
+	char *msg_buf,
+	size_t msg_sz)
+{
+#ifdef _WIN32
+	char tool_path[700], dst_dir[700], cmdline[1600];
+	char line_buf[512], chunk[256], last_err[256];
+	SECURITY_ATTRIBUTES sa;
+	HANDLE hread = NULL, hwrite = NULL;
+	STARTUPINFOA si;
+	PROCESS_INFORMATION pi;
+	DWORD exit_code = 1, avail = 0, got = 0, i;
+	size_t line_len = 0;
+	int cur_done = 0, cancelled = 0;
+
+	(void)cfg;
+	last_err[0] = '\0';
+	if (!iso_path || !iso_path[0])
+	{
+		if (msg_buf) snprintf(msg_buf, msg_sz, "No ODST Disc 2 .iso file specified.");
+		return 0;
+	}
+	if (!suite_root || !suite_root[0])
+	{
+		if (msg_buf) snprintf(msg_buf, msg_sz, "Invalid suite root path.");
+		return 0;
+	}
+
+	snprintf(tool_path, sizeof(tool_path), "%s\\Suite\\FaberH3\\extract-odst-dlc.exe", suite_root);
+	if (!ng_file_exists(tool_path))
+	{
+		if (msg_buf) snprintf(msg_buf, msg_sz, "Missing Suite\\FaberH3\\extract-odst-dlc.exe.");
+		return 0;
+	}
+
+	snprintf(dst_dir, sizeof(dst_dir), "%s\\Suite\\FaberH3\\saves\\dlc\\odst_mythic", suite_root);
+	imp_ensure_dir_tree(dst_dir, 0);
+
+	imp_emit_progress(progress_cb, progress_user,
+		"Extracting ODST Disc 2 (Halo 3: Mythic DLC)...",
+		iso_path, 0, 14, 0ULL, 0ULL, 0.0f);
+
+	memset(&sa, 0, sizeof(sa));
+	sa.nLength = sizeof(sa);
+	sa.bInheritHandle = TRUE;
+	if (!CreatePipe(&hread, &hwrite, &sa, 0))
+	{
+		if (msg_buf) snprintf(msg_buf, msg_sz, "Failed creating pipe for extract-odst-dlc.exe.");
+		return 0;
+	}
+	SetHandleInformation(hread, HANDLE_FLAG_INHERIT, 0);
+
+	memset(&si, 0, sizeof(si));
+	si.cb = sizeof(si);
+	si.dwFlags = STARTF_USESTDHANDLES;
+	si.hStdOutput = hwrite;
+	si.hStdError = hwrite;
+	si.hStdInput = INVALID_HANDLE_VALUE;
+	memset(&pi, 0, sizeof(pi));
+
+	snprintf(cmdline, sizeof(cmdline), "\"%s\" \"%s\" \"%s\"", tool_path, iso_path, dst_dir);
+	if (!CreateProcessA(tool_path, cmdline, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi))
+	{
+		CloseHandle(hwrite);
+		CloseHandle(hread);
+		if (msg_buf) snprintf(msg_buf, msg_sz, "Failed launching extract-odst-dlc.exe (err %lu).", (unsigned long)GetLastError());
+		return 0;
+	}
+	CloseHandle(hwrite);
+
+	for (;;)
+	{
+		if (cancel_flag && *cancel_flag)
+		{
+			cancelled = 1;
+			TerminateProcess(pi.hProcess, 2);
+			break;
+		}
+		avail = 0;
+		if (PeekNamedPipe(hread, NULL, 0, NULL, &avail, NULL) && avail > 0)
+		{
+			DWORD to_read = (avail < (DWORD)sizeof(chunk)) ? avail : (DWORD)sizeof(chunk);
+			if (!ReadFile(hread, chunk, to_read, &got, NULL) || got == 0)
+				break;
+			for (i = 0; i < got; i++)
+			{
+				char ch = chunk[i];
+				if (ch == '\r' || ch == '\n')
+				{
+					if (line_len > 0)
+					{
+						line_buf[line_len] = '\0';
+						imp_parse_odst_dlc_line(line_buf, progress_cb, progress_user, &cur_done, last_err, sizeof(last_err));
+						line_len = 0;
+					}
+				}
+				else if (line_len + 1 < sizeof(line_buf))
+				{
+					line_buf[line_len++] = ch;
+				}
+			}
+		}
+		else
+		{
+			if (WaitForSingleObject(pi.hProcess, 50) == WAIT_OBJECT_0)
+			{
+				while (PeekNamedPipe(hread, NULL, 0, NULL, &avail, NULL) && avail > 0)
+				{
+					DWORD to_read = (avail < (DWORD)sizeof(chunk)) ? avail : (DWORD)sizeof(chunk);
+					if (!ReadFile(hread, chunk, to_read, &got, NULL) || got == 0)
+						break;
+					for (i = 0; i < got; i++)
+					{
+						char ch = chunk[i];
+						if (ch == '\r' || ch == '\n')
+						{
+							if (line_len > 0)
+							{
+								line_buf[line_len] = '\0';
+								imp_parse_odst_dlc_line(line_buf, progress_cb, progress_user, &cur_done, last_err, sizeof(last_err));
+								line_len = 0;
+							}
+						}
+						else if (line_len + 1 < sizeof(line_buf))
+						{
+							line_buf[line_len++] = ch;
+						}
+					}
+				}
+				break;
+			}
+		}
+	}
+	if (line_len > 0)
+	{
+		line_buf[line_len] = '\0';
+		imp_parse_odst_dlc_line(line_buf, progress_cb, progress_user, &cur_done, last_err, sizeof(last_err));
+	}
+	WaitForSingleObject(pi.hProcess, 3000);
+	GetExitCodeProcess(pi.hProcess, &exit_code);
+	CloseHandle(pi.hThread);
+	CloseHandle(pi.hProcess);
+	CloseHandle(hread);
+
+	if (cancelled)
+	{
+		if (msg_buf) snprintf(msg_buf, msg_sz, "ODST Disc 2 DLC extraction cancelled.");
+		return 0;
+	}
+	if (exit_code == 0 && fs_h3_odst_dlc_installed(suite_root))
+	{
+		imp_emit_progress(progress_cb, progress_user,
+			"ODST Disc 2 DLC extracted!", "13 Halo 3 maps + 4D5307E6.spa", 14, 14, 0ULL, 0ULL, 1.0f);
+		if (msg_buf) snprintf(msg_buf, msg_sz, "Installed ODST Disc 2 DLC (13 Halo 3 Mythic maps + 1,750 G SPA) into %s", dst_dir);
+		return 1;
+	}
+	if (msg_buf)
+		snprintf(msg_buf, msg_sz, "%s", last_err[0] ? last_err : "ODST Disc 2 DLC extraction failed (check ISO is ODST Disc 2 / Halo 3: Mythic).");
+	return 0;
+#else
+	(void)iso_path; (void)suite_root; (void)cfg; (void)progress_cb; (void)progress_user; (void)cancel_flag;
+	if (msg_buf) snprintf(msg_buf, msg_sz, "Windows required");
+	return 0;
+#endif
+}
+
 int fs_import_nextgen_iso_ex(
 	int edition_idx,
 	const char *iso_path,
@@ -2003,6 +2460,12 @@ int fs_import_nextgen_iso_ex(
 	{
 		if (msg_buf) snprintf(msg_buf, msg_sz, "No .iso file specified.");
 		return 0;
+	}
+	if ((edition_idx == FS_ED_FABERH3 || edition_idx == FS_ED_FABERODST) &&
+		fs_is_odst_disc2_iso(iso_path))
+	{
+		return fs_import_h3_odst_dlc_ex(iso_path, suite_root, cfg,
+			progress_cb, progress_user, cancel_flag, msg_buf, msg_sz);
 	}
 	imp_maps_root(suite_root, cfg, maps_root, sizeof(maps_root));
 	snprintf(dst_dir, sizeof(dst_dir), "%s\\%s", maps_root, sub);

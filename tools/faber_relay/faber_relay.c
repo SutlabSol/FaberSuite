@@ -39,6 +39,13 @@ typedef int relay_sock_t;
 #define MAGIC_STUN_REQ "FTSQ"
 #define MAGIC_STUN_RSP "FTSR"
 #define MAGIC_RELAY    "FTR1"
+#define MAGIC_H3RL     "H3RL"
+#define H3RL_VERSION   1
+#define H3RL_REGISTER       1
+#define H3RL_REGISTER_ACK   2
+#define H3RL_PUNCH_REQUEST  3
+#define H3RL_PUNCH_PEER     4
+#define H3RL_DATA           7
 #define SESSION_LEN    16
 #define TOKEN_LEN      8
 #define RELAY_HDR_LEN  (4 + SESSION_LEN + TOKEN_LEN)
@@ -54,7 +61,143 @@ struct relay_peer
 	time_t last_seen;
 };
 
+struct h3rl_peer
+{
+	int used;
+	unsigned char mac[6];
+	unsigned char xuid[8];
+	struct sockaddr_in addr;
+	time_t last_seen;
+};
+
 static struct relay_peer g_peers[MAX_PEERS];
+static struct h3rl_peer g_h3rl_peers[MAX_PEERS];
+
+static void h3rl_put_u16(unsigned char *p, unsigned short v)
+{
+	p[0] = (unsigned char)((v >> 8) & 0xFF);
+	p[1] = (unsigned char)(v & 0xFF);
+}
+
+static void h3rl_put_u32(unsigned char *p, unsigned int v)
+{
+	p[0] = (unsigned char)((v >> 24) & 0xFF);
+	p[1] = (unsigned char)((v >> 16) & 0xFF);
+	p[2] = (unsigned char)((v >> 8) & 0xFF);
+	p[3] = (unsigned char)(v & 0xFF);
+}
+
+static void h3rl_send_punch_peer(relay_sock_t sock, const struct sockaddr_in *dst,
+	const unsigned char peer_mac[6], const struct sockaddr_in *peer_addr)
+{
+	unsigned char pkt[18];
+	unsigned int ip_host = ntohl(peer_addr->sin_addr.s_addr);
+	unsigned short port_host = ntohs(peer_addr->sin_port);
+	memcpy(pkt, MAGIC_H3RL, 4);
+	pkt[4] = H3RL_VERSION;
+	pkt[5] = H3RL_PUNCH_PEER;
+	memcpy(pkt + 6, peer_mac, 6);
+	h3rl_put_u32(pkt + 12, ip_host);
+	h3rl_put_u16(pkt + 16, port_host);
+	sendto(sock, (const char *)pkt, (int)sizeof(pkt), 0, (const struct sockaddr *)dst, (int)sizeof(*dst));
+}
+
+static void handle_h3rl_packet(relay_sock_t sock, const unsigned char *buf, int len,
+	const struct sockaddr_in *from, time_t now)
+{
+	int i, found = -1, free_slot = -1, oldest_slot = 0;
+	const unsigned char *mac;
+	unsigned char type;
+
+	if (len < 12 || buf[4] != H3RL_VERSION)
+		return;
+	type = buf[5];
+	mac = buf + 6;
+
+	/* Evict stale entries and locate sender by 6-byte MAC */
+	for (i = 0; i < MAX_PEERS; i++)
+	{
+		if (!g_h3rl_peers[i].used || (now - g_h3rl_peers[i].last_seen) > PEER_TTL_SEC)
+		{
+			g_h3rl_peers[i].used = 0;
+			if (free_slot < 0) free_slot = i;
+			continue;
+		}
+		if (g_h3rl_peers[i].last_seen < g_h3rl_peers[oldest_slot].last_seen)
+			oldest_slot = i;
+		if (memcmp(g_h3rl_peers[i].mac, mac, 6) == 0)
+			found = i;
+	}
+
+	if (type == H3RL_REGISTER && len >= 30)
+	{
+		unsigned char ack[20];
+		unsigned int ip_host = ntohl(from->sin_addr.s_addr);
+		unsigned short port_host = ntohs(from->sin_port);
+		if (found < 0)
+		{
+			found = (free_slot >= 0) ? free_slot : oldest_slot;
+			g_h3rl_peers[found].used = 1;
+			memcpy(g_h3rl_peers[found].mac, mac, 6);
+		}
+		memcpy(g_h3rl_peers[found].xuid, buf + 12, 8);
+		g_h3rl_peers[found].addr = *from;
+		g_h3rl_peers[found].last_seen = now;
+
+		memcpy(ack, MAGIC_H3RL, 4);
+		ack[4] = H3RL_VERSION;
+		ack[5] = H3RL_REGISTER_ACK;
+		h3rl_put_u32(ack + 6, ip_host);
+		h3rl_put_u16(ack + 10, port_host);
+		memcpy(ack + 12, buf + 20, 8);
+		sendto(sock, (const char *)ack, (int)sizeof(ack), 0, (const struct sockaddr *)from, (int)sizeof(*from));
+		return;
+	}
+
+	if (type == H3RL_PUNCH_REQUEST && len >= 18)
+	{
+		const unsigned char *dst_mac = buf + 12;
+		int dst_idx = -1;
+		for (i = 0; i < MAX_PEERS; i++)
+		{
+			if (g_h3rl_peers[i].used && memcmp(g_h3rl_peers[i].mac, dst_mac, 6) == 0)
+			{
+				dst_idx = i;
+				break;
+			}
+		}
+		if (found >= 0)
+		{
+			g_h3rl_peers[found].addr = *from;
+			g_h3rl_peers[found].last_seen = now;
+		}
+		if (dst_idx >= 0)
+		{
+			h3rl_send_punch_peer(sock, from, dst_mac, &g_h3rl_peers[dst_idx].addr);
+			h3rl_send_punch_peer(sock, &g_h3rl_peers[dst_idx].addr, mac, from);
+		}
+		return;
+	}
+
+	if (type == H3RL_DATA && len > 18)
+	{
+		const unsigned char *dst_mac = buf + 12;
+		if (found >= 0)
+		{
+			g_h3rl_peers[found].addr = *from;
+			g_h3rl_peers[found].last_seen = now;
+		}
+		for (i = 0; i < MAX_PEERS; i++)
+		{
+			if (g_h3rl_peers[i].used && memcmp(g_h3rl_peers[i].mac, dst_mac, 6) == 0)
+			{
+				sendto(sock, (const char *)buf, len, 0,
+					(const struct sockaddr *)&g_h3rl_peers[i].addr, (int)sizeof(g_h3rl_peers[i].addr));
+				break;
+			}
+		}
+	}
+}
 
 static relay_sock_t bind_udp(unsigned short port, unsigned short *out_port)
 {
@@ -100,6 +243,13 @@ static void handle_packet(relay_sock_t sock, const unsigned char *buf, int len, 
 		rsp[12] = (unsigned char)((port >> 8) & 0xFF);
 		rsp[13] = (unsigned char)(port & 0xFF);
 		sendto(sock, (const char *)rsp, (int)sizeof(rsp), 0, (const struct sockaddr *)from, (int)sizeof(*from));
+		return;
+	}
+
+	/* Halo 3 / ODST native H3RL UDP hole-punch + relay forwarding */
+	if (len >= 12 && memcmp(buf, MAGIC_H3RL, 4) == 0)
+	{
+		handle_h3rl_packet(sock, buf, len, from, now);
 		return;
 	}
 

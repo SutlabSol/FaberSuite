@@ -51,7 +51,8 @@ struct profile_boxes
 	SDL_FRect btn_jump_games, btn_full_prof;
 };
 
-/* Shared helpers in fs_live_ui.c */
+/* Shared helpers in fs_live_ui.c / fs_main.c */
+extern unsigned long fs_now_ms(void);
 int lu_pt_in(float mx, float my, float x, float y, float w, float h);
 int lu_pt_in_rc(float mx, float my, const SDL_FRect *rc);
 int lu_px(float base, float s);

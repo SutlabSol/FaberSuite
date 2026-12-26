@@ -28,7 +28,9 @@ struct fs_hub_game_armor
 	char left_shoulder[24];
 	char right_shoulder[24];
 	char character[24];
+	char helmet_toggle[8];
 	char visor[16];
+	char visr_color[24];
 	char effect[28];
 	char voice[20];
 	char primary_hex[12];
@@ -52,6 +54,8 @@ struct fs_suite_hubs_state
 	int loaded;
 	int busy;
 	int combined_gamerscore;
+	int vidmasters_done;
+	int recon_unlocked;
 	char global_service_tag[8];
 	struct fs_hub_game_record games[FS_HUB_GAME_COUNT];
 	char status_msg[128];
@@ -500,6 +504,19 @@ void fs_faberlive_dm_delete(struct fs_faberlive_state *st, long msg_id);
 void fs_faberlive_set_block(struct fs_faberlive_state *st, const char *target_id, const char *target_name, int mode);
 void fs_faberlive_set_safety(struct fs_faberlive_state *st, const char *target_id, const char *target_name, int mute_voice, int mute_chat, int blocked);
 void fs_faberlive_submit_report(struct fs_faberlive_state *st, const char *target_id, const char *target_name, const char *category, const char *surface, const char *context_ref, const char *notes, int also_block);
+int fs_faberlive_submit_bug_report(
+	struct fs_faberlive_state *st,
+	const char *product,
+	const char *category,
+	const char *severity,
+	const char *title,
+	const char *description,
+	const char *repro_steps,
+	const char *client_version,
+	const char *platform_json,
+	const char *log_excerpt,
+	char *out_msg,
+	size_t out_msg_cap);
 void fs_faberlive_set_motto(struct fs_faberlive_state *st, const char *motto);
 void fs_faberlive_send_invite(struct fs_faberlive_state *st, const char *to_id, const char *game_id, const char *map_mode, const char *join_address);
 void fs_faberlive_record_recent(struct fs_faberlive_state *st, const char *peer_id, const char *peer_name, const char *game_id, const char *map_mode);

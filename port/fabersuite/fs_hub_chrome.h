@@ -49,7 +49,7 @@ struct fs_chrome_metrics
 	float body_h;
 	fs_chrome_rect id_card;
 	fs_chrome_rect btn_search, btn_dl, btn_audio, btn_settings, btn_fireteam;
-	fs_chrome_rect btn_guide, btn_credits, btn_ver_pill, btn_bot_credits;
+	fs_chrome_rect btn_guide, btn_credits, btn_ver_pill, btn_bot_credits, btn_bot_bug;
 	fs_chrome_rect fireteam_rail, drawer_rect;
 	fs_chrome_rect credits_modal, live_modal;
 	fs_chrome_rect guide_modal, guide_hdr, guide_content;

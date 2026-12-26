@@ -6,6 +6,7 @@
 #include <string.h>
 #ifdef _WIN32
 #include <windows.h>
+#include <shellapi.h>
 #endif
 
 void render_cg_modal(struct fs_app *app, float w, float h, float s)
@@ -1032,5 +1033,376 @@ int handle_cg_modal_click(struct fs_app *app, float w, float h, float s, float m
 		return 1;
 	}
 	app->cg_focus = 0;
+	return 1;
+}
+
+/* ---------------- First-Party Bug Report Modal ---------------- */
+
+struct bug_submit_ctx
+{
+	struct fs_app *app;
+	char product[32];
+	char category[32];
+	char severity[24];
+	char title[128];
+	char desc[1024];
+	char repro[512];
+	char client_version[64];
+	char platform_json[384];
+	char log_excerpt[4096];
+};
+
+#ifdef _WIN32
+static DWORD WINAPI bug_submit_thread_proc(LPVOID param)
+{
+	struct bug_submit_ctx *ctx = (struct bug_submit_ctx *)param;
+	char msg[200] = "";
+	int ok;
+	if (!ctx || !ctx->app)
+	{
+		free(ctx);
+		return 0;
+	}
+	ok = fs_faberlive_submit_bug_report(
+		&ctx->app->live,
+		ctx->product, ctx->category, ctx->severity,
+		ctx->title, ctx->desc, ctx->repro,
+		ctx->client_version, ctx->platform_json, ctx->log_excerpt,
+		msg, sizeof(msg));
+	snprintf(ctx->app->bug_report.result_msg, sizeof(ctx->app->bug_report.result_msg), "%s", msg);
+	ctx->app->bug_report.submit_ok = ok;
+	ctx->app->bug_report.submit_done = 1;
+	InterlockedExchange(&ctx->app->bug_report.submitting, 0);
+	free(ctx);
+	return 0;
+}
+#endif
+
+static void bug_report_start_submit(struct fs_app *app)
+{
+	struct fs_bug_report_state *br = &app->bug_report;
+	if (br->submitting) return;
+	if (strlen(br->title) < 4 || strlen(br->desc) < 8)
+	{
+		fs_show_toast(app, "Enter a short title (4+ chars) and description (8+ chars).");
+		return;
+	}
+#ifdef _WIN32
+	{
+		struct bug_submit_ctx *ctx = (struct bug_submit_ctx *)calloc(1, sizeof(*ctx));
+		HANDLE th;
+		if (!ctx) { fs_show_toast(app, "Out of memory."); return; }
+		ctx->app = app;
+		snprintf(ctx->product, sizeof(ctx->product), "%s", fs_bug_product_slug(br->product_idx));
+		snprintf(ctx->category, sizeof(ctx->category), "%s", fs_bug_category_slug(br->category_idx));
+		snprintf(ctx->severity, sizeof(ctx->severity), "%s", fs_bug_severity_slug(br->severity_idx));
+		snprintf(ctx->title, sizeof(ctx->title), "%s", br->title);
+		snprintf(ctx->desc, sizeof(ctx->desc), "%s", br->desc);
+		snprintf(ctx->repro, sizeof(ctx->repro), "%s", br->repro);
+		snprintf(ctx->client_version, sizeof(ctx->client_version), "%s", br->client_version);
+		snprintf(ctx->platform_json, sizeof(ctx->platform_json), "%s", br->platform_json);
+		if (br->attach_diag)
+			snprintf(ctx->log_excerpt, sizeof(ctx->log_excerpt), "%s", br->log_excerpt);
+		br->submit_done = 0;
+		br->submit_ok = 0;
+		br->result_msg[0] = '\0';
+		InterlockedExchange(&br->submitting, 1);
+		th = CreateThread(NULL, 0, bug_submit_thread_proc, ctx, 0, NULL);
+		if (th) CloseHandle(th);
+		else
+		{
+			InterlockedExchange(&br->submitting, 0);
+			free(ctx);
+			fs_show_toast(app, "Could not start bug submission thread.");
+		}
+	}
+#else
+	fs_show_toast(app, "Bug submission requires Windows.");
+#endif
+}
+
+void render_bug_report_modal(struct fs_app *app, float x, float y, float w, float h, float s)
+{
+	const struct fs_theme_palette *T = fs_art_get_theme(&app->art);
+	struct fs_bug_report_state *br = &app->bug_report;
+	float pad = floorf(20.0f * s);
+	float fx = x + pad, fw = w - pad * 2.0f;
+	float cy;
+	int i;
+
+	fs_art_draw_glass_panel(&app->art, x, y, w, h, 14.0f * s, T->chrome_r, T->chrome_g, T->chrome_b, 250, 245, 166, 35, 225, 1);
+	fs_art_draw_ce_brackets(&app->art, x + 6.0f * s, y + 6.0f * s, w - 12.0f * s, h - 12.0f * s, 18.0f * s, 2.0f * s, T->sec_r, T->sec_g, T->sec_b, 190);
+	fs_art_draw_text(&app->art, FS_FONT_HALO, "REPORT A BUG  //  FIRST-PARTY ONLY",
+		fx, y + 12.0f * s, fs_sc_px(19.0f, s), 245, 184, 61, 255, fw - 260.0f * s);
+	fs_art_pill_button(&app->art, x + w - pad - 116.0f * s, y + 13.0f * s, 116.0f * s, 28.0f * s, "CLOSE [ESC]",
+		fs_pt_in(app->mx, app->my, x + w - pad - 116.0f * s, y + 13.0f * s, 116.0f * s, 28.0f * s), 0, 239, 68, 68, fs_sc_px(10.5f, s));
+
+	cy = y + 52.0f * s;
+
+	if (br->third_party_notice)
+	{
+		float bh = floorf(192.0f * s);
+		char head[128], msg[256];
+		fs_art_draw_glass_panel(&app->art, fx, cy, fw, bh, 12.0f * s, 44, 24, 10, 242, 245, 166, 35, 230, 1);
+		snprintf(head, sizeof(head), "%s IS NOT MAINTAINED BY FABERSUITE", br->third_party_name[0] ? br->third_party_name : "THIS CLIENT");
+		fs_art_draw_text(&app->art, FS_FONT_HALO, head, fx + 20.0f * s, cy + 20.0f * s, fs_sc_px(17.0f, s), 245, 184, 61, 255, fw - 40.0f * s);
+		snprintf(msg, sizeof(msg),
+			"We only accept bug reports for first-party FaberSuite apps (FaberOnline, halostats.cc, FaberCE, OpenForge, Xbox, SPV3.4, Stubbs, FaberH2/H3/ODST/HR). Please report %s issues upstream.",
+			br->third_party_name[0] ? br->third_party_name : "third-party client");
+		fs_art_draw_text(&app->art, FS_FONT_REGULAR, msg, fx + 20.0f * s, cy + 54.0f * s, fs_sc_px(11.5f, s), 245, 235, 215, 255, fw - 40.0f * s);
+		if (br->third_party_url[0])
+		{
+			fs_art_draw_text(&app->art, FS_FONT_BOLD, br->third_party_url, fx + 20.0f * s, cy + 88.0f * s, fs_sc_px(11.5f, s), 56, 189, 248, 255, fw - 40.0f * s);
+			fs_art_button(&app->art, fx + 20.0f * s, cy + 124.0f * s, 244.0f * s, 38.0f * s, "OPEN UPSTREAM ISSUES",
+				fs_pt_in(app->mx, app->my, fx + 20.0f * s, cy + 124.0f * s, 244.0f * s, 38.0f * s), 1, 245, 166, 35, fs_sc_px(11.0f, s));
+		}
+		fs_art_pill_button(&app->art, fx + 278.0f * s, cy + 124.0f * s, 310.0f * s, 38.0f * s,
+			"REPORT FABERONLINE HUB BUG INSTEAD",
+			fs_pt_in(app->mx, app->my, fx + 278.0f * s, cy + 124.0f * s, 310.0f * s, 38.0f * s),
+			0, T->pri_r, T->pri_g, T->pri_b, fs_sc_px(10.5f, s));
+		return;
+	}
+
+	/* Product selector row (2 compact rows or single wrapping grid) */
+	fs_art_draw_text(&app->art, FS_FONT_BOLD, "PRODUCT:", fx, cy + 4.0f * s, fs_sc_px(10.0f, s), T->sec_r, T->sec_g, T->sec_b, 255, 86.0f * s);
+	{
+		float px = fx + 88.0f * s, py = cy, pw_step = floorf((fw - 88.0f * s - 5.0f * 6.0f * s) / 6.0f);
+		for (i = 0; i < FS_BUG_PROD_COUNT; i++)
+		{
+			int col = i % 6, row = i / 6;
+			float bx = px + (float)col * (pw_step + 6.0f * s);
+			float by = py + (float)row * floorf(28.0f * s);
+			fs_art_pill_button(&app->art, bx, by, pw_step, floorf(24.0f * s), fs_bug_product_label(i),
+				fs_pt_in(app->mx, app->my, bx, by, pw_step, floorf(24.0f * s)),
+				br->product_idx == i, T->pri_r, T->pri_g, T->pri_b, fs_sc_px(9.2f, s));
+		}
+		cy += floorf(62.0f * s);
+	}
+
+	/* Category & Severity row */
+	fs_art_draw_text(&app->art, FS_FONT_BOLD, "CATEGORY:", fx, cy + 4.0f * s, fs_sc_px(10.0f, s), T->sec_r, T->sec_g, T->sec_b, 255, 86.0f * s);
+	{
+		float cx0 = fx + 88.0f * s;
+		float cw = floorf((fw - 88.0f * s - 8.0f * 4.0f * s) / 9.0f);
+		for (i = 0; i < FS_BUG_CAT_COUNT; i++)
+		{
+			float bx = cx0 + (float)i * (cw + 4.0f * s);
+			fs_art_pill_button(&app->art, bx, cy, cw, floorf(24.0f * s), fs_bug_category_label(i),
+				fs_pt_in(app->mx, app->my, bx, cy, cw, floorf(24.0f * s)),
+				br->category_idx == i, 56, 189, 248, fs_sc_px(8.8f, s));
+		}
+		cy += floorf(30.0f * s);
+	}
+	fs_art_draw_text(&app->art, FS_FONT_BOLD, "SEVERITY:", fx, cy + 4.0f * s, fs_sc_px(10.0f, s), T->sec_r, T->sec_g, T->sec_b, 255, 86.0f * s);
+	{
+		float sx0 = fx + 88.0f * s;
+		static const unsigned char k_sc[4][3] = { { 148, 163, 184 }, { 52, 211, 153 }, { 245, 166, 35 }, { 239, 68, 68 } };
+		for (i = 0; i < FS_BUG_SEV_COUNT; i++)
+		{
+			float bx = sx0 + (float)i * floorf(96.0f * s);
+			fs_art_pill_button(&app->art, bx, cy, floorf(90.0f * s), floorf(24.0f * s), fs_bug_severity_label(i),
+				fs_pt_in(app->mx, app->my, bx, cy, floorf(90.0f * s), floorf(24.0f * s)),
+				br->severity_idx == i, k_sc[i][0], k_sc[i][1], k_sc[i][2], fs_sc_px(9.5f, s));
+		}
+		cy += floorf(34.0f * s);
+	}
+
+	/* Title, Description, Repro fields */
+	{
+		const char *flbls[3] = { "TITLE:", "DESCRIPTION:", "REPRO STEPS:" };
+		const char *fvals[3] = { br->title, br->desc, br->repro };
+		const float fhs[3] = { 28.0f, 58.0f, 44.0f };
+		for (i = 0; i < 3; i++)
+		{
+			float fh = floorf(fhs[i] * s);
+			int foc = (br->focus_field == i + 1);
+			fs_art_draw_text(&app->art, FS_FONT_BOLD, flbls[i], fx, cy + 6.0f * s, fs_sc_px(10.0f, s), T->sec_r, T->sec_g, T->sec_b, 255, 86.0f * s);
+			fs_art_draw_glass_panel(&app->art, fx + 88.0f * s, cy, fw - 88.0f * s, fh, 6.0f * s,
+				T->panel_r, T->panel_g, T->panel_b, 240, foc ? 52 : T->border_r, foc ? 211 : T->border_g, foc ? 153 : T->border_b, foc ? 245 : 180, foc);
+			fs_art_draw_text(&app->art, FS_FONT_REGULAR, fvals[i][0] ? fvals[i] : "(click to type...)",
+				fx + 96.0f * s, cy + 6.0f * s, fs_sc_px(11.0f, s),
+				fvals[i][0] ? T->txt_r : T->mut_r, fvals[i][0] ? T->txt_g : T->mut_g, fvals[i][0] ? T->txt_b : T->mut_b, 255, fw - 106.0f * s);
+			cy += fh + floorf(8.0f * s);
+		}
+	}
+
+	/* Redacted diagnostics toggle & preview */
+	{
+		float dbtn_w = floorf(320.0f * s);
+		fs_art_pill_button(&app->art, fx, cy, dbtn_w, floorf(26.0f * s),
+			br->attach_diag ? "[x] ATTACH REDACTED DIAGNOSTICS & 4KB LOG" : "[ ] ATTACH DIAGNOSTICS (OPT-OUT)",
+			fs_pt_in(app->mx, app->my, fx, cy, dbtn_w, floorf(26.0f * s)),
+			br->attach_diag, 52, 211, 153, fs_sc_px(9.3f, s));
+		fs_art_pill_button(&app->art, fx + dbtn_w + 8.0f * s, cy, floorf(138.0f * s), floorf(26.0f * s),
+			"COPY DIAGNOSTICS",
+			fs_pt_in(app->mx, app->my, fx + dbtn_w + 8.0f * s, cy, floorf(138.0f * s), floorf(26.0f * s)),
+			0, T->pri_r, T->pri_g, T->pri_b, fs_sc_px(9.2f, s));
+		cy += floorf(32.0f * s);
+		if (br->attach_diag && cy + floorf(60.0f * s) < y + h - floorf(58.0f * s))
+		{
+			float ph = (y + h - floorf(58.0f * s)) - cy;
+			if (ph > floorf(92.0f * s)) ph = floorf(92.0f * s);
+			fs_art_draw_glass_panel(&app->art, fx, cy, fw, ph, 6.0f * s, 8, 14, 22, 232, T->border_r, T->border_g, T->border_b, 150, 0);
+			fs_art_draw_text(&app->art, FS_FONT_REGULAR, br->diag_summary,
+				fx + 10.0f * s, cy + 6.0f * s, fs_sc_px(9.5f, s), 160, 220, 200, 255, fw - 20.0f * s);
+		}
+	}
+
+	/* Footer submit bar */
+	{
+		float by = y + h - floorf(48.0f * s);
+		fs_art_button(&app->art, fx, by, floorf(220.0f * s), floorf(36.0f * s),
+			br->submitting ? "SUBMITTING..." : "SUBMIT BUG REPORT",
+			fs_pt_in(app->mx, app->my, fx, by, floorf(220.0f * s), floorf(36.0f * s)),
+			!br->submitting, br->submitting ? 120 : 34, br->submitting ? 120 : 197, br->submitting ? 120 : 94, fs_sc_px(11.5f, s));
+		if (br->result_msg[0])
+		{
+			fs_art_draw_text(&app->art, FS_FONT_BOLD, br->result_msg,
+				fx + floorf(236.0f * s), by + floorf(10.0f * s), fs_sc_px(11.0f, s),
+				br->submit_ok ? 52 : 239, br->submit_ok ? 211 : 68, br->submit_ok ? 153 : 68, 255, fw - 240.0f * s);
+		}
+		else
+		{
+			fs_art_draw_text(&app->art, FS_FONT_REGULAR,
+				"Tokens & Windows usernames auto-redacted. Signed clients / halostats.cc accounts only.",
+				fx + floorf(236.0f * s), by + floorf(11.0f * s), fs_sc_px(9.8f, s), T->mut_r, T->mut_g, T->mut_b, 240, fw - 240.0f * s);
+		}
+	}
+}
+
+int handle_bug_report_modal_click(struct fs_app *app, float x, float y, float w, float h, float s, float mx, float my)
+{
+	struct fs_bug_report_state *br = &app->bug_report;
+	float pad = floorf(20.0f * s);
+	float fx = x + pad, fw = w - pad * 2.0f;
+	float cy;
+	int i;
+
+	if (!fs_pt_in(mx, my, x, y, w, h) || fs_pt_in(mx, my, x + w - pad - 116.0f * s, y + 13.0f * s, 116.0f * s, 28.0f * s))
+	{
+		app->screen = FS_SCREEN_MAIN;
+		br->focus_field = 0;
+		SDL_StopTextInput(app->window);
+		return 1;
+	}
+
+	cy = y + 52.0f * s;
+	if (br->third_party_notice)
+	{
+		if (br->third_party_url[0] && fs_pt_in(mx, my, fx + 20.0f * s, cy + 124.0f * s, 244.0f * s, 38.0f * s))
+		{
+#ifdef _WIN32
+			ShellExecuteA(NULL, "open", br->third_party_url, NULL, NULL, SW_SHOWNORMAL);
+#endif
+			fs_show_toast(app, "Opened upstream GitHub Issues.");
+			return 1;
+		}
+		if (fs_pt_in(mx, my, fx + 278.0f * s, cy + 124.0f * s, 310.0f * s, 38.0f * s))
+		{
+			br->third_party_notice = 0;
+			br->product_idx = FS_BUG_PROD_FABERONLINE;
+			br->focus_field = 1;
+			fs_bug_report_collect_diagnostics(br, app->suite_root, app->rt, "SDL3", app->cfg.hub_theme);
+			SDL_StartTextInput(app->window);
+			return 1;
+		}
+		return 1;
+	}
+
+	/* Product buttons */
+	{
+		float px = fx + 88.0f * s, py = cy, pw_step = floorf((fw - 88.0f * s - 5.0f * 6.0f * s) / 6.0f);
+		for (i = 0; i < FS_BUG_PROD_COUNT; i++)
+		{
+			int col = i % 6, row = i / 6;
+			float bx = px + (float)col * (pw_step + 6.0f * s);
+			float by = py + (float)row * floorf(28.0f * s);
+			if (fs_pt_in(mx, my, bx, by, pw_step, floorf(24.0f * s)))
+			{
+				br->product_idx = i;
+				fs_bug_report_collect_diagnostics(br, app->suite_root, app->rt, "SDL3", app->cfg.hub_theme);
+				fs_audio_play(&app->audio, FS_SFX_CLICK);
+				return 1;
+			}
+		}
+		cy += floorf(62.0f * s);
+	}
+
+	/* Category buttons */
+	{
+		float cx0 = fx + 88.0f * s;
+		float cw = floorf((fw - 88.0f * s - 8.0f * 4.0f * s) / 9.0f);
+		for (i = 0; i < FS_BUG_CAT_COUNT; i++)
+		{
+			float bx = cx0 + (float)i * (cw + 4.0f * s);
+			if (fs_pt_in(mx, my, bx, cy, cw, floorf(24.0f * s)))
+			{
+				br->category_idx = i;
+				fs_audio_play(&app->audio, FS_SFX_CLICK);
+				return 1;
+			}
+		}
+		cy += floorf(30.0f * s);
+	}
+
+	/* Severity buttons */
+	{
+		float sx0 = fx + 88.0f * s;
+		for (i = 0; i < FS_BUG_SEV_COUNT; i++)
+		{
+			float bx = sx0 + (float)i * floorf(96.0f * s);
+			if (fs_pt_in(mx, my, bx, cy, floorf(90.0f * s), floorf(24.0f * s)))
+			{
+				br->severity_idx = i;
+				fs_audio_play(&app->audio, FS_SFX_CLICK);
+				return 1;
+			}
+		}
+		cy += floorf(34.0f * s);
+	}
+
+	/* Input fields */
+	{
+		const float fhs[3] = { 28.0f, 58.0f, 44.0f };
+		for (i = 0; i < 3; i++)
+		{
+			float fh = floorf(fhs[i] * s);
+			if (fs_pt_in(mx, my, fx + 88.0f * s, cy, fw - 88.0f * s, fh))
+			{
+				br->focus_field = i + 1;
+				SDL_StartTextInput(app->window);
+				return 1;
+			}
+			cy += fh + floorf(8.0f * s);
+		}
+	}
+
+	/* Diagnostics toggle / Copy */
+	{
+		float dbtn_w = floorf(320.0f * s);
+		if (fs_pt_in(mx, my, fx, cy, dbtn_w, floorf(26.0f * s)))
+		{
+			br->attach_diag ^= 1;
+			fs_audio_play(&app->audio, FS_SFX_CLICK);
+			return 1;
+		}
+		if (fs_pt_in(mx, my, fx + dbtn_w + 8.0f * s, cy, floorf(138.0f * s), floorf(26.0f * s)))
+		{
+			char clip[6144];
+			fs_bug_report_format_clipboard(br, clip, sizeof(clip));
+			SDL_SetClipboardText(clip);
+			fs_show_toast(app, "Copied redacted diagnostics to clipboard.");
+			return 1;
+		}
+	}
+
+	/* Submit button */
+	if (fs_pt_in(mx, my, fx, y + h - floorf(48.0f * s), floorf(220.0f * s), floorf(36.0f * s)))
+	{
+		bug_report_start_submit(app);
+		return 1;
+	}
+
+	br->focus_field = 0;
 	return 1;
 }

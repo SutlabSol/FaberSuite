@@ -26,7 +26,9 @@ enum fs_theme_ws_action
 	FS_TW_ACT_TOAST = 1,
 	FS_TW_ACT_APPLY_THEME = 2,
 	FS_TW_ACT_RESCAN_THEMES = 3,
-	FS_TW_ACT_QUEUE_INSTALL = 4
+	FS_TW_ACT_QUEUE_INSTALL = 4,
+	FS_TW_ACT_APPLY_FABERCE_THEME = 5,
+	FS_TW_ACT_QUEUE_FABERCE_INSTALL = 6
 };
 
 struct fs_remote_theme_entry
@@ -41,6 +43,8 @@ struct fs_remote_theme_entry
 	uint64_t size_bytes;
 	char primary_color[16];
 	char accent_color[16];
+	char theme_kind[24]; /* "overlay" or "faberce_ui" */
+	char ui_map_name[96];
 	int install_count;
 	int installed;
 };
@@ -50,6 +54,7 @@ struct fs_theme_workshop_state
 	char suite_root[600];
 	char api_base[256];
 	int tab;
+	int kind_filter; /* 0=ALL, 1=OVERLAY, 2=FABERCE UI */
 	int scroll_offset;
 	int selected_idx;
 	int preview_mode;
@@ -59,6 +64,8 @@ struct fs_theme_workshop_state
 	int catalog_loaded;
 
 	/* Submit theme form state */
+	int sub_is_faberce; /* 0=overlay (<=15MB), 1=faberce_ui (<=128MB) */
+	char sub_ui_map[96];
 	int sub_focus; /* 0=none, 1=id, 2=title, 3=ver, 4=url, 5=sha256, 6=size, 7=desc */
 	char sub_theme_id[64];
 	char sub_title[64];
