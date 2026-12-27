@@ -1543,6 +1543,10 @@ static int session_spawn_edition(
 		SetEnvironmentVariableA("HALO_FABER_MASTER_GAME_ID", gid_buf);
 		SetEnvironmentVariableA("HALO_FABER_RELAY_ADDR", (cfg && cfg->faber_relay_addr[0]) ? cfg->faber_relay_addr : "127.0.0.1:47800");
 		SetEnvironmentVariableA("HALO_FABER_API_URL", (cfg && cfg->api_base_url[0]) ? cfg->api_base_url : "https://halostats.cc");
+		if (cfg && cfg->blam_live_url[0])
+			SetEnvironmentVariableA("HALO_FABER_BLAM_LIVE_URL", cfg->blam_live_url);
+		else
+			SetEnvironmentVariableA("HALO_FABER_BLAM_LIVE_URL", NULL);
 		SetEnvironmentVariableA("HALO_FABER_LAUNCH_TOKEN", tok_buf);
 		if (ed_idx == FS_ED_FABERH3 || ed_idx == FS_ED_FABERODST)
 		{
@@ -1647,7 +1651,7 @@ static void clear_halo_env_vars(void)
 		"HALO_COSMETICS_WSKINS", "HALO_COSMETICS_ASKINS",
 		"HALO_FABER_CONTENT_SOURCE", "HALO_FABER_DATA_DIR", "HALO_FABER_XBOX_DIR",
 		"HALO_FABER_MCC_DIR", "HALO_FABER_WORKSHOP_DIR", "HALO_FABER_SAVES_DIR", "HALO_FABER_HUBS_FILE", "HALO_FABER_MASTER_GAME_ID",
-		"HALO_FABER_RELAY_ADDR", "HALO_FABER_API_URL", "HALO_FABER_LAUNCH_TOKEN",
+		"HALO_FABER_RELAY_ADDR", "HALO_FABER_API_URL", "HALO_FABER_BLAM_LIVE_URL", "HALO_FABER_LAUNCH_TOKEN",
 		"HALO_XBOX_MODE", "HALO_XBOX360_MODE", "HALO_XBOX360_RES", "FABERODST_CLEAN_ENGINE",
 		"HALO_UPDATE_AUTO", "HALO_DISABLE_SELF_UPDATE",
 		"HALO_JOIN_ADDR", "HALO_JOIN_INVITE", "HALO_MAP_LAUNCH"

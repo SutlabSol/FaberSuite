@@ -34,6 +34,7 @@ If launched standalone outside `FaberOnline.exe`:
 - `HALO_FABER_MASTER_GAME_ID`: `"2"` | `"3"` | `"4"` | `"5"`
 - `HALO_FABER_RELAY_ADDR`: configured `FaberRelay` `host:port` (for CGNAT STUN-lite / `FTR1` encrypted relay)
 - `HALO_FABER_API_URL`: FaberLive API base (default `https://halostats.cc`)
+- `HALO_FABER_BLAM_LIVE_URL`: optional multi-game Blam! Live (`FaberBlamLive`) HTTP/WebSocket base URL (empty when disabled)
 
 ## 3. License & Process Boundary
 
@@ -48,3 +49,4 @@ Because `FaberOnline.exe` communicates with each sister module strictly over env
   1. Tier 1: Direct / LAN UDP
   2. Tier 2: Dual-port STUN-lite + Simultaneous UDP Hole Punching (`FTSQ`/`FTSR`)
   3. Tier 3: Stateless Encrypted `FTR1` UDP Relay Fallback (`FaberRelay.exe`, Monocypher XChaCha20-Poly1305)
+- **Clean-Room Blam! Live Backend (`FaberBlamLive`)**: optional multi-game session, ICE signalling, TrueSkill stats, and companion LSP BLF backend configured via `network.blam_live_url` (`HALO_FABER_BLAM_LIVE_URL`). Finalized matches and PGCR uploads forward asynchronously to `https://halostats.cc/api/blam-live/{match,pgcr}` using Bearer token auth (`BLAM_LIVE_WEBHOOK_TOKEN`).

@@ -44,6 +44,7 @@ void fs_config_set_defaults(struct fs_config *cfg)
 	cfg->mcc_root_override[0] = '\0';
 	cfg->workshop_dir_override[0] = '\0';
 	cfg->faber_relay_addr[0] = '\0';
+	cfg->blam_live_url[0] = '\0';
 	cfg->auto_check_updates = 1;
 	snprintf(cfg->update_channel, sizeof(cfg->update_channel), "stable");
 	cfg->show_presence = 1;
@@ -263,6 +264,7 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 	read_str_key(res.toptab, "nextgen.mcc_root", cfg->mcc_root_override, sizeof(cfg->mcc_root_override));
 	read_str_key(res.toptab, "nextgen.workshop_dir", cfg->workshop_dir_override, sizeof(cfg->workshop_dir_override));
 	read_str_key(res.toptab, "network.relay_addr", cfg->faber_relay_addr, sizeof(cfg->faber_relay_addr));
+	read_str_key(res.toptab, "network.blam_live_url", cfg->blam_live_url, sizeof(cfg->blam_live_url));
 
 	read_bool_key(res.toptab, "updates.auto_check", &cfg->auto_check_updates);
 	read_str_key(res.toptab, "updates.channel", cfg->update_channel, sizeof(cfg->update_channel));
@@ -429,6 +431,8 @@ int fs_config_save(const struct fs_config *cfg, const char *toml_path)
 		cfg->odst_clean_beta ? "true" : "false",
 		"xbox360");
 	write_toml_escaped(f, cfg->faber_relay_addr);
+	fprintf(f, "\nblam_live_url = ");
+	write_toml_escaped(f, cfg->blam_live_url);
 	fprintf(f, "\n\n");
 	fprintf(f, "[tools]\nmantlecs_channel = \"%s\"\n\n",
 		(_stricmp(cfg->mantlecs_channel, "beta") == 0) ? "beta" : "stable");

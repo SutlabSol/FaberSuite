@@ -45,6 +45,7 @@ struct fs_config
 	char mcc_root_override[512];  /* optional explicit MCC install root */
 	char workshop_dir_override[512]; /* optional explicit Steam Workshop (976730) / mods folder */
 	char faber_relay_addr[128];   /* optional CGNAT relay host:port */
+	char blam_live_url[256];      /* optional FaberBlamLive base URL */
 	int auto_check_updates;   /* default 1 */
 	char update_channel[16];  /* "stable" (default) or "testing" */
 	int show_presence;        /* default 1 */

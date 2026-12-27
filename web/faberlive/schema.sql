@@ -535,3 +535,32 @@ CREATE TABLE IF NOT EXISTS bug_reports (
 CREATE INDEX IF NOT EXISTS idx_bug_reports_status ON bug_reports(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_bug_reports_product ON bug_reports(product, status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_bug_reports_reporter ON bug_reports(reporter_id, created_at DESC);
+
+-- v5.21.0 FaberBlamLive Webhook Receivers (match finalization & PGCR upload audit)
+CREATE TABLE IF NOT EXISTS blam_live_matches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title_key TEXT NOT NULL,
+  game_id TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  updated_stats INTEGER DEFAULT 0,
+  updated_ratings INTEGER DEFAULT 0,
+  ratings_json TEXT DEFAULT '[]',
+  created_at TEXT NOT NULL,
+  UNIQUE(title_key, session_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_blam_live_matches_title ON blam_live_matches(title_key, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS blam_live_pgcrs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title_key TEXT NOT NULL,
+  game_id TEXT NOT NULL,
+  sha256 TEXT NOT NULL,
+  byte_length INTEGER DEFAULT 0,
+  hopper_id INTEGER DEFAULT -1,
+  player_count INTEGER DEFAULT 0,
+  created_at TEXT NOT NULL,
+  UNIQUE(title_key, sha256)
+);
+
+CREATE INDEX IF NOT EXISTS idx_blam_live_pgcrs_title ON blam_live_pgcrs(title_key, created_at DESC);

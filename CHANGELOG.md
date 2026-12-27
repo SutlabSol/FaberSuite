@@ -1,5 +1,9 @@
 # Changelog
 
+## [5.21.0] - FaberOnline v5.21.0
+- **FaberBlamLive Hub Integration (`network.blam_live_url`):** Added optional `network.blam_live_url` setting in `fs_config.{h,c}`, forwarded `HALO_FABER_BLAM_LIVE_URL` to Suite game launches in `fs_editions.c` (and cleared it on cleanup), and documented the contract in `FABER_SUITE_GAMES_CONTRACT.md`. `FaberOnlineLite.dll` / `FaberOnlineLite64.dll` ABI v1 (`1U`) remains frozen.
+- **`halostats.cc` Blam! Live Webhook Receivers:** Added Cloudflare Pages functions `POST/GET /api/blam-live/match` and `POST/GET /api/blam-live/pgcr` with D1 schema (`blam_live_matches`, `blam_live_pgcrs`), constant-time Bearer token auth (`BLAM_LIVE_WEBHOOK_TOKEN`, fail-closed `503` when unset), rate limiting, and idempotent deduplication, plus `tools/test_blam_live_webhooks.mjs` verifying end-to-end delivery from `FaberBlamLive/src/services/halostats_bridge.mjs`.
+
 ## [5.20.2] - FaberOnline v5.20.2
 - **Pure First-Party FaberSuite Hub:** Removed bundled third-party community launchers (`OpenCE`, `OpenH2`, `Content Evolved`, `Chupathingy CE`), their `+ MORE EXTERNAL` toggle, unused card art, and external chat rooms (`FS_EDITION_COUNT = 10`, `FS_ROOM_COUNT = 6`). Users can still add any local executable (including upstream OpenCE/OpenH2 or community forks) via **`+ ADD CUSTOM .EXE`**.
 - **Streamlined Onboarding & Content Setup:** Updated Quick Setup Wizard Step 2 to the 5 first-party downloadable editions (`FaberCE`, `OpenForge`, `FaberH2`, `FaberH3`, `FaberODST`), and simplified Content Setup Section 3 to a single **Mantle CS Portable** row.
