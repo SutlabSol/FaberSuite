@@ -83,10 +83,13 @@ def test_split_play_dropdown_contracts() -> None:
     art_c = (SRC_DIR / "fs_art.c").read_text(encoding="utf-8")
     main_c = (SRC_DIR / "fs_main.c").read_text(encoding="utf-8")
 
-    assert "FS_ED_OPENH2" in ed_h and "FS_EDITION_COUNT = 14" in ed_h
-    assert "h2_play_variant" in cfg_h and "hr_play_variant" in cfg_h and "show_openh2" in cfg_h
+    assert "FS_EDITION_COUNT = 10" in ed_h
+    for removed in ("FS_ED_OPENCE", "FS_ED_OPENH2", "FS_ED_CONTENT_EVOLVED", "FS_ED_CHUPATHINGY"):
+        assert removed not in ed_h, f"{removed} must be removed"
+        assert removed not in main_c, f"{removed} must be removed"
+    assert "h2_play_variant" in cfg_h and "hr_play_variant" in cfg_h and "show_openh2" not in cfg_h
     assert "h3_clean_beta" in cfg_h and "odst_clean_beta" in cfg_h
-    assert "play.h2_variant" in cfg_c and "play.hr_variant" in cfg_c and "visibility.openh2" in cfg_c
+    assert "play.h2_variant" in cfg_c and "play.hr_variant" in cfg_c and "visibility.openh2" not in cfg_c
     assert "play.h3_clean_beta" in cfg_c and "play.odst_clean_beta" in cfg_c
     assert "fs_edition_clean_beta_available" in ed_c
     assert "HALO_XBOX_MODE" in ed_c and "--xbox-authentic" in ed_c
@@ -95,8 +98,7 @@ def test_split_play_dropdown_contracts() -> None:
     assert "get_game_build_options" in main_c
     assert "compute_unified_play_split" in main_c
     assert "compute_play_row_rects" in main_c
-    assert "is_external_more_edition" in main_c
-    assert "SELECT BUILD" in main_c and "+ MORE EXTERNAL" in main_c
+    assert "is_external_more_edition" not in main_c
+    assert "SELECT BUILD" in main_c and "+ MORE EXTERNAL" not in main_c
     assert "--preview-play-menu" in main_c
     assert "FS_ED_FABERCE, FS_ED_FABERH2, FS_ED_FABERH3, FS_ED_FABERODST, FS_ED_FABERHR" in main_c
-    assert "FS_ED_OPENCE, FS_ED_OPENH2, FS_ED_CONTENT_EVOLVED, FS_ED_CHUPATHINGY" in main_c

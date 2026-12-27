@@ -44,22 +44,6 @@ static const struct fs_edition_desc k_editions[FS_EDITION_COUNT] = {
 		NULL, NULL, NULL, FS_VER_SEMVER, 0, 0, FS_BRIDGE_EXCLUSIVE
 	},
 	{
-		FS_ED_OPENCE, "opence", "OPENCE", "External Upstream Client (Shared GAME MAPS/)",
-		"opence", "External\\OpenCE", "OpenCE.exe", "halo.exe", "",
-		"OpenCommunityEdition/OpenCE", "halo-windows-release.zip", NULL, FS_VER_BUILD_NUM, 1, 0, FS_BRIDGE_NONE
-	},
-	{
-		FS_ED_CONTENT_EVOLVED, "content_evolved", "CONTENT EVOLVED", "Watanoge Build (Shared GAME MAPS/)",
-		"content_evolved", "External\\ContentEvolved", "halo.exe", NULL, "",
-		"Watanoge/halo-content-evolved", "halo-windows-release.zip", NULL, FS_VER_BUILD_NUM, 1, 0, FS_BRIDGE_NONE
-	},
-	{
-		FS_ED_CHUPATHINGY, "chupathingy", "CHUPATHINGY CE", "External Custom Client (Shared GAME MAPS/)",
-		"chupathingy", "External\\ChupathingyCE", "chupathingy.exe", NULL, "",
-		"ChupathingyCE/chupathingyce", "chupathingyce-windows64-release.zip", "chupathingyce-windows-release.zip",
-		FS_VER_SEMVER_LETTER, 1, 0, FS_BRIDGE_NONE
-	},
-	{
 		FS_ED_MANTLECS, "mantlecs", "MANTLE CS", "Halo CE Map Editor, BSP Sculptor & Tag Studio",
 		"global", "External\\MantleCS", "Mantle.CS.exe", NULL, "",
 		NULL, NULL, NULL,
@@ -88,12 +72,6 @@ static const struct fs_edition_desc k_editions[FS_EDITION_COUNT] = {
 		"faberhr", "Suite\\FaberHR", "FaberHR.exe", NULL, "--mode faberhr",
 		NULL, NULL, NULL,
 		FS_VER_SEMVER, 0, 1, FS_BRIDGE_EXCLUSIVE
-	},
-	{
-		FS_ED_OPENH2, "openh2", "OPENH2", "External Upstream Client (OpenCommunityEdition/OpenH2)",
-		"openh2", "External\\OpenH2", "openh2.exe", NULL, "",
-		"OpenCommunityEdition/OpenH2", "openh2-windows-x86.zip", NULL,
-		FS_VER_SEMVER, 1, 0, FS_BRIDGE_NONE
 	}
 };
 
@@ -131,10 +109,6 @@ int fs_edition_is_visible(int index, const struct fs_config *cfg)
 	case FS_ED_OPENFORGE: return cfg->show_openforge ? 1 : 0;
 	case FS_ED_SPV3: return cfg->show_spv3 ? 1 : 0;
 	case FS_ED_STUBBS: return cfg->show_stubbs ? 1 : 0;
-	case FS_ED_OPENCE: return cfg->show_opence ? 1 : 0;
-	case FS_ED_CONTENT_EVOLVED: return cfg->show_content_evolved ? 1 : 0;
-	case FS_ED_CHUPATHINGY: return cfg->show_chupathingy ? 1 : 0;
-	case FS_ED_OPENH2: return cfg->show_openh2 ? 1 : 0;
 	case FS_ED_MANTLECS: return cfg->show_mantlecs ? 1 : 0;
 	case FS_ED_FABERH2: return cfg->show_faberh2 ? 1 : 0;
 	case FS_ED_FABERH3: return cfg->show_faberh3 ? 1 : 0;
@@ -160,10 +134,6 @@ void fs_edition_set_visible(int index, struct fs_config *cfg, int visible)
 	case FS_ED_OPENFORGE: cfg->show_openforge = v; break;
 	case FS_ED_SPV3: cfg->show_spv3 = v; break;
 	case FS_ED_STUBBS: cfg->show_stubbs = v; break;
-	case FS_ED_OPENCE: cfg->show_opence = v; break;
-	case FS_ED_CONTENT_EVOLVED: cfg->show_content_evolved = v; break;
-	case FS_ED_CHUPATHINGY: cfg->show_chupathingy = v; break;
-	case FS_ED_OPENH2: cfg->show_openh2 = v; break;
 	case FS_ED_MANTLECS: cfg->show_mantlecs = v; break;
 	case FS_ED_FABERH2: cfg->show_faberh2 = v; break;
 	case FS_ED_FABERH3: cfg->show_faberh3 = v; break;
@@ -520,7 +490,7 @@ void fs_editions_refresh_status(
 			rt->data_ready = has_spv3_maps ? 1 : 0;
 		else if (i == FS_ED_STUBBS)
 			rt->data_ready = (has_xbox_maps && has_stubbs_maps) ? 1 : 0;
-		else if (i == FS_ED_MANTLECS || i == FS_ED_OPENH2)
+		else if (i == FS_ED_MANTLECS)
 			rt->data_ready = 1;
 		else if (i >= FS_ED_FABERH2 && i <= FS_ED_FABERHR)
 		{

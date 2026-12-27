@@ -24,10 +24,6 @@ void fs_config_set_defaults(struct fs_config *cfg)
 	cfg->show_stubbs = 1;
 	cfg->show_mantlecs = 1;
 	snprintf(cfg->mantlecs_channel, sizeof(cfg->mantlecs_channel), "stable");
-	cfg->show_opence = 1;
-	cfg->show_content_evolved = 1;
-	cfg->show_chupathingy = 1;
-	cfg->show_openh2 = 1;
 	cfg->show_faberh2 = 1;
 	cfg->show_faberh3 = 1;
 	cfg->show_faberodst = 1;
@@ -234,10 +230,6 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 	read_str_key(res.toptab, "tools.mantlecs_channel", cfg->mantlecs_channel, sizeof(cfg->mantlecs_channel));
 	if (_stricmp(cfg->mantlecs_channel, "beta") != 0)
 		snprintf(cfg->mantlecs_channel, sizeof(cfg->mantlecs_channel), "stable");
-	read_bool_key(res.toptab, "visibility.opence", &cfg->show_opence);
-	read_bool_key(res.toptab, "visibility.content_evolved", &cfg->show_content_evolved);
-	read_bool_key(res.toptab, "visibility.chupathingy", &cfg->show_chupathingy);
-	read_bool_key(res.toptab, "visibility.openh2", &cfg->show_openh2);
 	read_bool_key(res.toptab, "visibility.faberh2", &cfg->show_faberh2);
 	read_bool_key(res.toptab, "visibility.faberh3", &cfg->show_faberh3);
 	read_bool_key(res.toptab, "visibility.faberodst", &cfg->show_faberodst);
@@ -313,15 +305,14 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 	read_str_key(res.toptab, "paths.shared_forge_dir", cfg->shared_forge_dir, sizeof(cfg->shared_forge_dir));
 	read_str_key(res.toptab, "social.api_base_url", cfg->api_base_url, sizeof(cfg->api_base_url));
 	{
-		static const char *const k_link_keys[14] = {
+		static const char *const k_link_keys[10] = {
 			"linked_installs.xbox", "linked_installs.faberce", "linked_installs.openforge",
-			"linked_installs.spv3", "linked_installs.stubbs", "linked_installs.opence",
-			"linked_installs.content_evolved", "linked_installs.chupathingy", "linked_installs.mantlecs",
+			"linked_installs.spv3", "linked_installs.stubbs", "linked_installs.mantlecs",
 			"linked_installs.faberh2", "linked_installs.faberh3", "linked_installs.faberodst",
-			"linked_installs.faberhr", "linked_installs.openh2"
+			"linked_installs.faberhr"
 		};
 		int li;
-		for (li = 0; li < 14; li++)
+		for (li = 0; li < 10; li++)
 			read_str_key(res.toptab, k_link_keys[li], cfg->linked_exe_path[li], sizeof(cfg->linked_exe_path[li]));
 	}
 
@@ -415,10 +406,6 @@ int fs_config_save(const struct fs_config *cfg, const char *toml_path)
 	fprintf(f, "spv3 = %s\n", cfg->show_spv3 ? "true" : "false");
 	fprintf(f, "stubbs = %s\n", cfg->show_stubbs ? "true" : "false");
 	fprintf(f, "mantlecs = %s\n", cfg->show_mantlecs ? "true" : "false");
-	fprintf(f, "opence = %s\n", cfg->show_opence ? "true" : "false");
-	fprintf(f, "content_evolved = %s\n", cfg->show_content_evolved ? "true" : "false");
-	fprintf(f, "chupathingy = %s\n", cfg->show_chupathingy ? "true" : "false");
-	fprintf(f, "openh2 = %s\n", cfg->show_openh2 ? "true" : "false");
 	fprintf(f, "faberh2 = %s\n", cfg->show_faberh2 ? "true" : "false");
 	fprintf(f, "faberh3 = %s\n", cfg->show_faberh3 ? "true" : "false");
 	fprintf(f, "faberodst = %s\n", cfg->show_faberodst ? "true" : "false");
@@ -473,13 +460,12 @@ int fs_config_save(const struct fs_config *cfg, const char *toml_path)
 		cfg->voice_hud_pill ? "true" : "false");
 	fprintf(f, "[linked_installs]\n");
 	{
-		static const char *const k_link_names[14] = {
+		static const char *const k_link_names[10] = {
 			"xbox", "faberce", "openforge", "spv3", "stubbs",
-			"opence", "content_evolved", "chupathingy", "mantlecs",
-			"faberh2", "faberh3", "faberodst", "faberhr", "openh2"
+			"mantlecs", "faberh2", "faberh3", "faberodst", "faberhr"
 		};
 		int li;
-		for (li = 0; li < 14; li++)
+		for (li = 0; li < 10; li++)
 		{
 			if (cfg->linked_exe_path[li][0])
 			{

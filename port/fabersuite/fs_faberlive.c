@@ -48,10 +48,7 @@ static const struct fs_chat_room_desc k_chat_rooms[FS_ROOM_COUNT] = {
 	{ "openforge",       "#OpenForge",       "#Forge",   "FORGE" },
 	{ "spv3",            "#SPV3",            "#SPV3",    "SPV3" },
 	{ "stubbs",          "#Stubbs",          "#Stubbs",  "STUBBS" },
-	{ "xbox",            "#Original-Xbox",   "#Xbox",    "XBOX" },
-	{ "opence",          "#OpenCE",          "#OpenCE",  "OPENCE" },
-	{ "content_evolved", "#Content-Evolved", "#Evolved", "CEVOLVED" },
-	{ "chupathingy",     "#ChupathingyCE",   "#Chupa",   "CHUPA" }
+	{ "xbox",            "#Original-Xbox",   "#Xbox",    "XBOX" }
 };
 
 const struct fs_chat_room_desc *fs_faberlive_room_get(int index)

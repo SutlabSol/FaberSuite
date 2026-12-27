@@ -1,4 +1,4 @@
-# Source Code, Transitive Git Lineage & Asset Credits (`CREDITS.MD` — FaberSuite v5.20.1)
+# Source Code, Transitive Git Lineage & Asset Credits (`CREDITS.MD` — FaberSuite v5.20.2)
 
 This document is generated automatically from `port/fabersuite/credits_manifest.json`.
 It traces direct dependencies, full transitive upstream Git ancestry, licenses, and GitHub sharing rules across every first-party engine, sister repo, and optional external client supported by **FaberSuite**.
@@ -19,7 +19,7 @@ It traces direct dependencies, full transitive upstream Git ancestry, licenses, 
 
 | Component | Origin & Transitive Chain | Author(s) | License | Upstream Link |
 | --- | --- | --- | --- | --- |
-| FaberOnline Hub & FaberOnlineLite.dll | FaberOnline / FaberSuite (v5.20.1) over SDL3 + Clean-Room Assets | Mota-Lev / SutlabSol & FaberSuite Contributors | AGPL-3.0-or-later | <https://github.com/SutlabSol/FaberSuite> |
+| FaberOnline Hub & FaberOnlineLite.dll | FaberOnline / FaberSuite (v5.20.2) over SDL3 + Clean-Room Assets | Mota-Lev / SutlabSol & FaberSuite Contributors | AGPL-3.0-or-later | <https://github.com/SutlabSol/FaberSuite> |
 | FaberCE (Suite/FaberCE/FaberCE.exe) | SutlabSol/OpenCE-Faber <- thelinkin3000 <- OpenCE | Mota-Lev / FaberCE Contributors | AGPL-3.0-or-later | <https://github.com/SutlabSol/OpenCE-Faber> |
 | OpenForge Map Studio (OpenForge.exe) | SutlabSol/OpenForge <- OpenCE (7cacd085) + GulchCE | Mota-Lev / OpenForge Contributors | AGPL-3.0-or-later | <https://github.com/SutlabSol/OpenForge> |
 | Stubbs the Zombie Mode (Stubbs.exe) | FaberSuite <- OpenCE Confluence <- Aspyr / Wideload Halo Engine | Mota-Lev (Confluence), Wideload Games / Aspyr | AGPL-3.0-or-later | <https://github.com/SutlabSol/FaberSuite> |
@@ -59,9 +59,8 @@ It traces direct dependencies, full transitive upstream Git ancestry, licenses, 
 
 | Component | Origin & Transitive Chain | Author(s) | License | Upstream Link |
 | --- | --- | --- | --- | --- |
-| OpenCE (Upstream Edition) | Xbox 2342 -> punpckhdq/halo -> bnunu/halo-1 -> OpenCommunityEdition/OpenCE | OpenCE Contributors | AGPL-3.0-or-later | <https://github.com/OpenCommunityEdition/OpenCE> |
-| Halo: Content Evolved | OpenCE -> thelinkin3000 -> Watanoge/halo-content-evolved | Watanoge, thelinkin3000 & OpenCE Contributors | AGPL-3.0-or-later | <https://github.com/Watanoge/halo-content-evolved> |
-| ChupathingyCE | OpenCE -> ChupathingyCE/chupathingyce | ChupathingyCE Contributors | AGPL-3.0-or-later | <https://github.com/ChupathingyCE/chupathingyce> |
+| OpenCE (Upstream Engine) | Xbox 2342 -> punpckhdq/halo -> bnunu/halo-1 -> OpenCommunityEdition/OpenCE | OpenCE Contributors | AGPL-3.0-or-later | <https://github.com/OpenCommunityEdition/OpenCE> |
+| OpenH2 (Upstream Engine) | Xbox Halo 2 -> OpenCommunityEdition/OpenH2 -> FaberH2 | OpenH2 Contributors | AGPL-3.0-or-later | <https://github.com/OpenCommunityEdition/OpenH2> |
 | Halo SPV3 Mode | CMT SPV3 Distribution -> OpenCE Launchpad -> FaberSuite | Custom Mapping Team (Masterz1337 & SPV3 Contributors) | Community Mod (BYO) | <https://github.com/HaloSPV3/SPV3> |
 | Mantle CS (Portable 3D World & Tag Studio) | Sutlab Solutions -> Mantle CS Portable | Sutlab Solutions / Mantle CS Contributors | Freeware (Zero DRM) | <https://mantlecs.com/#downloads> |
 

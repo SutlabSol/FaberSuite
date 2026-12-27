@@ -25,10 +25,6 @@ struct fs_config
 	int show_stubbs;          /* default 1 */
 	int show_mantlecs;        /* default 1 */
 	char mantlecs_channel[16];/* "stable" or "beta" */
-	int show_opence;          /* default 0 */
-	int show_content_evolved; /* default 0 */
-	int show_chupathingy;     /* default 1 (under + MORE) */
-	int show_openh2;          /* default 1 (under + MORE) */
 	int show_faberh2;         /* default 1 */
 	int show_faberh3;         /* default 1 */
 	int show_faberodst;       /* default 1 */
@@ -77,7 +73,7 @@ struct fs_config
 	char maps_dir[512];
 	char shared_forge_dir[512];
 	char api_base_url[256];
-	char linked_exe_path[14][512]; /* Linked standalone .exe paths by fs_edition_id */
+	char linked_exe_path[10][512]; /* Linked standalone .exe paths by fs_edition_id */
 };
 
 void fs_config_set_defaults(struct fs_config *cfg);

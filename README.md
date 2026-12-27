@@ -1,6 +1,6 @@
 <div align="center">
 
-# FaberOnline — v5.20.1
+# FaberOnline — v5.20.2
 
 **A Curved 360 Blades launchpad, `[Alt+F1]` overlay, runtime SDK, and community network for Halo editions and tools built around [OpenCE](https://github.com/OpenCommunityEdition/OpenCE).**
 
@@ -23,9 +23,9 @@
 
 ## Architecture & Compatibility
 
-**FaberOnline (`v5.20.1`)** ships the **`FaberOnline.exe`** Curved 360 Blades launchpad and `[Alt+F1]` overlay supervisor alongside **`FaberOnlineLite.dll` (`v5.20.1`)**, **`FaberOnlineLite64.dll`**, **`FaberCore.exe`**, **`Stubbs.exe`**, and **FaberLive (`halostats.cc`)**, using original branding and clean-room cosmetics tracked in [`ASSET_PROVENANCE.json`](ASSET_PROVENANCE.json):
+**FaberOnline (`v5.20.2`)** ships the **`FaberOnline.exe`** Curved 360 Blades launchpad and `[Alt+F1]` overlay supervisor alongside **`FaberOnlineLite.dll` (`v5.20.2`)**, **`FaberOnlineLite64.dll`**, **`FaberCore.exe`**, **`Stubbs.exe`**, and **FaberLive (`halostats.cc`)**, using original branding and clean-room cosmetics tracked in [`ASSET_PROVENANCE.json`](ASSET_PROVENANCE.json):
 
-- **Shared `GAME MAPS/` Folder with Zero Duplication:** Every installed edition—including optional external clients under `External/OpenCE/`, `External/ContentEvolved/`, and `External/ChupathingyCE/`—reads from one `GAME MAPS/` directory (`maps`, `custom_maps`, `mcc_maps`, `stubbs_maps`, `yelo_maps`, `spv34_maps`, plus `spv3_maps` fallback).
+- **Shared `GAME MAPS/` Folder with Zero Duplication:** Every installed FaberSuite edition reads from one `GAME MAPS/` directory (`maps`, `custom_maps`, `mcc_maps`, `stubbs_maps`, `yelo_maps`, `spv34_maps`, plus `spv3_maps` fallback).
 - **Curved 360 Blades Hub & `[Alt+F1]` Overlay:** Desktop launches maximize cleanly with page-pull blade transitions, directional swipe audio, persistent window state restoration across games, and customizable Overlay Themes via the built-in **Theme Studio & Workshop**.
 - **Built-in Engines + GitHub Release Installers:** Ships `FaberCore.exe` (Original Xbox 2001 mode & SPV3.4) and `Stubbs.exe` (Confluence engine). First-party sister repos (**FaberCE**, **OpenForge**, **FaberH3**, and **FaberODST**) install and update directly from their official GitHub Releases via **INSTALL EDITION** and the Downloads drawer.
 - **Steam Workshop (`976730`) Auto-Discovery:** Scans Steam libraries automatically (with manual `nextgen.workshop_dir` override in Settings) and passes `HALO_FABER_WORKSHOP_DIR` to **FaberH3** and **FaberODST**.
@@ -48,16 +48,14 @@
 ### First-Party Downloads (One-Click Install)
 - **FaberCE** ([`SutlabSol/OpenCE-Faber`](https://github.com/SutlabSol/OpenCE-Faber)): Standalone Halo CE fork adding Firefight 2.0 (any map, Spirit dropships, Pelicans, generator defense, skulls), multiplayer 3D Forge, Theater (`.ocreplay`), 0–15 AI bots + optional MendicantCE Tactical AI & Recast NavMesh, OpenSauce (`.yelo`) / SPV3 co-op, sandboxed Lua 5.4, and live `[F7]` UI/HUD theme editing. Crossplays with standard OpenCE (`43–46`).
 - **OpenForge Studio** ([`SutlabSol/OpenForge`](https://github.com/SutlabSol/OpenForge)): In-engine 3D Map, Campaign, Environment & GPU Lightmap Studio with cross-map Tag Browser, 3-tier GC, `.ofpack` Asset Packs, and self-contained CE (`v609`) / MCC (`v13`) `.map` baking playable in vanilla OpenCE.
+- **FaberH2** ([`SutlabSol/FaberH2`](https://github.com/SutlabSol/FaberH2)): Native Halo 2 PC port (based on OpenH2, `AGPL-3.0-or-later`) with modern 60 FPS interpolated and Authentic 2004 Xbox modes.
 - **FaberH3** ([`SutlabSol/FaberH3`](https://github.com/SutlabSol/FaberH3)): Native 64-bit Vulkan Halo 3 PC wrapper/port with `Select Map -> XBOX | MCC` picker, Steam Workshop (`976730`) discovery, Layer 2 MCC v13 tag/shader/audio staging, native server browser, and `FaberOnlineLite64.dll` sync.
 - **FaberODST** ([`SutlabSol/FaberODST`](https://github.com/SutlabSol/FaberODST)): Native 64-bit Vulkan Halo 3: ODST companion with the same `Select Map -> XBOX | MCC` picker, Workshop discovery, Layer 2 MCC v13 staging, native server browser, and `FaberOnlineLite64.dll` sync.
-- **FaberH2 / FaberHR:** Currently gated behind dimmed **WIP** cards while in development.
+- **FaberHR:** Active via Authentic Xbox 360 mode (`FaberBlam360`); native decomp option remains **WIP**.
 
-### Optional External Community Clients (Off by Default)
-Enable any of these in **Settings -> Visibility** to pull official upstream releases directly into `External/` sharing `GAME MAPS/` with `HALO_UPDATE_AUTO=false`:
-- **OpenCE** (`OpenCommunityEdition/OpenCE`)
-- **Content Evolved** (`Watanoge/halo-content-evolved`)
-- **Chupathingy CE** (`ChupathingyCE/chupathingyce`)
+### Companion Modding Tool & Custom Shortcuts
 - **Mantle CS** (portable 3D world & tag studio)
+- **`+ ADD CUSTOM .EXE`:** Add any local executable (such as upstream OpenCE, OpenH2, or community forks) as a personal shortcut on `02 PLAY`.
 
 ---
 
@@ -72,7 +70,7 @@ Enable any of these in **Settings -> Visibility** to pull official upstream rele
 ## Installation
 
 1. Download **`FaberOnline-windows-release.zip`** from [Releases](https://github.com/SutlabSol/FaberSuite/releases/latest) and extract to e.g. `C:\Games\FaberOnline\`.
-2. Launch **`FaberOnline.exe`**. The **Quick Setup Wizard** helps locate your Halo maps, queue downloads (`FaberCE`, `OpenForge`, `FaberH3`, `FaberODST`, `OpenCE`, `Content Evolved`), and set an offline callsign or link `halostats.cc`.
+2. Launch **`FaberOnline.exe`**. The **Quick Setup Wizard** helps locate your Halo maps, queue downloads (`FaberCE`, `OpenForge`, `FaberH2`, `FaberH3`, `FaberODST`), and set an offline callsign or link `halostats.cc`.
 3. Use **Settings -> HEALTH -> VERIFY / REPAIR** anytime to check folders, Lite DLLs, and installed runtimes.
 
 *(Running on Linux or Steam Deck via Proton? See [docs/LINUX_STEAM_DECK.md](docs/LINUX_STEAM_DECK.md).)*

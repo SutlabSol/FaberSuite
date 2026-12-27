@@ -439,30 +439,9 @@ static SDL_Texture *build_edition_art(SDL_Renderer *ren, int ed_idx)
 		draw_ring(pix, W, H, W * 0.5f, H * 0.38f, 34.0f, 4.0f, 132, 204, 22, 0.80f);
 		break;
 
-	case FS_ED_OPENCE:
-		draw_ring(pix, W, H, W * 0.5f, H * 0.5f, 68.0f, 8.0f, 148, 163, 184, 0.80f);
-		draw_ring(pix, W, H, W * 0.5f, H * 0.5f, 52.0f, 3.0f, 56, 189, 248, 0.85f);
-		draw_line_glow(pix, W, H, 40, H * 0.5f, W * 0.34f, H * 0.5f, 3.0f, 148, 163, 184, 0.60f);
-		draw_line_glow(pix, W, H, W * 0.66f, H * 0.5f, W - 40.0f, H * 0.5f, 3.0f, 148, 163, 184, 0.60f);
-		break;
-
-	case FS_ED_CONTENT_EVOLVED:
-		draw_ring(pix, W, H, W * 0.5f, H * 0.5f, 68.0f, 8.0f, 249, 115, 22, 0.78f);
-		draw_line_glow(pix, W, H, W * 0.30f, H * 0.25f, W * 0.70f, H * 0.25f, 3.5f, 251, 146, 60, 0.75f);
-		draw_line_glow(pix, W, H, W * 0.30f, H * 0.75f, W * 0.70f, H * 0.75f, 3.5f, 251, 146, 60, 0.75f);
-		draw_ring(pix, W, H, W * 0.5f, H * 0.5f, 32.0f, 4.0f, 253, 186, 116, 0.85f);
-		break;
-
-	case FS_ED_OPENH2:
-		draw_ring(pix, W, H, W * 0.5f, H * 0.5f, 68.0f, 8.0f, 96, 165, 250, 0.80f);
-		draw_ring(pix, W, H, W * 0.5f, H * 0.5f, 44.0f, 4.0f, 72, 168, 255, 0.85f);
-		break;
-
-	case FS_ED_CHUPATHINGY:
 	default:
-		draw_line_glow(pix, W, H, 28, H * 0.65f, W - 28.0f, H * 0.65f, 4.5f, 234, 179, 8, 0.80f);
-		draw_line_glow(pix, W, H, 28, H * 0.75f, W - 28.0f, H * 0.75f, 2.5f, 163, 230, 53, 0.65f);
-		draw_ring(pix, W, H, W * 0.5f, H * 0.44f, 54.0f, 7.0f, 234, 179, 8, 0.85f);
+		draw_line_glow(pix, W, H, 28, H * 0.65f, W - 28.0f, H * 0.65f, 4.5f, ar, ag, ab, 0.80f);
+		draw_ring(pix, W, H, W * 0.5f, H * 0.44f, 54.0f, 7.0f, ar, ag, ab, 0.85f);
 		break;
 	}
 
@@ -708,15 +687,11 @@ int fs_art_init(struct fs_art_ctx *art, SDL_Renderer *renderer, const char *suit
 		"card_openforge.jpg",
 		"card_spv3.jpg",
 		"card_stubbs.jpg",
-		"card_opence.jpg",
-		"card_content_evolved.jpg",
-		"card_chupathingy.jpg",
 		"card_mantlecs.jpg",
 		"card_faberh2.jpg",
 		"card_faberh3.jpg",
 		"card_faberodst.jpg",
-		"card_faberhr.jpg",
-		"card_faberh2.jpg"
+		"card_faberhr.jpg"
 	};
 	static const char *const k_preset_files[6] = {
 		"presets\\preset_forerunner.jpg",
@@ -3158,15 +3133,11 @@ void fs_art_edition_accent(int edition_idx, unsigned char *r, unsigned char *g, 
 	case FS_ED_OPENFORGE:       *r = 56;  *g = 189; *b = 248; break; /* Blueprint Cyan */
 	case FS_ED_SPV3:            *r = 167; *g = 139; *b = 250; break; /* Violet Slipspace */
 	case FS_ED_STUBBS:          *r = 20;  *g = 184; *b = 166; break; /* Neon Teal */
-	case FS_ED_OPENCE:          *r = 148; *g = 163; *b = 184; break; /* Gunmetal Steel */
-	case FS_ED_CONTENT_EVOLVED: *r = 249; *g = 115; *b = 22;  break; /* Evolved Flame */
-	case FS_ED_CHUPATHINGY:     *r = 234; *g = 179; *b = 8;   break; /* Puma Gold */
 	case FS_ED_MANTLECS:        *r = 56;  *g = 189; *b = 248; break; /* Sculpt Cyan */
 	case FS_ED_FABERH2:         *r = 72;  *g = 168; *b = 255; break; /* Delta Halo Steel Blue */
 	case FS_ED_FABERH3:         *r = 235; *g = 178; *b = 52;  break; /* Chief Gold */
 	case FS_ED_FABERODST:       *r = 245; *g = 196; *b = 48;  break; /* VISR Amber */
 	case FS_ED_FABERHR:         *r = 120; *g = 198; *b = 224; break; /* Noble Slate Teal */
-	case FS_ED_OPENH2:          *r = 96;  *g = 165; *b = 250; break; /* OpenH2 Steel Blue */
 	default:                    *r = 56;  *g = 189; *b = 248; break;
 	}
 }

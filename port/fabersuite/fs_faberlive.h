@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-#define FS_ROOM_COUNT 9
+#define FS_ROOM_COUNT 6
 #define FS_MAX_FRIENDS 32
 #define FS_MAX_REQUESTS 16
 #define FS_MAX_CHAT_MSGS 64

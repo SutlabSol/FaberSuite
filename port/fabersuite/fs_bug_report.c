@@ -351,27 +351,6 @@ void fs_bug_report_open(
 			(custom_name && custom_name[0]) ? custom_name : "Custom .EXE Shortcut");
 		st->product_idx = FS_BUG_PROD_FABERONLINE;
 	}
-	else if (active_ed_idx == FS_ED_OPENCE)
-	{
-		st->third_party_notice = 1;
-		snprintf(st->third_party_name, sizeof(st->third_party_name), "OpenCE");
-		snprintf(st->third_party_url, sizeof(st->third_party_url), "https://github.com/OpenCommunityEdition/OpenCE/issues");
-		st->product_idx = FS_BUG_PROD_FABERONLINE;
-	}
-	else if (active_ed_idx == FS_ED_CONTENT_EVOLVED)
-	{
-		st->third_party_notice = 1;
-		snprintf(st->third_party_name, sizeof(st->third_party_name), "Content Evolved");
-		snprintf(st->third_party_url, sizeof(st->third_party_url), "https://github.com/Watanoge/halo-content-evolved/issues");
-		st->product_idx = FS_BUG_PROD_FABERONLINE;
-	}
-	else if (active_ed_idx == FS_ED_CHUPATHINGY)
-	{
-		st->third_party_notice = 1;
-		snprintf(st->third_party_name, sizeof(st->third_party_name), "Chupathingy CE");
-		snprintf(st->third_party_url, sizeof(st->third_party_url), "https://github.com/ChupathingyCE/chupathingyce/issues");
-		st->product_idx = FS_BUG_PROD_FABERONLINE;
-	}
 	else if (active_ed_idx == FS_ED_MANTLECS)
 	{
 		st->third_party_notice = 1;

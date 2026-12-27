@@ -11,7 +11,7 @@
       "description": "Geometric hexagonal shield + F + orbital ring icon"
     },
     {
-      "path_glob": "port/fabersuite/art/card_faberce.jpg, card_xbox.jpg, card_spv3.jpg, card_opence.jpg, card_content_evolved.jpg, card_chupathingy.jpg, card_mantlecs.jpg, card_stubbs.jpg, card_faberh2.jpg, card_faberh3.jpg, card_faberodst.jpg, card_faberhr.jpg, web/faberlive/art/card_faber*.jpg",
+      "path_glob": "port/fabersuite/art/card_faberce.jpg, card_xbox.jpg, card_spv3.jpg, card_mantlecs.jpg, card_stubbs.jpg, card_faberh2.jpg, card_faberh3.jpg, card_faberodst.jpg, card_faberhr.jpg, web/faberlive/art/card_faber*.jpg",
       "provenance": "official_press_media + community_supplied",
       "description": "Official Steam store press screenshots (Halo: MCC, Stubbs the Zombie) and community-supplied LittleHelper captures for Suite edition cards"
     },

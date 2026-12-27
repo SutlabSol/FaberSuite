@@ -1,5 +1,10 @@
 # Changelog
 
+## [5.20.2] - FaberOnline v5.20.2
+- **Pure First-Party FaberSuite Hub:** Removed bundled third-party community launchers (`OpenCE`, `OpenH2`, `Content Evolved`, `Chupathingy CE`), their `+ MORE EXTERNAL` toggle, unused card art, and external chat rooms (`FS_EDITION_COUNT = 10`, `FS_ROOM_COUNT = 6`). Users can still add any local executable (including upstream OpenCE/OpenH2 or community forks) via **`+ ADD CUSTOM .EXE`**.
+- **Streamlined Onboarding & Content Setup:** Updated Quick Setup Wizard Step 2 to the 5 first-party downloadable editions (`FaberCE`, `OpenForge`, `FaberH2`, `FaberH3`, `FaberODST`), and simplified Content Setup Section 3 to a single **Mantle CS Portable** row.
+- **Credits & Parity Sync:** Refreshed `credits_manifest.json` (`OpenCE` & `OpenH2` credited clearly as upstream engines), updated `README.md` / `index.html`, and synced `FaberOnlineLite.dll` / `FaberOnlineLite64.dll` to `v5.20.2`.
+
 ## [5.20.1] - FaberOnline v5.20.1
 - **FaberH2 Public Release Installer Wiring:** Linked `SutlabSol/FaberH2` (`-windows-x86.zip`) directly into the Hub downloader/updater (`fs_editions.c`) for one-click install into `Suite\FaberH2\`.
 - **FaberH2 v0.2.2 Cutscene Jitter Fix:** Ships updated `FaberH2` (`OpenH2 v0.37.4` double-precision camera-relative view-projection fix eliminating opening cutscene geometry twitching, `22,483/22,483` unit tests passing).

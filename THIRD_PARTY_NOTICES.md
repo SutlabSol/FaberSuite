@@ -1,4 +1,4 @@
-# Third-Party Software & Asset Notices (`FaberSuite` v5.20.1)
+# Third-Party Software & Asset Notices (`FaberSuite` v5.20.2)
 
 Generated automatically from `port/fabersuite/credits_manifest.json`.
 
@@ -119,7 +119,7 @@ No copyrighted Microsoft/Bungie/343i/Saber/Gearbox/Wideload game maps, executabl
 - **Origin:** LittleHelper + Official Steam Press Media (Halo MCC & Stubbs)
 - **Author(s):** LittleHelper, Halo Studios / Microsoft, Wideload Games / Aspyr
 - **Link:** https://github.com/SutlabSol/FaberSuite
-- **Notice:** In-game banners for Halo CE, H2, H3, ODST, Reach, Stubbs, Content Evolved, and OpenForge wireframe.
+- **Notice:** In-game banners for Halo CE, H2, H3, ODST, Reach, Stubbs, and OpenForge wireframe.
 
 ## Licenses
 

@@ -61,8 +61,7 @@ def test_hub_art_assets_present() -> None:
     assert (art / "presets" / "preset_forerunner.jpg").is_file()
     for card in (
         "card_faberce.jpg", "card_xbox.jpg", "card_spv3.jpg",
-        "card_openforge.jpg", "card_chupathingy.jpg", "card_opence.jpg",
-        "card_content_evolved.jpg", "card_stubbs.jpg", "card_mantlecs.jpg",
+        "card_openforge.jpg", "card_stubbs.jpg", "card_mantlecs.jpg",
     ):
         assert (art / card).is_file(), f"Missing Hub art card {card}"
 

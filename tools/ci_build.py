@@ -166,7 +166,7 @@ def main() -> int:
             "Place shared .ofpack asset packs here for FaberOnline & decoupled standalone tools.\n", encoding="utf-8")
         (dist / "External").mkdir(parents=True, exist_ok=True)
         (dist / "External" / "README.txt").write_text(
-            "Install FaberCE, OpenForge, OpenCE, Content Evolved, or ChupathingyCE here via FaberOnline Downloads.\n", encoding="utf-8")
+            "Install FaberCE or OpenForge here via FaberOnline Downloads.\n", encoding="utf-8")
         (dist / "Suite" / "FaberLive_data").mkdir(parents=True, exist_ok=True)
         (dist / "Suite" / "FaberLive_data" / ".gitkeep").write_text("", encoding="utf-8")
 

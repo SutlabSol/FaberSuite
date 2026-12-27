@@ -503,10 +503,11 @@ static void compute_setup_layout(float x, float y, float w, float h, struct fs_s
 	L->ty = L->sec1_y + 36.0f * s;
 	L->toggle_row_h = (L->sec1_h - 42.0f * s) / (float)(FS_EDITION_COUNT - FS_ED_OPENFORGE);
 
-	L->row_base_y = L->sec2_y + 34.0f * s;
-	L->row_step = (L->sec2_h - 38.0f * s) / 4.0f;
-	L->row_h = L->row_step - 5.0f * s;
+	L->row_base_y = L->sec2_y + 38.0f * s;
+	L->row_h = 54.0f * s;
+	if (L->row_h > L->sec2_h - 46.0f * s) L->row_h = L->sec2_h - 46.0f * s;
 	if (L->row_h < 34.0f * s) L->row_h = 34.0f * s;
+	L->row_step = L->row_h + 6.0f * s;
 	L->btn_w = 104.0f * s;
 	L->btn_h = 26.0f * s;
 }
@@ -1194,83 +1195,52 @@ int fs_setup_handle_click(
 		}
 	}
 
-	/* Bottom Section 3: External Clients & Modding Tools Manager (OpenCE, Content Evolved, ChupathingyCE, Mantle CS) */
-	for (i = 0; i < 4; i++)
+	/* Bottom Section 3: Modding Tools Manager (Mantle CS Portable) */
 	{
-		int ed_idx = FS_ED_OPENCE + i;
-		const struct fs_edition_desc *ed = fs_editions_get(ed_idx);
-		float row_y = L.row_base_y + (float)i * L.row_step;
+		int ed_idx = FS_ED_MANTLECS;
+		float row_y = L.row_base_y;
 		float btn_y = row_y + (L.row_h - L.btn_h) * 0.5f;
 		float gap = 6.0f * L.s;
 		float b1 = L.left_x + 14.0f * L.s + (L.inner_w - 28.0f * L.s) - 14.0f * L.s - L.btn_w * 4.0f - gap * 3.0f;
 		float b2 = b1 + L.btn_w + gap;
 		float b3 = b2 + L.btn_w + gap;
 		float b4 = b3 + L.btn_w + gap;
-
-		if (ed_idx == FS_ED_MANTLECS)
+		float ch_w = 110.0f * L.s;
+		float ch_x = b1 - ch_w - 8.0f * L.s;
+		if (pt_in(mx, my, ch_x, btn_y, ch_w, L.btn_h))
 		{
-			float ch_w = 110.0f * L.s;
-			float ch_x = b1 - ch_w - 8.0f * L.s;
-			if (pt_in(mx, my, ch_x, btn_y, ch_w, L.btn_h))
-			{
-				int cur_beta = (_stricmp(cfg->mantlecs_channel, "beta") == 0);
-				snprintf(cfg->mantlecs_channel, sizeof(cfg->mantlecs_channel), "%s", cur_beta ? "stable" : "beta");
-				fs_config_save(cfg, toml_path);
-				snprintf(st->status_msg, sizeof(st->status_msg), "Mantle CS channel switched to %s Portable.",
-					cur_beta ? "Stable" : "Beta");
-				st->status_ok = 1;
-				return 1;
-			}
-			if (pt_in(mx, my, b1, btn_y, L.btn_w, L.btn_h))
-			{
-				int is_beta = (_stricmp(cfg->mantlecs_channel, "beta") == 0);
-				fs_setup_start_mantlecs_job(st, 1, is_beta, suite_root, cfg, &rt[ed_idx]);
-				return 1;
-			}
-			if (pt_in(mx, my, b2, btn_y, L.btn_w, L.btn_h))
-			{
-				int is_beta = (_stricmp(cfg->mantlecs_channel, "beta") == 0);
-				fs_setup_start_mantlecs_job(st, 0, is_beta, suite_root, cfg, &rt[ed_idx]);
-				return 1;
-			}
-			if (pt_in(mx, my, b3, btn_y, L.btn_w, L.btn_h))
-			{
-#ifdef _WIN32
-				ShellExecuteA(NULL, "open", "https://mantlecs.com/#downloads", NULL, NULL, SW_SHOWNORMAL);
-#endif
-				return 1;
-			}
-			if (rt[ed_idx].installed && pt_in(mx, my, b4, btn_y, L.btn_w, L.btn_h))
-			{
-				fs_edition_uninstall_external(ed_idx, suite_root);
-				fs_editions_refresh_status(suite_root, cfg, rt);
-				snprintf(st->status_msg, sizeof(st->status_msg), "Removed Mantle CS Portable.");
-				st->status_ok = 1;
-				return 1;
-			}
-			continue;
+			int cur_beta = (_stricmp(cfg->mantlecs_channel, "beta") == 0);
+			snprintf(cfg->mantlecs_channel, sizeof(cfg->mantlecs_channel), "%s", cur_beta ? "stable" : "beta");
+			fs_config_save(cfg, toml_path);
+			snprintf(st->status_msg, sizeof(st->status_msg), "Mantle CS channel switched to %s Portable.",
+				cur_beta ? "Stable" : "Beta");
+			st->status_ok = 1;
+			return 1;
 		}
-
 		if (pt_in(mx, my, b1, btn_y, L.btn_w, L.btn_h))
 		{
-			fs_setup_start_ext_zip_job(st, ed_idx, suite_root, cfg);
+			int is_beta = (_stricmp(cfg->mantlecs_channel, "beta") == 0);
+			fs_setup_start_mantlecs_job(st, 1, is_beta, suite_root, cfg, &rt[ed_idx]);
 			return 1;
 		}
 		if (pt_in(mx, my, b2, btn_y, L.btn_w, L.btn_h))
 		{
-			fs_setup_start_ext_job(st, ed_idx, 1, suite_root, cfg, &rt[ed_idx]);
+			int is_beta = (_stricmp(cfg->mantlecs_channel, "beta") == 0);
+			fs_setup_start_mantlecs_job(st, 0, is_beta, suite_root, cfg, &rt[ed_idx]);
 			return 1;
 		}
 		if (pt_in(mx, my, b3, btn_y, L.btn_w, L.btn_h))
 		{
-			fs_setup_start_ext_job(st, ed_idx, 0, suite_root, cfg, &rt[ed_idx]);
+#ifdef _WIN32
+			ShellExecuteA(NULL, "open", "https://mantlecs.com/#downloads", NULL, NULL, SW_SHOWNORMAL);
+#endif
 			return 1;
 		}
 		if (rt[ed_idx].installed && pt_in(mx, my, b4, btn_y, L.btn_w, L.btn_h))
 		{
 			fs_edition_uninstall_external(ed_idx, suite_root);
 			fs_editions_refresh_status(suite_root, cfg, rt);
-			snprintf(st->status_msg, sizeof(st->status_msg), "Uninstalled %s (saves & GAME MAPS/ preserved).", ed->title);
+			snprintf(st->status_msg, sizeof(st->status_msg), "Removed Mantle CS Portable.");
 			st->status_ok = 1;
 			return 1;
 		}
@@ -1715,18 +1685,17 @@ void fs_setup_render(
 		}
 	}
 
-	/* Section 3: External Clients & Modding Tools Manager */
+	/* Section 3: Modding Tools Manager (Mantle CS Portable) */
 	fs_art_draw_glass_panel(art, L.left_x, L.sec2_y, L.inner_w, L.sec2_h, 10.0f * L.s,
 		T->panel_r, T->panel_g, T->panel_b, 232, T->border_r, T->border_g, T->border_b, 190, 0);
-	fs_art_draw_text(art, FS_FONT_BOLD, "EXTERNAL CLIENTS & MODDING TOOLS (ZERO FABERLIVE STAT / ACHIEVEMENT SCORING)",
+	fs_art_draw_text(art, FS_FONT_BOLD, "MODDING TOOLS (MANTLE CS PORTABLE  |  USE + ADD CUSTOM .EXE ON PLAY FOR OTHER BUILDS)",
 		L.left_x + 14.0f * L.s, L.sec2_y + 9.0f * L.s, su_px(12.0f, L.s), T->sec_r, T->sec_g, T->sec_b, 255, L.inner_w - 28.0f * L.s);
 
-	for (i = 0; i < 4; i++)
 	{
-		int ed_idx = FS_ED_OPENCE + i;
+		int ed_idx = FS_ED_MANTLECS;
 		const struct fs_edition_desc *ed = fs_editions_get(ed_idx);
 		const struct fs_edition_runtime *r = &rt[ed_idx];
-		float row_y = L.row_base_y + (float)i * L.row_step;
+		float row_y = L.row_base_y;
 		float row_w = L.inner_w - 28.0f * L.s;
 		float btn_y = row_y + (L.row_h - L.btn_h) * 0.5f;
 		float gap = 6.0f * L.s;
@@ -1734,6 +1703,9 @@ void fs_setup_render(
 		float b2 = b1 + L.btn_w + gap;
 		float b3 = b2 + L.btn_w + gap;
 		float b4 = b3 + L.btn_w + gap;
+		int is_beta = (cfg && _stricmp(cfg->mantlecs_channel, "beta") == 0);
+		float ch_w = 110.0f * L.s;
+		float ch_x = b1 - ch_w - 8.0f * L.s;
 		unsigned char ar, ag, ab;
 		char meta[192];
 
@@ -1741,45 +1713,24 @@ void fs_setup_render(
 		fs_art_draw_glass_panel(art, L.left_x + 14.0f * L.s, row_y, row_w, L.row_h, 9.0f * L.s,
 			T->surf_r, T->surf_g, T->surf_b, 235, ar, ag, ab, 155, 0);
 		fs_art_draw_text(art, FS_FONT_BOLD, ed->title,
-			L.left_x + 26.0f * L.s, row_y + 4.0f * L.s, su_px(13.5f, L.s), T->txt_r, T->txt_g, T->txt_b, 255, 204.0f * L.s);
-		fs_art_draw_pill(art, L.left_x + 236.0f * L.s, row_y + 4.0f * L.s, 108.0f * L.s, 18.0f * L.s,
+			L.left_x + 26.0f * L.s, row_y + 8.0f * L.s, su_px(13.5f, L.s), T->txt_r, T->txt_g, T->txt_b, 255, 204.0f * L.s);
+		fs_art_draw_pill(art, L.left_x + 236.0f * L.s, row_y + 8.0f * L.s, 108.0f * L.s, 18.0f * L.s,
 			r->installed ? "READY" : "NOT INSTALLED",
 			T->chrome_r, T->chrome_g, T->chrome_b, 230,
 			r->installed ? 34 : 110, r->installed ? 197 : 128, r->installed ? 94 : 150, 210,
 			r->installed ? 52 : T->mut_r, r->installed ? 211 : T->mut_g, r->installed ? 153 : T->mut_b, 1, su_px(9.5f, L.s));
-
-		if (ed_idx == FS_ED_MANTLECS)
-		{
-			int is_beta = (cfg && _stricmp(cfg->mantlecs_channel, "beta") == 0);
-			float ch_w = 110.0f * L.s;
-			float ch_x = b1 - ch_w - 8.0f * L.s;
-			snprintf(meta, sizeof(meta), "Portable .exe (%s)  |  Installed: %s",
-				is_beta ? "Beta" : "Stable",
-				r->installed_version[0] ? r->installed_version : "none");
-			fs_art_draw_text(art, FS_FONT_REGULAR, meta,
-				L.left_x + 26.0f * L.s, row_y + L.row_h * 0.56f, su_px(11.0f, L.s), T->mut_r, T->mut_g, T->mut_b, 255, ch_x - L.left_x - 36.0f * L.s);
-			fs_art_pill_button(art, ch_x, btn_y, ch_w, L.btn_h, is_beta ? "CH: BETA" : "CH: STABLE",
-				pt_in(mx, my, ch_x, btn_y, ch_w, L.btn_h), is_beta, ar, ag, ab, su_px(10.0f, L.s));
-			fs_art_button(art, b1, btn_y, L.btn_w, L.btn_h, "DOWNLOAD", pt_in(mx, my, b1, btn_y, L.btn_w, L.btn_h), 0, T->pri_r, T->pri_g, T->pri_b, su_px(10.0f, L.s));
-			fs_art_button(art, b2, btn_y, L.btn_w, L.btn_h, "CHECK UPDATE", pt_in(mx, my, b2, btn_y, L.btn_w, L.btn_h), 0, T->sec_r, T->sec_g, T->sec_b, su_px(10.0f, L.s));
-			fs_art_button(art, b3, btn_y, L.btn_w, L.btn_h, "WEBSITE", pt_in(mx, my, b3, btn_y, L.btn_w, L.btn_h), 0, ar, ag, ab, su_px(10.0f, L.s));
-			if (r->installed)
-				fs_art_button(art, b4, btn_y, L.btn_w, L.btn_h, "UNINSTALL", pt_in(mx, my, b4, btn_y, L.btn_w, L.btn_h), 0, 239, 68, 68, su_px(10.0f, L.s));
-		}
-		else
-		{
-			snprintf(meta, sizeof(meta), "Installed: %s  |  Repo: %s",
-				r->installed_version[0] ? r->installed_version : "none",
-				ed->github_repo ? ed->github_repo : "");
-			fs_art_draw_text(art, FS_FONT_REGULAR, meta,
-				L.left_x + 26.0f * L.s, row_y + L.row_h * 0.56f, su_px(11.0f, L.s), T->mut_r, T->mut_g, T->mut_b, 255, b1 - L.left_x - 36.0f * L.s);
-
-			fs_art_button(art, b1, btn_y, L.btn_w, L.btn_h, "IMPORT .ZIP", pt_in(mx, my, b1, btn_y, L.btn_w, L.btn_h), 0, ar, ag, ab, su_px(10.0f, L.s));
-			fs_art_button(art, b2, btn_y, L.btn_w, L.btn_h, "DOWNLOAD", pt_in(mx, my, b2, btn_y, L.btn_w, L.btn_h), 0, T->pri_r, T->pri_g, T->pri_b, su_px(10.0f, L.s));
-			fs_art_button(art, b3, btn_y, L.btn_w, L.btn_h, "CHECK UPDATE", pt_in(mx, my, b3, btn_y, L.btn_w, L.btn_h), 0, T->sec_r, T->sec_g, T->sec_b, su_px(10.0f, L.s));
-			if (r->installed)
-				fs_art_button(art, b4, btn_y, L.btn_w, L.btn_h, "UNINSTALL", pt_in(mx, my, b4, btn_y, L.btn_w, L.btn_h), 0, 239, 68, 68, su_px(10.0f, L.s));
-		}
+		snprintf(meta, sizeof(meta), "Portable .exe (%s)  |  Installed: %s",
+			is_beta ? "Beta" : "Stable",
+			r->installed_version[0] ? r->installed_version : "none");
+		fs_art_draw_text(art, FS_FONT_REGULAR, meta,
+			L.left_x + 26.0f * L.s, row_y + L.row_h * 0.56f, su_px(11.0f, L.s), T->mut_r, T->mut_g, T->mut_b, 255, ch_x - L.left_x - 36.0f * L.s);
+		fs_art_pill_button(art, ch_x, btn_y, ch_w, L.btn_h, is_beta ? "CH: BETA" : "CH: STABLE",
+			pt_in(mx, my, ch_x, btn_y, ch_w, L.btn_h), is_beta, ar, ag, ab, su_px(10.0f, L.s));
+		fs_art_button(art, b1, btn_y, L.btn_w, L.btn_h, "DOWNLOAD", pt_in(mx, my, b1, btn_y, L.btn_w, L.btn_h), 0, T->pri_r, T->pri_g, T->pri_b, su_px(10.0f, L.s));
+		fs_art_button(art, b2, btn_y, L.btn_w, L.btn_h, "CHECK UPDATE", pt_in(mx, my, b2, btn_y, L.btn_w, L.btn_h), 0, T->sec_r, T->sec_g, T->sec_b, su_px(10.0f, L.s));
+		fs_art_button(art, b3, btn_y, L.btn_w, L.btn_h, "WEBSITE", pt_in(mx, my, b3, btn_y, L.btn_w, L.btn_h), 0, ar, ag, ab, su_px(10.0f, L.s));
+		if (r->installed)
+			fs_art_button(art, b4, btn_y, L.btn_w, L.btn_h, "UNINSTALL", pt_in(mx, my, b4, btn_y, L.btn_w, L.btn_h), 0, 239, 68, 68, su_px(10.0f, L.s));
 	}
 
 	/* Status banner */

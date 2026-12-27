@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "product": "FaberSuite",
-  "version": "5.20.1",
+  "version": "5.20.2",
   "tabs": [
     {
       "id": "lineage",
@@ -71,7 +71,7 @@
       "entries": [
         {
           "component": "FaberOnline Hub & FaberOnlineLite.dll",
-          "chain": "FaberOnline / FaberSuite (v5.20.1) over SDL3 + Clean-Room Assets",
+          "chain": "FaberOnline / FaberSuite (v5.20.2) over SDL3 + Clean-Room Assets",
           "author": "Mota-Lev / SutlabSol & FaberSuite Contributors",
           "license": "AGPL-3.0-or-later",
           "url": "https://github.com/SutlabSol/FaberSuite",
@@ -279,7 +279,7 @@
           "author": "LittleHelper, Halo Studios / Microsoft, Wideload Games / Aspyr",
           "license": "Supplied / Official Press",
           "url": "https://github.com/SutlabSol/FaberSuite",
-          "notes": "In-game banners for Halo CE, H2, H3, ODST, Reach, Stubbs, Content Evolved, and OpenForge wireframe."
+          "notes": "In-game banners for Halo CE, H2, H3, ODST, Reach, Stubbs, and OpenForge wireframe."
         }
       ]
     },
@@ -288,28 +288,20 @@
       "title": "EXTERNAL",
       "entries": [
         {
-          "component": "OpenCE (Upstream Edition)",
+          "component": "OpenCE (Upstream Engine)",
           "chain": "Xbox 2342 -> punpckhdq/halo -> bnunu/halo-1 -> OpenCommunityEdition/OpenCE",
           "author": "OpenCE Contributors",
           "license": "AGPL-3.0-or-later",
           "url": "https://github.com/OpenCommunityEdition/OpenCE",
-          "notes": "Optional external client reading shared GAME MAPS/ via HALO_DATA_ROOT with isolated config/saves."
+          "notes": "Upstream engine foundation for FaberCore, FaberCE, and OpenForge."
         },
         {
-          "component": "Halo: Content Evolved",
-          "chain": "OpenCE -> thelinkin3000 -> Watanoge/halo-content-evolved",
-          "author": "Watanoge, thelinkin3000 & OpenCE Contributors",
+          "component": "OpenH2 (Upstream Engine)",
+          "chain": "Xbox Halo 2 -> OpenCommunityEdition/OpenH2 -> FaberH2",
+          "author": "OpenH2 Contributors",
           "license": "AGPL-3.0-or-later",
-          "url": "https://github.com/Watanoge/halo-content-evolved",
-          "notes": "Optional external client sharing GAME MAPS/ with isolated HALO_SAVE_ROOT."
-        },
-        {
-          "component": "ChupathingyCE",
-          "chain": "OpenCE -> ChupathingyCE/chupathingyce",
-          "author": "ChupathingyCE Contributors",
-          "license": "AGPL-3.0-or-later",
-          "url": "https://github.com/ChupathingyCE/chupathingyce",
-          "notes": "Optional external client with isolated HALO_SAVE_ROOT protecting config.toml."
+          "url": "https://github.com/OpenCommunityEdition/OpenH2",
+          "notes": "Upstream native Halo 2 engine foundation for FaberH2."
         },
         {
           "component": "Halo SPV3 Mode",

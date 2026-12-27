@@ -28,13 +28,12 @@ void fs_onboarding_init(struct fs_onboarding_state *onb, const char *initial_tag
 		"Click AUTO-DETECT MAPS to scan Steam MCC / Halo CE / GAME MAPS automatically.");
 }
 
-static const int k_onb_editions[6] = {
+static const int k_onb_editions[5] = {
 	FS_ED_FABERCE,
 	FS_ED_OPENFORGE,
+	FS_ED_FABERH2,
 	FS_ED_FABERH3,
-	FS_ED_FABERODST,
-	FS_ED_OPENCE,
-	FS_ED_CONTENT_EVOLVED
+	FS_ED_FABERODST
 };
 
 int fs_onboarding_should_auto_open(const struct fs_config *cfg, const struct fs_edition_runtime rt[FS_EDITION_COUNT])
@@ -138,7 +137,7 @@ void fs_onboarding_render(
 		fs_art_pill_button(art, x + w - 248.0f * sc, y + 90.0f * sc, 228.0f * sc, 26.0f * sc, "QUEUE RECOMMENDED",
 			onb_pt_in(mx, my, x + w - 248.0f * sc, y + 90.0f * sc, 228.0f * sc, 26.0f * sc), 1, 56, 189, 248, onb_px(10.0f, sc));
 
-		for (i = 0; i < 6; i++)
+		for (i = 0; i < 5; i++)
 		{
 			int ed_idx = k_onb_editions[i];
 			const struct fs_edition_desc *ed = fs_editions_get(ed_idx);
@@ -320,7 +319,7 @@ int fs_onboarding_handle_click(
 		float cw = floorf((w - 52.0f * sc) / 2.0f), ch = floorf(56.0f * sc);
 		if (onb_pt_in(mx, my, x + w - 248.0f * sc, y + 90.0f * sc, 228.0f * sc, 26.0f * sc))
 			return FS_ONB_ACT_QUEUE_RECOMMENDED;
-		for (i = 0; i < 6; i++)
+		for (i = 0; i < 5; i++)
 		{
 			int col = i % 2, row = i / 2;
 			float ex = x + 20.0f * sc + (float)col * (cw + 12.0f * sc);

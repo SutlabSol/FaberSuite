@@ -972,14 +972,10 @@ static const char *edition_mode_badge(int ed_idx)
 	case FS_ED_SPV3:            return "SPV3 NET v14";
 	case FS_ED_STUBBS:          return "STUBBS NET v12";
 	case FS_ED_MANTLECS:        return "MODDING TOOL";
-	case FS_ED_OPENCE:          return "EXTERNAL";
-	case FS_ED_CONTENT_EVOLVED: return "EXTERNAL";
-	case FS_ED_CHUPATHINGY:     return "EXTERNAL";
 	case FS_ED_FABERH2:         return "SUITE H2";
 	case FS_ED_FABERH3:         return "SUITE H3";
 	case FS_ED_FABERODST:       return "SUITE ODST";
 	case FS_ED_FABERHR:         return "SUITE REACH";
-	case FS_ED_OPENH2:          return "EXTERNAL";
 	default:                    return "SUITE";
 	}
 }
@@ -1110,14 +1106,6 @@ static void compute_play_grid_layout(const struct fs_chrome_metrics *M, int tota
 	G->cap = G->vis_rows * G->cols;
 }
 
-static int is_external_more_edition(int ed_idx)
-{
-	return (ed_idx == FS_ED_OPENCE ||
-		ed_idx == FS_ED_OPENH2 ||
-		ed_idx == FS_ED_CONTENT_EVOLVED ||
-		ed_idx == FS_ED_CHUPATHINGY) ? 1 : 0;
-}
-
 static int is_halo_unified_row(int ed_idx)
 {
 	return (ed_idx == FS_ED_FABERCE ||
@@ -1145,11 +1133,6 @@ static int build_play_rows(const struct fs_app *app, struct fs_play_row *out_row
 		FS_ED_FABERCE, FS_ED_FABERH2, FS_ED_FABERH3, FS_ED_FABERODST, FS_ED_FABERHR
 	};
 	static const int k_other_order[2] = { FS_ED_SPV3, FS_ED_STUBBS };
-	static const int k_ext_order[4] = {
-		FS_ED_OPENCE, FS_ED_OPENH2, FS_ED_CONTENT_EVOLVED, FS_ED_CHUPATHINGY
-	};
-	int ext_list[4];
-	int ext_cnt = 0;
 	int i, n = 0;
 
 	/* 1. Five unified single-button Halo titles (exact user-requested order) */
@@ -1191,29 +1174,6 @@ static int build_play_rows(const struct fs_app *app, struct fs_play_row *out_row
 		out_rows[n].idx = i;
 		n++;
 	}
-
-	/* 5. + MORE (N) strictly segregates all external community builds */
-	for (i = 0; i < 4; i++)
-	{
-		int ed_idx = k_ext_order[i];
-		if (fs_edition_is_visible(ed_idx, &app->cfg))
-			ext_list[ext_cnt++] = ed_idx;
-	}
-	if (ext_cnt > 0 && n < max_rows)
-	{
-		out_rows[n].kind = 2;
-		out_rows[n].idx = ext_cnt;
-		n++;
-		if (app->play_show_more)
-		{
-			for (i = 0; i < ext_cnt && n < max_rows; i++)
-			{
-				out_rows[n].kind = 0;
-				out_rows[n].idx = ext_list[i];
-				n++;
-			}
-		}
-	}
 	return n;
 }
 
@@ -1221,7 +1181,6 @@ static void compute_play_row_rects(
 	const struct fs_chrome_metrics *M,
 	const struct fs_play_row *rows,
 	int tot,
-	int more_expanded,
 	struct fs_play_grid *G,
 	SDL_FRect *out_rects)
 {
@@ -1230,16 +1189,16 @@ static void compute_play_row_rects(
 	float cy = M->hub_content.y;
 	float pad, col_gap, row_gap;
 	float inner_w, half_w, cur_y;
-	float halo_h, other_h, tool_h, more_h, ext_h, cust_h;
+	float halo_h, other_h, tool_h, cust_h;
 	int i;
-	int n_halo = 0, n_other = 0, n_tool = 0, n_cust = 0, n_ext = 0, has_more = 0;
-	int other_rows, cust_rows, ext_rows;
+	int n_halo = 0, n_other = 0, n_tool = 0, n_cust = 0;
+	int other_rows, cust_rows;
 	float need_h, avail_h, scale_y;
 
 	compute_play_grid_layout(M, tot, G);
 	pad = G->pad;
 	col_gap = G->col_gap;
-	row_gap = floorf((more_expanded ? 4.0f : 5.0f) * s);
+	row_gap = floorf(5.0f * s);
 	if (row_gap < 2.0f) row_gap = 2.0f;
 	inner_w = G->list_w - pad * 2.0f;
 	half_w = floorf((inner_w - col_gap) * 0.5f);
@@ -1251,34 +1210,26 @@ static void compute_play_row_rects(
 			if (is_halo_unified_row(rows[i].idx)) n_halo++;
 			else if (rows[i].idx == FS_ED_SPV3 || rows[i].idx == FS_ED_STUBBS) n_other++;
 			else if (rows[i].idx == FS_ED_MANTLECS) n_tool++;
-			else if (is_external_more_edition(rows[i].idx)) n_ext++;
 		}
 		else if (rows[i].kind == 1)
 		{
 			n_cust++;
 		}
-		else if (rows[i].kind == 2)
-		{
-			has_more = 1;
-		}
 	}
 
 	other_rows = (n_other + 1) / 2;
 	cust_rows = (n_cust + 1) / 2;
-	ext_rows = (n_ext + 1) / 2;
 
-	halo_h = floorf((more_expanded ? 39.0f : 50.0f) * s);
-	other_h = floorf((more_expanded ? 36.0f : 44.0f) * s);
-	tool_h = floorf((more_expanded ? 36.0f : 44.0f) * s);
-	cust_h = floorf((more_expanded ? 34.0f : 40.0f) * s);
-	more_h = floorf((more_expanded ? 28.0f : 34.0f) * s);
-	ext_h = floorf(34.0f * s);
+	halo_h = floorf(54.0f * s);
+	other_h = floorf(48.0f * s);
+	tool_h = floorf(46.0f * s);
+	cust_h = floorf(42.0f * s);
 
 	avail_h = G->list_h - pad * 2.0f;
 	need_h = (float)n_halo * halo_h + (float)other_rows * other_h + (float)n_tool * tool_h
-		+ (float)cust_rows * cust_h + (has_more ? more_h : 0.0f) + (float)ext_rows * ext_h;
+		+ (float)cust_rows * cust_h;
 	{
-		int total_rows = n_halo + other_rows + n_tool + cust_rows + (has_more ? 1 : 0) + ext_rows;
+		int total_rows = n_halo + other_rows + n_tool + cust_rows;
 		float gaps_h = (total_rows > 1) ? (float)(total_rows - 1) * row_gap : 0.0f;
 		if (need_h + gaps_h > avail_h && need_h > 1.0f)
 		{
@@ -1289,8 +1240,6 @@ static void compute_play_row_rects(
 			other_h = floorf(other_h * scale_y);
 			tool_h = floorf(tool_h * scale_y);
 			cust_h = floorf(cust_h * scale_y);
-			more_h = floorf(more_h * scale_y);
-			ext_h = floorf(ext_h * scale_y);
 		}
 	}
 
@@ -1347,31 +1296,6 @@ static void compute_play_row_rects(
 				if (col == 2) { col = 0; cur_y += cust_h + row_gap; }
 			}
 			if (col > 0) cur_y += cust_h + row_gap;
-		}
-		else if (rows[i].kind == 2)
-		{
-			out_rects[i].x = cx + pad;
-			out_rects[i].y = cur_y;
-			out_rects[i].w = inner_w;
-			out_rects[i].h = more_h;
-			cur_y += more_h + row_gap;
-			i++;
-		}
-		else if (rows[i].kind == 0 && is_external_more_edition(rows[i].idx))
-		{
-			int col = 0;
-			while (i < tot && rows[i].kind == 0 && is_external_more_edition(rows[i].idx))
-			{
-				int two = (col == 1 || (i + 1 < tot && rows[i + 1].kind == 0 && is_external_more_edition(rows[i + 1].idx)));
-				out_rects[i].x = cx + pad + (float)col * (half_w + col_gap);
-				out_rects[i].y = cur_y;
-				out_rects[i].w = two ? half_w : inner_w;
-				out_rects[i].h = ext_h;
-				col++;
-				i++;
-				if (col == 2) { col = 0; cur_y += ext_h + row_gap; }
-			}
-			if (col > 0) cur_y += ext_h + row_gap;
 		}
 		else
 		{
@@ -1488,7 +1412,7 @@ static int resolve_map_launch_edition(const struct fs_app *app)
 {
 	struct fs_play_row rows[FS_EDITION_COUNT + 64 + 4];
 	int tot = build_play_rows(app, rows, (int)(sizeof(rows) / sizeof(rows[0])));
-	static const int k_pref[4] = { FS_ED_FABERCE, FS_ED_OPENFORGE, FS_ED_OPENCE, FS_ED_XBOX };
+	static const int k_pref[3] = { FS_ED_FABERCE, FS_ED_OPENFORGE, FS_ED_XBOX };
 	int i;
 	if (app->selected_list_idx >= 0 && app->selected_list_idx < tot && rows[app->selected_list_idx].kind == 0)
 	{
@@ -1496,7 +1420,7 @@ static int resolve_map_launch_edition(const struct fs_app *app)
 		if (ed_idx != FS_ED_MANTLECS && app->rt[ed_idx].exe_present && app->rt[ed_idx].data_ready)
 			return ed_idx;
 	}
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < 3; i++)
 	{
 		int ed_idx = k_pref[i];
 		if (app->rt[ed_idx].exe_present && app->rt[ed_idx].data_ready)
@@ -1836,7 +1760,6 @@ static void execute_palette_item(struct fs_app *app, const struct fs_palette_ite
 			fs_show_toast(app, "Work in progress - not available yet.");
 			return;
 		}
-		app->play_show_more = 1;
 		app->play_subtab = 0;
 		fs_switch_hub_panel(app, FS_PANEL_PLAY);
 		tot = build_play_rows(app, rows, (int)(sizeof(rows) / sizeof(rows[0])));
@@ -2167,7 +2090,7 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 	char mod_pill[48];
 
 	if (tot <= 0) return;
-	compute_play_row_rects(M, rows, tot, app->play_show_more, &G, row_rects);
+	compute_play_row_rects(M, rows, tot, &G, row_rects);
 	list_w = G.list_w;
 	det_x = G.det_x;
 	det_w = G.det_w;
@@ -2206,7 +2129,6 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 		unsigned char ar = T->pri_r, ag = T->pri_g, ab = T->pri_b;
 		const char *title = "";
 		const char *sub = "";
-		char tog_buf[48];
 		char sub_buf[64];
 		SDL_Texture *thumb = NULL;
 		unsigned char sr = 30, sg = 58, sb = 95;
@@ -2266,11 +2188,6 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 				if (!r->exe_present)
 					right_badge = "WIP";
 			}
-			else if (is_external_more_edition(row_ed))
-			{
-				title = ed->title;
-				sub = r->exe_present ? "EXT | READY" : "EXTERNAL";
-			}
 			else
 			{
 				title = ed->title;
@@ -2298,10 +2215,6 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 		}
 		else
 		{
-			snprintf(tog_buf, sizeof(tog_buf), app->play_show_more ? "- HIDE EXTERNAL (%d)" : "+ MORE EXTERNAL (%d)", row->idx);
-			ar = T->sec_r; ag = T->sec_g; ab = T->sec_b;
-			fs_art_pill_button(&app->art, rx, ry + 1.0f * s, rw, rh - 2.0f * s, tog_buf,
-				hov, app->play_show_more, ar, ag, ab, fs_sc_px(9.8f, s));
 			continue;
 		}
 
@@ -4328,7 +4241,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 		struct fs_play_grid G;
 		float list_w, det_x, det_w, add_btn_h, list_h;
 
-		compute_play_row_rects(&M, rows, tot, app->play_show_more, &G, row_rects);
+		compute_play_row_rects(&M, rows, tot, &G, row_rects);
 		list_w = G.list_w;
 		det_x = G.det_x;
 		det_w = G.det_w;
@@ -4348,17 +4261,8 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 				if (play_row_is_wip(&rows[i]))
 					return;
 				fs_audio_play(&app->audio, FS_SFX_CLICK);
-				if (rows[i].kind == 2)
-				{
-					app->play_show_more ^= 1;
-					if (!app->play_show_more && app->selected_list_idx > i)
-						app->selected_list_idx = 0;
-				}
-				else
-				{
-					app->play_build_menu_open = 0;
-					app->selected_list_idx = i;
-				}
+				app->play_build_menu_open = 0;
+				app->selected_list_idx = i;
 				return;
 			}
 		}
@@ -4974,8 +4878,6 @@ static void run_hub_init_stage(
 			int want_ed = fs_editions_find_by_slug(cli_select_slug);
 			struct fs_play_row rows[FS_EDITION_COUNT + 64 + 4];
 			int n, ri;
-			if (is_external_more_edition(want_ed))
-				app->play_show_more = 1;
 			n = build_play_rows(app, rows, (int)(sizeof(rows) / sizeof(rows[0])));
 			for (ri = 0; ri < n; ri++)
 			{
@@ -5491,11 +5393,6 @@ int main(int argc, char **argv)
 		app->cfg.show_spv3 = 1;
 		app->cfg.show_stubbs = 1;
 		app->cfg.show_mantlecs = 1;
-		app->cfg.show_opence = 1;
-		app->cfg.show_content_evolved = 1;
-		app->cfg.show_chupathingy = 1;
-		app->cfg.show_openh2 = 1;
-		app->play_show_more = 1;
 	}
 
 	app->window = SDL_CreateWindow(
@@ -6132,12 +6029,6 @@ int main(int argc, char **argv)
 					else if (k == SDLK_E)
 					{
 						if (app->hub_panel + 1 < FS_HUB_PANEL_COUNT) fs_switch_hub_panel(app, app->hub_panel + 1);
-					}
-					else if (app->hub_panel == FS_PANEL_PLAY && k == SDLK_F)
-					{
-						app->play_show_more ^= 1;
-						if (!app->play_show_more) app->selected_list_idx = 0;
-						fs_audio_play(&app->audio, FS_SFX_CLICK);
 					}
 					else if (app->hub_panel == FS_PANEL_PLAY && (k == SDLK_LEFT || k == SDLK_UP))
 					{
