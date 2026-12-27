@@ -26,13 +26,16 @@ struct fs_intro_state
 
 	SDL_Renderer *renderer;
 	SDL_Texture *bg_tex;
-	SDL_Texture *icon_tex;
+	SDL_Texture *sphere_tex;
+	SDL_Texture *morph_atlas_tex;
+	SDL_Texture *emblem_tex;
 	SDL_Texture *wordmark_tex;
-	SDL_Texture *orb_tex[4];
 	SDL_Texture *glow_tex;
+	SDL_Texture *shadow_tex;
 	int bg_w, bg_h;
-	int icon_w, icon_h;
+	int emblem_w, emblem_h;
 	int wm_w, wm_h;
+	int atlas_w, atlas_h;
 };
 
 int fs_intro_init(struct fs_intro_state *st, SDL_Renderer *ren, const char *suite_root);

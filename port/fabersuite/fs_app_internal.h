@@ -104,6 +104,8 @@ struct fs_app
 	int selected_list_idx; /* Index into built-in/custom/extra rows */
 	int list_scroll;
 	int play_show_more;    /* Expand uninstalled editions on 02 PLAY */
+	int play_build_menu_open; /* Split PLAY dropdown popover for FaberH3/FaberODST */
+	int play_build_menu_ed;
 
 	int screen;
 

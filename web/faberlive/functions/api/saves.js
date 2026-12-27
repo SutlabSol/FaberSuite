@@ -9,7 +9,9 @@ import {
   jsonResponse,
   nowSec,
   resolveAccountByToken,
-  verifyGameClientRequest
+  verifyGameClientRequest,
+  checkRateLimit,
+  getClientIp
 } from "../_lib/security.js";
 
 const VALID_SCOPES = new Set(["suite", "faberce", "openforge", "stubbs", "faberh3", "faberodst"]);
@@ -339,6 +341,12 @@ export async function onRequestPost(context) {
     }
 
     if (action === "push" || action === "push_chunk") {
+      const rlOwner = await checkRateLimit(db, `saves:push:${ownerId}`, 240, 3600);
+      const rlIp = await checkRateLimit(db, `saves:ip:${getClientIp(request)}`, 400, 3600);
+      if (!rlOwner.ok || !rlIp.ok) {
+        const ra = Math.max(rlOwner.retryAfter || 0, rlIp.retryAfter || 0, 1);
+        return jsonResponse({ ok: false, error: "Cloud save upload rate limit reached. Please wait." }, 429, { "Retry-After": String(ra) });
+      }
       const scope = normalizeScope(body.scope);
       if (!scope) {
         return jsonResponse({ ok: false, error: "Invalid save scope." }, 400);

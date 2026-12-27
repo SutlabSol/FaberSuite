@@ -453,6 +453,11 @@ static SDL_Texture *build_edition_art(SDL_Renderer *ren, int ed_idx)
 		draw_ring(pix, W, H, W * 0.5f, H * 0.5f, 32.0f, 4.0f, 253, 186, 116, 0.85f);
 		break;
 
+	case FS_ED_OPENH2:
+		draw_ring(pix, W, H, W * 0.5f, H * 0.5f, 68.0f, 8.0f, 96, 165, 250, 0.80f);
+		draw_ring(pix, W, H, W * 0.5f, H * 0.5f, 44.0f, 4.0f, 72, 168, 255, 0.85f);
+		break;
+
 	case FS_ED_CHUPATHINGY:
 	default:
 		draw_line_glow(pix, W, H, 28, H * 0.65f, W - 28.0f, H * 0.65f, 4.5f, 234, 179, 8, 0.80f);
@@ -710,7 +715,8 @@ int fs_art_init(struct fs_art_ctx *art, SDL_Renderer *renderer, const char *suit
 		"card_faberh2.jpg",
 		"card_faberh3.jpg",
 		"card_faberodst.jpg",
-		"card_faberhr.jpg"
+		"card_faberhr.jpg",
+		"card_faberh2.jpg"
 	};
 	static const char *const k_preset_files[6] = {
 		"presets\\preset_forerunner.jpg",
@@ -3160,6 +3166,7 @@ void fs_art_edition_accent(int edition_idx, unsigned char *r, unsigned char *g, 
 	case FS_ED_FABERH3:         *r = 235; *g = 178; *b = 52;  break; /* Chief Gold */
 	case FS_ED_FABERODST:       *r = 245; *g = 196; *b = 48;  break; /* VISR Amber */
 	case FS_ED_FABERHR:         *r = 120; *g = 198; *b = 224; break; /* Noble Slate Teal */
+	case FS_ED_OPENH2:          *r = 96;  *g = 165; *b = 250; break; /* OpenH2 Steel Blue */
 	default:                    *r = 56;  *g = 189; *b = 248; break;
 	}
 }
@@ -3337,4 +3344,209 @@ int fs_art_pill_button(
 	int px_size)
 {
 	return draw_styled_button(art, x, y, w, h, h * 0.5f, label, hovered, active, acc_r, acc_g, acc_b, px_size);
+}
+
+static void build_asym_rounded_ring(
+	float x, float y, float w, float h,
+	float rad_l, float rad_r,
+	SDL_FPoint out_pts[36])
+{
+	/* Corners: 0=TR, 1=BR, 2=BL, 3=TL; 9 points per corner (0..8) = 36 perimeter pts. */
+	float max_r = (w < h ? w : h) * 0.48f;
+	float r[4];
+	float cxs[4], cys[4], a0s[4];
+	int c, s, p = 0;
+
+	if (rad_l < 1.0f) rad_l = 1.0f;
+	if (rad_r < 1.0f) rad_r = 1.0f;
+	if (rad_l > max_r) rad_l = max_r;
+	if (rad_r > max_r) rad_r = max_r;
+	r[0] = rad_r; r[1] = rad_r; r[2] = rad_l; r[3] = rad_l;
+	cxs[0] = x + w - r[0]; cys[0] = y + r[0];     a0s[0] = -1.5707963f;
+	cxs[1] = x + w - r[1]; cys[1] = y + h - r[1]; a0s[1] =  0.0f;
+	cxs[2] = x + r[2];     cys[2] = y + h - r[2]; a0s[2] =  1.5707963f;
+	cxs[3] = x + r[3];     cys[3] = y + r[3];     a0s[3] =  3.1415926f;
+
+	for (c = 0; c < 4; c++)
+	{
+		for (s = 0; s <= 8; s++)
+		{
+			float ang = a0s[c] + (1.5707963f * (float)s) / 8.0f;
+			out_pts[p].x = cxs[c] + cosf(ang) * r[c];
+			out_pts[p].y = cys[c] + sinf(ang) * r[c];
+			p++;
+		}
+	}
+}
+
+int fs_art_split_button_half(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	int is_right_half,
+	const char *label,
+	int chevron_dir,
+	int hovered,
+	int active,
+	unsigned char acc_r, unsigned char acc_g, unsigned char acc_b,
+	int px_size)
+{
+	enum { PERIM = 36 };
+	SDL_FPoint pts[PERIM], line_pts[PERIM + 1];
+	SDL_Vertex verts[1 + PERIM];
+	int indices[PERIM * 3];
+	float rad_l = is_right_half ? 2.0f : 8.0f;
+	float rad_r = is_right_half ? 8.0f : 2.0f;
+	unsigned char top_r, top_g, top_b, bot_r, bot_g, bot_b;
+	unsigned char br_r, br_g, br_b, br_a;
+	unsigned char txt_r, txt_g, txt_b;
+	int bright_acc, i;
+	const struct fs_theme_palette *T;
+
+	if (!art || !art->renderer || w <= 2.0f || h <= 2.0f) return 0;
+	T = &art->theme;
+	bright_acc = fs_art_rgb_is_bright(acc_r, acc_g, acc_b);
+
+	if (active)
+	{
+		if (bright_acc)
+		{
+			top_r = fs_mix_u8(236, acc_r, hovered ? 0.22f : 0.34f);
+			top_g = fs_mix_u8(244, acc_g, hovered ? 0.22f : 0.34f);
+			top_b = fs_mix_u8(246, acc_b, hovered ? 0.22f : 0.34f);
+			bot_r = fs_mix_u8(196, acc_r, hovered ? 0.32f : 0.46f);
+			bot_g = fs_mix_u8(208, acc_g, hovered ? 0.32f : 0.46f);
+			bot_b = fs_mix_u8(216, acc_b, hovered ? 0.32f : 0.46f);
+			txt_r = 8; txt_g = 17; txt_b = 24;
+		}
+		else
+		{
+			top_r = fs_mix_u8(acc_r, 255, hovered ? 0.28f : 0.16f);
+			top_g = fs_mix_u8(acc_g, 255, hovered ? 0.28f : 0.16f);
+			top_b = fs_mix_u8(acc_b, 255, hovered ? 0.28f : 0.16f);
+			bot_r = fs_mix_u8(acc_r, 0, hovered ? 0.08f : 0.18f);
+			bot_g = fs_mix_u8(acc_g, 0, hovered ? 0.08f : 0.18f);
+			bot_b = fs_mix_u8(acc_b, 0, hovered ? 0.08f : 0.18f);
+			txt_r = 255; txt_g = 255; txt_b = 255;
+		}
+		br_r = fs_mix_u8(acc_r, 255, hovered ? 0.62f : 0.42f);
+		br_g = fs_mix_u8(acc_g, 255, hovered ? 0.62f : 0.42f);
+		br_b = fs_mix_u8(acc_b, 255, hovered ? 0.62f : 0.42f);
+		br_a = 255;
+	}
+	else if (hovered)
+	{
+		top_r = fs_mix_u8(62, T->surf_r, 0.25f);
+		top_g = fs_mix_u8(84, T->surf_g, 0.25f);
+		top_b = fs_mix_u8(112, T->surf_b, 0.25f);
+		bot_r = fs_mix_u8(40, T->chrome_r, 0.28f);
+		bot_g = fs_mix_u8(56, T->chrome_g, 0.28f);
+		bot_b = fs_mix_u8(78, T->chrome_b, 0.28f);
+		br_r = acc_r; br_g = acc_g; br_b = acc_b; br_a = 250;
+		txt_r = 255; txt_g = 255; txt_b = 255;
+	}
+	else
+	{
+		top_r = fs_mix_u8(44, T->surf_r, 0.28f);
+		top_g = fs_mix_u8(58, T->surf_g, 0.28f);
+		top_b = fs_mix_u8(78, T->surf_b, 0.28f);
+		bot_r = fs_mix_u8(28, T->chrome_r, 0.30f);
+		bot_g = fs_mix_u8(39, T->chrome_g, 0.30f);
+		bot_b = fs_mix_u8(55, T->chrome_b, 0.30f);
+		br_r = fs_mix_u8(146, T->border_r, 0.32f);
+		br_g = fs_mix_u8(168, T->border_g, 0.32f);
+		br_b = fs_mix_u8(194, T->border_b, 0.32f);
+		br_a = 225;
+		txt_r = 248; txt_g = 252; txt_b = 255;
+	}
+
+	fs_art_draw_shadow(art, x, y, w, h, active ? 8.0f : 5.0f, 6.0f, active ? 116 : 78);
+	build_asym_rounded_ring(x, y, w, h, rad_l, rad_r, pts);
+	memset(verts, 0, sizeof(verts));
+	verts[0].position.x = x + w * 0.5f;
+	verts[0].position.y = y + h * 0.5f;
+	verts[0].color.r = ((float)top_r + (float)bot_r) / 510.0f;
+	verts[0].color.g = ((float)top_g + (float)bot_g) / 510.0f;
+	verts[0].color.b = ((float)top_b + (float)bot_b) / 510.0f;
+	verts[0].color.a = 1.0f;
+	for (i = 0; i < PERIM; i++)
+	{
+		float t = (pts[i].y - y) / h;
+		if (t < 0.0f) t = 0.0f;
+		if (t > 1.0f) t = 1.0f;
+		verts[1 + i].position = pts[i];
+		verts[1 + i].color.r = ((float)top_r + ((float)bot_r - (float)top_r) * t) / 255.0f;
+		verts[1 + i].color.g = ((float)top_g + ((float)bot_g - (float)top_g) * t) / 255.0f;
+		verts[1 + i].color.b = ((float)top_b + ((float)bot_b - (float)top_b) * t) / 255.0f;
+		verts[1 + i].color.a = active ? 1.0f : 0.97f;
+		indices[i * 3 + 0] = 0;
+		indices[i * 3 + 1] = 1 + i;
+		indices[i * 3 + 2] = 1 + ((i + 1) % PERIM);
+	}
+	SDL_SetRenderDrawBlendMode(art->renderer, SDL_BLENDMODE_BLEND);
+	SDL_RenderGeometry(art->renderer, NULL, verts, 1 + PERIM, indices, PERIM * 3);
+
+	/* Subtle top gloss highlight */
+	if (h >= 16.0f && w > 12.0f)
+	{
+		float gl_l = x + rad_l * 0.6f;
+		float gl_r = x + w - rad_r * 0.6f;
+		if (gl_r > gl_l + 2.0f)
+			fs_art_draw_vgrad(art, gl_l, y + 1.0f, gl_r - gl_l, h * 0.44f, 255, 255, 255,
+				active ? (bright_acc ? 92 : 58) : (hovered ? 48 : 26), 0);
+	}
+
+	/* Crisp asymmetric border outline */
+	for (i = 0; i < PERIM; i++) line_pts[i] = pts[i];
+	line_pts[PERIM] = pts[0];
+	SDL_SetRenderDrawColor(art->renderer, br_r, br_g, br_b, br_a);
+	SDL_RenderLines(art->renderer, line_pts, PERIM + 1);
+
+	/* Optional centered chevron triangle (downward > 0, upward < 0) */
+	if (chevron_dir != 0)
+	{
+		SDL_Vertex tri[3];
+		static const int ti[3] = { 0, 1, 2 };
+		float cx = x + w * 0.5f;
+		float cy = y + h * 0.5f + ((chevron_dir > 0) ? 1.0f : -1.0f);
+		float half_w = 5.5f;
+		float half_h = 3.5f;
+		float fr = txt_r / 255.0f, fg = txt_g / 255.0f, fb = txt_b / 255.0f;
+		memset(tri, 0, sizeof(tri));
+		if (chevron_dir > 0)
+		{
+			tri[0].position.x = cx - half_w; tri[0].position.y = cy - half_h;
+			tri[1].position.x = cx + half_w; tri[1].position.y = cy - half_h;
+			tri[2].position.x = cx;          tri[2].position.y = cy + half_h;
+		}
+		else
+		{
+			tri[0].position.x = cx - half_w; tri[0].position.y = cy + half_h;
+			tri[1].position.x = cx + half_w; tri[1].position.y = cy + half_h;
+			tri[2].position.x = cx;          tri[2].position.y = cy - half_h;
+		}
+		for (i = 0; i < 3; i++)
+		{
+			tri[i].color.r = fr; tri[i].color.g = fg; tri[i].color.b = fb; tri[i].color.a = 1.0f;
+		}
+		SDL_RenderGeometry(art->renderer, NULL, tri, 3, ti, 3);
+	}
+
+	if (label && label[0])
+	{
+		int fit_px = px_size < 11 ? 11 : px_size;
+		struct fs_text_cache_entry *e;
+		int tw;
+		float tx, ty;
+		while (fit_px > 10 && fs_art_measure_text(art, FS_FONT_BOLD, fit_px, label) > (int)(w - 14.0f))
+			fit_px--;
+		e = get_or_rasterize_text(art, FS_FONT_BOLD, fit_px, label);
+		tw = e ? e->w : fs_art_measure_text(art, FS_FONT_BOLD, fit_px, label);
+		tx = x + (w - (float)tw) * 0.5f;
+		if (tx < x + 6.0f) tx = x + 6.0f;
+		ty = y + (h - (float)(e ? e->h : fit_px)) * 0.5f;
+		if (!active || !bright_acc)
+			fs_art_draw_text(art, FS_FONT_BOLD, label, tx, ty + 1.0f, fit_px, 0, 0, 0, 185, w - 12.0f);
+		fs_art_draw_text(art, FS_FONT_BOLD, label, tx, ty, fit_px, txt_r, txt_g, txt_b, 255, w - 12.0f);
+	}
+	return 1;
 }

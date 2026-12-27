@@ -99,6 +99,13 @@ int fs_setup_tick(
 	size_t toast_sz);
 
 void fs_setup_refresh_counts(struct fs_setup_state *st, const char *suite_root, const struct fs_config *cfg);
+int fs_setup_verify_and_repair(
+	struct fs_setup_state *st,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	struct fs_edition_runtime rt[FS_EDITION_COUNT],
+	char *out_summary,
+	size_t cap);
 int fs_setup_start_mantlecs_job(
 	struct fs_setup_state *st,
 	int download_and_install,

@@ -4,10 +4,11 @@
  * (https://halostats.cc).
  */
 
-import { MCC_ACHIEVEMENT_POINTS } from "./mcc_catalog.js";
+import { MCC_ACHIEVEMENT_POINTS, SPA_ID_TO_ACH_KEY } from "./mcc_catalog.js";
 
 export const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": "https://halostats.cc",
+  "Vary": "Origin",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Admin-Key, X-Faber-Player, X-Faber-Ts, X-Faber-Enroll, X-Faber-Sig, X-Faber-PubKey, X-Faber-EdSig",
   "Content-Type": "application/json; charset=utf-8",
@@ -38,6 +39,7 @@ export const MEM_STORE = {
   playerReports: [],           // moderation report rows
   moderationActions: [],       // active & historical sanction rows
   bugReports: [],              // first-party bug report rows
+  rateLimits: new Map(),       // bucket_key -> { count, reset_at }
   nextDmId: 1
 };
 
@@ -315,16 +317,26 @@ export async function ensureSecuritySchema(db) {
          label TEXT DEFAULT '',
          created_at INTEGER NOT NULL,
          last_used_at INTEGER NOT NULL,
+         expires_at INTEGER DEFAULT 0,
          FOREIGN KEY (user_id) REFERENCES user_accounts(user_id) ON DELETE CASCADE
        )`
     ),
-    db.prepare("CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id)")
+    db.prepare("CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id)"),
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS rate_limit_buckets (
+         bucket_key TEXT PRIMARY KEY,
+         count INTEGER NOT NULL DEFAULT 0,
+         reset_at INTEGER NOT NULL DEFAULT 0
+       )`
+    )
   ]);
   const alterStatements = [
     "ALTER TABLE player_signing_keys ADD COLUMN ed25519_pubkey TEXT DEFAULT ''",
     "ALTER TABLE spartan_profiles ADD COLUMN ed25519_pubkey TEXT DEFAULT ''",
     "ALTER TABLE spartan_profiles ADD COLUMN reset_epoch INTEGER DEFAULT 0",
     "ALTER TABLE spartan_profiles ADD COLUMN visibility TEXT DEFAULT 'public'",
+    "ALTER TABLE spartan_profiles ADD COLUMN link_code_attempts INTEGER DEFAULT 0",
+    "ALTER TABLE user_sessions ADD COLUMN expires_at INTEGER DEFAULT 0",
     "ALTER TABLE social_presence ADD COLUMN active_game TEXT DEFAULT 'faberce'",
     "ALTER TABLE social_presence ADD COLUMN game_detail TEXT DEFAULT ''",
     "ALTER TABLE social_messages ADD COLUMN room TEXT DEFAULT 'global'",
@@ -361,19 +373,83 @@ export async function loadAccountWithDevicesFromD1(db, userRow) {
 }
 
 export const MAX_USER_SESSIONS = 16;
+export const SESSION_TTL_SEC = 30 * 24 * 3600;
+
+export function getClientIp(request) {
+  if (!request || !request.headers) return "unknown";
+  const cf = request.headers.get("CF-Connecting-IP");
+  if (cf && cf.trim()) return cf.trim().slice(0, 64);
+  const xff = request.headers.get("X-Forwarded-For");
+  if (xff && xff.trim()) return String(xff.split(",")[0] || "").trim().slice(0, 64) || "unknown";
+  return "unknown";
+}
+
+export async function checkRateLimit(db, bucketKey, limit, windowSec) {
+  const key = String(bucketKey || "").slice(0, 160);
+  const maxHits = Math.max(1, Number(limit || 10));
+  const win = Math.max(1, Number(windowSec || 60));
+  const now = nowSec();
+  if (!key) return { ok: true, remaining: maxHits, retryAfter: 0 };
+
+  if (db) {
+    try {
+      await ensureSecuritySchema(db);
+      const row = await db
+        .prepare("SELECT count, reset_at FROM rate_limit_buckets WHERE bucket_key = ?1")
+        .bind(key)
+        .first();
+      if (!row || Number(row.reset_at || 0) <= now) {
+        await db
+          .prepare("INSERT OR REPLACE INTO rate_limit_buckets (bucket_key, count, reset_at) VALUES (?1, 1, ?2)")
+          .bind(key, now + win)
+          .run();
+        return { ok: true, remaining: maxHits - 1, retryAfter: 0 };
+      }
+      const curCount = Number(row.count || 0);
+      const resetAt = Number(row.reset_at || 0);
+      if (curCount >= maxHits) {
+        return { ok: false, remaining: 0, retryAfter: Math.max(1, resetAt - now) };
+      }
+      await db
+        .prepare("UPDATE rate_limit_buckets SET count = count + 1 WHERE bucket_key = ?1")
+        .bind(key)
+        .run();
+      return { ok: true, remaining: Math.max(0, maxHits - curCount - 1), retryAfter: 0 };
+    } catch (_) {
+      /* Fallback to in-memory limiter if D1 bucket update transiently fails */
+    }
+  }
+
+  if (MEM_STORE.rateLimits.size > 2000) {
+    for (const [k, v] of MEM_STORE.rateLimits.entries()) {
+      if (!v || Number(v.reset_at || 0) <= now) MEM_STORE.rateLimits.delete(k);
+    }
+  }
+  const entry = MEM_STORE.rateLimits.get(key);
+  if (!entry || Number(entry.reset_at || 0) <= now) {
+    MEM_STORE.rateLimits.set(key, { count: 1, reset_at: now + win });
+    return { ok: true, remaining: maxHits - 1, retryAfter: 0 };
+  }
+  if (Number(entry.count || 0) >= maxHits) {
+    return { ok: false, remaining: 0, retryAfter: Math.max(1, Number(entry.reset_at || 0) - now) };
+  }
+  entry.count = Number(entry.count || 0) + 1;
+  return { ok: true, remaining: Math.max(0, maxHits - entry.count), retryAfter: 0 };
+}
 
 export async function createAccountSession(env, acc, token, label = "") {
   const clean = String(token || "").trim();
   if (!clean || !acc || !acc.user_id) return;
   const ts = nowSec();
+  const expiresAt = ts + SESSION_TTL_SEC;
   if (env && env.DB) {
     await ensureSecuritySchema(env.DB);
     const tokenHash = await sha256Hex(clean);
     await env.DB.prepare(
-      `INSERT OR REPLACE INTO user_sessions (token_hash, user_id, label, created_at, last_used_at)
-       VALUES (?1, ?2, ?3, ?4, ?5)`
+      `INSERT OR REPLACE INTO user_sessions (token_hash, user_id, label, created_at, last_used_at, expires_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6)`
     )
-      .bind(tokenHash, acc.user_id, String(label || "").slice(0, 64), ts, ts)
+      .bind(tokenHash, acc.user_id, String(label || "").slice(0, 64), ts, ts, expiresAt)
       .run();
     await env.DB.prepare(
       `DELETE FROM user_sessions
@@ -389,6 +465,7 @@ export async function createAccountSession(env, acc, token, label = "") {
       .run();
   }
   acc.session_token = clean;
+  acc._session_expires_at = expiresAt;
   MEM_STORE.accountsByToken.delete(clean);
   MEM_STORE.accountsByToken.set(clean, acc);
   const ownedTokens = [];
@@ -441,28 +518,31 @@ export function revokeAccountSessionToken(oldToken, accObj = null) {
 export async function resolveAccountByToken(env, token) {
   const clean = String(token || "").trim();
   if (!clean) return null;
+  const ts = nowSec();
   if (env && env.DB) {
     await ensureSecuritySchema(env.DB);
     const tokenHash = await sha256Hex(clean);
+    let fromSessionTable = true;
     let uRow = await env.DB.prepare(
-      `SELECT u.* FROM user_sessions s
+      `SELECT u.*, s.expires_at AS _sess_exp, s.last_used_at AS _sess_last
+       FROM user_sessions s
        JOIN user_accounts u ON u.user_id = s.user_id
        WHERE s.token_hash = ?1`
     )
       .bind(tokenHash)
       .first();
     if (!uRow) {
+      fromSessionTable = false;
       uRow = await env.DB.prepare("SELECT * FROM user_accounts WHERE session_token = ?1 AND session_token != ''")
         .bind(clean)
         .first();
       if (uRow) {
-        const ts = nowSec();
         try {
           await env.DB.prepare(
-            `INSERT OR IGNORE INTO user_sessions (token_hash, user_id, label, created_at, last_used_at)
-             VALUES (?1, ?2, 'legacy', ?3, ?4)`
+            `INSERT OR IGNORE INTO user_sessions (token_hash, user_id, label, created_at, last_used_at, expires_at)
+             VALUES (?1, ?2, 'legacy', ?3, ?4, ?5)`
           )
-            .bind(tokenHash, uRow.user_id, ts, ts)
+            .bind(tokenHash, uRow.user_id, ts, ts, ts + SESSION_TTL_SEC)
             .run();
         } catch (_) {}
       }
@@ -471,15 +551,42 @@ export async function resolveAccountByToken(env, token) {
       MEM_STORE.accountsByToken.delete(clean);
       return null;
     }
+    if (fromSessionTable) {
+      const lastUsed = Number(uRow._sess_last || 0);
+      const storedExp = Number(uRow._sess_exp || 0);
+      const effExp = storedExp > 0 ? storedExp : (lastUsed > 0 ? lastUsed + SESSION_TTL_SEC : ts + SESSION_TTL_SEC);
+      if (effExp <= ts) {
+        try {
+          await env.DB.prepare("DELETE FROM user_sessions WHERE token_hash = ?1").bind(tokenHash).run();
+        } catch (_) {}
+        MEM_STORE.accountsByToken.delete(clean);
+        return null;
+      }
+      if (ts - lastUsed >= 3600 || storedExp <= 0) {
+        try {
+          await env.DB.prepare(
+            "UPDATE user_sessions SET last_used_at = ?1, expires_at = ?2 WHERE token_hash = ?3"
+          )
+            .bind(ts, ts + SESSION_TTL_SEC, tokenHash)
+            .run();
+        } catch (_) {}
+      }
+    }
     const acc = await loadAccountWithDevicesFromD1(env.DB, uRow);
     if (acc) {
       acc.session_token = clean;
+      acc._session_expires_at = ts + SESSION_TTL_SEC;
       MEM_STORE.accountsByToken.set(clean, acc);
       MEM_STORE.accountsByUser.set(acc.username.toLowerCase(), acc);
     }
     return acc;
   }
-  return MEM_STORE.accountsByToken.get(clean) || null;
+  const memAcc = MEM_STORE.accountsByToken.get(clean) || null;
+  if (memAcc && Number(memAcc._session_expires_at || 0) > 0 && Number(memAcc._session_expires_at) <= ts) {
+    MEM_STORE.accountsByToken.delete(clean);
+    return null;
+  }
+  return memAcc;
 }
 
 export async function verifyGameClientRequest(request, env, apiPath, rawBody, bodyPlayerId) {
@@ -893,14 +1000,25 @@ export const ACHIEVEMENT_CATALOGS = {
   faberhr: MCC_ACHIEVEMENT_POINTS.faberhr
 };
 
-export function recomputeAchievementsForGame(gameId, achMap) {
+export function recomputeAchievementsForGame(gameId, achMap, nativeSpaIds = null) {
   const norm = normalizeGameId(gameId);
   const catalog = ACHIEVEMENT_CATALOGS[norm] || {};
   const sanitized = {};
   let score = 0;
+  const effective = {};
   const src = (achMap && typeof achMap === "object" && !Array.isArray(achMap)) ? achMap : {};
+  for (const [k, v] of Object.entries(src)) {
+    if (Number(v || 0) > 0) effective[k] = 1;
+  }
+  const spaMap = SPA_ID_TO_ACH_KEY[norm];
+  if (spaMap && Array.isArray(nativeSpaIds)) {
+    for (const rawId of nativeSpaIds) {
+      const key = spaMap[Number(rawId)];
+      if (key) effective[key] = 1;
+    }
+  }
   for (const [key, pts] of Object.entries(catalog)) {
-    const unlocked = Number(src[key] || 0) > 0 ? 1 : 0;
+    const unlocked = Number(effective[key] || 0) > 0 ? 1 : 0;
     sanitized[key] = unlocked;
     if (unlocked) score += pts;
   }

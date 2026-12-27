@@ -24,9 +24,10 @@ void fs_config_set_defaults(struct fs_config *cfg)
 	cfg->show_stubbs = 1;
 	cfg->show_mantlecs = 1;
 	snprintf(cfg->mantlecs_channel, sizeof(cfg->mantlecs_channel), "stable");
-	cfg->show_opence = 0;
-	cfg->show_content_evolved = 0;
-	cfg->show_chupathingy = 0;
+	cfg->show_opence = 1;
+	cfg->show_content_evolved = 1;
+	cfg->show_chupathingy = 1;
+	cfg->show_openh2 = 1;
 	cfg->show_faberh2 = 1;
 	cfg->show_faberh3 = 1;
 	cfg->show_faberodst = 1;
@@ -36,10 +37,14 @@ void fs_config_set_defaults(struct fs_config *cfg)
 	snprintf(cfg->odst_content_source, sizeof(cfg->odst_content_source), "xbox");
 	snprintf(cfg->hr_content_source, sizeof(cfg->hr_content_source), "xbox");
 	snprintf(cfg->ce_play_variant, sizeof(cfg->ce_play_variant), "faberce");
+	snprintf(cfg->h2_play_variant, sizeof(cfg->h2_play_variant), "faberh2");
 	snprintf(cfg->h3_play_variant, sizeof(cfg->h3_play_variant), "faberh3");
 	snprintf(cfg->h3_x360_res, sizeof(cfg->h3_x360_res), "640p");
+	cfg->h3_clean_beta = 0;
 	snprintf(cfg->odst_play_variant, sizeof(cfg->odst_play_variant), "faberodst");
 	snprintf(cfg->odst_x360_res, sizeof(cfg->odst_x360_res), "640p");
+	cfg->odst_clean_beta = 0;
+	snprintf(cfg->hr_play_variant, sizeof(cfg->hr_play_variant), "xbox360");
 	cfg->mcc_root_override[0] = '\0';
 	cfg->workshop_dir_override[0] = '\0';
 	cfg->faber_relay_addr[0] = '\0';
@@ -232,6 +237,7 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 	read_bool_key(res.toptab, "visibility.opence", &cfg->show_opence);
 	read_bool_key(res.toptab, "visibility.content_evolved", &cfg->show_content_evolved);
 	read_bool_key(res.toptab, "visibility.chupathingy", &cfg->show_chupathingy);
+	read_bool_key(res.toptab, "visibility.openh2", &cfg->show_openh2);
 	read_bool_key(res.toptab, "visibility.faberh2", &cfg->show_faberh2);
 	read_bool_key(res.toptab, "visibility.faberh3", &cfg->show_faberh3);
 	read_bool_key(res.toptab, "visibility.faberodst", &cfg->show_faberodst);
@@ -241,12 +247,18 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 	read_str_key(res.toptab, "nextgen.odst_source", cfg->odst_content_source, sizeof(cfg->odst_content_source));
 	read_str_key(res.toptab, "nextgen.hr_source", cfg->hr_content_source, sizeof(cfg->hr_content_source));
 	read_str_key(res.toptab, "play.ce_variant", cfg->ce_play_variant, sizeof(cfg->ce_play_variant));
+	read_str_key(res.toptab, "play.h2_variant", cfg->h2_play_variant, sizeof(cfg->h2_play_variant));
 	read_str_key(res.toptab, "play.h3_variant", cfg->h3_play_variant, sizeof(cfg->h3_play_variant));
 	read_str_key(res.toptab, "play.h3_x360_res", cfg->h3_x360_res, sizeof(cfg->h3_x360_res));
+	read_bool_key(res.toptab, "play.h3_clean_beta", &cfg->h3_clean_beta);
 	read_str_key(res.toptab, "play.odst_variant", cfg->odst_play_variant, sizeof(cfg->odst_play_variant));
 	read_str_key(res.toptab, "play.odst_x360_res", cfg->odst_x360_res, sizeof(cfg->odst_x360_res));
-	if (_stricmp(cfg->ce_play_variant, "xbox") != 0)
+	read_bool_key(res.toptab, "play.odst_clean_beta", &cfg->odst_clean_beta);
+	read_str_key(res.toptab, "play.hr_variant", cfg->hr_play_variant, sizeof(cfg->hr_play_variant));
+	if (_stricmp(cfg->ce_play_variant, "xbox") != 0 && _stricmp(cfg->ce_play_variant, "openforge") != 0)
 		snprintf(cfg->ce_play_variant, sizeof(cfg->ce_play_variant), "faberce");
+	if (_stricmp(cfg->h2_play_variant, "xbox") != 0)
+		snprintf(cfg->h2_play_variant, sizeof(cfg->h2_play_variant), "faberh2");
 	if (_stricmp(cfg->h3_play_variant, "xbox360") != 0)
 		snprintf(cfg->h3_play_variant, sizeof(cfg->h3_play_variant), "faberh3");
 	if (_stricmp(cfg->h3_x360_res, "hd") != 0)
@@ -255,6 +267,7 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 		snprintf(cfg->odst_play_variant, sizeof(cfg->odst_play_variant), "faberodst");
 	if (_stricmp(cfg->odst_x360_res, "hd") != 0)
 		snprintf(cfg->odst_x360_res, sizeof(cfg->odst_x360_res), "640p");
+	snprintf(cfg->hr_play_variant, sizeof(cfg->hr_play_variant), "xbox360");
 	read_str_key(res.toptab, "nextgen.mcc_root", cfg->mcc_root_override, sizeof(cfg->mcc_root_override));
 	read_str_key(res.toptab, "nextgen.workshop_dir", cfg->workshop_dir_override, sizeof(cfg->workshop_dir_override));
 	read_str_key(res.toptab, "network.relay_addr", cfg->faber_relay_addr, sizeof(cfg->faber_relay_addr));
@@ -300,15 +313,15 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 	read_str_key(res.toptab, "paths.shared_forge_dir", cfg->shared_forge_dir, sizeof(cfg->shared_forge_dir));
 	read_str_key(res.toptab, "social.api_base_url", cfg->api_base_url, sizeof(cfg->api_base_url));
 	{
-		static const char *const k_link_keys[13] = {
+		static const char *const k_link_keys[14] = {
 			"linked_installs.xbox", "linked_installs.faberce", "linked_installs.openforge",
 			"linked_installs.spv3", "linked_installs.stubbs", "linked_installs.opence",
 			"linked_installs.content_evolved", "linked_installs.chupathingy", "linked_installs.mantlecs",
 			"linked_installs.faberh2", "linked_installs.faberh3", "linked_installs.faberodst",
-			"linked_installs.faberhr"
+			"linked_installs.faberhr", "linked_installs.openh2"
 		};
 		int li;
-		for (li = 0; li < 13; li++)
+		for (li = 0; li < 14; li++)
 			read_str_key(res.toptab, k_link_keys[li], cfg->linked_exe_path[li], sizeof(cfg->linked_exe_path[li]));
 	}
 
@@ -405,6 +418,7 @@ int fs_config_save(const struct fs_config *cfg, const char *toml_path)
 	fprintf(f, "opence = %s\n", cfg->show_opence ? "true" : "false");
 	fprintf(f, "content_evolved = %s\n", cfg->show_content_evolved ? "true" : "false");
 	fprintf(f, "chupathingy = %s\n", cfg->show_chupathingy ? "true" : "false");
+	fprintf(f, "openh2 = %s\n", cfg->show_openh2 ? "true" : "false");
 	fprintf(f, "faberh2 = %s\n", cfg->show_faberh2 ? "true" : "false");
 	fprintf(f, "faberh3 = %s\n", cfg->show_faberh3 ? "true" : "false");
 	fprintf(f, "faberodst = %s\n", cfg->show_faberodst ? "true" : "false");
@@ -417,12 +431,16 @@ int fs_config_save(const struct fs_config *cfg, const char *toml_path)
 	write_toml_escaped(f, cfg->mcc_root_override);
 	fprintf(f, "\nworkshop_dir = ");
 	write_toml_escaped(f, cfg->workshop_dir_override);
-	fprintf(f, "\n\n[play]\nce_variant = \"%s\"\nh3_variant = \"%s\"\nh3_x360_res = \"%s\"\nodst_variant = \"%s\"\nodst_x360_res = \"%s\"\n\n[network]\nrelay_addr = ",
-		(_stricmp(cfg->ce_play_variant, "xbox") == 0) ? "xbox" : "faberce",
+	fprintf(f, "\n\n[play]\nce_variant = \"%s\"\nh2_variant = \"%s\"\nh3_variant = \"%s\"\nh3_x360_res = \"%s\"\nh3_clean_beta = %s\nodst_variant = \"%s\"\nodst_x360_res = \"%s\"\nodst_clean_beta = %s\nhr_variant = \"%s\"\n\n[network]\nrelay_addr = ",
+		(_stricmp(cfg->ce_play_variant, "xbox") == 0) ? "xbox" : ((_stricmp(cfg->ce_play_variant, "openforge") == 0) ? "openforge" : "faberce"),
+		(_stricmp(cfg->h2_play_variant, "xbox") == 0) ? "xbox" : "faberh2",
 		(_stricmp(cfg->h3_play_variant, "xbox360") == 0) ? "xbox360" : "faberh3",
 		(_stricmp(cfg->h3_x360_res, "hd") == 0) ? "hd" : "640p",
+		cfg->h3_clean_beta ? "true" : "false",
 		(_stricmp(cfg->odst_play_variant, "xbox360") == 0) ? "xbox360" : "faberodst",
-		(_stricmp(cfg->odst_x360_res, "hd") == 0) ? "hd" : "640p");
+		(_stricmp(cfg->odst_x360_res, "hd") == 0) ? "hd" : "640p",
+		cfg->odst_clean_beta ? "true" : "false",
+		"xbox360");
 	write_toml_escaped(f, cfg->faber_relay_addr);
 	fprintf(f, "\n\n");
 	fprintf(f, "[tools]\nmantlecs_channel = \"%s\"\n\n",
@@ -455,13 +473,13 @@ int fs_config_save(const struct fs_config *cfg, const char *toml_path)
 		cfg->voice_hud_pill ? "true" : "false");
 	fprintf(f, "[linked_installs]\n");
 	{
-		static const char *const k_link_names[13] = {
+		static const char *const k_link_names[14] = {
 			"xbox", "faberce", "openforge", "spv3", "stubbs",
 			"opence", "content_evolved", "chupathingy", "mantlecs",
-			"faberh2", "faberh3", "faberodst", "faberhr"
+			"faberh2", "faberh3", "faberodst", "faberhr", "openh2"
 		};
 		int li;
-		for (li = 0; li < 13; li++)
+		for (li = 0; li < 14; li++)
 		{
 			if (cfg->linked_exe_path[li][0])
 			{

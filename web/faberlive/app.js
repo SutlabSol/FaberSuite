@@ -528,7 +528,7 @@ const MCC_NAMEPLATE_THEMES = [
   { name: "[ANIM] Inheritor", bg: "linear-gradient(90deg, rgba(16,38,68,0.95), rgba(52,18,62,0.95))", border: "#88ecff" }
 ];
 
-const COSMETICS_CACHE_VER = "5.19.0";
+const COSMETICS_CACHE_VER = "5.20.1";
 
 const EMBLEM_BASE_24 = [
   "Wolf", "Falcon", "Anvil", "Orbital Compass", "Crossed Sabers", "Sentinel Eye",
@@ -846,7 +846,7 @@ function renderMccRankIconSvg(tourNumber = 1, rankInTour = 1, size = 36) {
   const offX = r * size;
   const offY = t * size;
   const title = `${MCC_RANK_NAMES[r] || "Rookie"} — ${MCC_TOUR_NAMES[t] || "Tour 1"}`;
-  return `<span class="mcc-rank-svg" role="img" aria-label="${title}" title="${title}" style="display:inline-block;width:${size}px;height:${size}px;min-width:${size}px;background-image:url('/mcc_ranks_sheet.png?v=5.19.0');background-repeat:no-repeat;background-size:${bgW}px ${bgH}px;background-position:-${offX}px -${offY}px;vertical-align:middle;flex-shrink:0;"></span>`;
+  return `<span class="mcc-rank-svg" role="img" aria-label="${title}" title="${title}" style="display:inline-block;width:${size}px;height:${size}px;min-width:${size}px;background-image:url('/mcc_ranks_sheet.png?v=5.20.1');background-repeat:no-repeat;background-size:${bgW}px ${bgH}px;background-position:-${offX}px -${offY}px;vertical-align:middle;flex-shrink:0;"></span>`;
 }
 
 function renderH3RankedIconSvg(rankIndex = 0, size = 36) {
@@ -855,7 +855,7 @@ function renderH3RankedIconSvg(rankIndex = 0, size = 36) {
   const bgH = size;
   const offX = idx * size;
   const title = `Halo 3 Ranked: ${H3_RANKED_NAMES[idx] || "Recruit"}`;
-  return `<span class="mcc-rank-svg h3-ranked-svg" role="img" aria-label="${title}" title="${title}" style="display:inline-block;width:${size}px;height:${size}px;min-width:${size}px;background-image:url('/h3_ranked_sheet.png?v=5.19.0');background-repeat:no-repeat;background-size:${bgW}px ${bgH}px;background-position:-${offX}px 0px;vertical-align:middle;flex-shrink:0;"></span>`;
+  return `<span class="mcc-rank-svg h3-ranked-svg" role="img" aria-label="${title}" title="${title}" style="display:inline-block;width:${size}px;height:${size}px;min-width:${size}px;background-image:url('/h3_ranked_sheet.png?v=5.20.1');background-repeat:no-repeat;background-size:${bgW}px ${bgH}px;background-position:-${offX}px 0px;vertical-align:middle;flex-shrink:0;"></span>`;
 }
 
 const s_emblemDataUrlCache = new Map();
@@ -2141,6 +2141,44 @@ function openServiceRecord(player, initialTab = "overview") {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
+function getSuiteGamerscore(p) {
+  if (!p) return 0;
+  const gp = (p.game_profiles && typeof p.game_profiles === "object") ? p.game_profiles : {};
+  const scoredIds = ["faberce", "faberh2", "faberh3", "faberodst", "faberhr", "spv3", "stubbs"];
+  let sum = 0;
+  for (const gid of scoredIds) {
+    if (gid === "faberce") {
+      sum += Math.max(Number(gp.faberce?.gamerscore || 0), Number(p.achievement_score || 0));
+    } else {
+      sum += Number(gp[gid]?.gamerscore || 0);
+    }
+  }
+  return Math.max(Number(p.combined_gamerscore || 0), sum);
+}
+
+function getSuiteBreakdownText(p) {
+  if (!p) return "";
+  const gp = (p.game_profiles && typeof p.game_profiles === "object") ? p.game_profiles : {};
+  const labels = {
+    faberce: "FaberCE",
+    faberh2: "H2",
+    faberh3: "H3",
+    faberodst: "ODST",
+    faberhr: "Reach",
+    spv3: "SPV3",
+    stubbs: "Stubbs"
+  };
+  const parts = [];
+  for (const gid of Object.keys(labels)) {
+    const val = gid === "faberce"
+      ? Math.max(Number(gp.faberce?.gamerscore || 0), Number(p.achievement_score || 0))
+      : Number(gp[gid]?.gamerscore || 0);
+    if (val > 0) parts.push(`${labels[gid]} ${formatNumber(val)}G`);
+  }
+  if (parts.length > 0) return parts.join(" • ");
+  return `FaberCE ${formatNumber(p.achievement_score || 0)}G (${p.achievements_unlocked || 0}/${ACHIEVEMENT_DEFINITIONS.length})`;
+}
+
 function renderServiceRecord() {
   const p = state.activePlayer;
   if (!p) return;
@@ -2214,6 +2252,8 @@ function renderServiceRecord() {
   // KPI cards (positive progression)
   const xpPct = Math.min(100, Math.round(((Number(p.career_xp || 0) % 25000) / 25000) * 100));
   const totalMedalsAll = getTotalCampFfMedals(p) + getTotalMpMedals(p);
+  const suiteGs = getSuiteGamerscore(p);
+  const suiteMaxGs = 5000;
   document.getElementById("srKpiRow").innerHTML = `
     <div class="sr-kpi">
       <div class="sr-kpi-label">MCC Career Tour ${p.mcc_tour}</div>
@@ -2232,10 +2272,10 @@ function renderServiceRecord() {
       <div class="sr-kpi-sub">${formatNumber(getTotalCampFfMedals(p))} PvE • ${formatNumber(getTotalMpMedals(p))} MP</div>
     </div>
     <div class="sr-kpi">
-      <div class="sr-kpi-label">Playable Suite Score (3,000G)</div>
-      <div class="sr-kpi-val" style="color:var(--gold);">${formatNumber((Number(p.game_profiles?.faberce?.gamerscore || p.achievement_score || 0) + Number(p.game_profiles?.spv3?.gamerscore || 0) + Number(p.game_profiles?.stubbs?.gamerscore || 0)))}G</div>
-      <div class="sr-kpi-sub">FaberCE ${formatNumber(p.achievement_score)}G (${p.achievements_unlocked}/${ACHIEVEMENT_DEFINITIONS.length})</div>
-      <div class="bar-track"><div class="bar-fill gold" style="width:${Math.min(100, Math.round(((Number(p.game_profiles?.faberce?.gamerscore || p.achievement_score || 0) + Number(p.game_profiles?.spv3?.gamerscore || 0) + Number(p.game_profiles?.stubbs?.gamerscore || 0)) / 3000) * 100))}%;"></div></div>
+      <div class="sr-kpi-label">Suite Gamerscore (5,000G)</div>
+      <div class="sr-kpi-val" style="color:var(--gold);">${formatNumber(suiteGs)}G</div>
+      <div class="sr-kpi-sub">${escapeHtml(getSuiteBreakdownText(p))}</div>
+      <div class="bar-track"><div class="bar-fill gold" style="width:${Math.min(100, Math.round((suiteGs / suiteMaxGs) * 100))}%;"></div></div>
     </div>
   `;
 
@@ -2376,25 +2416,49 @@ function renderSrOverviewTab(p, isOwner) {
       </div>
     </div>
     <div class="panel" style="margin-top:16px;">
-      <div class="panel-head"><h3>PLAYABLE SUITE PROGRESSION</h3><span class="panel-tag">PLAYABLE ${formatNumber((Number(p.game_profiles?.faberce?.gamerscore || p.achievement_score || 0) + Number(p.game_profiles?.spv3?.gamerscore || 0) + Number(p.game_profiles?.stubbs?.gamerscore || 0)))}G / 3,000G</span></div>
+      <div class="panel-head"><h3>PLAYABLE SUITE PROGRESSION</h3><span class="panel-tag">SUITE ${formatNumber(getSuiteGamerscore(p))}G / 5,000G</span></div>
       <div class="panel-body">
         <div class="grid-3">
-          ${["faberce", "spv3", "stubbs"].map((gid) => {
-            const gp = (p.game_profiles && p.game_profiles[gid]) || { gamerscore: 0, stats: {} };
-            const titles = { faberce: "FaberCE", spv3: "Halo SPV3", stubbs: "Stubbs the Zombie" };
-            const statLine = gid === "spv3"
-              ? `${formatNumber(gp.stats?.missions_completed || 0)} Missions • ${formatNumber(gp.stats?.score || 0)} Score`
-              : gid === "stubbs"
-              ? `${formatNumber(gp.stats?.brains_eaten || 0)} Brains • ${formatNumber(gp.stats?.missions_completed || 0)} Levels`
-              : `${formatNumber(p.career_xp || 0)} Career XP • ${formatNumber(p.firefight.matches + p.multiplayer.matches)} Matches`;
-            return `
-              <div class="sub-card">
-                <div class="kpi-lbl">${titles[gid]}</div>
-                <div class="val-gold" style="font-size:1.35rem;">${formatNumber(gp.gamerscore || 0)}G <span style="font-size:0.75rem;color:var(--text-dim);">/ 1,000G</span></div>
-                <div style="font-size:0.76rem;color:var(--text-dim);margin-top:4px;">${statLine}</div>
-              </div>
-            `;
-          }).join("")}
+          ${(() => {
+            const ids = ["faberce", "faberh3", "faberodst", "spv3", "stubbs"];
+            if (Number(p.game_profiles?.faberh2?.gamerscore || 0) > 0) ids.push("faberh2");
+            if (Number(p.game_profiles?.faberhr?.gamerscore || 0) > 0) ids.push("faberhr");
+            const titles = {
+              faberce: "FaberCE",
+              faberh2: "Halo 2",
+              faberh3: "Halo 3",
+              faberodst: "Halo 3: ODST",
+              faberhr: "Halo: Reach",
+              spv3: "Halo SPV3",
+              stubbs: "Stubbs the Zombie"
+            };
+            return ids.map((gid) => {
+              const gp = (p.game_profiles && p.game_profiles[gid]) || { gamerscore: 0, stats: {}, achievements: {} };
+              const gs = gid === "faberce"
+                ? Math.max(Number(gp.gamerscore || 0), Number(p.achievement_score || 0))
+                : Number(gp.gamerscore || 0);
+              const achCount = Object.values(gp.achievements || {}).filter((v) => Number(v || 0) > 0).length;
+              let statLine = `${formatNumber(gp.stats?.total_matches || 0)} Matches • ${achCount} Unlocked`;
+              if (gid === "faberce") {
+                statLine = `${formatNumber(p.career_xp || 0)} Career XP • ${formatNumber(p.firefight.matches + p.multiplayer.matches)} Matches`;
+              } else if (gid === "spv3") {
+                statLine = `${formatNumber(gp.stats?.missions_completed || 0)} Missions • ${formatNumber(gp.stats?.score || 0)} Score`;
+              } else if (gid === "stubbs") {
+                statLine = `${formatNumber(gp.stats?.brains_eaten || 0)} Brains • ${formatNumber(gp.stats?.missions_completed || 0)} Levels`;
+              } else if (gid === "faberodst") {
+                statLine = `${achCount} Achievements • ${formatNumber(gp.stats?.total_matches || 0)} Matches`;
+              } else if (gid === "faberh3") {
+                statLine = `${achCount} Achievements • ${formatNumber(gp.stats?.total_matches || 0)} Matches`;
+              }
+              return `
+                <div class="sub-card">
+                  <div class="kpi-lbl">${titles[gid]}</div>
+                  <div class="val-gold" style="font-size:1.35rem;">${formatNumber(gs)}G <span style="font-size:0.75rem;color:var(--text-dim);">/ 1,000G</span></div>
+                  <div style="font-size:0.76rem;color:var(--text-dim);margin-top:4px;">${statLine}</div>
+                </div>
+              `;
+            }).join("");
+          })()}
         </div>
         <div class="sub-card openforge-studio-card">
           <div>
@@ -3290,7 +3354,7 @@ function renderPacksView() {
                 Size: ${formatPackBytes(p.size_bytes)} &bull; Tags: ${Number(p.tag_count || 0)} &bull; Subs: ${Number(p.subscriber_count || 0)}
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
-                <button class="btn-ghost" type="button" onclick="window.__togglePackSub('${escapeHtml(p.pack_id)}', ${isSub ? "false" : "true"})"
+                <button class="btn-ghost" type="button" data-pack-sub="${escapeHtml(p.pack_id)}" data-pack-sub-val="${isSub ? "false" : "true"}"
                   style="border-color:${isSub ? "#f59e0b" : "var(--emerald)"};color:${isSub ? "#f59e0b" : "var(--emerald)"};">
                   ${isSub ? "Unsubscribe" : "Subscribe"}
                 </button>
@@ -3317,8 +3381,8 @@ function renderPacksView() {
               <div style="font-size:0.76rem;color:var(--cyan-bright);">${escapeHtml(p.download_url)}</div>
             </div>
             <div style="display:flex;gap:8px;">
-              <button class="btn-ghost" type="button" onclick="window.__reviewPack('${escapeHtml(p.pack_id)}','approved')" style="border-color:var(--emerald);color:var(--emerald);">Approve</button>
-              <button class="btn-ghost" type="button" onclick="window.__reviewPack('${escapeHtml(p.pack_id)}','rejected')" style="border-color:#fb7185;color:#fb7185;">Reject</button>
+              <button class="btn-ghost" type="button" data-pack-review="${escapeHtml(p.pack_id)}" data-pack-decision="approved" style="border-color:var(--emerald);color:var(--emerald);">Approve</button>
+              <button class="btn-ghost" type="button" data-pack-review="${escapeHtml(p.pack_id)}" data-pack-decision="rejected" style="border-color:#fb7185;color:#fb7185;">Reject</button>
             </div>
           </div>
         `).join("")
@@ -3337,8 +3401,7 @@ function renderPacksView() {
   }
 }
 
-window.__togglePackSub = togglePackSubscription;
-window.__reviewPack = reviewPendingPack;
+/* pack & theme actions bound via delegated click handler */
 
 function setWorkshopSub(sub) {
   state.workshopSub = sub === "themes" ? "themes" : "packs";
@@ -3456,8 +3519,8 @@ function renderThemesView() {
               <div style="font-size:0.76rem;color:var(--cyan-bright);">${escapeHtml(t.download_url)}</div>
             </div>
             <div style="display:flex;gap:8px;">
-              <button class="btn-ghost" type="button" onclick="window.__reviewTheme('${escapeHtml(t.theme_id)}','approved')" style="border-color:var(--emerald);color:var(--emerald);">Approve</button>
-              <button class="btn-ghost" type="button" onclick="window.__reviewTheme('${escapeHtml(t.theme_id)}','rejected')" style="border-color:#fb7185;color:#fb7185;">Reject</button>
+              <button class="btn-ghost" type="button" data-theme-review="${escapeHtml(t.theme_id)}" data-theme-decision="approved" style="border-color:var(--emerald);color:var(--emerald);">Approve</button>
+              <button class="btn-ghost" type="button" data-theme-review="${escapeHtml(t.theme_id)}" data-theme-decision="rejected" style="border-color:#fb7185;color:#fb7185;">Reject</button>
             </div>
           </div>
         `).join("")
@@ -3476,7 +3539,7 @@ function renderThemesView() {
   }
 }
 
-window.__reviewTheme = reviewPendingTheme;
+/* theme review action bound via delegated click handler */
 
 function formatAgeSec(epochSec) {
   const diff = Math.max(0, Math.floor(Date.now() / 1000) - Number(epochSec || 0));
@@ -5402,7 +5465,7 @@ function renderCloudView() {
           <div class="release-card">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <strong style="color:#fff;">FaberOnline Hub</strong>
-              <span class="panel-tag">v${escapeHtml(m.hub_version || "5.19.0")}</span>
+              <span class="panel-tag">v${escapeHtml(m.hub_version || "5.20.1")}</span>
             </div>
             <div class="tabular" style="font-size:0.72rem;color:var(--text-muted);word-break:break-all;">SHA-256: ${escapeHtml(String(m.hub_zip_sha256 || "").slice(0, 24))}...</div>
             <a href="${escapeHtml(hubUrl)}" target="_blank" rel="noopener" class="btn-connect" style="text-decoration:none;justify-content:center;margin-top:4px;">Download ZIP</a>
@@ -5410,7 +5473,7 @@ function renderCloudView() {
           <div class="release-card">
             <div style="display:flex;justify-content:space-between;align-items:center;">
               <strong style="color:#fff;">FaberOnlineLite.dll</strong>
-              <span class="panel-tag">v${escapeHtml(m.lite_dll_version || "5.19.0")}</span>
+              <span class="panel-tag">v${escapeHtml(m.lite_dll_version || "5.20.1")}</span>
             </div>
             <div class="tabular" style="font-size:0.72rem;color:var(--text-muted);word-break:break-all;">SHA-256: ${escapeHtml(String(m.lite_dll_sha256 || "").slice(0, 24))}...</div>
             <a href="${escapeHtml(dllUrl)}" target="_blank" rel="noopener" class="btn-ghost" style="text-decoration:none;justify-content:center;margin-top:4px;">Download DLL</a>
@@ -5492,7 +5555,7 @@ function getCmdPaletteItems(query) {
   const spItems = state.rawPlayers.slice(0, 40).map((p) => ({
     kind: "SPARTAN",
     title: p.gamertag,
-    sub: `${p.mcc_rank_name || "Spartan"} • ${formatNumber(p.achievement_score || 0)}G`,
+    sub: `${p.mcc_rank_name || "Spartan"} • ${formatNumber(getSuiteGamerscore(p))}G`,
     run: () => openServiceRecord(p)
   }));
   const lbItems = state.liveLobbies.slice(0, 20).map((l) => ({
@@ -5597,7 +5660,25 @@ async function initHaloStats() {
   setInterval(fetchLiveStats, 25000);
 }
 
-document.addEventListener("DOMContentLoaded", initHaloStats);
+document.addEventListener("DOMContentLoaded", () => {
+  document.addEventListener("click", (ev) => {
+    const subBtn = ev.target.closest("[data-pack-sub]");
+    if (subBtn) {
+      togglePackSubscription(subBtn.getAttribute("data-pack-sub"), subBtn.getAttribute("data-pack-sub-val") === "true");
+      return;
+    }
+    const prBtn = ev.target.closest("[data-pack-review]");
+    if (prBtn) {
+      reviewPendingPack(prBtn.getAttribute("data-pack-review"), prBtn.getAttribute("data-pack-decision"));
+      return;
+    }
+    const trBtn = ev.target.closest("[data-theme-review]");
+    if (trBtn) {
+      reviewPendingTheme(trBtn.getAttribute("data-theme-review"), trBtn.getAttribute("data-theme-decision"));
+    }
+  });
+  initHaloStats();
+});
 
 /* --- FaberOnline v5.6.0: Direct Messages, 15s Voice Playback, Motto & Blocks --- */
 (function initFaberMessagesDrawer() {

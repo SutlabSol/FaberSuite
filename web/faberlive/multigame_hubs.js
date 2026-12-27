@@ -376,12 +376,19 @@
 
   function renderAchPanel(gid) {
     const m = DEFAULT_META[gid];
+    const prof = getProfile(gid);
     const defs = mgState.data.achievement_defs[gid] || [];
-    const unlockedMap = (getProfile(gid).achievements) || {};
+    const unlockedMap = prof.achievements || {};
+    const stats = prof.stats || {};
+    const nativeGs = Number(stats.native_gamerscore || 0);
+    const nativeList = Array.isArray(stats.native_achievements) ? stats.native_achievements : [];
+    const nativeBadge = (nativeGs > 0 || nativeList.length > 0)
+      ? `<span class="mg-badge" style="border-color:rgba(74,222,128,0.45);color:#4ade80;margin-left:8px;">Xbox SPA Synced: ${nativeList.length} unlocked (${nativeGs}G)</span>`
+      : "";
     const filter = mgState.achFilter[gid] || "all";
     if (!defs.length) {
       return `<div class="mg-card mg-card-pad">
-        <h3 style="font-family:var(--font-display);font-size:1.25rem;color:#fff;">1:1 MCC-Mirrored Achievements</h3>
+        <h3 style="font-family:var(--font-display);font-size:1.25rem;color:#fff;">1:1 MCC-Mirrored Achievements${nativeBadge}</h3>
         <p class="mg-note" style="margin-top:6px;">Halo CE tracks its existing 39-achievement 1,000G catalog inside Leaderboards &rarr; Service Record.</p>
         <button type="button" class="mg-btn" style="margin-top:10px;" data-mg-jump="directory">Open Halo CE Service Records &rarr;</button>
       </div>`;
@@ -398,7 +405,7 @@
       <div class="mg-card mg-card-pad" style="display:flex;flex-direction:column;gap:12px;">
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;">
           <div>
-            <h3 style="font-family:var(--font-display);font-size:1.3rem;color:#fff;">1:1 MCC-Mirrored Achievements (1,000G Total)</h3>
+            <h3 style="font-family:var(--font-display);font-size:1.3rem;color:#fff;">1:1 MCC-Mirrored Achievements (1,000G Total)${nativeBadge}</h3>
             <div class="mg-note">Showing ${list.length} of ${defs.length} authoritative achievements for ${esc(m.full_name)}.</div>
           </div>
           <div class="mg-tabs" style="--mg-accent:${m.accent};">
@@ -517,7 +524,15 @@
         return `<div class="mg-grid-2"><div class="mg-card mg-card-pad"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><h3 style="font-family:var(--font-display);font-size:1.3rem;color:#fff;">Road to Recon (7/7 Vidmasters)</h3><span class="mg-badge" style="border-color:${vr.recon_unlocked ? '#4ade80' : m.accent};color:${vr.recon_unlocked ? '#4ade80' : m.accent};">${vr.done} / ${vr.total} ${vr.recon_unlocked ? "RECON UNLOCKED" : "IN PROGRESS"}</span></div><div class="mg-bar" style="margin-bottom:10px;"><div style="width:${Math.round((vr.done/7)*100)}%;background:${vr.recon_unlocked ? '#22c55e' : m.accent};"></div></div><div style="display:flex;flex-direction:column;gap:8px;">${allVm.map((v) => {
           const done = compSet.has(v.key) || Boolean(stats.vidmasters && stats.vidmasters[v.key]);
           return `<div class="mg-sub" style="display:flex;justify-content:space-between;gap:10px;align-items:center;"><div><strong style="color:#fff;">${esc(v.name)}</strong> <span class="mg-badge">${v.game === "faberh3" ? "HALO 3" : "ODST"}</span><div class="mg-note">${esc(v.desc)}</div></div><span style="font-family:var(--font-mono);font-size:0.72rem;color:${done ? '#4ade80' : 'var(--text-muted)'};">${done ? "DONE" : "OPEN"}</span></div>`;
-        }).join("")}</div></div><div class="mg-card mg-card-pad"><h3 style="font-family:var(--font-display);font-size:1.3rem;color:#fff;margin-bottom:10px;">Classic Halo 3 Medals</h3><div class="mg-grid-4">${m.medals.map((md) => `<div class="mg-sub" style="text-align:center;"><div style="font-family:var(--font-mono);font-size:1.2rem;font-weight:700;color:${m.accent};">${Number((stats.medals && stats.medals[md]) || 0)}</div><div class="mg-note">${esc(md)}</div></div>`).join("")}</div></div></div>`;
+        }).join("")}</div></div>${(() => {
+          const medalsMap = (stats.medals && typeof stats.medals === "object") ? stats.medals : {};
+          const featured = new Set(m.medals);
+          const extras = Object.entries(medalsMap)
+            .filter(([k, v]) => !featured.has(k) && Number(v || 0) > 0)
+            .sort((a, b) => Number(b[1] || 0) - Number(a[1] || 0));
+          const totalM = Object.values(medalsMap).reduce((s, v) => s + Math.max(0, Number(v || 0)), 0);
+          return `<div class="mg-card mg-card-pad"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><h3 style="font-family:var(--font-display);font-size:1.3rem;color:#fff;">Classic Halo 3 Medals</h3><span class="mg-badge" style="color:${m.accent};border-color:${m.accent};">${totalM.toLocaleString()} TOTAL</span></div><div class="mg-grid-4">${m.medals.map((md) => `<div class="mg-sub" style="text-align:center;"><div style="font-family:var(--font-mono);font-size:1.2rem;font-weight:700;color:${m.accent};">${Number(medalsMap[md] || 0).toLocaleString()}</div><div class="mg-note">${esc(md)}</div></div>`).join("")}${extras.map(([md, cnt]) => `<div class="mg-sub" style="text-align:center;"><div style="font-family:var(--font-mono);font-size:1.2rem;font-weight:700;color:${m.accent};">${Number(cnt || 0).toLocaleString()}</div><div class="mg-note">${esc(md)}</div></div>`).join("")}</div></div>`;
+        })()}</div>`;
       })() : ""}
       ${tab === "campaign" ? `<div class="mg-grid-2"><div class="mg-card mg-card-pad mg-table-wrap"><h3 style="font-family:var(--font-display);font-size:1.3rem;color:#fff;margin-bottom:8px;">9 Campaign Missions — Meta-Score</h3><table class="mg-table"><thead><tr><th>#</th><th>MISSION</th><th>PAR</th><th>BEST</th></tr></thead><tbody>${m.missions.map((ms) => `<tr><td class="tabular">0${ms.n}</td><td style="color:#fff;font-weight:600;">${esc(ms.name)}</td><td class="tabular" style="color:var(--text-dim);">${ms.par.toLocaleString()}</td><td class="tabular">${esc((stats.missions && stats.missions[ms.name]) || "—")}</td></tr>`).join("")}</tbody></table></div><div class="mg-card mg-card-pad"><h3 style="font-family:var(--font-display);font-size:1.3rem;color:#fff;margin-bottom:10px;">13 Gold &amp; Silver Skulls</h3><div class="mg-grid-skulls">${m.skulls.map((s) => `<div class="mg-sub" style="display:flex;justify-content:space-between;"><strong style="color:#fff;font-size:0.78rem;">${esc(s.name)}</strong><span style="font-family:var(--font-mono);font-size:0.68rem;color:${s.tier === "Gold" ? m.accent : '#cbd5e1'};">${s.tier[0]}</span></div>`).join("")}</div></div></div>` : ""}
       ${tab === "ach" ? renderAchPanel("faberh3") : ""}
@@ -535,12 +550,26 @@
       ${renderHero("faberodst", `<div class="mg-hero-kpi"><div class="lbl">AUDIO LOGS</div><div class="val">${foundLogs.length}<span style="font-size:0.78rem;color:var(--text-dim);"> / 30</span></div></div>`)}
       <div class="mg-tabs">
         <button class="mg-tab ${tab === "firefight" ? "active" : ""}" data-sub-gid="faberodst" data-sub-tab="firefight">Firefight Matrix (8 Maps)</button>
+        <button class="mg-tab ${tab === "medals" ? "active" : ""}" data-sub-gid="faberodst" data-sub-tab="medals">ODST Medals</button>
         <button class="mg-tab ${tab === "logs" ? "active" : ""}" data-sub-gid="faberodst" data-sub-tab="logs">Audio Logs (30)</button>
         <button class="mg-tab ${tab === "streets" ? "active" : ""}" data-sub-gid="faberodst" data-sub-tab="streets">Mombasa Streets</button>
         <button class="mg-tab ${tab === "matches" ? "active" : ""}" data-sub-gid="faberodst" data-sub-tab="matches">Runs &amp; Leaderboard</button>
         <button class="mg-tab ${tab === "ach" ? "active" : ""}" data-sub-gid="faberodst" data-sub-tab="ach">Achievements (1,000G)</button>
       </div>
       ${tab === "matches" ? renderMatchesAndLeaderboard("faberodst", m.accent) : ""}
+      ${tab === "medals" ? (() => {
+        const featuredOdst = [
+          "Headshot", "Grenade Stick", "Assassin", "Beat Down", "Splatter", "VISR Kill",
+          "Killing Spree", "Double Kill", "Triple Kill", "Overkill", "Killtacular", "Hijacker"
+        ];
+        const medalsMap = (stats.medals && typeof stats.medals === "object") ? stats.medals : {};
+        const featSet = new Set(featuredOdst);
+        const extras = Object.entries(medalsMap)
+          .filter(([k, v]) => !featSet.has(k) && Number(v || 0) > 0)
+          .sort((a, b) => Number(b[1] || 0) - Number(a[1] || 0));
+        const totalM = Object.values(medalsMap).reduce((s, v) => s + Math.max(0, Number(v || 0)), 0);
+        return `<div class="mg-card mg-card-pad"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;"><h3 style="font-family:var(--font-display);font-size:1.3rem;color:#fff;">ODST Firefight &amp; Campaign Medals</h3><span class="mg-badge" style="color:${m.accent};border-color:${m.accent};">${totalM.toLocaleString()} TOTAL</span></div><div class="mg-grid-4">${featuredOdst.map((md) => `<div class="mg-sub" style="text-align:center;"><div style="font-family:var(--font-mono);font-size:1.2rem;font-weight:700;color:${m.accent};">${Number(medalsMap[md] || 0).toLocaleString()}</div><div class="mg-note">${esc(md)}</div></div>`).join("")}${extras.map(([md, cnt]) => `<div class="mg-sub" style="text-align:center;"><div style="font-family:var(--font-mono);font-size:1.2rem;font-weight:700;color:${m.accent};">${Number(cnt || 0).toLocaleString()}</div><div class="mg-note">${esc(md)}</div></div>`).join("")}</div></div>`;
+      })() : ""}
       ${tab === "firefight" ? `<div class="mg-card mg-card-pad"><h3 style="font-family:var(--font-display);font-size:1.3rem;color:#fff;margin-bottom:10px;">Firefight 200,000-Point Career Matrix</h3><div class="mg-grid-2">${m.firefight_maps.map((mp) => {
         const sc = Number(ffScores[mp] || 0);
         const pct = Math.min(100, Math.round((sc / 200000) * 100));

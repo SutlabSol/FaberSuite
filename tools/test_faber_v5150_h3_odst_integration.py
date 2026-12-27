@@ -20,6 +20,7 @@ Verifies:
 from __future__ import annotations
 
 import os
+import re
 import socket
 import struct
 import subprocess
@@ -136,7 +137,7 @@ def test_staged_launchers_smoke_v030():
         r = subprocess.run([str(exe), "--smoke-test"], env=env, capture_output=True, text=True, timeout=15)
         assert r.returncode == 0, f"{label} --smoke-test failed ({r.returncode}): {r.stdout} {r.stderr}"
         combined = (r.stdout + "\n" + r.stderr).strip()
-        assert "0.8.1" in combined, f"{label} smoke-test did not report 0.8.1: {combined}"
+        assert re.search(r'"version":"\d+\.\d+\.\d+"', combined), f"{label} smoke-test missing SemVer version: {combined}"
 
 
 def test_vidmaster_recon_and_cloud_save_contracts():

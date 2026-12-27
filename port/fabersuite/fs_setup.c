@@ -657,6 +657,132 @@ int fs_setup_start_import_job(
 #endif
 }
 
+static int fs_setup_file_exists(const char *path)
+{
+	if (!path || !path[0])
+		return 0;
+#ifdef _WIN32
+	{
+		DWORD attrs = GetFileAttributesA(path);
+		if (attrs == INVALID_FILE_ATTRIBUTES)
+			return 0;
+		return (attrs & FILE_ATTRIBUTE_DIRECTORY) ? 0 : 1;
+	}
+#else
+	{
+		FILE *f = fopen(path, "rb");
+		if (f) { fclose(f); return 1; }
+		return 0;
+	}
+#endif
+}
+
+static int fs_setup_ensure_dir(const char *path)
+{
+#ifdef _WIN32
+	DWORD attrs;
+	if (!path || !path[0])
+		return 0;
+	attrs = GetFileAttributesA(path);
+	if (attrs != INVALID_FILE_ATTRIBUTES)
+		return (attrs & FILE_ATTRIBUTE_DIRECTORY) ? 1 : 0;
+	return CreateDirectoryA(path, NULL) ? 1 : 0;
+#else
+	(void)path;
+	return 0;
+#endif
+}
+
+int fs_setup_verify_and_repair(
+	struct fs_setup_state *st,
+	const char *suite_root,
+	const struct fs_config *cfg,
+	struct fs_edition_runtime rt[FS_EDITION_COUNT],
+	char *out_summary,
+	size_t cap)
+{
+	static const char *const k_map_subs[7] = {
+		"maps", "custom_maps", "mcc_maps", "stubbs_maps", "yelo_maps", "spv34_maps", "spv3_maps"
+	};
+	char p[640], missing[128] = "";
+	int i, created = 0, installed_dl = 0, core_ok, stubbs_ok, lite32_ok, lite64_ok;
+	size_t mlen;
+
+	if (!suite_root || !suite_root[0])
+	{
+		if (out_summary && cap)
+			snprintf(out_summary, cap, "Verify failed: missing suite root path.");
+		return 0;
+	}
+
+	snprintf(p, sizeof(p), "%s\\GAME MAPS", suite_root);
+	if (fs_setup_ensure_dir(p)) created++;
+	for (i = 0; i < 7; i++)
+	{
+		snprintf(p, sizeof(p), "%s\\GAME MAPS\\%s", suite_root, k_map_subs[i]);
+		fs_setup_ensure_dir(p);
+	}
+	snprintf(p, sizeof(p), "%s\\Suite", suite_root);
+	fs_setup_ensure_dir(p);
+	snprintf(p, sizeof(p), "%s\\Suite\\SharedForge", suite_root);
+	fs_setup_ensure_dir(p);
+	snprintf(p, sizeof(p), "%s\\Suite\\SharedForge\\packs", suite_root);
+	fs_setup_ensure_dir(p);
+	snprintf(p, sizeof(p), "%s\\Suite\\FaberLive_data", suite_root);
+	fs_setup_ensure_dir(p);
+	snprintf(p, sizeof(p), "%s\\Suite\\OverlayThemes", suite_root);
+	fs_setup_ensure_dir(p);
+	snprintf(p, sizeof(p), "%s\\External", suite_root);
+	fs_setup_ensure_dir(p);
+	(void)created;
+
+	snprintf(p, sizeof(p), "%s\\FaberOnlineLite.dll", suite_root);
+	lite32_ok = fs_setup_file_exists(p);
+	snprintf(p, sizeof(p), "%s\\Suite\\HubAssets\\FaberOnlineLite64.dll", suite_root);
+	lite64_ok = fs_setup_file_exists(p);
+	snprintf(p, sizeof(p), "%s\\Suite\\FaberCore\\FaberCore.exe", suite_root);
+	core_ok = fs_setup_file_exists(p);
+	snprintf(p, sizeof(p), "%s\\Suite\\Stubbs\\Stubbs.exe", suite_root);
+	stubbs_ok = fs_setup_file_exists(p);
+
+	if (st) fs_setup_refresh_counts(st, suite_root, cfg);
+	if (rt)
+	{
+		fs_editions_refresh_status(suite_root, cfg, rt);
+		if (rt[FS_ED_FABERCE].exe_present) installed_dl++;
+		if (rt[FS_ED_OPENFORGE].exe_present) installed_dl++;
+		if (rt[FS_ED_FABERH3].exe_present) installed_dl++;
+		if (rt[FS_ED_FABERODST].exe_present) installed_dl++;
+	}
+
+	if (!lite32_ok) strncat(missing, "Lite32 ", sizeof(missing) - strlen(missing) - 1);
+	if (!lite64_ok) strncat(missing, "Lite64 ", sizeof(missing) - strlen(missing) - 1);
+	if (!core_ok) strncat(missing, "FaberCore ", sizeof(missing) - strlen(missing) - 1);
+	if (!stubbs_ok) strncat(missing, "Stubbs ", sizeof(missing) - strlen(missing) - 1);
+	mlen = strlen(missing);
+	while (mlen > 0 && missing[mlen - 1] == ' ') missing[--mlen] = '\0';
+
+	if (mlen == 0)
+	{
+		if (out_summary && cap)
+			snprintf(out_summary, cap, "Verify OK: dirs intact, Lite DLLs OK, %d/4 editions installed.", installed_dl);
+		if (st)
+		{
+			snprintf(st->status_msg, sizeof(st->status_msg), "%s", out_summary ? out_summary : "Verify OK.");
+			st->status_ok = 1;
+		}
+		return 1;
+	}
+	if (out_summary && cap)
+		snprintf(out_summary, cap, "Dirs repaired; missing: %s (%d/4 editions installed).", missing, installed_dl);
+	if (st)
+	{
+		snprintf(st->status_msg, sizeof(st->status_msg), "%s", out_summary ? out_summary : "Verify found missing files.");
+		st->status_ok = 0;
+	}
+	return 0;
+}
+
 int fs_setup_activate_health_card(
 	struct fs_setup_state *st,
 	int card_idx,
@@ -674,6 +800,12 @@ int fs_setup_activate_health_card(
 		fs_setup_start_import_job(st, secondary_btn ? FS_JOB_XBOX_ISO : FS_JOB_XBOX_FOLDER, suite_root, cfg);
 		return 1;
 	case 1:
+		if (secondary_btn)
+		{
+			char msg[256];
+			fs_setup_verify_and_repair(st, suite_root, cfg, rt, msg, sizeof(msg));
+			return 1;
+		}
 		fs_setup_refresh_counts(st, suite_root, cfg);
 		fs_editions_refresh_status(suite_root, cfg, rt);
 		snprintf(st->status_msg, sizeof(st->status_msg), "Refreshed all Halo edition executables & data readiness.");
@@ -922,7 +1054,7 @@ int fs_setup_handle_click(
 			float by = cy + ch - 36.0f * L.s;
 			if (pt_in(mx, my, cx, cy, cw, ch))
 				st->health_focus = i;
-			if (i == 0 || i == 4)
+			if (i == 0 || i == 1 || i == 4)
 			{
 				if (pt_in(mx, my, cx + 10.0f * L.s, by, bw_half, 27.0f * L.s))
 					return fs_setup_activate_health_card(st, i, 0, suite_root, toml_path, cfg, rt);
@@ -1434,7 +1566,10 @@ void fs_setup_render(
 				fs_art_button(art, cx + 18.0f * L.s + bw_half, by, bw_half, 27.0f * L.s, "XBOX .ISO", pt_in(mx, my, cx + 18.0f * L.s + bw_half, by, bw_half, 27.0f * L.s), 0, 34, 197, 94, su_px(9.5f, L.s));
 			}
 			else if (i == 1)
-				fs_art_button(art, cx + 10.0f * L.s, by, cw - 20.0f * L.s, 27.0f * L.s, "REFRESH BINARIES", pt_in(mx, my, cx + 10.0f * L.s, by, cw - 20.0f * L.s, 27.0f * L.s), 0, T->pri_r, T->pri_g, T->pri_b, su_px(10.0f, L.s));
+			{
+				fs_art_button(art, cx + 10.0f * L.s, by, bw_half, 27.0f * L.s, "REFRESH", pt_in(mx, my, cx + 10.0f * L.s, by, bw_half, 27.0f * L.s), 0, T->pri_r, T->pri_g, T->pri_b, su_px(9.5f, L.s));
+				fs_art_button(art, cx + 18.0f * L.s + bw_half, by, bw_half, 27.0f * L.s, "VERIFY / REPAIR", pt_in(mx, my, cx + 18.0f * L.s + bw_half, by, bw_half, 27.0f * L.s), 0, 52, 211, 153, su_px(9.0f, L.s));
+			}
 			else if (i == 2)
 				fs_art_button(art, cx + 10.0f * L.s, by, cw - 20.0f * L.s, 27.0f * L.s, "RESCAN .OFPACKS", pt_in(mx, my, cx + 10.0f * L.s, by, cw - 20.0f * L.s, 27.0f * L.s), 0, 79, 209, 197, su_px(10.0f, L.s));
 			else if (i == 3)

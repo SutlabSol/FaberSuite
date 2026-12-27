@@ -343,7 +343,7 @@ export async function onRequestPost({ request, env }) {
       else if (mLow.includes("chasm")) nextAchRaw.odst_ff_chasm = 1;
       else if (mLow.includes("last exit")) nextAchRaw.odst_ff_last_exit = 1;
     }
-    const verified = recomputeAchievementsForGame(gameId, nextAchRaw);
+    const verified = recomputeAchievementsForGame(gameId, nextAchRaw, nextStats.native_achievements);
     const sJson = JSON.stringify(nextStats);
     const uJson = JSON.stringify(verified.achievements);
     MEM_STORE.gameProfiles.set(`${pid}|${gameId}`, {

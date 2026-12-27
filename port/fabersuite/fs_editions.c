@@ -66,9 +66,9 @@ static const struct fs_edition_desc k_editions[FS_EDITION_COUNT] = {
 		FS_VER_SEMVER, 1, 0, FS_BRIDGE_NONE
 	},
 	{
-		FS_ED_FABERH2, "faberh2", "HALO 2", "Work In Progress - Coming Soon",
+		FS_ED_FABERH2, "faberh2", "HALO 2", "FaberH2 - Native Halo 2 PC Port (Renamed from OpenH2)",
 		"faberh2", "Suite\\FaberH2", "FaberH2.exe", NULL, "--mode faberh2",
-		NULL, NULL, NULL,
+		"SutlabSol/FaberH2", "-windows-x86.zip", "FaberH2-windows-x86.zip",
 		FS_VER_SEMVER, 0, 1, FS_BRIDGE_EXCLUSIVE
 	},
 	{
@@ -84,10 +84,16 @@ static const struct fs_edition_desc k_editions[FS_EDITION_COUNT] = {
 		FS_VER_SEMVER, 0, 1, FS_BRIDGE_EXCLUSIVE
 	},
 	{
-		FS_ED_FABERHR, "faberhr", "HALO: REACH", "Work In Progress - Coming Soon",
+		FS_ED_FABERHR, "faberhr", "HALO: REACH", "FaberHR - Authentic Xbox 360 Halo: Reach (FaberBlam360 Vulkan)",
 		"faberhr", "Suite\\FaberHR", "FaberHR.exe", NULL, "--mode faberhr",
 		NULL, NULL, NULL,
 		FS_VER_SEMVER, 0, 1, FS_BRIDGE_EXCLUSIVE
+	},
+	{
+		FS_ED_OPENH2, "openh2", "OPENH2", "External Upstream Client (OpenCommunityEdition/OpenH2)",
+		"openh2", "External\\OpenH2", "openh2.exe", NULL, "",
+		"OpenCommunityEdition/OpenH2", "openh2-windows-x86.zip", NULL,
+		FS_VER_SEMVER, 1, 0, FS_BRIDGE_NONE
 	}
 };
 
@@ -128,6 +134,7 @@ int fs_edition_is_visible(int index, const struct fs_config *cfg)
 	case FS_ED_OPENCE: return cfg->show_opence ? 1 : 0;
 	case FS_ED_CONTENT_EVOLVED: return cfg->show_content_evolved ? 1 : 0;
 	case FS_ED_CHUPATHINGY: return cfg->show_chupathingy ? 1 : 0;
+	case FS_ED_OPENH2: return cfg->show_openh2 ? 1 : 0;
 	case FS_ED_MANTLECS: return cfg->show_mantlecs ? 1 : 0;
 	case FS_ED_FABERH2: return cfg->show_faberh2 ? 1 : 0;
 	case FS_ED_FABERH3: return cfg->show_faberh3 ? 1 : 0;
@@ -139,7 +146,8 @@ int fs_edition_is_visible(int index, const struct fs_config *cfg)
 
 int fs_edition_is_wip(int index)
 {
-	return (index == FS_ED_FABERH2 || index == FS_ED_FABERHR) ? 1 : 0;
+	(void)index;
+	return 0; /* Halo 2 unlocked; Reach is active via Xbox 360 Version (FaberHR option is WIP-locked) */
 }
 
 void fs_edition_set_visible(int index, struct fs_config *cfg, int visible)
@@ -155,6 +163,7 @@ void fs_edition_set_visible(int index, struct fs_config *cfg, int visible)
 	case FS_ED_OPENCE: cfg->show_opence = v; break;
 	case FS_ED_CONTENT_EVOLVED: cfg->show_content_evolved = v; break;
 	case FS_ED_CHUPATHINGY: cfg->show_chupathingy = v; break;
+	case FS_ED_OPENH2: cfg->show_openh2 = v; break;
 	case FS_ED_MANTLECS: cfg->show_mantlecs = v; break;
 	case FS_ED_FABERH2: cfg->show_faberh2 = v; break;
 	case FS_ED_FABERH3: cfg->show_faberh3 = v; break;
@@ -445,6 +454,24 @@ int fs_edition_unlink(int edition_idx, struct fs_config *cfg)
 	return 1;
 }
 
+int fs_edition_clean_beta_available(int ed_idx, const char *suite_root, char *out_exe, size_t out_cap)
+{
+	char exe[640];
+	if (out_exe && out_cap > 0) out_exe[0] = '\0';
+	if (!suite_root || !suite_root[0]) return 0;
+	if (ed_idx == FS_ED_FABERH3)
+		snprintf(exe, sizeof(exe), "%s\\Suite\\FaberH3\\Clean\\FaberH3.exe", suite_root);
+	else if (ed_idx == FS_ED_FABERODST)
+		snprintf(exe, sizeof(exe), "%s\\Suite\\FaberODST\\Clean\\FaberODST.exe", suite_root);
+	else
+		return 0;
+	if (!file_exists_a(exe))
+		return 0;
+	if (out_exe && out_cap > 0)
+		snprintf(out_exe, out_cap, "%s", exe);
+	return 1;
+}
+
 void fs_editions_refresh_status(
 	const char *suite_root,
 	const struct fs_config *cfg,
@@ -493,7 +520,7 @@ void fs_editions_refresh_status(
 			rt->data_ready = has_spv3_maps ? 1 : 0;
 		else if (i == FS_ED_STUBBS)
 			rt->data_ready = (has_xbox_maps && has_stubbs_maps) ? 1 : 0;
-		else if (i == FS_ED_MANTLECS)
+		else if (i == FS_ED_MANTLECS || i == FS_ED_OPENH2)
 			rt->data_ready = 1;
 		else if (i >= FS_ED_FABERH2 && i <= FS_ED_FABERHR)
 		{
@@ -513,6 +540,39 @@ void fs_editions_refresh_status(
 			fs_resolve_nextgen_content(i, suite_root, cfg, src_buf, sizeof(src_buf), dir_buf, sizeof(dir_buf), &has_xb, &has_mc);
 			/* Placeholder/wrapper launcher can always open so players can import ISO / detect MCC / test CGNAT */
 			rt->data_ready = 1;
+			{
+				int use_clean = ((i == FS_ED_FABERH3 && cfg && cfg->h3_clean_beta) ||
+				                 (i == FS_ED_FABERODST && cfg && cfg->odst_clean_beta));
+				char clean_exe[640] = "";
+				if (use_clean && fs_edition_clean_beta_available(i, suite_root, clean_exe, sizeof(clean_exe)))
+				{
+					char cdir[640], cver_path[680], cver_txt[64] = "";
+					FILE *cvf;
+					derive_parent_dir(clean_exe, cdir, sizeof(cdir));
+					snprintf(rt->resolved_dir, sizeof(rt->resolved_dir), "%s", cdir);
+					rt->exe_present = 1;
+					rt->installed = 1;
+					snprintf(cver_path, sizeof(cver_path), "%s\\version.txt", cdir);
+					cvf = fopen(cver_path, "r");
+					if (cvf)
+					{
+						if (fgets(cver_txt, (int)sizeof(cver_txt), cvf))
+						{
+							size_t cvn = strlen(cver_txt);
+							while (cvn > 0 && (cver_txt[cvn - 1] == '\r' || cver_txt[cvn - 1] == '\n' || cver_txt[cvn - 1] == ' ' || cver_txt[cvn - 1] == '\t'))
+								cver_txt[--cvn] = '\0';
+						}
+						fclose(cvf);
+					}
+					if (cver_txt[0])
+						snprintf(rt->installed_version, sizeof(rt->installed_version), "%s%s (CLEAN BETA)",
+							(cver_txt[0] == 'v' || cver_txt[0] == 'V') ? "" : "v", cver_txt);
+					else
+						snprintf(rt->installed_version, sizeof(rt->installed_version), "v1.0.0 (CLEAN BETA)");
+					snprintf(rt->status_label, sizeof(rt->status_label), "CLEAN BETA");
+					continue;
+				}
+			}
 			rt->installed = rt->exe_present ? 1 : 0;
 			if (!rt->exe_present)
 			{
@@ -1022,10 +1082,11 @@ static int fs_zip_extract_internal(
 			return 0;
 		}
 		free(comp);
+		comp = NULL;
 
 		if (snprintf(out_part, sizeof(out_part), "%s\\%s", partial_dir, rel) >= (int)sizeof(out_part))
 		{
-			free(comp); free(raw); free(cd_buf); fclose(zf);
+			free(raw); free(cd_buf); fclose(zf);
 			rm_tree_partial(partial_dir);
 			if (err_buf) snprintf(err_buf, err_sz, "Archive path too long");
 			return 0;
@@ -1311,6 +1372,8 @@ static int session_spawn_edition(
 	PROCESS_INFORMATION pi;
 	const char *use_args;
 
+	int use_clean_beta = 0;
+
 	if (!sess || ed_idx < 0 || ed_idx >= FS_EDITION_COUNT)
 	{
 		if (err_buf && err_sz) snprintf(err_buf, err_sz, "Invalid edition index");
@@ -1319,7 +1382,23 @@ static int session_spawn_edition(
 	ed = &k_editions[ed_idx];
 	use_args = (args_opt && args_opt[0]) ? args_opt : ed->default_args;
 
-	if (cfg && cfg->linked_exe_path[ed_idx][0] && file_exists_a(cfg->linked_exe_path[ed_idx]))
+	if ((ed_idx == FS_ED_FABERH3 && cfg && (cfg->h3_clean_beta || _stricmp(cfg->h3_play_variant, "xbox360") == 0)) ||
+	    (ed_idx == FS_ED_FABERODST && cfg && (cfg->odst_clean_beta || _stricmp(cfg->odst_play_variant, "xbox360") == 0)))
+	{
+		use_clean_beta = 1;
+		snprintf(dir, sizeof(dir), "%s\\Suite\\%s\\Clean",
+			suite_root, (ed_idx == FS_ED_FABERH3) ? "FaberH3" : "FaberODST");
+		snprintf(exe, sizeof(exe), "%s\\%s",
+			dir, (ed_idx == FS_ED_FABERH3) ? "FaberH3.exe" : "FaberODST.exe");
+		if (!file_exists_a(exe))
+		{
+			if (err_buf && err_sz)
+				snprintf(err_buf, err_sz, "Clean Build (BETA) not staged in Suite\\%s\\Clean",
+					(ed_idx == FS_ED_FABERH3) ? "FaberH3" : "FaberODST");
+			return 0;
+		}
+	}
+	else if (cfg && cfg->linked_exe_path[ed_idx][0] && file_exists_a(cfg->linked_exe_path[ed_idx]))
 	{
 		snprintf(exe, sizeof(exe), "%s", cfg->linked_exe_path[ed_idx]);
 		derive_parent_dir(exe, dir, sizeof(dir));
@@ -1508,15 +1587,43 @@ static int session_spawn_edition(
 			SetEnvironmentVariableA("HALO_XBOX360_RES", x360_on ? ((_stricmp(rv, "hd") == 0) ? "hd" : "640p") : NULL);
 			if (x360_on)
 				SetEnvironmentVariableA("HALO_NAMEPLATE_ENABLED", "false");
+			if (ed_idx == FS_ED_FABERODST && use_clean_beta)
+				SetEnvironmentVariableA("FABERODST_CLEAN_ENGINE", "1");
+			else
+				SetEnvironmentVariableA("FABERODST_CLEAN_ENGINE", NULL);
+		}
+		else if (ed_idx == FS_ED_FABERH2)
+		{
+			int h2_xbox = (cfg && _stricmp(cfg->h2_play_variant, "xbox") == 0);
+			SetEnvironmentVariableA("HALO_XBOX_MODE", h2_xbox ? "1" : NULL);
+			SetEnvironmentVariableA("HALO_XBOX360_MODE", NULL);
+			SetEnvironmentVariableA("HALO_XBOX360_RES", NULL);
+			SetEnvironmentVariableA("FABERODST_CLEAN_ENGINE", NULL);
 		}
 		else
 		{
+			SetEnvironmentVariableA("HALO_XBOX_MODE", NULL);
 			SetEnvironmentVariableA("HALO_XBOX360_MODE", NULL);
 			SetEnvironmentVariableA("HALO_XBOX360_RES", NULL);
+			SetEnvironmentVariableA("FABERODST_CLEAN_ENGINE", NULL);
 		}
 	}
 
-	if (use_args && use_args[0])
+	if (ed_idx == FS_ED_FABERH2 && cfg && _stricmp(cfg->h2_play_variant, "xbox") == 0)
+	{
+		if (use_args && use_args[0])
+			snprintf(cmd, sizeof(cmd), "\"%s\" --xbox-authentic %s", exe, use_args);
+		else
+			snprintf(cmd, sizeof(cmd), "\"%s\" --xbox-authentic", exe);
+	}
+	else if (ed_idx == FS_ED_FABERODST && use_clean_beta)
+	{
+		if (use_args && use_args[0])
+			snprintf(cmd, sizeof(cmd), "\"%s\" --engine=clean %s", exe, use_args);
+		else
+			snprintf(cmd, sizeof(cmd), "\"%s\" --engine=clean", exe);
+	}
+	else if (use_args && use_args[0])
 		snprintf(cmd, sizeof(cmd), "\"%s\" %s", exe, use_args);
 	else
 		snprintf(cmd, sizeof(cmd), "\"%s\"", exe);
@@ -1571,7 +1678,7 @@ static void clear_halo_env_vars(void)
 		"HALO_FABER_CONTENT_SOURCE", "HALO_FABER_DATA_DIR", "HALO_FABER_XBOX_DIR",
 		"HALO_FABER_MCC_DIR", "HALO_FABER_WORKSHOP_DIR", "HALO_FABER_SAVES_DIR", "HALO_FABER_HUBS_FILE", "HALO_FABER_MASTER_GAME_ID",
 		"HALO_FABER_RELAY_ADDR", "HALO_FABER_API_URL", "HALO_FABER_LAUNCH_TOKEN",
-		"HALO_XBOX360_MODE", "HALO_XBOX360_RES",
+		"HALO_XBOX_MODE", "HALO_XBOX360_MODE", "HALO_XBOX360_RES", "FABERODST_CLEAN_ENGINE",
 		"HALO_UPDATE_AUTO", "HALO_DISABLE_SELF_UPDATE",
 		"HALO_JOIN_ADDR", "HALO_JOIN_INVITE", "HALO_MAP_LAUNCH"
 	};

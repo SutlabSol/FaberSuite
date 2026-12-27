@@ -62,5 +62,18 @@ Verified via compiled `port/app/features/mcc_v13_loader.cpp` (`-Wall -Wextra -We
 1. **64-bit Tag Arena & Shifted-Token Fixup (`cache_swap.cpp`):** Add a v13 load branch that allocates `hdr.tags_size` directly in 64-bit memory, bypasses big-endian byte-swapping (PC MCC is already little-endian), and maps `address_token << 2` directly to arena offsets.
 2. **Linear BCn Texture Upload Path (`texture_convert.cpp`):** Bypass Xenos untiling for v13 maps (`engine_id == 0x202 / 0x205`) and upload linear BC1/BC3/BC5/BC7/RGBA8 subresources straight to Vulkan images.
 3. **`rmt2` Shader-Pack Template Remap (`shader_pack.cpp`):** Match v13 `rmt2` template names (`shaders\shader_templates\_*`, `shaders\decal_templates\_*`, etc.) against our existing compiled Vulkan SPIR-V modules (`203–316` standard templates match immediately; remaining specialty templates map via option-mask fallback).
-4. **Audio Decode Adapter:** Decode MCC PC sound banks (FMOD FSB5 / Vorbis / PCM) into the existing XAudio2/SDL audio mixer alongside XMA2.
-5. **`shared.map` & Resource Section Mounting:** Mount `<mcc_dir>\maps\shared.map` (or mod-local `shared.map`) as a secondary read-only stream handle for `InheritSharedFiles: "FromMCC"` mods and stream resource pages on demand from 64-bit file offsets.
+4. **Audio Decode Adapter:** Decode external MCC PC FMOD Vorbis banks located at `<mcc_dir>\fmod\pc\*.fsb` (verified real headers: Halo 3 `english.fsb` = `FSB5` v1, `32,984` samples, `mode=15` Vorbis; ODST `english.fsb` = `FSB5` v1, `27,668` samples, `mode=15` Vorbis; paired with `*.fsb.info`) into the existing XAudio2/SDL audio mixer alongside XMA2.
+5. **`shared.map` & Resource Section Mounting:** Mount `<mcc_dir>\maps\shared.map` (verified `892.5 MB` H3 / `93.6 MB` ODST) as a secondary read-only stream handle for `InheritSharedFiles: "FromMCC"` mods and stream resource pages on demand from 64-bit file offsets.
+
+## 5. Verified Live Layer 2 Adapter Measurements (`mcc_v13_loader.cpp`)
+
+Compiled with `clang++ -O2 -Wall -Wextra -Werror -fno-exceptions -fno-rtti` and tested against local Steam MCC caches + real `H3SP` v2 shader packs:
+
+| Map | Tag Arena | `shared.map` Mounted | `rmt2` Pack Remap (exact + family / total) | Unmatched |
+| --- | --- | --- | --- | --- |
+| H3 `guardian.map` | 53.9 MB (10,403 tags) | Yes (892.5 MB) | `170 + 178 / 348` (`tpl=1,108`) | **0** |
+| H3 `construct.map` | 55.8 MB (10,684 tags) | Yes (892.5 MB) | `168 + 186 / 354` (`tpl=1,108`) | **0** |
+| ODST `sc100.map` | 152.8 MB (20,778 tags) | Yes (93.6 MB) | `479 + 29 / 508` (`tpl=857`) | **0** |
+| ODST `c100.map` | 36.6 MB (5,965 tags) | Yes (93.6 MB) | `261 + 3 / 264` (`tpl=857`) | **0** |
+
+Linear BCn layout assertions also verified exact Vulkan/DX11 sizes (`BC1 1024² = 524,288 B`, `BC7 1024² = 1,048,576 B`, `BC7 1024² × 11 mips = 1,398,128 B`, `RGBA8 512² = 1,048,576 B`, `BC5 cube 256² × 6 = 393,216 B`).

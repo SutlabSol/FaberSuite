@@ -1289,7 +1289,8 @@ int handle_bug_report_modal_click(struct fs_app *app, float x, float y, float w,
 	cy = y + 52.0f * s;
 	if (br->third_party_notice)
 	{
-		if (br->third_party_url[0] && fs_pt_in(mx, my, fx + 20.0f * s, cy + 124.0f * s, 244.0f * s, 38.0f * s))
+		if (br->third_party_url[0] && _strnicmp(br->third_party_url, "https://", 8) == 0 &&
+			fs_pt_in(mx, my, fx + 20.0f * s, cy + 124.0f * s, 244.0f * s, 38.0f * s))
 		{
 #ifdef _WIN32
 			ShellExecuteA(NULL, "open", br->third_party_url, NULL, NULL, SW_SHOWNORMAL);

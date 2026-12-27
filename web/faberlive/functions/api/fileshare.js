@@ -10,7 +10,9 @@ import {
   nowSec,
   randomTokenHex,
   resolveAccountByToken,
-  verifyGameClientRequest
+  verifyGameClientRequest,
+  checkRateLimit,
+  getClientIp
 } from "../_lib/security.js";
 
 const MEM_FILESHARE = [];
@@ -155,6 +157,12 @@ export async function onRequestPost(context) {
 
     if (action === "upload") {
       const ownerId = (acc && acc.user_id) ? `acct:${acc.user_id}` : `pid:${pid}`;
+      const rlUser = await checkRateLimit(db, `fs:up:${ownerId}`, 10, 86400);
+      const rlIp = await checkRateLimit(db, `fs:upip:${getClientIp(request)}`, 20, 86400);
+      if (!rlUser.ok || !rlIp.ok) {
+        const ra = Math.max(rlUser.retryAfter || 0, rlIp.retryAfter || 0, 1);
+        return jsonResponse({ ok: false, error: "Daily fileshare upload limit reached." }, 429, { "Retry-After": String(ra) });
+      }
       const gamertag = String(body.gamertag || (acc && acc.profile_name) || "Spartan").trim().slice(0, 32);
       const title = String(body.title || "F10 Capture").trim().slice(0, 64);
       const edition = normalizeGameId(body.edition || "faberce");

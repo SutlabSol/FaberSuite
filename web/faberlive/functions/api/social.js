@@ -20,7 +20,9 @@ import {
   verifyGameClientRequest,
   normalizePresenceGame,
   normalizeChatRoom,
-  normalizeGameId
+  normalizeGameId,
+  FIRST_PARTY_GAME_IDS,
+  recomputeAchievementsForGame
 } from "../_lib/security.js";
 import {
   SEASON_ITEMS_BY_NP_ID,
@@ -578,6 +580,42 @@ export async function onRequestGet(context) {
       }
 
       let profile = buildRemoteProfile(targetId, spPayload, presRow);
+      let combinedGs = Number(profile.achievement_score || 0);
+      const gpScores = { faberce: combinedGs };
+      if (db) {
+        try {
+          const gpRows = (await db.prepare(
+            "SELECT game_id, stats_json, gamerscore, unlocked_json FROM game_profiles WHERE player_id = ?1"
+          ).bind(targetId).all())?.results || [];
+          for (const r of gpRows) {
+            const gid = String(r.game_id || "").toLowerCase();
+            if (!FIRST_PARTY_GAME_IDS.includes(gid)) continue;
+            const statsObj = safeJsonParse(r.stats_json, {});
+            const rawAch = safeJsonParse(r.unlocked_json, {});
+            const recomputed = (gid === "faberodst" || gid === "faberh3")
+              ? recomputeAchievementsForGame(gid, rawAch, statsObj.native_achievements)
+              : { achievement_score: Number(r.gamerscore || 0) };
+            const gs = Math.max(Number(r.gamerscore || 0), Number(recomputed.achievement_score || 0));
+            gpScores[gid] = Math.max(Number(gpScores[gid] || 0), gs);
+          }
+        } catch (_) {}
+      } else {
+        for (const row of MEM_STORE.gameProfiles.values()) {
+          if (String(row.player_id || "").toUpperCase() !== targetId) continue;
+          const gid = String(row.game_id || "").toLowerCase();
+          if (!FIRST_PARTY_GAME_IDS.includes(gid)) continue;
+          const statsObj = safeJsonParse(row.stats_json, {});
+          const rawAch = safeJsonParse(row.unlocked_json, {});
+          const recomputed = (gid === "faberodst" || gid === "faberh3")
+            ? recomputeAchievementsForGame(gid, rawAch, statsObj.native_achievements)
+            : { achievement_score: Number(row.gamerscore || 0) };
+          const gs = Math.max(Number(row.gamerscore || 0), Number(recomputed.achievement_score || 0));
+          gpScores[gid] = Math.max(Number(gpScores[gid] || 0), gs);
+        }
+      }
+      combinedGs = Object.values(gpScores).reduce((s, v) => s + Number(v || 0), 0);
+      profile.combined_gamerscore = combinedGs;
+
       if (viewerId && viewerId !== targetId) {
         const { blockedByOwners } = await getViewerSafetySets(db, viewerId);
         if (blockedByOwners.has(targetId)) {

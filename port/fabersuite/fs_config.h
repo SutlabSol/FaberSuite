@@ -27,7 +27,8 @@ struct fs_config
 	char mantlecs_channel[16];/* "stable" or "beta" */
 	int show_opence;          /* default 0 */
 	int show_content_evolved; /* default 0 */
-	int show_chupathingy;     /* default 0 */
+	int show_chupathingy;     /* default 1 (under + MORE) */
+	int show_openh2;          /* default 1 (under + MORE) */
 	int show_faberh2;         /* default 1 */
 	int show_faberh3;         /* default 1 */
 	int show_faberodst;       /* default 1 */
@@ -36,11 +37,15 @@ struct fs_config
 	char h3_content_source[16];   /* "auto", "mcc", or "xbox" */
 	char odst_content_source[16]; /* "auto", "mcc", or "xbox" */
 	char hr_content_source[16];   /* "auto", "mcc", or "xbox" */
-	char ce_play_variant[16];     /* "faberce" or "xbox" */
+	char ce_play_variant[16];     /* "faberce", "xbox", or "openforge" */
+	char h2_play_variant[16];     /* "faberh2" or "xbox" */
 	char h3_play_variant[16];     /* "faberh3" or "xbox360" */
 	char h3_x360_res[16];         /* "640p" or "hd" */
+	int h3_clean_beta;            /* default 0: opt-in FaberH3-Clean BETA */
 	char odst_play_variant[16];   /* "faberodst" or "xbox360" */
 	char odst_x360_res[16];       /* "640p" or "hd" */
+	int odst_clean_beta;          /* default 0: opt-in FaberODST-Clean BETA */
+	char hr_play_variant[16];     /* "xbox360" (faberhr decomp WIP) */
 	char mcc_root_override[512];  /* optional explicit MCC install root */
 	char workshop_dir_override[512]; /* optional explicit Steam Workshop (976730) / mods folder */
 	char faber_relay_addr[128];   /* optional CGNAT relay host:port */
@@ -72,7 +77,7 @@ struct fs_config
 	char maps_dir[512];
 	char shared_forge_dir[512];
 	char api_base_url[256];
-	char linked_exe_path[13][512]; /* Linked standalone .exe paths by fs_edition_id */
+	char linked_exe_path[14][512]; /* Linked standalone .exe paths by fs_edition_id */
 };
 
 void fs_config_set_defaults(struct fs_config *cfg);

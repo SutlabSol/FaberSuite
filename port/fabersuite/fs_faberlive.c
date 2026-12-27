@@ -1458,17 +1458,40 @@ static int apply_remote_cosmetics_locked(
 	return 1;
 }
 
-static void apply_profile_json(struct fs_faberlive_state *st, const char *json)
+static jsmntok_t *jsmn_parse_alloc(const char *json, int min_cap, int *out_count)
 {
 	jsmn_parser p;
 	jsmntok_t *toks;
-	int r, i, pairs;
-	if (!json || !json[0]) return;
-	toks = (jsmntok_t *)calloc(1024, sizeof(jsmntok_t));
-	if (!toks) return;
+	size_t len;
+	int need, cap, r;
+	if (out_count) *out_count = 0;
+	if (!json || !json[0]) return NULL;
+	len = strlen(json);
 	jsmn_init(&p);
-	r = jsmn_parse(&p, json, strlen(json), toks, 1024);
-	if (r < 1 || toks[0].type != JSMN_OBJECT) { free(toks); return; }
+	need = jsmn_parse(&p, json, len, NULL, 0);
+	if (need < 1) return NULL;
+	cap = need + 64;
+	if (cap < min_cap) cap = min_cap;
+	if (cap > 65536) return NULL;
+	toks = (jsmntok_t *)calloc((size_t)cap, sizeof(jsmntok_t));
+	if (!toks) return NULL;
+	jsmn_init(&p);
+	r = jsmn_parse(&p, json, len, toks, cap);
+	if (r < 1 || toks[0].type != JSMN_OBJECT)
+	{
+		free(toks);
+		return NULL;
+	}
+	if (out_count) *out_count = r;
+	return toks;
+}
+
+static void apply_profile_json(struct fs_faberlive_state *st, const char *json)
+{
+	jsmntok_t *toks;
+	int r = 0, i, pairs;
+	toks = jsmn_parse_alloc(json, 1024, &r);
+	if (!toks) return;
 
 	i = 1;
 	for (pairs = 0; pairs < toks[0].size && i < r; pairs++)
@@ -1509,6 +1532,11 @@ static void apply_profile_json(struct fs_faberlive_state *st, const char *json)
 					int sc = (int)jsmn_tolong(json, &toks[v]);
 					if (sc > st->stats.combined_gamerscore) st->stats.combined_gamerscore = sc;
 					st->stats.games[0].gamerscore = sc;
+				}
+				else if (jsmn_eq(json, &toks[f], "combined_gamerscore"))
+				{
+					int cgs = (int)jsmn_tolong(json, &toks[v]);
+					if (cgs > st->stats.combined_gamerscore) st->stats.combined_gamerscore = cgs;
 				}
 				else if (jsmn_eq(json, &toks[f], "cosmetics_rev"))
 					cloud_rev = jsmn_toll(json, &toks[v]);
@@ -1557,15 +1585,10 @@ static void apply_profile_json(struct fs_faberlive_state *st, const char *json)
 
 static void apply_stats_json(struct fs_faberlive_state *st, const char *json)
 {
-	jsmn_parser p;
 	jsmntok_t *toks;
-	int r, i, pairs;
-	if (!json || !json[0]) return;
-	toks = (jsmntok_t *)calloc(2048, sizeof(jsmntok_t));
+	int r = 0, i, pairs;
+	toks = jsmn_parse_alloc(json, 2048, &r);
 	if (!toks) return;
-	jsmn_init(&p);
-	r = jsmn_parse(&p, json, strlen(json), toks, 2048);
-	if (r < 1 || toks[0].type != JSMN_OBJECT) { free(toks); return; }
 
 	i = 1;
 	for (pairs = 0; pairs < toks[0].size && i < r; pairs++)
@@ -1592,7 +1615,11 @@ static void apply_stats_json(struct fs_faberlive_state *st, const char *json)
 			{
 				int v = f + 1;
 				if (jsmn_eq(json, &toks[f], "combined_gamerscore"))
-					st->stats.combined_gamerscore = (int)jsmn_tolong(json, &toks[v]);
+				{
+					int cgs = (int)jsmn_tolong(json, &toks[v]);
+					if (cgs > st->stats.combined_gamerscore || !st->hubs.loaded)
+						st->stats.combined_gamerscore = cgs;
+				}
 				else if (jsmn_eq(json, &toks[f], "achievement_score") && st->stats.combined_gamerscore == 0)
 					st->stats.combined_gamerscore = (int)jsmn_tolong(json, &toks[v]);
 				else if (jsmn_eq(json, &toks[f], "career_xp") && st->stats.career_xp == 0)
@@ -1657,6 +1684,8 @@ static void apply_stats_json(struct fs_faberlive_state *st, const char *json)
 				f = jsmn_skip(toks, v);
 			}
 			wrote_cos = apply_remote_cosmetics_locked(st, cloud_rev, has_emb, &rem_emb, has_arm, &rem_arm, has_ctry, rem_ctry, has_clan, rem_clan, &cos_write);
+			if (st->hubs.loaded && st->hubs.combined_gamerscore > st->stats.combined_gamerscore)
+				st->stats.combined_gamerscore = st->hubs.combined_gamerscore;
 			st->stats.loaded = 1;
 			LeaveCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 			if (wrote_cos) save_remote_cosmetics_files(st, &cos_write);
@@ -4278,6 +4307,8 @@ int fs_faberlive_init(struct fs_faberlive_state *st, const char *suite_root, con
 	fs_faberlive_cosmetics_load(st->suite_root, &st->cosmetics);
 	fs_faberlive_seasons_load_cache(st->suite_root, &st->seasons);
 	fs_faberlive_hubs_load_local(st->suite_root, &st->hubs);
+	if (st->hubs.loaded && st->hubs.combined_gamerscore > st->stats.combined_gamerscore)
+		st->stats.combined_gamerscore = st->hubs.combined_gamerscore;
 	load_or_create_identity(st);
 	load_account_session(st);
 	if (st->account_signed_in && st->account_profile_name[0])
@@ -4631,7 +4662,7 @@ static const char *const k_hub_game_labels[FS_HUB_GAME_COUNT] = {
 };
 
 static const int k_hub_ach_totals[FS_HUB_GAME_COUNT] = {
-	39, 32, 28, 24, 25
+	39, 32, 53, 47, 25
 };
 
 const char *fs_faberlive_hub_game_id(int idx)
@@ -4925,15 +4956,11 @@ static void parse_hub_armor_obj(const char *js, const jsmntok_t *toks, int obj_i
 
 static void apply_game_hubs_json(struct fs_faberlive_state *st, const char *json)
 {
-	jsmn_parser p;
 	jsmntok_t *toks;
-	int r, i, pairs, ok_flag = 0;
-	if (!st || !json || !json[0]) return;
-	toks = (jsmntok_t *)calloc(8192, sizeof(jsmntok_t));
+	int r = 0, i, pairs, ok_flag = 0;
+	if (!st) return;
+	toks = jsmn_parse_alloc(json, 8192, &r);
 	if (!toks) return;
-	jsmn_init(&p);
-	r = jsmn_parse(&p, json, strlen(json), toks, 8192);
-	if (r < 1 || toks[0].type != JSMN_OBJECT) { free(toks); return; }
 
 #ifdef _WIN32
 	if (st->worker_lock) EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
@@ -5049,6 +5076,7 @@ static void apply_game_hubs_json(struct fs_faberlive_state *st, const char *json
 								ac = jsmn_skip(toks, ac + 1);
 							}
 							st->hubs.games[gidx].ach_unlocked = cnt;
+							if (toks[pv].size > 0) st->hubs.games[gidx].ach_total = toks[pv].size;
 						}
 						pc = jsmn_skip(toks, pv);
 					}
@@ -5060,6 +5088,23 @@ static void apply_game_hubs_json(struct fs_faberlive_state *st, const char *json
 	}
 	if (ok_flag)
 	{
+		int gi, sum_gs = 0, sum_ach = 0, best_gs;
+		for (gi = 0; gi < FS_HUB_GAME_COUNT; gi++)
+		{
+			sum_gs += st->hubs.games[gi].gamerscore;
+			sum_ach += st->hubs.games[gi].ach_unlocked;
+		}
+		sum_gs += st->stats.games[2].gamerscore + st->stats.games[3].gamerscore;
+		best_gs = st->hubs.combined_gamerscore;
+		if (sum_gs > best_gs) best_gs = sum_gs;
+		if (best_gs > st->hubs.combined_gamerscore)
+			st->hubs.combined_gamerscore = best_gs;
+		if (best_gs > st->stats.combined_gamerscore)
+			st->stats.combined_gamerscore = best_gs;
+		if (st->hubs.games[0].gamerscore > st->stats.games[0].gamerscore)
+			st->stats.games[0].gamerscore = st->hubs.games[0].gamerscore;
+		if (sum_ach > st->stats.achievements_unlocked)
+			st->stats.achievements_unlocked = sum_ach;
 		st->hubs.loaded = 1;
 		st->hubs.status_ok = 1;
 		snprintf(st->hubs.status_msg, sizeof(st->hubs.status_msg), "Synced 5-game hubs from HaloStats.cc.");

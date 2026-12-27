@@ -1,5 +1,52 @@
 # Changelog
 
+## [5.20.1] - FaberOnline v5.20.1
+- **FaberH2 Public Release Installer Wiring:** Linked `SutlabSol/FaberH2` (`-windows-x86.zip`) directly into the Hub downloader/updater (`fs_editions.c`) for one-click install into `Suite\FaberH2\`.
+- **FaberH2 v0.2.2 Cutscene Jitter Fix:** Ships updated `FaberH2` (`OpenH2 v0.37.4` double-precision camera-relative view-projection fix eliminating opening cutscene geometry twitching, `22,483/22,483` unit tests passing).
+- **Lite Runtime Sync & Test Suite Fixes:** Synced `FaberOnlineLite.dll` and `FaberOnlineLite64.dll` to `v5.20.1`, updated `test_clean_build_dropdown.py` to read `FaberH2/version.txt` dynamically, updated `test_faber_v519_installer_wip.py` for the v5.20.x unified Play layout, and fixed Windows space-in-path double-encoding in `tools/test_halostats_api.mjs`.
+
+## [5.20.0] - FaberOnline v5.20.0
+- **Sleek Early-2005 Xbox 360-Style Studio Opening Render (`fs_intro.{h,c}`, `fs_audio.c`):**
+  - Replaced the AI-generated dark Monolith boot assets with a 100% mathematical, zero-AI NumPy + PIL studio generator (`tools/generate_monolith_intro_assets.py`): bright pearl-white & cool brushed-silver cyclorama backdrop, silky-smooth rounded chrome sphere (`640x640`, zero horizontal lines), 25-frame `2x`-SSAA twisting emerald carve morph atlas (`intro_morph_atlas.png`), `1024x1024` SSAA locked FaberOnline sphere-hex medallion (`intro_emblem.png` with tapered emerald flank slashes, micro-filleted bevels, backlit emerald-crystal `F`, and analytical sub-pixel AA `-24°/-66°` orbital ring), and clean horizontal `FABERONLINE` wordmark.
+  - Rebuilt `fs_intro.c` with 3 bold, wide, glossy 5-band 3D perspective Xbox 360 ribbons (`SDL_RenderGeometry`), continuous atlas-blended twisting emerald hex carve (`0.65s–2.26s`), restrained ignition snap & perspective studio floor ripples, non-overlapping `FABERONLINE` reveal, glossy floor reflection, light-studio progress bar, and a refreshed 360-style E-add9 glass-bell boot chime.
+- **Unified `02 PLAY` Layout (Authentic Blades Shell) & FaberH2 Integration:**
+  - Brought `OpenH2` into `FaberH2` (`v0.2.0`, `faberh2_engine.exe` + upgraded `FaberH2.exe` Suite launcher supporting modern 60 FPS + interp and `--xbox-authentic` 30 FPS / stock FOV modes, `22,321/22,321` tests passing) and unlocked Halo 2 inside `FaberOnline`.
+  - Reorganized `02 PLAY` inside the authentic Xbox 360 Blades shell into 5 single-button Halo titles in exact order — **Halo: Combat Evolved** (`FaberCE` → `Xbox Version` → `OpenForge`), **Halo 2** (`FaberH2` → `Xbox Version`), **Halo 3** (`FaberH3` → `Xbox 360 Version`), **Halo 3: ODST** (`FaberODST` → `Xbox 360 Version`), and **Halo: Reach** (`FaberHR` [WIP] → `Xbox 360 Version`) — each with a uniform split `PLAY | ▾` dropdown.
+  - Placed **Halo SPV3.4** and **Stubbs the Zombie** below the Halo collection, **Mantle CS** at the base (`WIP` badge when missing), and strictly segregated all external community builds (**OpenCE**, **OpenH2**, **Content Evolved**, **Chupathingy CE**) under **`+ MORE EXTERNAL (4)`**.
+
+## [5.19.5] - FaberOnline v5.19.5
+- **Unified `FaberBlam360` Authentic Xbox 360 Mode for Halo 3, ODST & Halo: Reach:**
+  - Unlocked **Halo: Reach (`FaberHR`)** in `fs_edition_is_wip()` (keeping only `FaberH2` WIP-locked) and updated its subtitle to `FaberHR - Authentic Xbox 360 Halo: Reach (FaberBlam360 Vulkan)`.
+  - Updated `FaberH3` / `FaberODST` split PLAY dropdown & card banner labels (`fs_main.c`) to advertise the unified `FaberBlam360 Xbox 360 (MIT)` builds.
+  - Staged fresh `FaberBlam360 v0.1.1` builds + Waves DSP DLLs + patched ReXGlue SDK DLLs + canonical `FaberOnlineLite64.dll` into `Suite\FaberH3\Clean\`, `Suite\FaberODST\Clean\`, and `Suite\FaberHR\`, paired with `FaberHR.exe v0.3.2` (x64 `FaberOnlineLite64.dll` loader + `--log_file`).
+
+## [5.19.4] - FaberOnline v5.19.4
+- **Steam-Style Split Play Dropdown & Opt-In Clean Build (BETA) for FaberH3 / FaberODST:**
+  - Added `fs_art_split_button_half()` (`port/fabersuite/fs_art.{h,c}`) drawing asymmetric rounded halves with a crisp 3px gap and optically centered chevron arrow (`▼`/`▲`) matching the existing Play button styling.
+  - Added persistent `play.h3_clean_beta` and `play.odst_clean_beta` config toggles (`fs_config.{h,c}`), `fs_edition_clean_beta_available()` and `Suite\{FaberH3,FaberODST}\Clean\` launch routing (`fs_editions.{h,c}`, passing `--engine=clean` and `FABERODST_CLEAN_ENGINE=1` for ODST Clean).
+  - Added an upward dark-glass `SELECT BUILD` popover on `FaberH3` and `FaberODST` Play cards (`fs_main.c`) switching between **STANDARD BUILD** and **CLEAN BUILD [BETA]**, plus `--preview-play-menu` headless preview support and `tools/test_clean_build_dropdown.py`.
+
+## [5.19.3] - FaberOnline v5.19.3
+- **Security Hardening Sweep (`halostats.cc` + Hub):**
+  - Blocked unauthenticated `link_code` injection and unsigned multi-game / linked-profile telemetry writes in `/api/stats` (`functions/api/stats.js`).
+  - Added D1-backed + in-memory rate limiting (`checkRateLimit()` in `functions/_lib/security.js`) across auth endpoints (`register`, `login`, `login_with_code`, `link_device`, `generate_device_code`, `reset_password_by_code`, `ed25519_*`), `/api/fileshare` uploads, and `/api/saves` chunk uploads, plus 5-attempt lockout on device reset codes, 300s code TTL, and uniform error messages to prevent username enumeration.
+  - Added rolling 30-day session expiration (`expires_at` / `SESSION_TTL_SEC`) in `user_sessions` and `resolveAccountByToken()`.
+  - Restricted API CORS origin to `https://halostats.cc`, removed the 5 inline `onclick=` handlers in `app.js` in favor of delegated click listeners, and tightened CSP in `_headers` (`script-src 'self'; object-src 'none'`).
+  - Fixed a double-free (CWE-415) on oversized archive paths in `fs_zip_extract_internal()` (`port/fabersuite/fs_editions.c`) and enforced `https://` scheme validation before `ShellExecuteA` in `fs_hub_modals.c`.
+
+## [5.19.2] - FaberOnline v5.19.2
+- **Suite Gamerscore Sync Across Profile, Service Record & Social API:**
+  - Updated `/api/social?action=profile` (`functions/api/social.js`) to aggregate `combined_gamerscore` across `game_profiles` (recomputing authentic `faberodst` / `faberh3` achievement catalogs).
+  - Updated `halostats.cc` (`web/faberlive/app.js`) Service Record KPI, overview progression grid (5 playable scored titles including Halo 3 & Halo 3: ODST), and search subtitle to display full Suite Gamerscore instead of FaberCE-only score.
+  - Replaced fixed `jsmn_parse` token buffers with dynamic `jsmn_parse_alloc()` in `fs_faberlive.c` so large multi-game `/api/stats` and `/api/game_hubs` responses never overflow, synced `combined_gamerscore` across profile/stats/hubs loaders, and updated the Hub Profile tab (`fs_live_ui.c`) to a 5-game Suite Gamerscore card layout (`5,000G`).
+
+## [5.19.1] - FaberOnline v5.19.1
+- **Public Repo Polish, Onboarding UX & Release Tooling:**
+  - Updated `README.md` to reflect Curved 360 Blades, `[Alt+F1]` overlay, `FaberH3`/`FaberODST` GitHub installers, WIP gating for `FaberH2`/`FaberHR`, and added `docs/LINUX_STEAM_DECK.md`.
+  - Updated Quick Setup Wizard Step 2 (`fs_onboarding.c`) to offer the 6 curated downloadable editions (`FaberCE`, `OpenForge`, `FaberH3`, `FaberODST`, `OpenCE`, `Content Evolved`) and skip WIP entries.
+  - Added **VERIFY / REPAIR** button in Settings -> `HEALTH` (`fs_setup_verify_and_repair()`) to recreate missing suite/map folders and verify Lite DLLs & runtime binaries.
+  - Added `tools/test_faber_v519_installer_wip.py`, fixed `tools/test_clean_assets.py` provenance SemVer assertion, and updated `docs/MCC_V13_LAYER2_RESEARCH.md` with live shader-pack remap & external FMOD FSB5 measurements.
+
 ## [5.19.0] - FaberOnline v5.19.0
 - **Play Card Cleanup & Steam Workshop (976730) Auto-Detection (Testing Branch):**
   - Removed `AUTO | STEAM MCC | XBOX ISO` content-source pills from next-gen Play cards (`fs_main.c`) so cards launch native Xbox 360/PC builds cleanly while displaying Xbox ISO status, ODST Disc 2 DLC status, and detected Workshop mod counts.

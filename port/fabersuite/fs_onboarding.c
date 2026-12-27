@@ -28,12 +28,22 @@ void fs_onboarding_init(struct fs_onboarding_state *onb, const char *initial_tag
 		"Click AUTO-DETECT MAPS to scan Steam MCC / Halo CE / GAME MAPS automatically.");
 }
 
+static const int k_onb_editions[6] = {
+	FS_ED_FABERCE,
+	FS_ED_OPENFORGE,
+	FS_ED_FABERH3,
+	FS_ED_FABERODST,
+	FS_ED_OPENCE,
+	FS_ED_CONTENT_EVOLVED
+};
+
 int fs_onboarding_should_auto_open(const struct fs_config *cfg, const struct fs_edition_runtime rt[FS_EDITION_COUNT])
 {
 	int i, any_ready = 0;
 	if (!cfg || cfg->first_run_done) return 0;
 	for (i = 0; i < FS_EDITION_COUNT; i++)
 	{
+		if (fs_edition_is_wip(i)) continue;
 		if (rt && rt[i].exe_present && rt[i].data_ready) { any_ready = 1; break; }
 	}
 	return any_ready ? 0 : 1;
@@ -128,15 +138,16 @@ void fs_onboarding_render(
 		fs_art_pill_button(art, x + w - 248.0f * sc, y + 90.0f * sc, 228.0f * sc, 26.0f * sc, "QUEUE RECOMMENDED",
 			onb_pt_in(mx, my, x + w - 248.0f * sc, y + 90.0f * sc, 228.0f * sc, 26.0f * sc), 1, 56, 189, 248, onb_px(10.0f, sc));
 
-		for (i = 0; i < FS_EDITION_COUNT && i < 6; i++)
+		for (i = 0; i < 6; i++)
 		{
-			const struct fs_edition_desc *ed = fs_editions_get(i);
+			int ed_idx = k_onb_editions[i];
+			const struct fs_edition_desc *ed = fs_editions_get(ed_idx);
 			int col = i % 2, row = i / 2;
 			float ex = x + 20.0f * sc + (float)col * (cw + 12.0f * sc);
 			float ey = y + 124.0f * sc + (float)row * (ch + 8.0f * sc);
-			int inst = (rt && rt[i].exe_present);
+			int inst = (rt && rt[ed_idx].exe_present);
 			int pct = -1;
-			int dls = inst ? 0 : onb_ed_dl_state(dl, i, &pct);
+			int dls = inst ? 0 : onb_ed_dl_state(dl, ed_idx, &pct);
 			char status_txt[48], btn_txt[24];
 			unsigned char br = 34, bg_c = 197, bb = 94;
 
@@ -309,14 +320,14 @@ int fs_onboarding_handle_click(
 		float cw = floorf((w - 52.0f * sc) / 2.0f), ch = floorf(56.0f * sc);
 		if (onb_pt_in(mx, my, x + w - 248.0f * sc, y + 90.0f * sc, 228.0f * sc, 26.0f * sc))
 			return FS_ONB_ACT_QUEUE_RECOMMENDED;
-		for (i = 0; i < FS_EDITION_COUNT && i < 6; i++)
+		for (i = 0; i < 6; i++)
 		{
 			int col = i % 2, row = i / 2;
 			float ex = x + 20.0f * sc + (float)col * (cw + 12.0f * sc);
 			float ey = y + 124.0f * sc + (float)row * (ch + 8.0f * sc);
 			if (onb_pt_in(mx, my, ex + cw - 92.0f * sc, ey + 14.0f * sc, 80.0f * sc, 26.0f * sc))
 			{
-				if (out_ed_idx) *out_ed_idx = i;
+				if (out_ed_idx) *out_ed_idx = k_onb_editions[i];
 				return FS_ONB_ACT_QUEUE_ED;
 			}
 		}

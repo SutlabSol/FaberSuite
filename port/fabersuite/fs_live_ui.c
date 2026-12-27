@@ -541,9 +541,21 @@ static void render_profile_tab(
 	struct profile_boxes P;
 	float s = L->s;
 	int total_gs = live->stats.combined_gamerscore;
+	int total_ach = live->stats.achievements_unlocked;
+	int sum_hub_ach = 0;
 	char line[256], short_pk[64];
 	const struct fs_faberce_cosmetics *c = &live->cosmetics;
 	int i;
+
+	if (live->hubs.loaded)
+	{
+		if (live->hubs.combined_gamerscore > total_gs)
+			total_gs = live->hubs.combined_gamerscore;
+		for (i = 0; i < FS_HUB_GAME_COUNT; i++)
+			sum_hub_ach += live->hubs.games[i].ach_unlocked;
+		if (sum_hub_ach > total_ach)
+			total_ach = sum_hub_ach;
+	}
 
 	compute_profile_boxes(L, &P);
 
@@ -637,18 +649,18 @@ static void render_profile_tab(
 		}
 	}
 
-	/* 3,000G Visor Bar */
+	/* 5,000G Visor Bar */
 	{
 		float bar_w = P.left_w - floorf(32.0f * s);
-		snprintf(line, sizeof(line), "SUITE GAMERSCORE: %d / 3,000 G", total_gs);
+		snprintf(line, sizeof(line), "SUITE GAMERSCORE: %d / 5,000 G", total_gs);
 		fs_art_draw_text(art, FS_FONT_BOLD, line, P.em_x, P.bar_y, lu_px(14.0f, s), 245, 166, 35, 255, bar_w * 0.68f);
-		snprintf(line, sizeof(line), "%d Achievements", live->stats.achievements_unlocked);
+		snprintf(line, sizeof(line), "%d Achievements", total_ach);
 		fs_art_draw_text_right(art, FS_FONT_REGULAR, line, P.em_x + bar_w, P.bar_y + 2.0f * s,
 			lu_px(12.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, bar_w * 0.34f);
 		fs_art_draw_rounded_box(art, P.em_x, P.bar_y + 22.0f * s, bar_w, 12.0f * s, 6.0f * s, T->surf_r, T->surf_g, T->surf_b, 240);
 		if (total_gs > 0)
 		{
-			float fw = bar_w * ((float)total_gs / 3000.0f);
+			float fw = bar_w * ((float)total_gs / 5000.0f);
 			if (fw > bar_w) fw = bar_w;
 			if (fw < 12.0f * s) fw = 12.0f * s;
 			fs_art_draw_visor_bar(art, P.em_x + 2.0f, P.bar_y + 24.0f * s, fw - 4.0f, 8.0f * s, 245, 166, 35, 255);
@@ -823,51 +835,52 @@ static void render_profile_tab(
 			255, aw);
 	}
 
-	/* Right Column: Dynamic 3-Game Gamerscore + OpenForge Creator Tool */
+	/* Right Column: Dynamic 5-Game Suite Gamerscore */
 	fs_art_draw_glass_panel(art, P.right_x, L->cy, P.right_w, L->ch, 12.0f * s,
 		T->panel_r, T->panel_g, T->panel_b, 236, T->border_r, T->border_g, T->border_b, 195, 0);
-	fs_art_draw_text(art, FS_FONT_BOLD, "FIRST-PARTY SUITE GAMERSCORE (3 x 1,000 G)",
+	fs_art_draw_text(art, FS_FONT_BOLD, "FIRST-PARTY SUITE GAMERSCORE (5 x 1,000 G)",
 		P.right_x + floorf(16.0f * s), L->cy + floorf(12.0f * s), lu_px(13.5f, s), 245, 166, 35, 255, P.right_w - floorf(32.0f * s));
 	{
-		static const char *const k_gnames[4] = { "FaberCE", "OpenForge Studio", "Halo SPV3", "Stubbs the Zombie" };
-		static const char *const k_gsub[4] = { "Multiplayer Forge & Firefight", "Custom Map Studio & .ofpacks", "SPV3 Campaign (Net v14)", "Confluence Engine (Net v12)" };
-		static const unsigned char g_c[4][3] = { {56, 189, 248}, {245, 166, 35}, {167, 139, 250}, {34, 197, 94} };
-		float cards_top = L->cy + floorf(44.0f * s);
+		static const char *const k_gnames[5] = { "FaberCE", "Halo 3 (FaberH3)", "Halo 3: ODST", "Halo SPV3", "Stubbs the Zombie" };
+		static const char *const k_gsub[5] = { "Multiplayer Forge & Firefight", "Halo 3 Campaign & Multiplayer", "Campaign & ODST Firefight", "SPV3 Campaign (Net v14)", "Confluence Engine (Net v12)" };
+		static const unsigned char g_c[5][3] = { {56, 189, 248}, {235, 178, 52}, {245, 196, 48}, {167, 139, 250}, {34, 197, 94} };
+		int g_scores[5];
+		float cards_top = L->cy + floorf(42.0f * s);
 		float cards_bot = P.btn_jump_games.y - floorf(12.0f * s);
-		float gap = floorf(8.0f * s);
-		float card_h = floorf((cards_bot - cards_top - gap * 3.0f) / 4.0f);
+		float gap = floorf(7.0f * s);
+		float card_h = floorf((cards_bot - cards_top - gap * 4.0f) / 5.0f);
 		float bx = P.right_x + floorf(16.0f * s), bw = P.right_w - floorf(32.0f * s);
 
-		for (i = 0; i < 4; i++)
+		g_scores[0] = (live->hubs.loaded && live->hubs.games[0].gamerscore > live->stats.games[0].gamerscore)
+			? live->hubs.games[0].gamerscore : live->stats.games[0].gamerscore;
+		g_scores[1] = live->hubs.games[2].gamerscore;
+		g_scores[2] = live->hubs.games[3].gamerscore;
+		g_scores[3] = live->stats.games[2].gamerscore;
+		g_scores[4] = live->stats.games[3].gamerscore;
+
+		for (i = 0; i < 5; i++)
 		{
 			float ry = cards_top + (float)i * (card_h + gap);
-			int gs = live->stats.games[i].gamerscore;
+			int gs = g_scores[i];
 			float gp = (float)gs / 1000.0f;
-			int is_creator = (i == 1);
 			if (gp < 0.0f) gp = 0.0f;
 			if (gp > 1.0f) gp = 1.0f;
 
 			fs_art_draw_glass_panel(art, bx, ry, bw, card_h, 9.0f * s,
 				T->surf_r, T->surf_g, T->surf_b, 232, g_c[i][0], g_c[i][1], g_c[i][2], 145, 0);
-			fs_art_draw_text(art, FS_FONT_BOLD, k_gnames[i], bx + 12.0f * s, ry + floorf(7.0f * s),
-				lu_px(13.5f, s), T->txt_r, T->txt_g, T->txt_b, 255, bw - 134.0f * s);
-			if (is_creator)
-				snprintf(line, sizeof(line), "CREATOR TOOL");
-			else
-				snprintf(line, sizeof(line), "%d / 1,000 G", gs);
-			fs_art_draw_text_right(art, FS_FONT_BOLD, line, bx + bw - 12.0f * s, ry + floorf(8.0f * s),
-				lu_px(12.0f, s), g_c[i][0], g_c[i][1], g_c[i][2], 255, 126.0f * s);
-			fs_art_draw_text(art, FS_FONT_REGULAR, k_gsub[i], bx + 12.0f * s, ry + floorf(28.0f * s),
-				lu_px(11.5f, s), T->mut_r, T->mut_g, T->mut_b, 255, bw - 24.0f * s);
-			if (!is_creator)
+			fs_art_draw_text(art, FS_FONT_BOLD, k_gnames[i], bx + 12.0f * s, ry + floorf(6.0f * s),
+				lu_px(13.0f, s), T->txt_r, T->txt_g, T->txt_b, 255, bw - 134.0f * s);
+			snprintf(line, sizeof(line), "%d / 1,000 G", gs);
+			fs_art_draw_text_right(art, FS_FONT_BOLD, line, bx + bw - 12.0f * s, ry + floorf(7.0f * s),
+				lu_px(11.5f, s), g_c[i][0], g_c[i][1], g_c[i][2], 255, 126.0f * s);
+			fs_art_draw_text(art, FS_FONT_REGULAR, k_gsub[i], bx + 12.0f * s, ry + floorf(25.0f * s),
+				lu_px(11.0f, s), T->mut_r, T->mut_g, T->mut_b, 255, bw - 24.0f * s);
+			fs_art_draw_rounded_box(art, bx + 12.0f * s, ry + card_h - floorf(12.0f * s), bw - 24.0f * s, floorf(5.0f * s),
+				2.5f * s, T->chrome_r, T->chrome_g, T->chrome_b, 240);
+			if (gs > 0)
 			{
-				fs_art_draw_rounded_box(art, bx + 12.0f * s, ry + card_h - floorf(14.0f * s), bw - 24.0f * s, floorf(6.0f * s),
-					3.0f * s, T->chrome_r, T->chrome_g, T->chrome_b, 240);
-				if (gs > 0)
-				{
-					fs_art_draw_rounded_box(art, bx + 12.0f * s, ry + card_h - floorf(14.0f * s),
-						(bw - 24.0f * s) * gp, floorf(6.0f * s), 3.0f * s, g_c[i][0], g_c[i][1], g_c[i][2], 255);
-				}
+				fs_art_draw_rounded_box(art, bx + 12.0f * s, ry + card_h - floorf(12.0f * s),
+					(bw - 24.0f * s) * gp, floorf(5.0f * s), 2.5f * s, g_c[i][0], g_c[i][1], g_c[i][2], 255);
 			}
 		}
 	}

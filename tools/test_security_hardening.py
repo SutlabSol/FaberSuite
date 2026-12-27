@@ -269,3 +269,44 @@ int main(void)
     exe = mcc_test_support.compile_tool(tmp_path, [harness_src, tmp_path / "faber_game_hooks.c"])
     res = subprocess.run([str(exe)], capture_output=True, text=True, check=False)
     assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
+
+
+def test_halostats_and_native_security_regressions():
+    headers_txt = (ROOT / "web/faberlive/_headers").read_text(encoding="utf-8")
+    assert "script-src 'self';" in headers_txt
+    assert "object-src 'none'" in headers_txt
+    assert "script-src 'self' 'unsafe-inline'" not in headers_txt
+
+    app_js = (ROOT / "web/faberlive/app.js").read_text(encoding="utf-8")
+    assert "onclick=" not in app_js.lower()
+
+    sec_js = (ROOT / "web/faberlive/functions/_lib/security.js").read_text(encoding="utf-8")
+    assert '"Access-Control-Allow-Origin": "*"' not in sec_js
+    assert '"Access-Control-Allow-Origin": "https://halostats.cc"' in sec_js
+    assert "SESSION_TTL_SEC" in sec_js
+    assert "export async function checkRateLimit(" in sec_js
+    assert "effExp <= ts" in sec_js
+
+    events_js = (ROOT / "web/faberlive/functions/api/events.js").read_text(encoding="utf-8")
+    assert '"Access-Control-Allow-Origin": "*"' not in events_js
+
+    stats_js = (ROOT / "web/faberlive/functions/api/stats.js").read_text(encoding="utf-8")
+    assert 'verifyRes.mode !== "legacy" ? String(body.link_code' in stats_js
+    assert "checkRateLimit(env.DB || null, `auth:login:ip:" in stats_js
+    assert "checkRateLimit(env.DB || null, `auth:code:ip:" in stats_js
+    assert "checkRateLimit(env.DB || null, `auth:reset:ip:" in stats_js
+    assert "Signed request headers required for linked Spartan profile." in stats_js
+    assert "Signed game client required for multi-game stats." in stats_js
+
+    fileshare_js = (ROOT / "web/faberlive/functions/api/fileshare.js").read_text(encoding="utf-8")
+    assert "checkRateLimit(db, `fs:up:" in fileshare_js
+
+    saves_js = (ROOT / "web/faberlive/functions/api/saves.js").read_text(encoding="utf-8")
+    assert "checkRateLimit(db, `saves:push:" in saves_js
+
+    editions_c = (ROOT / "port/fabersuite/fs_editions.c").read_text(encoding="utf-8")
+    assert "free(comp);\n\t\tcomp = NULL;\n\n\t\tif (snprintf(out_part" in editions_c
+    assert "free(comp); free(raw); free(cd_buf); fclose(zf);\n\t\t\trm_tree_partial(partial_dir);\n\t\t\tif (err_buf) snprintf(err_buf, err_sz, \"Archive path too long\");" not in editions_c
+
+    modals_c = (ROOT / "port/fabersuite/fs_hub_modals.c").read_text(encoding="utf-8")
+    assert '_strnicmp(br->third_party_url, "https://", 8) == 0' in modals_c

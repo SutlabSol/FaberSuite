@@ -35,7 +35,9 @@ import {
   normalizeGameId,
   normalizePresenceGame,
   isExternalGameId,
-  validateTelemetryPlausibility
+  validateTelemetryPlausibility,
+  checkRateLimit,
+  getClientIp
 } from "../_lib/security.js";
 import {
   extractMetricsFromPayload,
@@ -125,11 +127,16 @@ async function loadGameProfilesByPlayer(db, playerIdOpt = null) {
         : await db.prepare("SELECT player_id, game_id, stats_json, gamerscore, unlocked_json, pinned_json, updated_at FROM game_profiles LIMIT 1000").all();
       for (const r of res.results || []) {
         const map = ensureSlot(r.player_id);
+        const statsObj = safeJsonParse(r.stats_json, {});
+        const rawAch = safeJsonParse(r.unlocked_json, {});
+        const recomputed = (r.game_id === "faberodst" || r.game_id === "faberh3")
+          ? recomputeAchievementsForGame(r.game_id, rawAch, statsObj.native_achievements)
+          : { achievements: rawAch, achievement_score: Number(r.gamerscore || 0) };
         map[r.game_id] = {
           game_id: r.game_id,
-          stats: safeJsonParse(r.stats_json, {}),
-          gamerscore: Number(r.gamerscore || 0),
-          achievements: safeJsonParse(r.unlocked_json, {}),
+          stats: statsObj,
+          gamerscore: Math.max(Number(r.gamerscore || 0), recomputed.achievement_score),
+          achievements: recomputed.achievements,
           pinned: safeJsonParse(r.pinned_json, []),
           updated_at: r.updated_at || ""
         };
@@ -141,11 +148,16 @@ async function loadGameProfilesByPlayer(db, playerIdOpt = null) {
     const pid = String(row.player_id || "").toUpperCase();
     if (playerIdOpt && pid !== String(playerIdOpt).toUpperCase()) continue;
     const map = ensureSlot(pid);
+    const statsObj = safeJsonParse(row.stats_json, {});
+    const rawAch = safeJsonParse(row.unlocked_json, {});
+    const recomputed = (row.game_id === "faberodst" || row.game_id === "faberh3")
+      ? recomputeAchievementsForGame(row.game_id, rawAch, statsObj.native_achievements)
+      : { achievements: rawAch, achievement_score: Number(row.gamerscore || 0) };
     map[row.game_id] = {
       game_id: row.game_id,
-      stats: safeJsonParse(row.stats_json, {}),
-      gamerscore: Number(row.gamerscore || 0),
-      achievements: safeJsonParse(row.unlocked_json, {}),
+      stats: statsObj,
+      gamerscore: Math.max(Number(row.gamerscore || 0), recomputed.achievement_score),
+      achievements: recomputed.achievements,
       pinned: safeJsonParse(row.pinned_json, []),
       updated_at: row.updated_at || ""
     };
@@ -684,11 +696,16 @@ export async function onRequestPost(context) {
     }
 
     const action = String(body.action || "").trim();
+    const clientIp = getClientIp(request);
     const authHdr = request.headers.get("Authorization") || "";
     const bearerToken = authHdr.replace(/^Bearer\s+/i, "").trim() || String(body.token || "").trim();
 
     // Create account (PBKDF2-SHA256)
     if (action === "register") {
+      const rl = await checkRateLimit(env.DB || null, `auth:reg:${clientIp}`, 5, 3600);
+      if (!rl.ok) {
+        return jsonResponse({ ok: false, error: "Too many registrations from this IP. Please try again later." }, 429, { "Retry-After": String(rl.retryAfter) });
+      }
       const username = String(body.username || "").trim().slice(0, 32);
       const profileName = String(body.profile_name || username).trim().slice(0, 32);
       const password = String(body.password || "");
@@ -751,6 +768,12 @@ export async function onRequestPost(context) {
       const username = String(body.username || "").trim();
       const password = String(body.password || "");
       const key = username.toLowerCase();
+      const rlIp = await checkRateLimit(env.DB || null, `auth:login:ip:${clientIp}`, 15, 900);
+      const rlUser = await checkRateLimit(env.DB || null, `auth:login:u:${key}`, 10, 900);
+      if (!rlIp.ok || !rlUser.ok) {
+        const ra = Math.max(rlIp.retryAfter || 0, rlUser.retryAfter || 0, 1);
+        return jsonResponse({ ok: false, error: "Too many login attempts. Please wait before trying again." }, 429, { "Retry-After": String(ra) });
+      }
 
       let acc = null;
       let issuedToken = "";
@@ -810,6 +833,10 @@ export async function onRequestPost(context) {
 
     // Passwordless 6-digit in-game code login
     if (action === "login_with_code" || action === "login_by_code") {
+      const rlCode = await checkRateLimit(env.DB || null, `auth:code:ip:${clientIp}`, 8, 900);
+      if (!rlCode.ok) {
+        return jsonResponse({ ok: false, error: "Too many code attempts. Please wait before trying again." }, 429, { "Retry-After": String(rlCode.retryAfter) });
+      }
       const consumed = await consumeSixDigitCode(env, body.code);
       if (!consumed || !consumed.device_id) {
         return jsonResponse(
@@ -945,6 +972,10 @@ export async function onRequestPost(context) {
 
     // Link device with 6-digit confirmation code
     if (action === "link_device") {
+      const rlLink = await checkRateLimit(env.DB || null, `auth:link:${clientIp}`, 10, 900);
+      if (!rlLink.ok) {
+        return jsonResponse({ ok: false, error: "Too many link attempts. Please wait before trying again." }, 429, { "Retry-After": String(rlLink.retryAfter) });
+      }
       const label = String(body.device_label || "FaberCE PC").trim().slice(0, 40);
       const acc = await resolveAccountByToken(env, bearerToken);
       if (!acc) {
@@ -1027,12 +1058,16 @@ export async function onRequestPost(context) {
       if (!verifyRes.ok || verifyRes.mode === "legacy") {
         return jsonResponse({ ok: false, error: verifyRes.error || "Signed device request required." }, verifyRes.status || 401);
       }
+      const rlGen = await checkRateLimit(env.DB || null, `auth:gencode:${pid}`, 6, 900);
+      if (!rlGen.ok) {
+        return jsonResponse({ ok: false, error: "Too many device codes requested. Please wait." }, 429, { "Retry-After": String(rlGen.retryAfter) });
+      }
       const randArr = new Uint32Array(1);
       crypto.getRandomValues(randArr);
       const code = String(100000 + (randArr[0] % 900000));
       const gamertag = String(body.gamertag || "Spartan").trim().slice(0, 32) || "Spartan";
-      const expiresAtSec = nowSec() + 600;
-      LINK_CODES.set(code, { device_id: pid, gamertag, expires_at: Date.now() + 600000 });
+      const expiresAtSec = nowSec() + 300;
+      LINK_CODES.set(code, { device_id: pid, gamertag, expires_at: Date.now() + 300000 });
       let linkedUsername = "";
 
       if (env.DB) {
@@ -1041,7 +1076,7 @@ export async function onRequestPost(context) {
         ).bind(pid).first();
         if (existingRow) {
           await env.DB.prepare(
-            "UPDATE spartan_profiles SET link_code = ?1, link_code_expires_at = ?2 WHERE player_id = ?3"
+            "UPDATE spartan_profiles SET link_code = ?1, link_code_expires_at = ?2, link_code_attempts = 0 WHERE player_id = ?3"
           ).bind(code, expiresAtSec, pid).run();
         } else {
           const stubPayload = JSON.stringify({
@@ -1053,8 +1088,8 @@ export async function onRequestPost(context) {
           });
           await env.DB.prepare(
             `INSERT INTO spartan_profiles
-               (player_id, gamertag, firefight_score, total_kills, achievement_score, visibility, link_code, link_code_expires_at, payload_json, updated_at)
-             VALUES (?1, ?2, 0, 0, 0, 'public', ?3, ?4, ?5, datetime('now'))`
+               (player_id, gamertag, firefight_score, total_kills, achievement_score, visibility, link_code, link_code_expires_at, link_code_attempts, payload_json, updated_at)
+             VALUES (?1, ?2, 0, 0, 0, 'public', ?3, ?4, 0, ?5, datetime('now'))`
           ).bind(pid, gamertag, code, expiresAtSec, stubPayload).run();
         }
         const linkedRow = await env.DB.prepare(
@@ -1075,7 +1110,7 @@ export async function onRequestPost(context) {
       return jsonResponse({
         ok: true,
         code,
-        expires_in: 600,
+        expires_in: 300,
         device_id: pid,
         linked_username: linkedUsername
       });
@@ -1086,13 +1121,19 @@ export async function onRequestPost(context) {
       const username = String(body.username || "").trim();
       const newPassword = String(body.new_password || "");
       const codeStr = String(body.code || "").trim();
+      const key = username.toLowerCase();
+      const rlIp = await checkRateLimit(env.DB || null, `auth:reset:ip:${clientIp}`, 6, 900);
+      const rlUser = await checkRateLimit(env.DB || null, `auth:reset:u:${key}`, 5, 900);
+      if (!rlIp.ok || !rlUser.ok) {
+        const ra = Math.max(rlIp.retryAfter || 0, rlUser.retryAfter || 0, 1);
+        return jsonResponse({ ok: false, error: "Too many password reset attempts. Please wait." }, 429, { "Retry-After": String(ra) });
+      }
       if (!username || !/^\d{6}$/.test(codeStr) || newPassword.length < 8) {
         return jsonResponse(
           { ok: false, error: "Username, 6-digit device code, and new password (8+ chars) are required." },
           400
         );
       }
-      const key = username.toLowerCase();
       let acc = null;
       if (env.DB) {
         const uRow = await env.DB.prepare("SELECT * FROM user_accounts WHERE lower(username) = ?1").bind(key).first();
@@ -1101,17 +1142,29 @@ export async function onRequestPost(context) {
         acc = MEM_STORE.accountsByUser.get(key) || null;
       }
       if (!acc) {
-        return jsonResponse({ ok: false, error: "Account not found." }, 404);
+        return jsonResponse({ ok: false, error: "Invalid username, code, or unlinked device." }, 400);
       }
 
       const consumed = await consumeSixDigitCode(env, codeStr);
-      if (!consumed || !consumed.device_id) {
-        return jsonResponse({ ok: false, error: "Invalid or expired 6-digit device code." }, 400);
-      }
-      const devId = consumed.device_id.toUpperCase();
-      const isLinked = (acc.linked_devices || []).some((d) => String(d.device_id || "").toUpperCase() === devId);
-      if (!isLinked) {
-        return jsonResponse({ ok: false, error: "This PC's hardware ID is not linked to that account." }, 403);
+      const devId = (consumed && consumed.device_id) ? consumed.device_id.toUpperCase() : "";
+      const isLinked = Boolean(devId) && (acc.linked_devices || []).some((d) => String(d.device_id || "").toUpperCase() === devId);
+      if (!consumed || !isLinked) {
+        if (env.DB) {
+          for (const d of acc.linked_devices || []) {
+            const did = String(d.device_id || "").toUpperCase();
+            if (!did) continue;
+            try {
+              await env.DB.prepare(
+                `UPDATE spartan_profiles
+                 SET link_code_attempts = COALESCE(link_code_attempts, 0) + 1,
+                     link_code = CASE WHEN COALESCE(link_code_attempts, 0) + 1 >= 5 THEN '' ELSE link_code END,
+                     link_code_expires_at = CASE WHEN COALESCE(link_code_attempts, 0) + 1 >= 5 THEN 0 ELSE link_code_expires_at END
+                 WHERE player_id = ?1 AND link_code != ''`
+              ).bind(did).run();
+            } catch (_) {}
+          }
+        }
+        return jsonResponse({ ok: false, error: "Invalid username, code, or unlinked device." }, 400);
       }
 
       const nextHash = await hashPasswordPBKDF2(newPassword);
@@ -1136,6 +1189,10 @@ export async function onRequestPost(context) {
 
     // Passwordless Ed25519 challenge-response login
     if (action === "ed25519_challenge") {
+      const rlEd = await checkRateLimit(env.DB || null, `auth:ed:${clientIp}`, 20, 900);
+      if (!rlEd.ok) {
+        return jsonResponse({ ok: false, error: "Too many challenge requests. Please wait." }, 429, { "Retry-After": String(rlEd.retryAfter) });
+      }
       const nonce = randomTokenHex(24);
       const expiresAt = nowSec() + 300;
       if (env.DB) {
@@ -1154,6 +1211,10 @@ export async function onRequestPost(context) {
     }
 
     if (action === "ed25519_login") {
+      const rlEd = await checkRateLimit(env.DB || null, `auth:ed:${clientIp}`, 20, 900);
+      if (!rlEd.ok) {
+        return jsonResponse({ ok: false, error: "Too many Ed25519 login attempts. Please wait." }, 429, { "Retry-After": String(rlEd.retryAfter) });
+      }
       const nonce = String(body.nonce || "").trim();
       const pubNorm = normalizeEd25519Pubkey(body.pubkey);
       const sigHex = String(body.signature || "").trim();
@@ -1408,6 +1469,29 @@ export async function onRequestPost(context) {
       return jsonResponse({ ok: false, error: verifyRes.error }, verifyRes.status || 401);
     }
 
+    if (verifyRes.mode === "legacy") {
+      if (rawGameId !== "faberce") {
+        return jsonResponse({ ok: false, error: "Signed game client required for multi-game stats." }, 401);
+      }
+      let isAlreadyLinked = false;
+      if (env.DB) {
+        const lRow = await env.DB.prepare(
+          "SELECT user_id FROM user_linked_devices WHERE upper(device_id) = ?1 LIMIT 1"
+        ).bind(playerId).first();
+        isAlreadyLinked = Boolean(lRow);
+      } else {
+        for (const candidate of MEM_STORE.accountsByUser.values()) {
+          if ((candidate.linked_devices || []).some((d) => String(d.device_id || "").toUpperCase() === playerId)) {
+            isAlreadyLinked = true;
+            break;
+          }
+        }
+      }
+      if (isAlreadyLinked) {
+        return jsonResponse({ ok: false, error: "Signed request headers required for linked Spartan profile." }, 401);
+      }
+    }
+
     if (rawGameId !== "faberce") {
       if (!FIRST_PARTY_GAME_IDS.includes(rawGameId)) {
         return jsonResponse({ ok: false, error: `Unsupported game_id '${rawGameId}'` }, 400);
@@ -1430,7 +1514,7 @@ export async function onRequestPost(context) {
           mergedAchRaw.h3_vid_seven = 1;
         }
       }
-      const verifiedGameAch = recomputeAchievementsForGame(rawGameId, mergedAchRaw);
+      const verifiedGameAch = recomputeAchievementsForGame(rawGameId, mergedAchRaw, mergedStats.native_achievements);
       const nextPinned = Array.isArray(body.pinned_achievements) ? body.pinned_achievements.slice(0, 4) : (prevRow.pinned || []);
       await upsertGameProfileRow(
         env.DB || null, playerId, rawGameId,
@@ -1481,8 +1565,9 @@ export async function onRequestPost(context) {
       });
     }
 
-    const linkCode = String(body.link_code || "").trim();
-    const linkExpiresAt = /^\d{6}$/.test(linkCode) ? nowSec() + 900 : 0;
+    // Never accept link_code from unsigned/legacy telemetry uploads (prevents account takeover)
+    const linkCode = verifyRes.mode !== "legacy" ? String(body.link_code || "").trim() : "";
+    const linkExpiresAt = (verifyRes.mode !== "legacy" && /^\d{6}$/.test(linkCode)) ? nowSec() + 300 : 0;
     if (/^\d{6}$/.test(linkCode)) {
       LINK_CODES.set(linkCode, {
         device_id: playerId,

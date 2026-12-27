@@ -433,19 +433,19 @@ void fs_audio_stop_intro(struct fs_audio_ctx *audio)
 
 void fs_audio_play_monolith_intro(struct fs_audio_ctx *audio)
 {
-	const float dur_s = 5.6f;
+	const float dur_s = 5.0f;
 	const int total_n = (int)(dur_s * (float)FS_AUDIO_RATE);
 	float *buf;
-	unsigned int rng = 0x51C0FFEEU;
+	unsigned int rng = 0x360C0FFEU;
 	int i;
 	float g;
-	static const float k_chimes_t[4] = { 0.55f, 1.05f, 1.55f, 2.02f };
-	static const float k_chimes_f[4] = { 440.0f, 587.33f, 659.25f, 880.0f };
-	static const float k_locks_t[3] = { 1.38f, 1.88f, 2.38f };
-	static const float k_locks_f0[3] = { 120.0f, 108.0f, 96.0f };
-	static const float k_locks_f1[3] = { 62.0f, 54.0f, 46.0f };
-	static const float k_locks_pk[3] = { 0.14f, 0.18f, 0.24f };
-	static const float k_chord_f[6] = { 146.83f, 220.0f, 293.66f, 329.63f, 440.0f, 659.25f };
+	static const float k_whoosh_t[3]  = { 0.42f, 1.02f, 1.58f };
+	static const float k_whoosh_d[3]  = { 0.62f, 0.58f, 0.66f };
+	static const float k_whoosh_f0[3] = { 380.0f, 520.0f, 700.0f };
+	static const float k_whoosh_f1[3] = { 1650.0f, 2400.0f, 3600.0f };
+	static const float k_whoosh_pk[3] = { 0.14f, 0.18f, 0.22f };
+	static const float k_chord_f[5]   = { 329.63f, 493.88f, 739.99f, 830.61f, 987.77f };
+	static const float k_chord_det[5] = { 0.40f, -0.45f, 0.45f, -0.40f, 0.50f };
 
 	if (!audio || !audio->initialized || !audio->intro_stream) return;
 	if (!audio->enabled || audio->muted || audio->volume <= 0.005f) return;
@@ -453,44 +453,37 @@ void fs_audio_play_monolith_intro(struct fs_audio_ctx *audio)
 	buf = (float *)calloc((size_t)total_n, sizeof(float));
 	if (!buf) return;
 
-	/* Deep misty PS2-inspired low-pass detuned saw pad + swell */
-	mix_intro_whoosh(buf, total_n, &rng, 0.04f, 2.90f, 140.0f, 880.0f, 0.20f, 1);
-	mix_intro_tone(buf, total_n, 1, 73.42f, 73.42f, 0.04f, 3.40f, 0.15f, 0.85f, 320.0f);
-	mix_intro_tone(buf, total_n, 1, 73.84f, 73.84f, 0.04f, 3.40f, 0.12f, 0.85f, 300.0f);
-	mix_intro_tone(buf, total_n, 1, 110.00f, 110.00f, 0.08f, 3.30f, 0.10f, 1.00f, 410.0f);
+	/* Airy bright suspended studio shimmer pad (E major 9: E3, B3, F#4) */
+	mix_intro_tone(buf, total_n, 0, 164.81f, 164.81f, 0.04f, 2.35f, 0.085f, 0.52f, 0.0f);
+	mix_intro_tone(buf, total_n, 2, 246.94f, 246.94f, 0.08f, 2.28f, 0.055f, 0.62f, 920.0f);
+	mix_intro_tone(buf, total_n, 0, 369.99f, 369.99f, 0.16f, 2.18f, 0.042f, 0.70f, 0.0f);
+	mix_intro_whoosh(buf, total_n, &rng, 0.04f, 2.26f, 240.0f, 1150.0f, 0.085f, 1);
 
-	/* Floor matrix laser sweep */
-	mix_intro_whoosh(buf, total_n, &rng, 0.08f, 0.95f, 650.0f, 2600.0f, 0.12f, 0);
-
-	/* 4 glass-tower harmonic chimes (D-add9) */
-	for (i = 0; i < 4; i++)
-	{
-		mix_intro_tone(buf, total_n, 0, k_chimes_f[i], k_chimes_f[i] * 0.997f, k_chimes_t[i], 1.20f, 0.11f, 0.03f, 0.0f);
-		mix_intro_tone(buf, total_n, 2, k_chimes_f[i] * 2.0f, k_chimes_f[i] * 2.0f, k_chimes_t[i], 0.72f, 0.03f, 0.02f, 3800.0f);
-	}
-
-	/* 3 architectural tier-clamp thuds & crisp noise transients */
+	/* Three silky pneumatic Doppler ribbon swooshes wrapping the 3D sphere */
 	for (i = 0; i < 3; i++)
+		mix_intro_whoosh(buf, total_n, &rng, k_whoosh_t[i], k_whoosh_d[i], k_whoosh_f0[i], k_whoosh_f1[i], k_whoosh_pk[i], 0);
+
+	/* Synced at t = 2.28s (Ignition Snap): clean tight warm sub-bass drop + airy crystalline transient */
+	mix_intro_tone(buf, total_n, 0, 132.0f, 48.0f, 2.28f, 1.05f, 0.34f, 0.012f, 0.0f);
+	mix_intro_whoosh(buf, total_n, &rng, 2.28f, 0.42f, 2800.0f, 920.0f, 0.13f, 0);
+
+	/* Luminous 360-style E-add9 glass-bell chord with subtle shimmer detune & delicate 2x partial */
+	for (i = 0; i < 5; i++)
 	{
-		mix_intro_tone(buf, total_n, 0, k_locks_f0[i], k_locks_f1[i], k_locks_t[i], 0.28f, k_locks_pk[i], 0.01f, 0.0f);
-		mix_intro_whoosh(buf, total_n, &rng, k_locks_t[i], 0.11f, 2200.0f, 680.0f, k_locks_pk[i] * 0.55f, 0);
+		float f = k_chord_f[i];
+		float d = k_chord_det[i];
+		mix_intro_tone(buf, total_n, 0, f, f + d, 2.28f, 2.65f, 0.072f, 0.055f, 0.0f);
+		mix_intro_tone(buf, total_n, 0, f - d * 0.6f, f - d * 0.6f, 2.30f, 2.55f, 0.040f, 0.09f, 0.0f);
+		mix_intro_tone(buf, total_n, 2, f * 2.0f, f * 2.0f, 2.28f, 1.15f, 0.018f, 0.03f, 4200.0f);
 	}
 
-	/* Vortex Doppler swoosh -> sub-bass bloom -> cathedral D-add9 chord */
-	mix_intro_whoosh(buf, total_n, &rng, 2.22f, 0.72f, 380.0f, 3900.0f, 0.28f, 0);
-	mix_intro_tone(buf, total_n, 0, 146.83f, 52.0f, 2.84f, 1.40f, 0.42f, 0.014f, 0.0f);
-	mix_intro_whoosh(buf, total_n, &rng, 2.84f, 0.90f, 2400.0f, 260.0f, 0.17f, 1);
-	for (i = 0; i < 6; i++)
-		mix_intro_tone(buf, total_n, 1, k_chord_f[i], k_chord_f[i], 2.88f, 2.70f, 0.068f, 0.14f, 1250.0f + (float)i * 260.0f);
-
-	/* Crisp high shimmer chime on FABER LIVE reveal + subtle tail */
-	mix_intro_whoosh(buf, total_n, &rng, 3.78f, 0.48f, 2900.0f, 5400.0f, 0.085f, 0);
-	mix_intro_tone(buf, total_n, 0, 1174.66f, 1174.66f, 3.86f, 1.60f, 0.055f, 0.04f, 0.0f);
-	mix_intro_tone(buf, total_n, 0, 293.66f, 293.66f, 4.00f, 1.58f, 0.036f, 0.45f, 0.0f);
-	mix_intro_tone(buf, total_n, 0, 440.00f, 440.00f, 4.10f, 1.48f, 0.030f, 0.45f, 0.0f);
+	/* Emblem glide & FABERONLINE reveal: gentle silk sweep + two crystalline sparkle harmonics */
+	mix_intro_whoosh(buf, total_n, &rng, 2.75f, 0.72f, 1600.0f, 4800.0f, 0.072f, 0);
+	mix_intro_tone(buf, total_n, 0, 987.77f, 987.77f, 2.92f, 1.65f, 0.042f, 0.045f, 0.0f);
+	mix_intro_tone(buf, total_n, 0, 1318.51f, 1318.51f, 3.15f, 1.78f, 0.038f, 0.055f, 0.0f);
 
 	/* Soft limit + apply master Hub volume */
-	g = audio->volume * 0.62f;
+	g = audio->volume * 0.58f;
 	for (i = 0; i < total_n; i++)
 		buf[i] = tanhf(buf[i]) * g;
 

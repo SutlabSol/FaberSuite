@@ -171,11 +171,16 @@ async function loadPlayerGameProfiles(db, playerId) {
       for (const r of res.results || []) {
         const gid = normalizeGameId(r.game_id);
         if (out[gid]) {
+          const statsObj = safeJson(r.stats_json, {});
+          const rawAch = safeJson(r.unlocked_json, {});
+          const recomputed = (gid === "faberodst" || gid === "faberh3")
+            ? recomputeAchievementsForGame(gid, rawAch, statsObj.native_achievements)
+            : { achievements: rawAch, achievement_score: Number(r.gamerscore || 0) };
           out[gid] = {
             game_id: gid,
-            gamerscore: Number(r.gamerscore || 0),
-            stats: safeJson(r.stats_json, {}),
-            achievements: safeJson(r.unlocked_json, {}),
+            gamerscore: Math.max(Number(r.gamerscore || 0), recomputed.achievement_score),
+            stats: statsObj,
+            achievements: recomputed.achievements,
             updated_at: r.updated_at || ""
           };
         }
@@ -186,11 +191,16 @@ async function loadPlayerGameProfiles(db, playerId) {
   for (const gid of HUB_GAME_IDS) {
     const mem = MEM_STORE.gameProfiles.get(`${pid}|${gid}`);
     if (mem) {
+      const statsObj = safeJson(mem.stats_json, {});
+      const rawAch = safeJson(mem.unlocked_json, {});
+      const recomputed = (gid === "faberodst" || gid === "faberh3")
+        ? recomputeAchievementsForGame(gid, rawAch, statsObj.native_achievements)
+        : { achievements: rawAch, achievement_score: Number(mem.gamerscore || 0) };
       out[gid] = {
         game_id: gid,
-        gamerscore: Number(mem.gamerscore || 0),
-        stats: safeJson(mem.stats_json, {}),
-        achievements: safeJson(mem.unlocked_json, {}),
+        gamerscore: Math.max(Number(mem.gamerscore || 0), recomputed.achievement_score),
+        stats: statsObj,
+        achievements: recomputed.achievements,
         updated_at: mem.updated_at || ""
       };
     }
@@ -397,7 +407,7 @@ export async function onRequestPost({ request, env }) {
         mergedAchRaw.h3_vid_seven = 1;
       }
     }
-    const { achievements, achievement_score } = recomputeAchievementsForGame(gid, mergedAchRaw);
+    const { achievements, achievement_score } = recomputeAchievementsForGame(gid, mergedAchRaw, mergedStats.native_achievements);
     const sJson = JSON.stringify(mergedStats);
     const uJson = JSON.stringify(achievements);
     const pJson = JSON.stringify(Array.isArray(body.pinned) ? body.pinned.slice(0, 4) : []);

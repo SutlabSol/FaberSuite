@@ -8,24 +8,24 @@ import { CORS_HEADERS, jsonResponse } from "../_lib/security.js";
 
 const STABLE_MANIFEST = {
   channel: "stable",
-  hub_version: "5.19.0",
-  hub_release_tag: "v5.19.0",
+  hub_version: "5.20.1",
+  hub_release_tag: "v5.20.1",
   hub_zip_url: "https://github.com/SutlabSol/FaberSuite/releases/latest/download/FaberOnline-windows-release.zip",
-  hub_zip_sha256: "0f8c3667fb25abc4b953e8bbdf1ba48863034a7770ffb7471f5ebd210ea31342",
-  lite_dll_version: "5.19.0",
+  hub_zip_sha256: "b9dc4bdb02f8c05d5fad964a448b4b5c04bf57a11e1086d959a7115604b67606",
+  lite_dll_version: "5.20.1",
   lite_dll_url: "https://github.com/SutlabSol/FaberSuite/releases/latest/download/FaberOnlineLite.dll",
-  lite_dll_sha256: "bdaba13d8c6054ffd5a4c95f63178f5385993a1b66d8b991962f736c4207adb4"
+  lite_dll_sha256: "90f17b05b08e8c3a8e09609493ab25355abb8937cb074f566b16d40739c34173"
 };
 
 const TESTING_MANIFEST = {
   channel: "testing",
-  hub_version: "5.19.0",
-  hub_release_tag: "v5.19.0-testing",
-  hub_zip_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v5.19.0-testing/FaberOnline-windows-release.zip",
-  hub_zip_sha256: "0f8c3667fb25abc4b953e8bbdf1ba48863034a7770ffb7471f5ebd210ea31342",
-  lite_dll_version: "5.19.0",
-  lite_dll_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v5.19.0-testing/FaberOnlineLite.dll",
-  lite_dll_sha256: "bdaba13d8c6054ffd5a4c95f63178f5385993a1b66d8b991962f736c4207adb4"
+  hub_version: "5.20.1",
+  hub_release_tag: "v5.20.1-testing",
+  hub_zip_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v5.20.1-testing/FaberOnline-windows-release.zip",
+  hub_zip_sha256: "b9dc4bdb02f8c05d5fad964a448b4b5c04bf57a11e1086d959a7115604b67606",
+  lite_dll_version: "5.20.1",
+  lite_dll_url: "https://github.com/SutlabSol/FaberSuite/releases/download/v5.20.1-testing/FaberOnlineLite.dll",
+  lite_dll_sha256: "90f17b05b08e8c3a8e09609493ab25355abb8937cb074f566b16d40739c34173"
 };
 
 export async function onRequestOptions() {
@@ -54,7 +54,7 @@ export async function onRequestGet(context) {
     lite_dll_version: active.lite_dll_version,
     lite_dll_url: active.lite_dll_url,
     lite_dll_sha256: active.lite_dll_sha256,
-    cosmetics_version: "5.19.0",
+    cosmetics_version: "5.20.1",
     emblems_fg_url: "https://halostats.cc/emblems_fg_atlas.png",
     emblems_bg_url: "https://halostats.cc/emblems_bg_atlas.png",
     nameplate_url_template: "https://halostats.cc/nameplates/np_{id}.png",

@@ -359,6 +359,16 @@ int fs_art_pill_button(
 	int active,
 	unsigned char acc_r, unsigned char acc_g, unsigned char acc_b,
 	int px_size);
+int fs_art_split_button_half(
+	struct fs_art_ctx *art,
+	float x, float y, float w, float h,
+	int is_right_half,
+	const char *label,
+	int chevron_dir,
+	int hovered,
+	int active,
+	unsigned char acc_r, unsigned char acc_g, unsigned char acc_b,
+	int px_size);
 
 #ifdef __cplusplus
 }

@@ -7,9 +7,9 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const WEB_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "../web/faberlive");
+const WEB_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../web/faberlive");
 const secUrl = pathToFileURL(path.join(WEB_ROOT, "functions/_lib/security.js")).href;
 const statsUrl = pathToFileURL(path.join(WEB_ROOT, "functions/api/stats.js")).href;
 const socialUrl = pathToFileURL(path.join(WEB_ROOT, "functions/api/social.js")).href;
@@ -289,7 +289,27 @@ function createMockD1() {
         return { success: true };
       }
       if (s.startsWith("INSERT INTO social_presence")) {
-        if (bound.length >= 16) {
+        if (bound.length >= 17) {
+          tables.social_presence.set(String(bound[0]).toUpperCase(), {
+            player_id: String(bound[0]).toUpperCase(),
+            gamertag: bound[1],
+            friend_code: bound[2],
+            activity: bound[3],
+            presence_status: bound[4] || "online",
+            join_address: bound[5],
+            players_cur: bound[6],
+            players_max: bound[7],
+            country_idx: bound[8],
+            clan_tag: bound[9],
+            motto: bound[10] || "",
+            active_game: bound[11],
+            game_detail: bound[12],
+            emblem_json: bound[13],
+            armor_json: bound[14],
+            cosmetics_rev: bound[15] || 0,
+            last_seen_ts: bound[16]
+          });
+        } else if (bound.length >= 16) {
           tables.social_presence.set(String(bound[0]).toUpperCase(), {
             player_id: String(bound[0]).toUpperCase(),
             gamertag: bound[1],
@@ -1779,14 +1799,14 @@ const env = { DB };
   assert.equal(jAs.wallet.credits_balance, 255);
   assert.equal(jAs.unlocked_askin_ids.includes(8), true);
 
-  // Challenges endpoint returns 6 challenges (3 weekly + 3 S2/S3 seasonal challenges)
+  // Challenges endpoint returns 8 challenges (3 weekly + 3 S2/S3 seasonal + H3/ODST weeklies)
   const chGet = await challengesApi.onRequestGet({
     request: new Request(`https://halostats.cc/api/challenges?player_id=${pS3}`),
     env
   });
   assert.equal(chGet.status, 200);
   const chJson = await chGet.json();
-  assert.equal(chJson.challenges.length, 6);
+  assert.equal(chJson.challenges.length, 8);
   const s3Ch = chJson.challenges.find((c) => c.id === "s3_foundry_arsenal");
   assert.ok(s3Ch);
   assert.equal(s3Ch.group, "season");
