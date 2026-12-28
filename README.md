@@ -1,6 +1,6 @@
 <div align="center">
 
-# FaberOnline — v5.22.0
+# FaberOnline — v5.22.1
 
 **A Curved 360 Blades launchpad, `[Alt+F1]` overlay, runtime SDK, and community network for Halo editions and tools built around [OpenCE](https://github.com/OpenCommunityEdition/OpenCE).**
 
@@ -23,7 +23,7 @@
 
 ## Architecture & Compatibility
 
-**FaberOnline (`v5.22.0`)** ships the **`FaberOnline.exe`** Curved 360 Blades launchpad and `[Alt+F1]` overlay supervisor alongside **`FaberOnlineLite.dll` (`v5.22.0`)**, **`FaberOnlineLite64.dll`**, **`FaberCore.exe`**, **`Stubbs.exe`**, and **FaberLive (`halostats.cc`)**, using original branding and clean-room cosmetics tracked in [`ASSET_PROVENANCE.json`](ASSET_PROVENANCE.json):
+**FaberOnline (`v5.22.1`)** ships the **`FaberOnline.exe`** Curved 360 Blades launchpad and `[Alt+F1]` overlay supervisor alongside **`FaberOnlineLite.dll` (`v5.22.1`)**, **`FaberOnlineLite64.dll`**, **`FaberCore.exe`**, **`Stubbs.exe`**, and **FaberLive (`halostats.cc`)**, using original branding and clean-room cosmetics tracked in [`ASSET_PROVENANCE.json`](ASSET_PROVENANCE.json):
 
 - **Shared `GAME MAPS/` Folder with Zero Duplication:** Every installed FaberSuite edition reads from one `GAME MAPS/` directory (`maps`, `custom_maps`, `mcc_maps`, `stubbs_maps`, `yelo_maps`, `spv34_maps`, plus `spv3_maps` fallback).
 - **Curved 360 Blades Hub & `[Alt+F1]` Overlay:** Desktop launches maximize cleanly with page-pull blade transitions, directional swipe audio, persistent window state restoration across games, and customizable Overlay Themes via the built-in **Theme Studio & Workshop**.
