@@ -252,15 +252,16 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 		snprintf(cfg->ce_play_variant, sizeof(cfg->ce_play_variant), "faberce");
 	if (_stricmp(cfg->h2_play_variant, "xbox") != 0)
 		snprintf(cfg->h2_play_variant, sizeof(cfg->h2_play_variant), "faberh2");
-	if (_stricmp(cfg->h3_play_variant, "xbox360") != 0)
+	if (_stricmp(cfg->h3_play_variant, "xbox360") != 0 && _stricmp(cfg->h3_play_variant, "decomp") != 0)
 		snprintf(cfg->h3_play_variant, sizeof(cfg->h3_play_variant), "faberh3");
 	if (_stricmp(cfg->h3_x360_res, "hd") != 0)
 		snprintf(cfg->h3_x360_res, sizeof(cfg->h3_x360_res), "640p");
-	if (_stricmp(cfg->odst_play_variant, "xbox360") != 0)
+	if (_stricmp(cfg->odst_play_variant, "xbox360") != 0 && _stricmp(cfg->odst_play_variant, "decomp") != 0)
 		snprintf(cfg->odst_play_variant, sizeof(cfg->odst_play_variant), "faberodst");
 	if (_stricmp(cfg->odst_x360_res, "hd") != 0)
 		snprintf(cfg->odst_x360_res, sizeof(cfg->odst_x360_res), "640p");
-	snprintf(cfg->hr_play_variant, sizeof(cfg->hr_play_variant), "xbox360");
+	if (_stricmp(cfg->hr_play_variant, "decomp") != 0)
+		snprintf(cfg->hr_play_variant, sizeof(cfg->hr_play_variant), "xbox360");
 	read_str_key(res.toptab, "nextgen.mcc_root", cfg->mcc_root_override, sizeof(cfg->mcc_root_override));
 	read_str_key(res.toptab, "nextgen.workshop_dir", cfg->workshop_dir_override, sizeof(cfg->workshop_dir_override));
 	read_str_key(res.toptab, "network.relay_addr", cfg->faber_relay_addr, sizeof(cfg->faber_relay_addr));
@@ -423,13 +424,13 @@ int fs_config_save(const struct fs_config *cfg, const char *toml_path)
 	fprintf(f, "\n\n[play]\nce_variant = \"%s\"\nh2_variant = \"%s\"\nh3_variant = \"%s\"\nh3_x360_res = \"%s\"\nh3_clean_beta = %s\nodst_variant = \"%s\"\nodst_x360_res = \"%s\"\nodst_clean_beta = %s\nhr_variant = \"%s\"\n\n[network]\nrelay_addr = ",
 		(_stricmp(cfg->ce_play_variant, "xbox") == 0) ? "xbox" : ((_stricmp(cfg->ce_play_variant, "openforge") == 0) ? "openforge" : "faberce"),
 		(_stricmp(cfg->h2_play_variant, "xbox") == 0) ? "xbox" : "faberh2",
-		(_stricmp(cfg->h3_play_variant, "xbox360") == 0) ? "xbox360" : "faberh3",
+		(_stricmp(cfg->h3_play_variant, "decomp") == 0) ? "decomp" : ((_stricmp(cfg->h3_play_variant, "xbox360") == 0) ? "xbox360" : "faberh3"),
 		(_stricmp(cfg->h3_x360_res, "hd") == 0) ? "hd" : "640p",
 		cfg->h3_clean_beta ? "true" : "false",
-		(_stricmp(cfg->odst_play_variant, "xbox360") == 0) ? "xbox360" : "faberodst",
+		(_stricmp(cfg->odst_play_variant, "decomp") == 0) ? "decomp" : ((_stricmp(cfg->odst_play_variant, "xbox360") == 0) ? "xbox360" : "faberodst"),
 		(_stricmp(cfg->odst_x360_res, "hd") == 0) ? "hd" : "640p",
 		cfg->odst_clean_beta ? "true" : "false",
-		"xbox360");
+		(_stricmp(cfg->hr_play_variant, "decomp") == 0) ? "decomp" : "xbox360");
 	write_toml_escaped(f, cfg->faber_relay_addr);
 	fprintf(f, "\nblam_live_url = ");
 	write_toml_escaped(f, cfg->blam_live_url);

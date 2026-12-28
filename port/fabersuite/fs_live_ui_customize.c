@@ -5,16 +5,6 @@
 #include <stdio.h>
 #include <string.h>
 
-static void cycle_str_opt(char *dst, size_t cap, const char *const *opts, int count)
-{
-	int i, cur = -1;
-	for (i = 0; i < count; i++)
-	{
-		if (strcmp(dst, opts[i]) == 0) { cur = i; break; }
-	}
-	snprintf(dst, cap, "%s", opts[(cur + 1) % count]);
-}
-
 static void compute_np_grid(
 	float grid_x, float grid_y, float grid_w, float grid_h, float s,
 	int *out_cols, int *out_rows, int *out_per_page,
@@ -322,9 +312,6 @@ struct custom_boxes
 	SDL_FRect np_disp_tog, np_corner_btn, ctry_prev, ctry_next, clan_in;
 	SDL_FRect btn_unlock, btn_back_eq, btn_season_sync;
 	SDL_FRect sp_btn[2], preset_btn[5];
-	SDL_FRect armor_game_pill[FS_HUB_GAME_COUNT];
-	SDL_FRect armor_slot_btn[12];
-	SDL_FRect armor_save_btn;
 	SDL_FRect filt[4], pack_tab[4], np_subfilt[4], season_cat[7], tier_filt[6], page_prev, page_next;
 	float grid_x, grid_y, grid_w, grid_h;
 };
@@ -436,23 +423,15 @@ static void compute_custom_boxes(const struct fs_live_layout *L, struct custom_b
 		C->grid_w = rw;
 		C->grid_h = (subtab == 2) ? (C->body_h - floorf(104.0f * s)) : ((subtab == 1) ? (C->body_h - floorf(80.0f * s)) : (C->body_h - floorf(56.0f * s)));
 
-		/* Biped & Armor subtab right-panel geometry */
+		/* Biped & Armor subtab right-panel geometry (global Halo CE 3D showcase) */
 		{
 			float sg = floorf(10.0f * s);
 			float sw2 = floorf((rw - sg) / 2.0f);
-			float gp_gap = floorf(6.0f * s);
-			float gp_w = floorf((rw - gp_gap * (float)(FS_HUB_GAME_COUNT - 1)) / (float)FS_HUB_GAME_COUNT);
-			float sp_y = C->body_y + floorf(66.0f * s);
-			float pr_y = C->body_y + floorf(158.0f * s);
+			float sp_y = C->body_y + floorf(34.0f * s);
+			float pr_y = C->body_y + floorf(126.0f * s);
 			float pg = floorf(8.0f * s);
 			float pw3 = floorf((rw - pg * 2.0f) / 3.0f);
 			float ph = floorf(33.0f * s);
-			float sl_y = C->body_y + floorf(74.0f * s);
-			float sl_w = floorf((rw - sg) / 2.0f);
-			float sl_h = floorf(34.0f * s);
-			float sl_gap = floorf(7.0f * s);
-			for (i = 0; i < FS_HUB_GAME_COUNT; i++)
-				C->armor_game_pill[i] = (SDL_FRect){ rx + (float)i * (gp_w + gp_gap), C->body_y + floorf(10.0f * s), gp_w, floorf(26.0f * s) };
 			C->sp_btn[0] = (SDL_FRect){ rx, sp_y, sw2, floorf(64.0f * s) };
 			C->sp_btn[1] = (SDL_FRect){ rx + sw2 + sg, sp_y, sw2, floorf(64.0f * s) };
 			for (i = 0; i < 5; i++)
@@ -465,17 +444,6 @@ static void compute_custom_boxes(const struct fs_live_layout *L, struct custom_b
 					pw3, ph
 				};
 			}
-			for (i = 0; i < 12; i++)
-			{
-				int row = i / 2;
-				int col = i % 2;
-				C->armor_slot_btn[i] = (SDL_FRect){
-					rx + (float)col * (sl_w + sg),
-					sl_y + (float)row * (sl_h + sl_gap),
-					sl_w, sl_h
-				};
-			}
-			C->armor_save_btn = (SDL_FRect){ rx + rw - floorf(220.0f * s), C->body_y + C->body_h - floorf(46.0f * s), floorf(220.0f * s), floorf(34.0f * s) };
 		}
 	}
 }
@@ -503,97 +471,6 @@ static void render_color_swatches(
 			sel ? 255 : (hov ? T->sec_b : T->border_b),
 			sel ? 255 : 190);
 	}
-}
-
-static void draw_biped_preview_2d(
-	struct fs_art_ctx *art,
-	float x, float y, float w, float h, float s,
-	int is_elite, int pri_idx, int sec_idx, int vis_idx,
-	const struct fs_theme_palette *T)
-{
-	unsigned char pr, pg, pb, sr, sg, sb, vr, vg, vb;
-	unsigned char dr, dg, db;
-	float cx = x + floorf(w * 0.5f);
-	float u = floorf(h * 0.01f);
-	float ped_w, ped_h, ped_y;
-	if (u < 0.7f * s) u = 0.7f * s;
-
-	fs_cosmetics_color_rgb(pri_idx, &pr, &pg, &pb);
-	fs_cosmetics_color_rgb(sec_idx, &sr, &sg, &sb);
-	fs_cosmetics_color_rgb(vis_idx, &vr, &vg, &vb);
-	dr = (unsigned char)(pr / 2 + 12);
-	dg = (unsigned char)(pg / 2 + 16);
-	db = (unsigned char)(pb / 2 + 22);
-
-	fs_art_draw_glass_panel(art, x, y, w, h, 9.0f * s,
-		T->chrome_r, T->chrome_g, T->chrome_b, 240, T->border_r, T->border_g, T->border_b, 185, 0);
-	fs_art_draw_rounded_vgrad(art, x + 1.0f, y + 1.0f, w - 2.0f, h - 2.0f, 8.0f * s, T->bg_r, T->bg_g, T->bg_b, 20, T->bg_r, T->bg_g, T->bg_b, 150);
-
-	/* Holographic pedestal */
-	ped_w = w * 0.64f;
-	ped_h = floorf(12.0f * s);
-	ped_y = y + h - floorf(20.0f * s);
-	fs_art_draw_rounded_box(art, cx - ped_w * 0.5f, ped_y, ped_w, ped_h, ped_h * 0.5f,
-		T->pri_r, T->pri_g, T->pri_b, 48);
-	fs_art_draw_rounded_outline(art, cx - ped_w * 0.5f, ped_y, ped_w, ped_h, ped_h * 0.5f,
-		T->pri_r, T->pri_g, T->pri_b, 185);
-
-	if (!is_elite)
-	{
-		/* Stylized Spartan-II Mk.V silhouette */
-		float head_y = y + h * 0.14f;
-		float leg_b = ped_y + floorf(4.0f * s);
-		float torso_y = head_y + 22.0f * u;
-		/* Legs + greaves */
-		fs_art_draw_rounded_box(art, cx - 14.0f * u, torso_y + 24.0f * u, 11.0f * u, leg_b - (torso_y + 24.0f * u), 3.0f * s, pr, pg, pb, 255);
-		fs_art_draw_rounded_box(art, cx + 3.0f * u, torso_y + 24.0f * u, 11.0f * u, leg_b - (torso_y + 24.0f * u), 3.0f * s, pr, pg, pb, 255);
-		fs_art_draw_rounded_box(art, cx - 14.5f * u, leg_b - 10.0f * u, 12.0f * u, 10.0f * u, 3.0f * s, dr, dg, db, 255);
-		fs_art_draw_rounded_box(art, cx + 2.5f * u, leg_b - 10.0f * u, 12.0f * u, 10.0f * u, 3.0f * s, dr, dg, db, 255);
-		/* Arms & forearms */
-		fs_art_draw_rounded_box(art, cx - 28.0f * u, torso_y + 4.0f * u, 9.0f * u, 28.0f * u, 3.5f * s, sr, sg, sb, 255);
-		fs_art_draw_rounded_box(art, cx + 19.0f * u, torso_y + 4.0f * u, 9.0f * u, 28.0f * u, 3.5f * s, sr, sg, sb, 255);
-		/* Pauldrons */
-		fs_art_draw_rounded_box(art, cx - 29.0f * u, torso_y - 2.0f * u, 13.0f * u, 14.0f * u, 5.0f * s, pr, pg, pb, 255);
-		fs_art_draw_rounded_box(art, cx + 16.0f * u, torso_y - 2.0f * u, 13.0f * u, 14.0f * u, 5.0f * s, pr, pg, pb, 255);
-		/* Chest plate & belt */
-		fs_art_draw_rounded_box(art, cx - 17.0f * u, torso_y, 34.0f * u, 28.0f * u, 5.0f * s, pr, pg, pb, 255);
-		fs_art_draw_rounded_box(art, cx - 12.0f * u, torso_y + 4.0f * u, 24.0f * u, 13.0f * u, 3.0f * s, sr, sg, sb, 220);
-		fs_art_draw_rounded_box(art, cx - 14.0f * u, torso_y + 22.0f * u, 28.0f * u, 6.0f * u, 2.0f * s, dr, dg, db, 255);
-		/* Helmet + Visor */
-		fs_art_draw_rounded_box(art, cx - 10.5f * u, head_y, 21.0f * u, 20.0f * u, 6.0f * s, pr, pg, pb, 255);
-		fs_art_draw_rounded_box(art, cx - 5.0f * u, head_y - 2.0f * u, 10.0f * u, 5.0f * u, 2.0f * s, sr, sg, sb, 240);
-		fs_art_draw_rounded_box(art, cx - 8.0f * u, head_y + 6.0f * u, 16.0f * u, 7.5f * u, 3.0f * s, vr, vg, vb, 255);
-		fs_art_draw_rounded_outline(art, cx - 8.0f * u, head_y + 6.0f * u, 16.0f * u, 7.5f * u, 3.0f * s, 255, 255, 255, 135);
-	}
-	else
-	{
-		/* Stylized Sangheili Elite silhouette */
-		float head_y = y + h * 0.12f;
-		float leg_b = ped_y + floorf(4.0f * s);
-		float torso_y = head_y + 22.0f * u;
-		/* Digitigrade legs */
-		fs_art_draw_rounded_box(art, cx - 15.0f * u, torso_y + 25.0f * u, 10.0f * u, (leg_b - (torso_y + 25.0f * u)) * 0.58f, 3.0f * s, pr, pg, pb, 255);
-		fs_art_draw_rounded_box(art, cx + 5.0f * u, torso_y + 25.0f * u, 10.0f * u, (leg_b - (torso_y + 25.0f * u)) * 0.58f, 3.0f * s, pr, pg, pb, 255);
-		fs_art_draw_rounded_box(art, cx - 13.0f * u, torso_y + 40.0f * u, 8.5f * u, leg_b - (torso_y + 40.0f * u), 3.0f * s, dr, dg, db, 255);
-		fs_art_draw_rounded_box(art, cx + 4.5f * u, torso_y + 40.0f * u, 8.5f * u, leg_b - (torso_y + 40.0f * u), 3.0f * s, dr, dg, db, 255);
-		/* Arms */
-		fs_art_draw_rounded_box(art, cx - 27.0f * u, torso_y + 4.0f * u, 8.0f * u, 28.0f * u, 3.0f * s, sr, sg, sb, 255);
-		fs_art_draw_rounded_box(art, cx + 19.0f * u, torso_y + 4.0f * u, 8.0f * u, 28.0f * u, 3.0f * s, sr, sg, sb, 255);
-		/* Swept Elite Pauldrons */
-		fs_art_draw_rounded_box(art, cx - 29.0f * u, torso_y - 4.0f * u, 13.0f * u, 15.0f * u, 6.0f * s, pr, pg, pb, 255);
-		fs_art_draw_rounded_box(art, cx + 16.0f * u, torso_y - 4.0f * u, 13.0f * u, 15.0f * u, 6.0f * s, pr, pg, pb, 255);
-		/* Tapered Covenant harness */
-		fs_art_draw_rounded_box(art, cx - 16.0f * u, torso_y, 32.0f * u, 27.0f * u, 7.0f * s, pr, pg, pb, 255);
-		fs_art_draw_rounded_box(art, cx - 9.0f * u, torso_y + 5.0f * u, 18.0f * u, 14.0f * u, 4.0f * s, sr, sg, sb, 230);
-		/* Elongated crested helmet + visor eyes */
-		fs_art_draw_rounded_box(art, cx - 9.5f * u, head_y - 4.0f * u, 19.0f * u, 24.0f * u, 8.0f * s, pr, pg, pb, 255);
-		fs_art_draw_rounded_box(art, cx - 4.0f * u, head_y - 7.0f * u, 8.0f * u, 10.0f * u, 3.5f * s, sr, sg, sb, 250);
-		fs_art_draw_rounded_box(art, cx - 7.0f * u, head_y + 7.0f * u, 5.5f * u, 4.5f * u, 2.0f * s, vr, vg, vb, 255);
-		fs_art_draw_rounded_box(art, cx + 1.5f * u, head_y + 7.0f * u, 5.5f * u, 4.5f * u, 2.0f * s, vr, vg, vb, 255);
-	}
-
-	fs_art_draw_pill(art, x + 8.0f * s, y + 8.0f * s, w - 16.0f * s, 20.0f * s, "NO MAPS FOUND (2D)",
-		T->chrome_r, T->chrome_g, T->chrome_b, 215, T->pri_r, T->pri_g, T->pri_b, 175, T->sec_r, T->sec_g, T->sec_b, 1, lu_px(8.5f, s));
 }
 
 void fs_live_ui_render_customize(
@@ -1263,10 +1140,6 @@ void fs_live_ui_render_customize(
 	{
 		float rx = C.right_x + floorf(12.0f * s);
 		float rw = C.right_w - floorf(24.0f * s);
-		static const unsigned char k_gcol[FS_HUB_GAME_COUNT][3] = {
-			{56, 189, 248}, {72, 168, 255}, {235, 178, 52}, {245, 196, 48}, {120, 198, 224}
-		};
-		int ag = (ui->armor_game_tab >= 0 && ui->armor_game_tab < FS_HUB_GAME_COUNT) ? ui->armor_game_tab : 0;
 		int is_el = (c->armor_species == 1);
 		const char *preset_lbl = is_el
 			? fs_cosmetics_elite_preset_name(c->elite_preset)
@@ -1277,145 +1150,8 @@ void fs_live_ui_render_customize(
 			"Covenant armor from local maps"
 		};
 
-		/* 5-Game Compartmentalized Armor Selector Pills */
-		for (i = 0; i < FS_HUB_GAME_COUNT; i++)
-		{
-			fs_art_pill_button(art, C.armor_game_pill[i].x, C.armor_game_pill[i].y,
-				C.armor_game_pill[i].w, C.armor_game_pill[i].h,
-				fs_faberlive_hub_game_label(i),
-				lu_pt_in_rc(mx, my, &C.armor_game_pill[i]),
-				ag == i,
-				k_gcol[i][0], k_gcol[i][1], k_gcol[i][2], lu_px(10.0f, s));
-		}
-
-		if (ag != 0)
-		{
-			const struct fs_hub_game_armor *ga = &live->hubs.games[ag].armor;
-			const char *slot_lbls[12];
-			const char *slot_vals[12];
-			int nslots = 0;
-			int si;
-			char hdr[96], save_lbl[48];
-			float pv_y, pv_h;
-			unsigned char pr = 71, pg = 85, pb = 105;
-			unsigned char sr = 56, sg = 189, sb = 248;
-			unsigned char vr = 245, vg = 176, vb = 65;
-
-			snprintf(hdr, sizeof(hdr), "%s LOADOUT  |  PER-GAME ONLY (ISOLATED)", fs_faberlive_hub_game_label(ag));
-			fs_art_draw_text(art, FS_FONT_BOLD, hdr,
-				rx, C.body_y + floorf(44.0f * s), lu_px(12.0f, s),
-				245, 176, 65, 255, rw);
-
-			if (ag == 1)
-			{
-				slot_lbls[nslots] = "SPECIES";   slot_vals[nslots++] = ga->species;
-				slot_lbls[nslots] = "PRIMARY";   slot_vals[nslots++] = ga->primary_hex;
-				slot_lbls[nslots] = "SECONDARY"; slot_vals[nslots++] = ga->secondary_hex;
-				slot_lbls[nslots] = "VISOR";     slot_vals[nslots++] = ga->visor;
-			}
-			else if (ag == 2)
-			{
-				slot_lbls[nslots] = "SPECIES";    slot_vals[nslots++] = ga->species;
-				slot_lbls[nslots] = "HELMET";     slot_vals[nslots++] = ga->helmet;
-				slot_lbls[nslots] = "CHEST";      slot_vals[nslots++] = ga->chest;
-				slot_lbls[nslots] = "L SHOULDER"; slot_vals[nslots++] = ga->left_shoulder;
-				slot_lbls[nslots] = "R SHOULDER"; slot_vals[nslots++] = ga->right_shoulder;
-				slot_lbls[nslots] = "PRIMARY";    slot_vals[nslots++] = ga->primary_hex;
-				slot_lbls[nslots] = "SECONDARY";  slot_vals[nslots++] = ga->secondary_hex;
-				slot_lbls[nslots] = "VISOR";      slot_vals[nslots++] = ga->visor;
-			}
-			else if (ag == 3)
-			{
-				slot_lbls[nslots] = "CHARACTER";  slot_vals[nslots++] = ga->character;
-				slot_lbls[nslots] = "HELMET";     slot_vals[nslots++] = ga->helmet_toggle[0] ? ga->helmet_toggle : "On";
-				slot_lbls[nslots] = "PRIMARY";    slot_vals[nslots++] = ga->primary_hex;
-				slot_lbls[nslots] = "TRIM";       slot_vals[nslots++] = ga->trim_hex;
-				slot_lbls[nslots] = "VISOR";      slot_vals[nslots++] = ga->visor;
-				slot_lbls[nslots] = "VISR COLOR"; slot_vals[nslots++] = ga->visr_color[0] ? ga->visr_color : "Amber (Classic)";
-			}
-			else
-			{
-				slot_lbls[nslots] = "SPECIES";    slot_vals[nslots++] = ga->species;
-				slot_lbls[nslots] = "HELMET";     slot_vals[nslots++] = ga->helmet;
-				slot_lbls[nslots] = "ATTACHMENT"; slot_vals[nslots++] = ga->attachment;
-				slot_lbls[nslots] = "CHEST";      slot_vals[nslots++] = ga->chest;
-				slot_lbls[nslots] = "L SHOULDER"; slot_vals[nslots++] = ga->left_shoulder;
-				slot_lbls[nslots] = "R SHOULDER"; slot_vals[nslots++] = ga->right_shoulder;
-				slot_lbls[nslots] = "VISOR";      slot_vals[nslots++] = ga->visor;
-				slot_lbls[nslots] = "EFFECT";     slot_vals[nslots++] = ga->effect;
-				slot_lbls[nslots] = "VOICE";      slot_vals[nslots++] = ga->voice;
-				slot_lbls[nslots] = "PRIMARY";    slot_vals[nslots++] = ga->primary_hex;
-				slot_lbls[nslots] = "SECONDARY";  slot_vals[nslots++] = ga->secondary_hex;
-			}
-
-			for (si = 0; si < nslots && si < 12; si++)
-			{
-				SDL_FRect brc = C.armor_slot_btn[si];
-				int hov = lu_pt_in_rc(mx, my, &brc);
-				char btn_txt[64];
-				snprintf(btn_txt, sizeof(btn_txt), "%s: %s", slot_lbls[si], slot_vals[si]);
-				fs_art_draw_glass_panel(art, brc.x, brc.y, brc.w, brc.h, 7.0f * s,
-					T->surf_r, T->surf_g, T->surf_b, 236,
-					hov ? k_gcol[ag][0] : T->border_r,
-					hov ? k_gcol[ag][1] : T->border_g,
-					hov ? k_gcol[ag][2] : T->border_b,
-					hov ? 255 : 175, hov);
-				fs_art_draw_text(art, FS_FONT_BOLD, btn_txt,
-					brc.x + floorf(10.0f * s), brc.y + floorf(9.0f * s), lu_px(10.5f, s),
-					T->txt_r, T->txt_g, T->txt_b, 255, brc.w - floorf(20.0f * s));
-			}
-
-			pv_y = C.armor_slot_btn[(nslots > 0 ? nslots - 1 : 0)].y + C.armor_slot_btn[0].h + floorf(12.0f * s);
-			pv_h = (C.armor_save_btn.y - floorf(10.0f * s)) - pv_y;
-			if (pv_h > floorf(42.0f * s))
-			{
-				unsigned int tmp = 0;
-				if (ga->primary_hex[0] == '#' && sscanf(ga->primary_hex + 1, "%06x", &tmp) == 1)
-				{ pr = (unsigned char)((tmp >> 16) & 0xFF); pg = (unsigned char)((tmp >> 8) & 0xFF); pb = (unsigned char)(tmp & 0xFF); }
-				if ((ag == 3 ? ga->trim_hex[0] : ga->secondary_hex[0]) == '#' &&
-					sscanf((ag == 3 ? ga->trim_hex : ga->secondary_hex) + 1, "%06x", &tmp) == 1)
-				{ sr = (unsigned char)((tmp >> 16) & 0xFF); sg = (unsigned char)((tmp >> 8) & 0xFF); sb = (unsigned char)(tmp & 0xFF); }
-				if (ga->visor[0] == '#' && sscanf(ga->visor + 1, "%06x", &tmp) == 1)
-				{ vr = (unsigned char)((tmp >> 16) & 0xFF); vg = (unsigned char)((tmp >> 8) & 0xFF); vb = (unsigned char)(tmp & 0xFF); }
-				else if (_stricmp(ga->visor, "Silver") == 0) { vr = 203; vg = 213; vb = 225; }
-				else if (_stricmp(ga->visor, "Blue") == 0) { vr = 56; vg = 189; vb = 248; }
-				else if (_stricmp(ga->visor, "Black") == 0) { vr = 30; vg = 41; vb = 59; }
-
-				fs_art_draw_glass_panel(art, rx, pv_y, rw, pv_h, 9.0f * s,
-					T->surf_r, T->surf_g, T->surf_b, 228, k_gcol[ag][0], k_gcol[ag][1], k_gcol[ag][2], 180, 0);
-				fs_art_draw_rounded_box(art, rx + floorf(14.0f * s), pv_y + floorf(14.0f * s), floorf(28.0f * s), floorf(22.0f * s), 4.0f * s, pr, pg, pb, 255);
-				fs_art_draw_rounded_box(art, rx + floorf(50.0f * s), pv_y + floorf(14.0f * s), floorf(28.0f * s), floorf(22.0f * s), 4.0f * s, sr, sg, sb, 255);
-				fs_art_draw_rounded_box(art, rx + floorf(86.0f * s), pv_y + floorf(14.0f * s), floorf(28.0f * s), floorf(22.0f * s), 4.0f * s, vr, vg, vb, 255);
-				if (ag == 2)
-					snprintf(line, sizeof(line), "[%s] Road to Recon: %d/7 Vidmasters (%s)  |  Click any slot to cycle",
-						live->hubs.global_service_tag[0] ? live->hubs.global_service_tag : "FABR",
-						(int)live->hubs.vidmasters_done,
-						live->hubs.recon_unlocked ? "RECON UNLOCKED" : "RECON LOCKED");
-				else if (ag == 3)
-					snprintf(line, sizeof(line), "[%s] ODST VISR: %s  |  Global Nameplate/Emblem synced",
-						live->hubs.global_service_tag[0] ? live->hubs.global_service_tag : "FABR",
-						ga->visr_color[0] ? ga->visr_color : "Amber (Classic)");
-				else
-					snprintf(line, sizeof(line), "[%s] Global Nameplate/Emblem synced  |  Click any slot above to cycle",
-						live->hubs.global_service_tag[0] ? live->hubs.global_service_tag : "FABR");
-				fs_art_draw_text(art, FS_FONT_REGULAR, line,
-					rx + floorf(126.0f * s), pv_y + floorf(16.0f * s), lu_px(10.5f, s), T->sec_r, T->sec_g, T->sec_b, 255, rw - floorf(138.0f * s));
-			}
-
-			fs_art_draw_text(art, FS_FONT_REGULAR,
-				live->hubs.status_msg[0] ? live->hubs.status_msg : "Click SAVE to persist locally and sync to /api/game_hubs.",
-				rx, C.armor_save_btn.y + floorf(10.0f * s), lu_px(10.5f, s),
-				live->hubs.status_ok ? 74 : T->mut_r, live->hubs.status_ok ? 222 : T->mut_g, live->hubs.status_ok ? 128 : T->mut_b, 255,
-				rw - C.armor_save_btn.w - floorf(12.0f * s));
-			snprintf(save_lbl, sizeof(save_lbl), "SAVE %s LOADOUT", fs_faberlive_hub_game_label(ag));
-			fs_art_button(art, C.armor_save_btn.x, C.armor_save_btn.y, C.armor_save_btn.w, C.armor_save_btn.h,
-				save_lbl, lu_pt_in_rc(mx, my, &C.armor_save_btn), 1,
-				k_gcol[ag][0], k_gcol[ag][1], k_gcol[ag][2], lu_px(11.0f, s));
-		}
-		else
-		{
-		fs_art_draw_text(art, FS_FONT_BOLD, "PLAYABLE BIPED & ARMOR STUDIO (FABERCE + OPENFORGE)",
-			rx, C.body_y + floorf(44.0f * s), lu_px(11.5f, s), 56, 189, 248, 255, rw);
+		fs_art_draw_text(art, FS_FONT_BOLD, "GLOBAL / HALO CE BIPED & ARMOR STUDIO (3D ASSETS)",
+			rx, C.body_y + floorf(12.0f * s), lu_px(11.5f, s), 56, 189, 248, 255, rw);
 
 		for (i = 0; i < 2; i++)
 		{
@@ -1437,7 +1173,7 @@ void fs_live_ui_render_customize(
 		}
 
 		fs_art_draw_text(art, FS_FONT_BOLD, is_el ? "SANGHEILI ELITE RANK / PRESET" : "SPARTAN-II ARMOR PRESET",
-			rx, C.body_y + floorf(138.0f * s), lu_px(12.0f, s), T->sec_r, T->sec_g, T->sec_b, 255, rw);
+			rx, C.body_y + floorf(106.0f * s), lu_px(12.0f, s), T->sec_r, T->sec_g, T->sec_b, 255, rw);
 
 		for (i = 0; i < 5; i++)
 		{
@@ -1450,17 +1186,18 @@ void fs_live_ui_render_customize(
 		}
 
 		{
-			float sy = C.preset_btn[4].y + C.preset_btn[4].h + floorf(14.0f * s);
+			float sy = C.preset_btn[4].y + C.preset_btn[4].h + floorf(12.0f * s);
 			float sh = (C.body_y + C.body_h - floorf(10.0f * s)) - sy;
 			if (sh > floorf(48.0f * s))
 			{
-				float pv_w = (sh >= floorf(84.0f * s) && rw >= floorf(210.0f * s)) ? floorf(rw * 0.54f) : 0.0f;
+				float pv_w = (sh >= floorf(84.0f * s) && rw >= floorf(210.0f * s)) ? floorf(rw * 0.56f) : 0.0f;
 				float info_x = rx + (pv_w > 0.0f ? (pv_w + floorf(10.0f * s)) : 0.0f);
 				float info_w = rw - (pv_w > 0.0f ? (pv_w + floorf(10.0f * s)) : 0.0f);
 				unsigned char sw_r, sw_g, sw_b;
 				int sw_ids[3];
 				static const char *const k_sw_lbl[3] = { "PRIMARY", "SECONDARY", "VISOR" };
 				int si;
+				float meta_y;
 				if (pv_w > 0.0f)
 				{
 					if (!fs_model3d_render(art, rx, sy, pv_w, sh, s, is_el,
@@ -1468,8 +1205,14 @@ void fs_live_ui_render_customize(
 							c->armor_primary, c->armor_secondary, c->armor_visor, c->visor_style, c->armor_skin, c->armor_fx,
 							mx, my, T))
 					{
-						draw_biped_preview_2d(art, rx, sy, pv_w, sh, s, is_el,
-							c->armor_primary, c->armor_secondary, c->armor_visor, T);
+						fs_art_draw_glass_panel(art, rx, sy, pv_w, sh, 9.0f * s,
+							T->chrome_r, T->chrome_g, T->chrome_b, 240, T->border_r, T->border_g, T->border_b, 185, 0);
+						fs_art_draw_text(art, FS_FONT_BOLD, "GENUINE 3D ASSETS NOT FOUND",
+							rx + floorf(14.0f * s), sy + sh * 0.36f, lu_px(12.0f, s), 245, 166, 35, 255, pv_w - floorf(28.0f * s));
+						lu_draw_text_wrapped_n(art, FS_FONT_REGULAR,
+							"Import Halo CE .map files in Setup to render genuine 3D Spartan & Elite game models.",
+							rx + floorf(14.0f * s), sy + sh * 0.36f + floorf(22.0f * s), lu_px(10.5f, s),
+							T->mut_r, T->mut_g, T->mut_b, pv_w - floorf(28.0f * s), floorf(15.0f * s), 3, NULL);
 					}
 				}
 				fs_art_draw_glass_panel(art, info_x, sy, info_w, sh, 9.0f * s,
@@ -1481,11 +1224,12 @@ void fs_live_ui_render_customize(
 				sw_ids[0] = c->armor_primary;
 				sw_ids[1] = c->armor_secondary;
 				sw_ids[2] = c->armor_visor;
+				meta_y = sy + floorf(56.0f * s);
 				for (si = 0; si < 3; si++)
 				{
-					float ry_sw = sy + floorf(56.0f * s) + (float)si * floorf(24.0f * s);
+					float ry_sw = meta_y + (float)si * floorf(24.0f * s);
 					int sw_foc = (ui->overlay_active && ui->guide_sub_open && ui->guide_focus_zone == 1 && ui->sub_focus_idx == (2 + si));
-					if (ry_sw + floorf(18.0f * s) > sy + sh - floorf(34.0f * s)) break;
+					if (ry_sw + floorf(18.0f * s) > sy + sh - floorf(48.0f * s)) break;
 					if (sw_foc)
 						fs_art_draw_rounded_outline(art, info_x + floorf(8.0f * s), ry_sw - 2.0f * s, info_w - floorf(16.0f * s), floorf(21.0f * s), 4.0f * s, 56, 189, 248, 235);
 					fs_cosmetics_color_rgb(sw_ids[si], &sw_r, &sw_g, &sw_b);
@@ -1495,14 +1239,26 @@ void fs_live_ui_render_customize(
 					fs_art_draw_text(art, FS_FONT_REGULAR, line,
 						info_x + floorf(32.0f * s), ry_sw, lu_px(12.0f, s), T->sec_r, T->sec_g, T->sec_b, 255, info_w - floorf(42.0f * s));
 				}
+				meta_y += floorf(78.0f * s);
+				if (meta_y + floorf(56.0f * s) < sy + sh - floorf(48.0f * s))
+				{
+					const struct fs_visor_style_desc *vs_i = fs_cosmetics_visor_get(c->visor_style);
+					const struct fs_skin_desc *as_i = fs_cosmetics_armor_skin_get(c->armor_skin);
+					const struct fs_armor_fx_desc *fx_i = fs_cosmetics_armor_fx_get(c->armor_fx);
+					snprintf(line, sizeof(line), "Visor Style: %s", vs_i ? vs_i->name : "Standard");
+					fs_art_draw_text(art, FS_FONT_REGULAR, line, info_x + floorf(12.0f * s), meta_y, lu_px(10.5f, s), T->mut_r, T->mut_g, T->mut_b, 255, info_w - floorf(24.0f * s));
+					snprintf(line, sizeof(line), "Armor Skin: %s", as_i ? as_i->name : "Stock");
+					fs_art_draw_text(art, FS_FONT_REGULAR, line, info_x + floorf(12.0f * s), meta_y + floorf(17.0f * s), lu_px(10.5f, s), T->mut_r, T->mut_g, T->mut_b, 255, info_w - floorf(24.0f * s));
+					snprintf(line, sizeof(line), "Armor FX: %s", fx_i ? fx_i->name : "None");
+					fs_art_draw_text(art, FS_FONT_REGULAR, line, info_x + floorf(12.0f * s), meta_y + floorf(34.0f * s), lu_px(10.5f, s), T->mut_r, T->mut_g, T->mut_b, 255, info_w - floorf(24.0f * s));
+				}
 				if (sh >= floorf(138.0f * s))
 				{
-					lu_draw_text_wrapped_2(art, FS_FONT_REGULAR,
-						"Live synced via FaberOnline & HaloStats.cc",
-						info_x + floorf(12.0f * s), sy + sh - floorf(38.0f * s), lu_px(11.0f, s), T->mut_r, T->mut_g, T->mut_b, info_w - floorf(24.0f * s), floorf(15.0f * s), NULL);
+					lu_draw_text_wrapped_n(art, FS_FONT_REGULAR,
+						"Global Identity syncs via FaberOnline. Per-game H2/H3/ODST/Reach armor is edited in each game's Xbox launch option.",
+						info_x + floorf(12.0f * s), sy + sh - floorf(52.0f * s), lu_px(10.0f, s), T->mut_r, T->mut_g, T->mut_b, info_w - floorf(24.0f * s), floorf(14.0f * s), 3, NULL);
 				}
 			}
-		}
 		}
 	}
 	else
@@ -1992,96 +1748,6 @@ int fs_live_ui_click_customize(
 		}
 		else if (subtab == 3)
 		{
-			for (i = 0; i < FS_HUB_GAME_COUNT; i++)
-			{
-				if (lu_pt_in_rc(mx, my, &C.armor_game_pill[i]))
-				{
-					ui->armor_game_tab = i;
-					return FS_LIVE_ACT_NONE;
-				}
-			}
-			if (ui->armor_game_tab > 0 && ui->armor_game_tab < FS_HUB_GAME_COUNT)
-			{
-				int ag = ui->armor_game_tab;
-				struct fs_hub_game_armor *ga = &live->hubs.games[ag].armor;
-				static const char *const k_species[2] = { "Spartan", "Elite" };
-				static const char *const k_h3_helm[8] = { "Mark VI", "Recon", "Hayabusa", "EOD", "EVA", "Rogue", "Security", "ODST" };
-				static const char *const k_h3_chest[6] = { "Mark VI", "Katana", "CQB", "Scout", "Hayabusa", "EOD" };
-				static const char *const k_h3_sh[5] = { "Mark VI", "Hayabusa", "EVA", "Security", "CQB" };
-				static const char *const k_odst_char[7] = { "The Rookie", "Buck", "Dare", "Dutch", "Mickey", "Romeo", "Johnson" };
-				static const char *const k_hr_helm[7] = { "Mark V [B]", "Recon", "Gungnir", "EVA [C]", "Emile", "Carter", "ODST" };
-				static const char *const k_hr_att[5] = { "None", "UA/HUL[3]", "CNM", "TAC/RS/WP", "UA/FC-I[2]" };
-				static const char *const k_hr_chest[5] = { "Default", "Tactical/Patrol", "HP/Halo", "UA/Base Security", "Collar/Grenadier" };
-				static const char *const k_hr_lsh[5] = { "Default", "FJ/PARA", "Security", "Sniper", "Commando" };
-				static const char *const k_hr_rsh[5] = { "Default", "FJ/PARA", "Security", "Kukri", "Operator" };
-				static const char *const k_hr_visor[4] = { "Gold", "Silver", "Blue", "Black" };
-				static const char *const k_hr_fx[6] = { "None", "Blue Flames", "Inclement Weather", "Grunt Birthday Party", "Pestilence", "Hearts" };
-				static const char *const k_hr_voice[8] = { "Noble Six", "Carter", "Kat", "Jun", "Emile", "Jorge", "Buck", "Cortana" };
-				static const char *const k_hex_pal[8] = { "#475569", "#2563eb", "#4d7c0f", "#38bdf8", "#dc2626", "#f5b041", "#0f172a", "#e2e8f0" };
-				static const char *const k_vis_hex[4] = { "#f5b041", "#cbd5e1", "#38bdf8", "#1e293b" };
-				int si;
-				if (lu_pt_in_rc(mx, my, &C.armor_save_btn))
-				{
-					fs_faberlive_hubs_save_armor_async(live, ag);
-					if (out_toast) snprintf(out_toast, toast_sz, "Saving %s armor loadout...", fs_faberlive_hub_game_label(ag));
-					return FS_LIVE_ACT_TOAST;
-				}
-				for (si = 0; si < 12; si++)
-				{
-					if (!lu_pt_in_rc(mx, my, &C.armor_slot_btn[si])) continue;
-					if (ag == 1)
-					{
-						if (si == 0) cycle_str_opt(ga->species, sizeof(ga->species), k_species, 2);
-						else if (si == 1) cycle_str_opt(ga->primary_hex, sizeof(ga->primary_hex), k_hex_pal, 8);
-						else if (si == 2) cycle_str_opt(ga->secondary_hex, sizeof(ga->secondary_hex), k_hex_pal, 8);
-						else if (si == 3) cycle_str_opt(ga->visor, sizeof(ga->visor), k_vis_hex, 4);
-					}
-					else if (ag == 2)
-					{
-						if (si == 0) cycle_str_opt(ga->species, sizeof(ga->species), k_species, 2);
-						else if (si == 1)
-						{
-							cycle_str_opt(ga->helmet, sizeof(ga->helmet), k_h3_helm, 8);
-							if (_stricmp(ga->helmet, "Recon") == 0 && !live->hubs.recon_unlocked)
-								cycle_str_opt(ga->helmet, sizeof(ga->helmet), k_h3_helm, 8);
-						}
-						else if (si == 2) cycle_str_opt(ga->chest, sizeof(ga->chest), k_h3_chest, 6);
-						else if (si == 3) cycle_str_opt(ga->left_shoulder, sizeof(ga->left_shoulder), k_h3_sh, 5);
-						else if (si == 4) cycle_str_opt(ga->right_shoulder, sizeof(ga->right_shoulder), k_h3_sh, 5);
-						else if (si == 5) cycle_str_opt(ga->primary_hex, sizeof(ga->primary_hex), k_hex_pal, 8);
-						else if (si == 6) cycle_str_opt(ga->secondary_hex, sizeof(ga->secondary_hex), k_hex_pal, 8);
-						else if (si == 7) cycle_str_opt(ga->visor, sizeof(ga->visor), k_vis_hex, 4);
-					}
-					else if (ag == 3)
-					{
-						static const char *const k_odst_helm[2] = { "On", "Off" };
-						static const char *const k_odst_visr[5] = { "Amber (Classic)", "Tactical Cyan", "Crimson", "Emerald", "Silver" };
-						if (si == 0) cycle_str_opt(ga->character, sizeof(ga->character), k_odst_char, 7);
-						else if (si == 1) cycle_str_opt(ga->helmet_toggle, sizeof(ga->helmet_toggle), k_odst_helm, 2);
-						else if (si == 2) cycle_str_opt(ga->primary_hex, sizeof(ga->primary_hex), k_hex_pal, 8);
-						else if (si == 3) cycle_str_opt(ga->trim_hex, sizeof(ga->trim_hex), k_hex_pal, 8);
-						else if (si == 4) cycle_str_opt(ga->visor, sizeof(ga->visor), k_vis_hex, 4);
-						else if (si == 5) cycle_str_opt(ga->visr_color, sizeof(ga->visr_color), k_odst_visr, 5);
-					}
-					else if (ag == 4)
-					{
-						if (si == 0) cycle_str_opt(ga->species, sizeof(ga->species), k_species, 2);
-						else if (si == 1) cycle_str_opt(ga->helmet, sizeof(ga->helmet), k_hr_helm, 7);
-						else if (si == 2) cycle_str_opt(ga->attachment, sizeof(ga->attachment), k_hr_att, 5);
-						else if (si == 3) cycle_str_opt(ga->chest, sizeof(ga->chest), k_hr_chest, 5);
-						else if (si == 4) cycle_str_opt(ga->left_shoulder, sizeof(ga->left_shoulder), k_hr_lsh, 5);
-						else if (si == 5) cycle_str_opt(ga->right_shoulder, sizeof(ga->right_shoulder), k_hr_rsh, 5);
-						else if (si == 6) cycle_str_opt(ga->visor, sizeof(ga->visor), k_hr_visor, 4);
-						else if (si == 7) cycle_str_opt(ga->effect, sizeof(ga->effect), k_hr_fx, 6);
-						else if (si == 8) cycle_str_opt(ga->voice, sizeof(ga->voice), k_hr_voice, 8);
-						else if (si == 9) cycle_str_opt(ga->primary_hex, sizeof(ga->primary_hex), k_hex_pal, 8);
-						else if (si == 10) cycle_str_opt(ga->secondary_hex, sizeof(ga->secondary_hex), k_hex_pal, 8);
-					}
-					fs_faberlive_hubs_save_local(live->suite_root, &live->hubs);
-					return FS_LIVE_ACT_NONE;
-				}
-				return FS_LIVE_ACT_NONE;
-			}
 			for (i = 0; i < 3; i++)
 			{
 				if (lu_pt_in_rc(mx, my, &C.em_slot_btn[i])) { ui->armor_color_slot = i; return FS_LIVE_ACT_NONE; }

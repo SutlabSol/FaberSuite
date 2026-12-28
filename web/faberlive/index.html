@@ -8,8 +8,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=5.21.0" />
-  <link rel="stylesheet" href="multigame_hubs.css?v=5.15.0" />
+  <link rel="stylesheet" href="styles.css?v=5.21.2" />
+  <link rel="stylesheet" href="multigame_hubs.css?v=5.21.1" />
 </head>
 <body>
   <div class="bg-grid"></div>
@@ -25,7 +25,7 @@
         <img src="faber_logo.png" alt="FaberOnline" class="brand-logo" />
         <div class="brand-stack">
           <div class="brand-title">FABER<span class="cc">ONLINE</span></div>
-          <div class="brand-sub">HALOSTATS.CC &bull; v5.21.0</div>
+          <div class="brand-sub">HALOSTATS.CC &bull; v5.21.2</div>
         </div>
       </a>
 
@@ -73,19 +73,8 @@
           <span class="nav-link-inner"><span class="mg-dot" style="background:#78c6e0;"></span><span>Halo: Reach</span></span>
           <span class="nav-badge">cR</span>
         </button>
-        <button class="nav-link" data-view="hub_locker" type="button">
-          <span class="nav-link-inner"><span class="mg-dot" style="background:#22c55e;"></span><span>Suite Locker</span></span>
-          <span class="nav-badge">GLOBAL</span>
-        </button>
 
         <div class="rail-group-label">Progression</div>
-        <button class="nav-link" data-view="locker" type="button">
-          <span class="nav-link-inner">
-            <svg class="nav-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 2.5L16.5 6v8L10 17.5 3.5 14V6L10 2.5z"/><circle cx="10" cy="10" r="2.4"/></svg>
-            <span>Spartan Locker</span>
-          </span>
-          <span class="nav-badge gold">S3</span>
-        </button>
         <button class="nav-link" data-view="challenges" type="button">
           <span class="nav-link-inner">
             <svg class="nav-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M7 10.2l2 2 4-4.2"/></svg>
@@ -146,7 +135,7 @@
       </nav>
 
       <div class="rail-download-card" id="railDownloadBox">
-        <div class="rail-dl-title">FaberOnline v5.21.0</div>
+        <div class="rail-dl-title">FaberOnline v5.21.2</div>
         <div class="rail-dl-sub">Desktop Hub &amp; Lite DLL</div>
         <a href="https://github.com/SutlabSol/FaberSuite/releases" target="_blank" rel="noopener" class="btn-connect rail-dl-btn">Download Hub</a>
         <button type="button" class="btn-ghost rail-credits-btn" id="openCreditsModalBtn" style="width:100%;margin-top:6px;font-size:0.7rem;padding:5px 8px;">Credits &amp; Licenses</button>
@@ -172,7 +161,7 @@
           </div>
 
           <div class="header-right">
-            <button type="button" class="topbar-cr-chip hidden" id="topbarCreditsChip" title="Season Credits Balance">0 cR</button>
+            <span class="topbar-cr-chip hidden" id="topbarCreditsChip" title="Season Credits (cR) — Customize &amp; unlock in FaberOnline Desktop">0 cR</span>
             <button type="button" class="btn-ghost comms-toggle-btn" id="toggleCommsDrawerBtn" title="Toggle Live Comms &amp; Fireteam Drawer">
               <span>Comms</span>
               <span class="nav-badge" id="topbarOnlineCount">0</span>
@@ -196,7 +185,7 @@
           <section id="viewHome">
             <div class="panel home-hero">
               <div class="home-hero-copy">
-                <div class="hero-kicker">UNSC WAYPOINT COMMAND // FABERONLINE v5.21.0</div>
+                <div class="hero-kicker">UNSC WAYPOINT COMMAND // FABERONLINE v5.21.2</div>
                 <h1>Command Your Halo CE Career, Fireteams &amp; SharedForge Hub</h1>
                 <p>
                   Unified desktop &amp; in-game overlay network (<strong>FaberOnline</strong> + <strong>FaberOnlineLite</strong>) across <strong>FaberCE</strong>, <strong>Halo SPV3</strong> &amp; <strong>Stubbs</strong>, with dedicated <strong>OpenForge Studio</strong> custom map authoring, live lobbies, Cloud Saves, and Ed25519 device verification.
@@ -204,7 +193,6 @@
                 <div class="home-hero-ctas">
                   <button type="button" class="btn-connect" data-jump-view="lobbies">Browse Live Lobbies &rarr;</button>
                   <button type="button" class="btn-ghost" data-jump-view="directory">Leaderboards</button>
-                  <button type="button" class="btn-ghost" data-jump-view="locker">Spartan Locker</button>
                   <button type="button" class="btn-ghost" data-jump-view="packs">OpenForge Workshop</button>
                 </div>
               </div>
@@ -263,7 +251,7 @@
           <section id="viewDirectory" class="hidden">
             <div class="panel dir-hero">
               <div>
-                <div class="hero-kicker">HALO CE LEADERBOARDS // FABERONLINE v5.21.0</div>
+                <div class="hero-kicker">HALO CE LEADERBOARDS // FABERONLINE v5.21.2</div>
                 <h1>UNSC Service Records &amp; Leaderboards</h1>
                 <p>
                   Positive-progression standings across <strong>FaberCE</strong>, <strong>Halo SPV3</strong>, and <strong>Stubbs the Zombie</strong>. No public K/D shaming &mdash; track matches, objectives, medals, weapon mastery nameplates, and 1,000G achievement tracks with Ed25519 device verification.
@@ -521,117 +509,6 @@
                 </div>
               </div>
               <div class="challenges-pool-grid" id="chalPoolGrid"></div>
-            </div>
-          </section>
-
-          <!-- SPARTAN LOCKER & SEASONS -->
-          <section id="viewLocker" class="hidden">
-            <div class="panel" style="margin-bottom:16px;">
-              <div class="panel-head">
-                <div>
-                  <h3>SPARTAN LOCKER &amp; PERMANENT SEASONS (161 SEASON ITEMS)</h3>
-                  <div style="font-size:0.78rem;color:var(--text-dim);margin-top:2px;">
-                    Customize your Spartan / Sangheili Elite Biped, Emblem, Nameplate, Visor Style, Mythic Armor FX, Weapon Skin &amp; Armor Coating &mdash; changes sync automatically to <strong>FaberOnline</strong> &amp; <strong>FaberOnlineLite</strong>.
-                  </div>
-                </div>
-                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-                  <span class="chal-timer-chip" title="Available HaloStats.cc Season Credits">CREDITS: <strong id="lockerCreditsVal">0 cR</strong></span>
-                  <button type="button" class="btn-ghost" id="lockerRefreshBtn">Refresh Locker</button>
-                </div>
-              </div>
-              <div class="panel-body" style="display:flex;flex-direction:column;gap:14px;">
-                <div class="callout-banner amber hidden" id="lockerAuthNotice">
-                  <div>
-                    <strong>Read-Only Explorer Mode:</strong> Sign in with your FaberOnline account or 6-digit hardware code to unlock Season items with <code>cR</code> and sync equipped cosmetics to your desktop &amp; in-game overlay.
-                  </div>
-                  <button type="button" class="btn-connect" id="lockerSignInCta">Sign In / Link PC</button>
-                </div>
-                <div class="locker-season-bars" id="lockerSeasonBars"></div>
-              </div>
-            </div>
-
-            <div class="locker-layout">
-              <!-- Sticky Left Column: Live Preview & Emblem Colors -->
-              <aside class="panel locker-preview-wrap">
-                <div class="panel-head">
-                  <h3>LIVE SPARTAN IDENTITY</h3>
-                  <span class="panel-tag" id="lockerRevTag">REV #0</span>
-                </div>
-                <div class="panel-body" style="display:flex;flex-direction:column;gap:14px;">
-                  <div class="locker-preview-card" id="lockerPreviewCard">
-                    <div class="locker-preview-inner">
-                      <div id="lockerPreviewEmblem"></div>
-                      <div style="min-width:0;flex:1;">
-                        <div class="locker-preview-name" id="lockerPreviewTag">Spartan</div>
-                        <div class="locker-preview-sub" id="lockerPreviewSub">UNSC Standard &bull; Australia (AU)</div>
-                      </div>
-                    </div>
-                    <div class="locker-visor-accent" id="lockerPreviewVisorBar"></div>
-                  </div>
-
-                  <div class="locker-chip-grid" id="lockerActiveChips"></div>
-
-                  <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                    <button type="button" class="btn-connect" id="lockerSaveBtn" style="flex:1;justify-content:center;">Save &amp; Sync to Desktop</button>
-                    <button type="button" class="btn-ghost" id="lockerResetBtn">Reset</button>
-                  </div>
-                  <div id="lockerSyncStatus" style="font-size:0.78rem;color:var(--text-dim);">Sign in to sync cosmetics across PCs.</div>
-
-                  <!-- Emblem Colors & Layer Controls -->
-                  <div id="lockerEmblemControls" class="locker-emblem-controls">
-                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-                      <strong style="font-family:var(--font-display);letter-spacing:0.05em;color:var(--cyan-bright);">EMBLEM LAYER &amp; COLORS</strong>
-                      <button type="button" class="pill active" id="lockerSecToggleBtn">Secondary Layer: ON</button>
-                    </div>
-                    <div>
-                      <div class="locker-ctl-lbl">Background Shape (0&ndash;15)</div>
-                      <div class="locker-bg-pills" id="lockerBgPicker"></div>
-                    </div>
-                    <div>
-                      <div class="locker-ctl-lbl">Primary Color</div>
-                      <div class="locker-swatch-row" id="lockerC1Swatches"></div>
-                    </div>
-                    <div>
-                      <div class="locker-ctl-lbl">Secondary Color</div>
-                      <div class="locker-swatch-row" id="lockerC2Swatches"></div>
-                    </div>
-                    <div>
-                      <div class="locker-ctl-lbl">Background Color</div>
-                      <div class="locker-swatch-row" id="lockerC3Swatches"></div>
-                    </div>
-                  </div>
-                </div>
-              </aside>
-
-              <!-- Right Column: Category Tabs, Season Filters & Item Grid -->
-              <div class="panel">
-                <div class="panel-head" style="flex-wrap:wrap;gap:10px;">
-                  <div class="locker-cat-tabs" id="lockerCatTabs">
-                    <button class="sr-tab active" data-lockercat="emblems" type="button">Emblems (196)</button>
-                    <button class="sr-tab" data-lockercat="nameplates" type="button">Nameplates</button>
-                    <button class="sr-tab" data-lockercat="biped" type="button">Biped &amp; Armor</button>
-                    <button class="sr-tab" data-lockercat="visors" type="button">Visors (16)</button>
-                    <button class="sr-tab" data-lockercat="fx" type="button">Armor FX (16)</button>
-                    <button class="sr-tab" data-lockercat="wskins" type="button">Weapon Skins (16)</button>
-                    <button class="sr-tab" data-lockercat="askins" type="button">Armor Skins (16)</button>
-                    <button class="sr-tab" data-lockercat="clan" type="button">Clan &amp; Flag</button>
-                  </div>
-                </div>
-                <div class="panel-body" style="display:flex;flex-direction:column;gap:12px;">
-                  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-                    <div class="medal-filter-pills" id="lockerSeasonFilters">
-                      <button class="pill active" data-lseason="all" type="button">All</button>
-                      <button class="pill" data-lseason="base" type="button">Base</button>
-                      <button class="pill" data-lseason="1" type="button">Season 1</button>
-                      <button class="pill" data-lseason="2" type="button">Season 2</button>
-                      <button class="pill" data-lseason="3" type="button">Season 3</button>
-                      <button class="pill" data-lseason="owned" type="button">Owned Only</button>
-                    </div>
-                    <input type="text" id="lockerSearchInput" class="pool-search-input" placeholder="Filter items..." />
-                  </div>
-                  <div id="lockerGrid" class="locker-grid"></div>
-                </div>
-              </div>
             </div>
           </section>
 
@@ -925,7 +802,7 @@
           <section id="viewPhilosophy" class="hidden">
             <div class="panel" style="margin-bottom:18px;">
               <div class="panel-head">
-                <h3>HOW ACCOUNT VERIFICATION &amp; PRIVACY WORK // FABERONLINE v5.21.0</h3>
+                <h3>HOW ACCOUNT VERIFICATION &amp; PRIVACY WORK // FABERONLINE v5.21.2</h3>
                 <span class="panel-tag">ZERO PII &bull; ED25519 HARDWARE KEYS &bull; 6-DIGIT LINKING</span>
               </div>
               <div class="panel-body card-grid-4">
@@ -957,13 +834,12 @@
             </div>
           </section>
 
-          <!-- MULTI-GAME COMPARTMENTALIZED HUBS & PER-GAME LOCKER -->
+          <!-- MULTI-GAME COMPARTMENTALIZED HUBS -->
           <section id="viewHubCE" class="hidden"></section>
           <section id="viewHubH2" class="hidden"></section>
           <section id="viewHubH3" class="hidden"></section>
           <section id="viewHubODST" class="hidden"></section>
           <section id="viewHubReach" class="hidden"></section>
-          <section id="viewHubLocker" class="hidden"></section>
 
           <!-- ADMIN MODERATION QUEUE (Visible ONLY when account.is_admin === true) -->
           <section id="viewModeration" class="hidden">
@@ -1029,11 +905,11 @@
           </section>
 
           <footer class="site-footer inline-footer">
-            <div><strong>FABERONLINE (HALOSTATS.CC)</strong> &mdash; UNSC Waypoint Command v5.21.0 (Ed25519 Device Keys &bull; 3,000G Playable Suite + OpenForge Studio).</div>
+            <div><strong>FABERONLINE (HALOSTATS.CC)</strong> &mdash; UNSC Waypoint Command v5.21.2 (Ed25519 Device Keys &bull; 3,000G Playable Suite + OpenForge Studio).</div>
             <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;">
               <span>Overlay: <strong>[Alt+F1] FaberOnline / FaberOnlineLite</strong></span>
               <button type="button" class="btn-ghost" id="footerBugReportBtn" style="padding:3px 9px;font-size:0.72rem;border-color:rgba(245,184,61,0.45);color:var(--gold);">Report a Bug</button>
-              <a href="https://github.com/SutlabSol/FaberSuite/releases" target="_blank" rel="noopener" style="color:var(--cyan-bright);text-decoration:none;font-weight:600;">Releases v5.21.0 &rarr;</a>
+              <a href="https://github.com/SutlabSol/FaberSuite/releases" target="_blank" rel="noopener" style="color:var(--cyan-bright);text-decoration:none;font-weight:600;">Releases v5.21.2 &rarr;</a>
             </div>
           </footer>
         </main>
@@ -1420,7 +1296,7 @@
 
   <div class="toast hidden" id="toastEl"></div>
 
-  <script src="app.js?v=5.21.0"></script>
-  <script src="multigame_hubs.js?v=5.15.0"></script>
+  <script src="app.js?v=5.21.2"></script>
+  <script src="multigame_hubs.js?v=5.21.1"></script>
 </body>
 </html>

@@ -700,7 +700,7 @@ void overlay_poll_hotkeys_and_events(struct fs_app *app)
 			fs_faberlive_set_presence(&app->live, ced->slug, ced->title, untracked);
 		}
 	}
-	if (app->overlay_ed_idx == FS_ED_FABERH3 || app->overlay_ed_idx == FS_ED_FABERODST)
+	if (app->overlay_ed_idx == FS_ED_FABERH3 || app->overlay_ed_idx == FS_ED_FABERODST || app->overlay_ed_idx == FS_ED_FABERHR)
 	{
 		static unsigned long s_last_pres_ms = 0;
 		static char s_last_pres_line[256] = "";
@@ -712,7 +712,7 @@ void overlay_poll_hotkeys_and_events(struct fs_app *app)
 			FILE *pfp;
 			s_last_pres_ms = now_ms;
 			snprintf(ppath, sizeof(ppath), "%s\\Suite\\%s\\saves\\faber_presence.txt",
-				app->suite_root, (pres_ed == FS_ED_FABERODST) ? "FaberODST" : "FaberH3");
+				app->suite_root, (pres_ed == FS_ED_FABERHR) ? "FaberHR" : ((pres_ed == FS_ED_FABERODST) ? "FaberODST" : "FaberH3"));
 			pfp = fopen(ppath, "r");
 			if (pfp)
 			{

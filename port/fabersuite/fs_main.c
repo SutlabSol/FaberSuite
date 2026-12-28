@@ -120,6 +120,8 @@ static void register_model3d_roots(struct fs_app *app, unsigned long attach_pid)
 	fs_model3d_add_fallback_root(pbuf);
 	snprintf(pbuf, sizeof(pbuf), "%s\\External\\OpenForge", app->suite_root);
 	fs_model3d_add_fallback_root(pbuf);
+	snprintf(pbuf, sizeof(pbuf), "%s\\Suite\\FaberCore", app->suite_root);
+	fs_model3d_add_fallback_root(pbuf);
 
 	for (i = 0; i < 9; i++)
 	{
@@ -1880,6 +1882,9 @@ static int get_game_build_options(
 	int active = 0;
 	int h3_clean_avail = 0;
 	int odst_clean_avail = 0;
+	int h3_decomp_avail = 0;
+	int odst_decomp_avail = 0;
+	int hr_decomp_avail = 0;
 
 	if (out_active_idx) *out_active_idx = 0;
 	if (!app || !out_opts) return 0;
@@ -1940,7 +1945,8 @@ static int get_game_build_options(
 
 	case FS_ED_FABERH3:
 		h3_clean_avail = fs_edition_clean_beta_available(FS_ED_FABERH3, app->suite_root, NULL, 0);
-		count = 2;
+		h3_decomp_avail = fs_edition_decomp_available(FS_ED_FABERH3, app->suite_root, NULL, 0);
+		count = 3;
 		out_opts[0].label = "FABERH3";
 		out_opts[0].sub = "Enhanced Native Port (Vulkan)";
 		out_opts[0].variant_val = "faberh3";
@@ -1957,12 +1963,23 @@ static int get_game_build_options(
 		out_opts[1].is_wip = h3_clean_avail ? 0 : 1;
 		out_opts[1].ar = 26; out_opts[1].ag = 186; out_opts[1].ab = 168;
 
-		active = (app->cfg.h3_clean_beta || _stricmp(app->cfg.h3_play_variant, "xbox360") == 0) ? 1 : 0;
+		out_opts[2].label = "FABERBLAM DECOMP";
+		out_opts[2].sub = h3_decomp_avail ? "Clean-Room MIT Native (Vulkan)" : "Not staged yet";
+		out_opts[2].variant_val = "decomp";
+		out_opts[2].target_ed_idx = FS_ED_FABERH3;
+		out_opts[2].is_clean_beta = 0;
+		out_opts[2].is_wip = h3_decomp_avail ? 0 : 1;
+		out_opts[2].ar = 56; out_opts[2].ag = 217; out_opts[2].ab = 255;
+
+		if (_stricmp(app->cfg.h3_play_variant, "decomp") == 0) active = 2;
+		else if (app->cfg.h3_clean_beta || _stricmp(app->cfg.h3_play_variant, "xbox360") == 0) active = 1;
+		else active = 0;
 		break;
 
 	case FS_ED_FABERODST:
 		odst_clean_avail = fs_edition_clean_beta_available(FS_ED_FABERODST, app->suite_root, NULL, 0);
-		count = 2;
+		odst_decomp_avail = fs_edition_decomp_available(FS_ED_FABERODST, app->suite_root, NULL, 0);
+		count = 3;
 		out_opts[0].label = "FABERODST";
 		out_opts[0].sub = "Enhanced Native Port (Vulkan)";
 		out_opts[0].variant_val = "faberodst";
@@ -1979,18 +1996,29 @@ static int get_game_build_options(
 		out_opts[1].is_wip = odst_clean_avail ? 0 : 1;
 		out_opts[1].ar = 26; out_opts[1].ag = 186; out_opts[1].ab = 168;
 
-		active = (app->cfg.odst_clean_beta || _stricmp(app->cfg.odst_play_variant, "xbox360") == 0) ? 1 : 0;
+		out_opts[2].label = "FABERBLAM DECOMP";
+		out_opts[2].sub = odst_decomp_avail ? "Clean-Room MIT Native (Vulkan)" : "Not staged yet";
+		out_opts[2].variant_val = "decomp";
+		out_opts[2].target_ed_idx = FS_ED_FABERODST;
+		out_opts[2].is_clean_beta = 0;
+		out_opts[2].is_wip = odst_decomp_avail ? 0 : 1;
+		out_opts[2].ar = 56; out_opts[2].ag = 217; out_opts[2].ab = 255;
+
+		if (_stricmp(app->cfg.odst_play_variant, "decomp") == 0) active = 2;
+		else if (app->cfg.odst_clean_beta || _stricmp(app->cfg.odst_play_variant, "xbox360") == 0) active = 1;
+		else active = 0;
 		break;
 
 	case FS_ED_FABERHR:
+		hr_decomp_avail = fs_edition_decomp_available(FS_ED_FABERHR, app->suite_root, NULL, 0);
 		count = 2;
-		out_opts[0].label = "FABERHR";
-		out_opts[0].sub = "Native Decomp - Coming Soon";
-		out_opts[0].variant_val = "faberhr";
+		out_opts[0].label = "FABERBLAM DECOMP";
+		out_opts[0].sub = hr_decomp_avail ? "Clean-Room MIT Native (Vulkan)" : "Native Decomp - Not Staged";
+		out_opts[0].variant_val = "decomp";
 		out_opts[0].target_ed_idx = FS_ED_FABERHR;
 		out_opts[0].is_clean_beta = 0;
-		out_opts[0].is_wip = 1;
-		out_opts[0].ar = 120; out_opts[0].ag = 198; out_opts[0].ab = 224;
+		out_opts[0].is_wip = hr_decomp_avail ? 0 : 1;
+		out_opts[0].ar = 56; out_opts[0].ag = 217; out_opts[0].ab = 255;
 
 		out_opts[1].label = "XBOX 360 VERSION";
 		out_opts[1].sub = "FaberBlam360 Xbox 360 (MIT)";
@@ -2000,7 +2028,7 @@ static int get_game_build_options(
 		out_opts[1].is_wip = 0;
 		out_opts[1].ar = 26; out_opts[1].ag = 186; out_opts[1].ab = 168;
 
-		active = 1;
+		active = (_stricmp(app->cfg.hr_play_variant, "decomp") == 0 && hr_decomp_avail) ? 0 : 1;
 		break;
 
 	default:
@@ -2164,22 +2192,35 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 			else if (row_ed == FS_ED_FABERH3)
 			{
 				title = "HALO 3";
-				snprintf(sub_buf, sizeof(sub_buf), "%s  |  2 BUILDS",
-					(app->cfg.h3_clean_beta || _stricmp(app->cfg.h3_play_variant, "xbox360") == 0) ? "XBOX 360" : "FABERH3");
+				snprintf(sub_buf, sizeof(sub_buf), "%s  |  3 BUILDS",
+					(_stricmp(app->cfg.h3_play_variant, "decomp") == 0) ? "DECOMP"
+					: ((app->cfg.h3_clean_beta || _stricmp(app->cfg.h3_play_variant, "xbox360") == 0) ? "XBOX 360" : "FABERH3"));
 				sub = sub_buf;
 			}
 			else if (row_ed == FS_ED_FABERODST)
 			{
 				title = "HALO 3: ODST";
-				snprintf(sub_buf, sizeof(sub_buf), "%s  |  2 BUILDS",
-					(app->cfg.odst_clean_beta || _stricmp(app->cfg.odst_play_variant, "xbox360") == 0) ? "XBOX 360" : "FABERODST");
+				snprintf(sub_buf, sizeof(sub_buf), "%s  |  3 BUILDS",
+					(_stricmp(app->cfg.odst_play_variant, "decomp") == 0) ? "DECOMP"
+					: ((app->cfg.odst_clean_beta || _stricmp(app->cfg.odst_play_variant, "xbox360") == 0) ? "XBOX 360" : "FABERODST"));
 				sub = sub_buf;
 			}
 			else if (row_ed == FS_ED_FABERHR)
 			{
+				int hr_da = fs_edition_decomp_available(FS_ED_FABERHR, app->suite_root, NULL, 0);
 				title = "HALO: REACH";
-				sub = "XBOX 360  |  1 READY";
-				right_badge = "1 WIP";
+				if (hr_da)
+				{
+					snprintf(sub_buf, sizeof(sub_buf), "%s  |  2 BUILDS",
+						(_stricmp(app->cfg.hr_play_variant, "decomp") == 0) ? "DECOMP" : "XBOX 360");
+					sub = sub_buf;
+					right_badge = NULL;
+				}
+				else
+				{
+					sub = "XBOX 360  |  1 READY";
+					right_badge = "1 WIP";
+				}
 			}
 			else if (row_ed == FS_ED_MANTLECS)
 			{
@@ -2419,7 +2460,7 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 					fs_art_pill_button(&app->art, det_x + 174.0f * s, var_y, 128.0f * s, 28.0f * s, "HD 360 (NATIVE)",
 						fs_pt_in(app->mx, app->my, det_x + 174.0f * s, var_y, 128.0f * s, 28.0f * s), x360_hd, 245, 166, 35, fs_sc_px(9.0f, s));
 				}
-				else if (!x360_on && !menu_open)
+				else if (active_opt == 0 && !menu_open)
 				{
 					fs_art_pill_button(&app->art, det_x + 20.0f * s, var_y, 174.0f * s, 28.0f * s,
 						has_odst_dlc ? "ODST DISC 2: OK" : "+ ODST DISC 2 (DLC)",
@@ -2428,7 +2469,15 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 				}
 			}
 
-			if (row_ed_idx == FS_ED_FABERHR)
+			if (active_opt >= 0 && active_opt < opt_cnt &&
+			    opts[active_opt].variant_val && _stricmp(opts[active_opt].variant_val, "decomp") == 0)
+			{
+				br_r = opts[active_opt].is_wip ? 239 : 56;
+				br_g = opts[active_opt].is_wip ? 68 : 217;
+				br_b = opts[active_opt].is_wip ? 68 : 255;
+				split_lbl = opts[active_opt].is_wip ? "NOT STAGED" : "PLAY DECOMP";
+			}
+			else if (row_ed_idx == FS_ED_FABERHR)
 			{
 				br_r = 26; br_g = 186; br_b = 168;
 				split_lbl = "PLAY X360";
@@ -4440,7 +4489,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 						fs_show_toast(app, "Xbox 360 resolution: HD 360 (Native).");
 						return;
 					}
-					if (!x360_on && fs_pt_in(mx, my, det_x + 20.0f * s, var_y, 174.0f * s, 28.0f * s))
+					if (active_opt == 0 && fs_pt_in(mx, my, det_x + 20.0f * s, var_y, 174.0f * s, 28.0f * s))
 					{
 						fs_audio_play(&app->audio, FS_SFX_CLICK);
 						app->active_drawer = 2;

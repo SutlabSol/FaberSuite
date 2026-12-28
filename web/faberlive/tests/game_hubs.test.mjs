@@ -90,6 +90,22 @@ test("game_hubs enforces auth, syncs global identity, isolates per-game armor, a
   assert.equal(JSON.parse(pr.emblem_json).nameplate, 12);
   assert.equal(pr.cosmetics_rev, 1);
 
+  // Save Halo 3 armor with Recon before 7/7 Vidmasters -> rejected with 403
+  const reconBlocked = await gameHubsApi.onRequestPost({
+    request: makeReq("https://halostats.cc/api/game_hubs", {
+      method: "POST",
+      headers: hdr,
+      body: {
+        action: "save_game_armor",
+        player_id: "SPARTAN117",
+        game_id: "faberh3",
+        armor: { species: "Spartan", helmet: "Recon", chest: "Katana" }
+      }
+    }),
+    env: {}
+  });
+  assert.equal(reconBlocked.status, 403);
+
   // Save Halo 3 armor with valid + invalid option -> sanitized & isolated to faberh3
   const saveH3 = await gameHubsApi.onRequestPost({
     request: makeReq("https://halostats.cc/api/game_hubs", {
@@ -99,14 +115,14 @@ test("game_hubs enforces auth, syncs global identity, isolates per-game armor, a
         action: "save_game_armor",
         player_id: "SPARTAN117",
         game_id: "faberh3",
-        armor: { species: "Elite", helmet: "Recon", chest: "Katana", primary: "#INVALID" }
+        armor: { species: "Elite", helmet: "Hayabusa", chest: "Katana", primary: "#INVALID" }
       }
     }),
     env: {}
   });
   assert.equal(saveH3.status, 200);
   const h3Json = await saveH3.json();
-  assert.equal(h3Json.armor.helmet, "Recon");
+  assert.equal(h3Json.armor.helmet, "Hayabusa");
   assert.equal(h3Json.armor.chest, "Katana");
   assert.equal(h3Json.armor.primary, "#475569"); // sanitized default
 
@@ -139,7 +155,7 @@ test("game_hubs enforces auth, syncs global identity, isolates per-game armor, a
   assert.equal(getRes.status, 200);
   const getJson = await getRes.json();
   assert.equal(getJson.global_identity.nameplate, 12);
-  assert.equal(getJson.armor_loadouts.faberh3.helmet, "Recon");
+  assert.equal(getJson.armor_loadouts.faberh3.helmet, "Hayabusa");
   assert.equal(getJson.armor_loadouts.faberh2.species, "Spartan"); // untouched!
   assert.equal(getJson.armor_loadouts.faberhr.helmet, "Mark V [B]"); // untouched!
   assert.equal(getJson.combined_gamerscore, 130);

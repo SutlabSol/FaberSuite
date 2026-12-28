@@ -1,4 +1,4 @@
-# Third-Party Software & Asset Notices (`FaberSuite` v5.21.0)
+# Third-Party Software & Asset Notices (`FaberSuite` v5.21.2)
 
 Generated automatically from `port/fabersuite/credits_manifest.json`.
 

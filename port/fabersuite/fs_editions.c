@@ -442,6 +442,26 @@ int fs_edition_clean_beta_available(int ed_idx, const char *suite_root, char *ou
 	return 1;
 }
 
+int fs_edition_decomp_available(int ed_idx, const char *suite_root, char *out_exe, size_t out_cap)
+{
+	char exe[640];
+	if (out_exe && out_cap > 0) out_exe[0] = '\0';
+	if (!suite_root || !suite_root[0]) return 0;
+	if (ed_idx == FS_ED_FABERH3)
+		snprintf(exe, sizeof(exe), "%s\\Suite\\FaberH3\\Decomp\\halo3_native.exe", suite_root);
+	else if (ed_idx == FS_ED_FABERODST)
+		snprintf(exe, sizeof(exe), "%s\\Suite\\FaberODST\\Decomp\\odst_native.exe", suite_root);
+	else if (ed_idx == FS_ED_FABERHR)
+		snprintf(exe, sizeof(exe), "%s\\Suite\\FaberHR\\Decomp\\reach_native.exe", suite_root);
+	else
+		return 0;
+	if (!file_exists_a(exe))
+		return 0;
+	if (out_exe && out_cap > 0)
+		snprintf(out_exe, out_cap, "%s", exe);
+	return 1;
+}
+
 void fs_editions_refresh_status(
 	const char *suite_root,
 	const struct fs_config *cfg,
@@ -511,9 +531,42 @@ void fs_editions_refresh_status(
 			/* Placeholder/wrapper launcher can always open so players can import ISO / detect MCC / test CGNAT */
 			rt->data_ready = 1;
 			{
+				const char *pv = (i == FS_ED_FABERH3) ? (cfg ? cfg->h3_play_variant : "")
+				               : (i == FS_ED_FABERODST) ? (cfg ? cfg->odst_play_variant : "")
+				               : (i == FS_ED_FABERHR) ? (cfg ? cfg->hr_play_variant : "") : "";
+				int use_decomp = (pv[0] && _stricmp(pv, "decomp") == 0);
 				int use_clean = ((i == FS_ED_FABERH3 && cfg && cfg->h3_clean_beta) ||
 				                 (i == FS_ED_FABERODST && cfg && cfg->odst_clean_beta));
+				char decomp_exe[640] = "";
 				char clean_exe[640] = "";
+				if (use_decomp && fs_edition_decomp_available(i, suite_root, decomp_exe, sizeof(decomp_exe)))
+				{
+					char ddir[640], dver_path[680], dver_txt[64] = "";
+					FILE *dvf;
+					derive_parent_dir(decomp_exe, ddir, sizeof(ddir));
+					snprintf(rt->resolved_dir, sizeof(rt->resolved_dir), "%s", ddir);
+					rt->exe_present = 1;
+					rt->installed = 1;
+					snprintf(dver_path, sizeof(dver_path), "%s\\version.txt", ddir);
+					dvf = fopen(dver_path, "r");
+					if (dvf)
+					{
+						if (fgets(dver_txt, (int)sizeof(dver_txt), dvf))
+						{
+							size_t dvn = strlen(dver_txt);
+							while (dvn > 0 && (dver_txt[dvn - 1] == '\r' || dver_txt[dvn - 1] == '\n' || dver_txt[dvn - 1] == ' ' || dver_txt[dvn - 1] == '\t'))
+								dver_txt[--dvn] = '\0';
+						}
+						fclose(dvf);
+					}
+					if (dver_txt[0])
+						snprintf(rt->installed_version, sizeof(rt->installed_version), "%s%s (MIT DECOMP)",
+							(dver_txt[0] == 'v' || dver_txt[0] == 'V') ? "" : "v", dver_txt);
+					else
+						snprintf(rt->installed_version, sizeof(rt->installed_version), "v0.5.6 (MIT DECOMP)");
+					snprintf(rt->status_label, sizeof(rt->status_label), has_xb ? "DECOMP READY" : "IMPORT ISO");
+					continue;
+				}
 				if (use_clean && fs_edition_clean_beta_available(i, suite_root, clean_exe, sizeof(clean_exe)))
 				{
 					char cdir[640], cver_path[680], cver_txt[64] = "";
@@ -1337,12 +1390,13 @@ static int session_spawn_edition(
 {
 	const struct fs_edition_desc *ed;
 	char dir[600], exe[600], maps_abs[600], shared_abs[600], id_abs[600], logs_dir[600], cache_dir[600];
-	char cmd[900];
+	char cmd[2048];
 	STARTUPINFOA si;
 	PROCESS_INFORMATION pi;
 	const char *use_args;
 
 	int use_clean_beta = 0;
+	int use_decomp = 0;
 
 	if (!sess || ed_idx < 0 || ed_idx >= FS_EDITION_COUNT)
 	{
@@ -1352,7 +1406,23 @@ static int session_spawn_edition(
 	ed = &k_editions[ed_idx];
 	use_args = (args_opt && args_opt[0]) ? args_opt : ed->default_args;
 
-	if ((ed_idx == FS_ED_FABERH3 && cfg && (cfg->h3_clean_beta || _stricmp(cfg->h3_play_variant, "xbox360") == 0)) ||
+	if ((ed_idx == FS_ED_FABERH3 && cfg && _stricmp(cfg->h3_play_variant, "decomp") == 0) ||
+	    (ed_idx == FS_ED_FABERODST && cfg && _stricmp(cfg->odst_play_variant, "decomp") == 0) ||
+	    (ed_idx == FS_ED_FABERHR && cfg && _stricmp(cfg->hr_play_variant, "decomp") == 0))
+	{
+		const char *gname = (ed_idx == FS_ED_FABERH3) ? "FaberH3" : ((ed_idx == FS_ED_FABERODST) ? "FaberODST" : "FaberHR");
+		const char *dexe = (ed_idx == FS_ED_FABERH3) ? "halo3_native.exe" : ((ed_idx == FS_ED_FABERODST) ? "odst_native.exe" : "reach_native.exe");
+		use_decomp = 1;
+		snprintf(dir, sizeof(dir), "%s\\Suite\\%s\\Decomp", suite_root, gname);
+		snprintf(exe, sizeof(exe), "%s\\%s", dir, dexe);
+		if (!file_exists_a(exe))
+		{
+			if (err_buf && err_sz)
+				snprintf(err_buf, err_sz, "FaberBlamDecomp not staged in Suite\\%s\\Decomp", gname);
+			return 0;
+		}
+	}
+	else if ((ed_idx == FS_ED_FABERH3 && cfg && (cfg->h3_clean_beta || _stricmp(cfg->h3_play_variant, "xbox360") == 0)) ||
 	    (ed_idx == FS_ED_FABERODST && cfg && (cfg->odst_clean_beta || _stricmp(cfg->odst_play_variant, "xbox360") == 0)))
 	{
 		use_clean_beta = 1;
@@ -1583,7 +1653,28 @@ static int session_spawn_edition(
 		}
 	}
 
-	if (ed_idx == FS_ED_FABERH2 && cfg && _stricmp(cfg->h2_play_variant, "xbox") == 0)
+	if (use_decomp)
+	{
+		const char *xsub = fs_nextgen_xbox_subdir(ed_idx);
+		char dxex[680], dsaves[640];
+		snprintf(dxex, sizeof(dxex), "%s\\%s\\default.xex", maps_abs, xsub ? xsub : "");
+		snprintf(dsaves, sizeof(dsaves), "%s\\saves", dir);
+		ensure_dirs_recursive(dsaves, 0);
+		if (!file_exists_a(dxex))
+		{
+			clear_halo_env_vars();
+			if (err_buf && err_sz)
+				snprintf(err_buf, err_sz, "Xbox 360 default.xex not found in GAME MAPS\\%s. Use IMPORT .ISO... first.", xsub ? xsub : "");
+			return 0;
+		}
+		if (use_args && use_args[0])
+			snprintf(cmd, sizeof(cmd), "\"%s\" --xex \"%s\" --game-dir \"%s\\%s\" --save-dir \"%s\" --window %s",
+				exe, dxex, maps_abs, xsub ? xsub : "", dsaves, use_args);
+		else
+			snprintf(cmd, sizeof(cmd), "\"%s\" --xex \"%s\" --game-dir \"%s\\%s\" --save-dir \"%s\" --window",
+				exe, dxex, maps_abs, xsub ? xsub : "", dsaves);
+	}
+	else if (ed_idx == FS_ED_FABERH2 && cfg && _stricmp(cfg->h2_play_variant, "xbox") == 0)
 	{
 		if (use_args && use_args[0])
 			snprintf(cmd, sizeof(cmd), "\"%s\" --xbox-authentic %s", exe, use_args);

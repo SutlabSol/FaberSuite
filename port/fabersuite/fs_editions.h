@@ -78,6 +78,7 @@ int fs_editions_find_by_slug(const char *slug);
 int fs_edition_is_visible(int index, const struct fs_config *cfg);
 int fs_edition_is_wip(int index);
 int fs_edition_clean_beta_available(int ed_idx, const char *suite_root, char *out_exe, size_t out_cap);
+int fs_edition_decomp_available(int ed_idx, const char *suite_root, char *out_exe, size_t out_cap);
 void fs_edition_set_visible(int index, struct fs_config *cfg, int visible);
 
 void fs_editions_refresh_status(

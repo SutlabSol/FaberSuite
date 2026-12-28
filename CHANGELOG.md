@@ -1,5 +1,14 @@
 # Changelog
 
+## [5.21.2] - FaberOnline v5.21.2
+- **FaberBlamDecomp Native Clean-Room Integration:** Added selectable `"decomp"` (`FABERBLAM DECOMP`) build variants for **Halo 3** (`Suite\FaberH3\Decomp\halo3_native.exe`), **Halo 3: ODST** (`Suite\FaberODST\Decomp\odst_native.exe`), and **Halo: Reach** (`Suite\FaberHR\Decomp\reach_native.exe`, unlocking Reach's former WIP slot) across `fs_config.c`, `fs_editions.{h,c}`, `fs_main.c`, and `fs_overlay_host.c` while keeping existing `FaberH3`/`FaberODST`/`FaberHR` and `Clean\` builds untouched.
+- **Hub Presence & Launch Hardening:** Increased `session_spawn_edition()` command buffer to 2048 bytes, verified `<xbox_dir>\default.xex` before launching Decomp builds, added `FS_ED_FABERHR` presence polling in `fs_overlay_host.c`, and restricted `+ ODST DISC 2` pill visibility to the standard `faberh3`/`faberodst` variant.
+
+## [5.21.1] - FaberOnline v5.21.1
+- **Exclusive FaberOnline Emblem & Armor Customization (Genuine 3D Assets):** Removed the **Suite Locker** (`hub_locker`) and **Spartan Locker** (`locker`) web editors from `halostats.cc` and disabled web-side `POST /api/social` `update_cosmetics` edits (`403`). Global emblem, nameplate, and Halo CE biped customization now lives exclusively inside the **FaberOnline** desktop client.
+- **Desktop Armory Genuine 3D Preview & Per-Game Delegation:** Removed the fake per-game Halo 2 / Halo 3 / ODST / Reach armor editor tabs and 2D cartoon silhouette fallback from `fs_live_ui_customize.c`; the desktop studio now showcases the genuine Halo CE 3D Spartan-II and Sangheili Elite game models (`fs_model3d.c`) with automatic fallback scanning of `Suite\FaberCore` and `GAME MAPS\mcc_maps`, and directs per-game H2/H3/ODST/Reach editing to each game's Xbox launch option.
+- **Test Fixes:** Updated `web/faberlive/tests/game_hubs.test.mjs` to assert Recon remains locked (`403`) until 7/7 Vidmasters while validating sanitized per-game armor saves (`Hayabusa`).
+
 ## [5.21.0] - FaberOnline v5.21.0
 - **FaberBlamLive Hub Integration (`network.blam_live_url`):** Added optional `network.blam_live_url` setting in `fs_config.{h,c}`, forwarded `HALO_FABER_BLAM_LIVE_URL` to Suite game launches in `fs_editions.c` (and cleared it on cleanup), and documented the contract in `FABER_SUITE_GAMES_CONTRACT.md`. `FaberOnlineLite.dll` / `FaberOnlineLite64.dll` ABI v1 (`1U`) remains frozen.
 - **`halostats.cc` Blam! Live Webhook Receivers:** Added Cloudflare Pages functions `POST/GET /api/blam-live/match` and `POST/GET /api/blam-live/pgcr` with D1 schema (`blam_live_matches`, `blam_live_pgcrs`), constant-time Bearer token auth (`BLAM_LIVE_WEBHOOK_TOKEN`, fail-closed `503` when unset), rate limiting, and idempotent deduplication, plus `tools/test_blam_live_webhooks.mjs` verifying end-to-end delivery from `FaberBlamLive/src/services/halostats_bridge.mjs`.

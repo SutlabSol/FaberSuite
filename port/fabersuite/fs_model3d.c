@@ -104,7 +104,7 @@ struct m3d_tex_cache
 	int bh[M3D_MAX_SHADERS];
 };
 
-#define M3D_MAX_ROOTS 8
+#define M3D_MAX_ROOTS 12
 static char s_roots[M3D_MAX_ROOTS][512];
 static int s_root_count = 0;
 static volatile int s_loader_running = 0;
@@ -1638,7 +1638,7 @@ static int try_load_slot_roots(
 	int *got0, int *got1)
 {
 	static const char *const k_subdirs[] = {
-		"", "maps", "custom_maps", "mcc_maps", "GAME MAPS\\maps", "GAME MAPS\\custom_maps"
+		"", "maps", "custom_maps", "mcc_maps", "GAME MAPS\\maps", "GAME MAPS\\custom_maps", "GAME MAPS\\mcc_maps"
 	};
 	int nsub = (int)(sizeof(k_subdirs) / sizeof(k_subdirs[0]));
 	int pass, r, sd;
