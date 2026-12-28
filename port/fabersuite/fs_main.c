@@ -384,7 +384,16 @@ static void launch_edition_full(struct fs_app *app, int ed_idx, const char *args
 		const char *mp = args_opt ? strstr(args_opt, "+map ") : NULL;
 		if (join_token && join_token[0])
 		{
-			if (strstr(join_token, "://") != NULL || strchr(join_token, '/') != NULL ||
+			if (_strnicmp(join_token, "blamlive://", 11) == 0)
+			{
+				if (!fs_blam_live_is_valid_session_id(join_token + 11))
+				{
+					fs_show_toast(app, "Invalid BlamLive join token rejected.");
+					return;
+				}
+				j_inv = join_token;
+			}
+			else if (strstr(join_token, "://") != NULL || strchr(join_token, '/') != NULL ||
 				strchr(join_token, '#') != NULL || strchr(join_token, '?') != NULL)
 				j_inv = join_token;
 			else if (strchr(join_token, ':') || strchr(join_token, '.'))
@@ -392,6 +401,20 @@ static void launch_edition_full(struct fs_app *app, int ed_idx, const char *args
 			else
 				j_inv = join_token;
 		}
+#ifdef _WIN32
+		if (ed_idx >= FS_ED_FABERH2 && ed_idx <= FS_ED_FABERHR && fs_blam_live_is_safe_url(app->cfg.blam_live_url))
+		{
+			char bl_ticket[512];
+			if (fs_faberlive_mint_blam_live_ticket(&app->live, bl_ticket, sizeof(bl_ticket)))
+				SetEnvironmentVariableA("HALO_FABER_BLAM_LIVE_TICKET", bl_ticket);
+			else
+				SetEnvironmentVariableA("HALO_FABER_BLAM_LIVE_TICKET", NULL);
+		}
+		else
+		{
+			SetEnvironmentVariableA("HALO_FABER_BLAM_LIVE_TICKET", NULL);
+		}
+#endif
 		app->pre_session_xp = app->live.stats.career_xp;
 		app->pre_session_cr = app->live.seasons.credits_balance;
 		app->pre_session_matches = app->live.stats.total_matches;

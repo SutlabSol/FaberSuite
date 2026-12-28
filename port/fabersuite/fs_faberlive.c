@@ -879,7 +879,7 @@ static int faberlive_http_request_timeout(
 	req = WinHttpOpenRequest(con, wmethod, wpath, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
 	if (!req) { WinHttpCloseHandle(con); WinHttpCloseHandle(ses); return 0; }
 	{
-		DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+		DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
 		WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
 	}
 
@@ -5855,6 +5855,96 @@ int fs_faberlive_is_chat_muted(const struct fs_faberlive_state *st, const char *
 			return 1;
 	}
 	return 0;
+}
+
+int fs_faberlive_mint_blam_live_ticket(
+	struct fs_faberlive_state *st,
+	char *out_ticket,
+	size_t out_cap)
+{
+	long now_s;
+	char body[256];
+	char hdrs[1024];
+	char resp[2048];
+	char tok[512];
+	char exp_buf[32];
+	const char *pid;
+	long exp_val = 0;
+	jsmntok_t *toks = NULL;
+	int r = 0;
+	int i;
+
+	if (!st || !out_ticket || out_cap < 32) return 0;
+	out_ticket[0] = '\0';
+	now_s = (long)time(NULL);
+	if (st->blam_live_ticket[0] && st->blam_live_ticket_exp > now_s + 300)
+	{
+		snprintf(out_ticket, out_cap, "%s", st->blam_live_ticket);
+		return 1;
+	}
+	pid = fs_faberlive_active_profile_id(st);
+	if (!pid || !pid[0]) pid = st->player_id;
+	if (!st->api_base_url[0] || (!st->account_signed_in && !pid[0]))
+		return 0;
+
+	snprintf(body, sizeof(body), "{\"player_id\":\"%s\",\"gamertag\":\"%s\"}",
+		pid ? pid : "", st->gamertag[0] ? st->gamertag : "Spartan");
+	if (st->account_signed_in && st->session_token[0])
+	{
+		snprintf(hdrs, sizeof(hdrs),
+			"Content-Type: application/json; charset=utf-8\r\n"
+			"Authorization: Bearer %s\r\n",
+			st->session_token);
+	}
+	else
+	{
+		build_signed_api_headers_ex(st, "POST", "/api/blam-live/ticket", body, hdrs, sizeof(hdrs));
+	}
+	resp[0] = '\0';
+	if (!faberlive_http_request_timeout(st->api_base_url, "POST", "/api/blam-live/ticket", hdrs, body, resp, sizeof(resp), 2500))
+		return 0;
+
+	tok[0] = '\0';
+	exp_buf[0] = '\0';
+	toks = jsmn_parse_alloc(resp, 128, &r);
+	if (!toks || r < 3)
+	{
+		free(toks);
+		return 0;
+	}
+	for (i = 1; i + 1 < r; i++)
+	{
+		if (toks[i].type == JSMN_STRING)
+		{
+			size_t klen = (size_t)(toks[i].end - toks[i].start);
+			const char *kp = resp + toks[i].start;
+			size_t vlen = (size_t)(toks[i + 1].end - toks[i + 1].start);
+			const char *vp = resp + toks[i + 1].start;
+			if (klen == 6 && strncmp(kp, "ticket", 6) == 0 && toks[i + 1].type == JSMN_STRING)
+			{
+				if (vlen >= sizeof(tok)) vlen = sizeof(tok) - 1;
+				memcpy(tok, vp, vlen);
+				tok[vlen] = '\0';
+				i++;
+			}
+			else if (klen == 10 && strncmp(kp, "expires_at", 10) == 0)
+			{
+				if (vlen >= sizeof(exp_buf)) vlen = sizeof(exp_buf) - 1;
+				memcpy(exp_buf, vp, vlen);
+				exp_buf[vlen] = '\0';
+				exp_val = strtol(exp_buf, NULL, 10);
+				i++;
+			}
+		}
+	}
+	free(toks);
+	if (!tok[0] || strncmp(tok, "v1.", 3) != 0)
+		return 0;
+	if (exp_val <= now_s) exp_val = now_s + 36000;
+	snprintf(st->blam_live_ticket, sizeof(st->blam_live_ticket), "%s", tok);
+	st->blam_live_ticket_exp = exp_val;
+	snprintf(out_ticket, out_cap, "%s", tok);
+	return 1;
 }
 
 void fs_faberlive_tick(struct fs_faberlive_state *st)

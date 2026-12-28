@@ -27,6 +27,15 @@ CREATE TABLE IF NOT EXISTS match_history (
 );
 CREATE INDEX IF NOT EXISTS idx_match_history_player ON match_history(player_id, game_id, created_at DESC);
 
+-- Canonical BlamLive XUID <-> FaberOnline player_id link table (auto-created by ticket.js/pgcr.js too)
+CREATE TABLE IF NOT EXISTS blam_live_xuid_links (
+  xuid_dec TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL,
+  gamertag TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_blam_live_xuid_player ON blam_live_xuid_links(player_id);
+
 -- Cloudflare D1 Schema for https://halostats.cc (FaberCE)
 CREATE TABLE IF NOT EXISTS spartan_profiles (
   player_id TEXT PRIMARY KEY,

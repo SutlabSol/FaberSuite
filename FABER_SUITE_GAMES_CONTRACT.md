@@ -34,7 +34,12 @@ If launched standalone outside `FaberOnline.exe`:
 - `HALO_FABER_MASTER_GAME_ID`: `"2"` | `"3"` | `"4"` | `"5"`
 - `HALO_FABER_RELAY_ADDR`: configured `FaberRelay` `host:port` (for CGNAT STUN-lite / `FTR1` encrypted relay)
 - `HALO_FABER_API_URL`: FaberLive API base (default `https://halostats.cc`)
-- `HALO_FABER_BLAM_LIVE_URL`: optional multi-game Blam! Live (`FaberBlamLive`) HTTP/WebSocket base URL (empty when disabled)
+- `HALO_FABER_BLAM_LIVE_URL`: multi-game Blam! Live (`FaberBlamLive`) HTTP/WebSocket base URL (default `https://live.halostats.cc`; empty or `"offline"` disables)
+- `HALO_FABER_BLAM_LIVE_TICKET`: 12-hour HMAC-SHA256 signed Live Ticket (`v1.<base64url(json)>.<hex_sig>`). **NEVER log, print, or send across cross-origin redirects.**
+- `HALO_FABER_PLAYER_ID`: canonical uppercase FaberOnline player/device ID
+- `HALO_FABER_XUID`: canonical 16-char uppercase hex FNV-1a XUID (`0x0009000000000000 | (fnv1a64(UPPER(player_id)) & 0x0000FFFFFFFFFFFF)`)
+- `HALO_FABER_JOIN_SESSION`: strictly validated 16-hex Blam! Live session ID (stripped from `blamlive://<sessionId>` lobby `connect_token`)
+- `HALO_FABER_GAMERTAG`: active player gamertag
 
 ## 3. License & Process Boundary
 

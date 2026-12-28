@@ -1325,6 +1325,7 @@ static void read_suite_gamertag(const char *suite_root, char *out, size_t cap)
 
 #ifdef _WIN32
 static void clear_halo_env_vars(void);
+static void read_suite_player_id(const char *id_abs, char *out_pid, size_t cap);
 struct fs_hwnd_search
 {
 	DWORD pid;
@@ -1613,10 +1614,25 @@ static int session_spawn_edition(
 		SetEnvironmentVariableA("HALO_FABER_MASTER_GAME_ID", gid_buf);
 		SetEnvironmentVariableA("HALO_FABER_RELAY_ADDR", (cfg && cfg->faber_relay_addr[0]) ? cfg->faber_relay_addr : "127.0.0.1:47800");
 		SetEnvironmentVariableA("HALO_FABER_API_URL", (cfg && cfg->api_base_url[0]) ? cfg->api_base_url : "https://halostats.cc");
-		if (cfg && cfg->blam_live_url[0])
+		if (cfg && fs_blam_live_is_safe_url(cfg->blam_live_url))
 			SetEnvironmentVariableA("HALO_FABER_BLAM_LIVE_URL", cfg->blam_live_url);
 		else
 			SetEnvironmentVariableA("HALO_FABER_BLAM_LIVE_URL", NULL);
+		{
+			char pid_buf[64], xuid_hex[17];
+			read_suite_player_id(id_abs, pid_buf, sizeof(pid_buf));
+			if (pid_buf[0])
+			{
+				fs_derive_xuid_from_player_id(pid_buf, xuid_hex);
+				SetEnvironmentVariableA("HALO_FABER_PLAYER_ID", pid_buf);
+				SetEnvironmentVariableA("HALO_FABER_XUID", xuid_hex);
+			}
+			else
+			{
+				SetEnvironmentVariableA("HALO_FABER_PLAYER_ID", NULL);
+				SetEnvironmentVariableA("HALO_FABER_XUID", NULL);
+			}
+		}
 		SetEnvironmentVariableA("HALO_FABER_LAUNCH_TOKEN", tok_buf);
 		if (ed_idx == FS_ED_FABERH3 || ed_idx == FS_ED_FABERODST)
 		{
@@ -1727,6 +1743,76 @@ static int session_spawn_edition(
 	return 1;
 }
 
+void fs_derive_xuid_from_player_id(const char *player_id, char out_hex[17])
+{
+	unsigned long long h = 0xCBF29CE484222325ULL;
+	size_t i = 0;
+	if (!out_hex) return;
+	if (player_id)
+	{
+		for (i = 0; player_id[i] != '\0'; i++)
+		{
+			unsigned char c = (unsigned char)player_id[i];
+			if (c >= 'a' && c <= 'z') c = (unsigned char)(c - 'a' + 'A');
+			h ^= (unsigned long long)c;
+			h *= 0x100000001B3ULL;
+		}
+	}
+	h = 0x0009000000000000ULL | (h & 0x0000FFFFFFFFFFFFULL);
+	snprintf(out_hex, 17, "%016llX", h);
+}
+
+int fs_blam_live_is_valid_session_id(const char *s)
+{
+	size_t i;
+	if (!s) return 0;
+	for (i = 0; i < 16; i++)
+	{
+		unsigned char c = (unsigned char)s[i];
+		int ok = ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'));
+		if (!ok) return 0;
+	}
+	return (s[16] == '\0') ? 1 : 0;
+}
+
+int fs_blam_live_is_safe_url(const char *url)
+{
+	if (!url || !url[0] || _stricmp(url, "offline") == 0) return 0;
+	if (_strnicmp(url, "https://", 8) == 0) return 1;
+	if (_strnicmp(url, "http://127.0.0.1", 16) == 0 ||
+		_strnicmp(url, "http://localhost", 16) == 0 ||
+		_strnicmp(url, "http://[::1]", 12) == 0)
+		return 1;
+	return 0;
+}
+
+static void read_suite_player_id(const char *id_abs, char *out_pid, size_t cap)
+{
+	FILE *f;
+	char line[256];
+	char *colon;
+	size_t i, n = 0;
+	if (!out_pid || cap == 0) return;
+	out_pid[0] = '\0';
+	if (!id_abs || !id_abs[0]) return;
+	f = fopen(id_abs, "r");
+	if (!f) return;
+	if (fgets(line, sizeof(line), f))
+	{
+		colon = strchr(line, ':');
+		if (colon) *colon = '\0';
+		for (i = 0; line[i] && n + 1 < cap; i++)
+		{
+			unsigned char c = (unsigned char)line[i];
+			if (c == '\r' || c == '\n' || c == ' ' || c == '\t') continue;
+			if (c >= 'a' && c <= 'z') c = (unsigned char)(c - 'a' + 'A');
+			out_pid[n++] = (char)c;
+		}
+		out_pid[n] = '\0';
+	}
+	fclose(f);
+}
+
 static void clear_halo_env_vars(void)
 {
 	static const char *const k_vars[] = {
@@ -1735,6 +1821,7 @@ static void clear_halo_env_vars(void)
 		"HALO_SUITE_HANDOFF_FILE", "HALO_FABERLIVE_OVERLAY", "HALO_FABERLIVE_OVERLAY_PID",
 		"HALO_FABERONLINE_HOST_OVERLAY",
 		"HALO_FABER_GAMERTAG", "HALO_FABER_PROFILE_NAME", "HALO_FABER_PROFILE_FILE",
+		"HALO_FABER_PLAYER_ID", "HALO_FABER_XUID", "HALO_FABER_BLAM_LIVE_TICKET", "HALO_FABER_JOIN_SESSION",
 		"HALO_SPV34_PATH", "HALO_SPV3_PATH", "HALO_OPENFORGE_STUDIO", "HALO_FORGE_MENU",
 		"HALO_FABER_COSMETICS_FILE", "HALO_FABER_COSMETICS_DIR",
 		"HALO_NAMEPLATE_ENABLED", "HALO_NAMEPLATE_CORNER", "HALO_SUITE_MODE",
@@ -1940,6 +2027,12 @@ int fs_session_start_with_join(
 	remove(sess->handoff_path);
 	SetEnvironmentVariableA("HALO_JOIN_ADDR", (join_addr && join_addr[0]) ? join_addr : NULL);
 	SetEnvironmentVariableA("HALO_JOIN_INVITE", (join_invite && join_invite[0]) ? join_invite : NULL);
+	if (join_invite && _strnicmp(join_invite, "blamlive://", 11) == 0 && fs_blam_live_is_valid_session_id(join_invite + 11))
+		SetEnvironmentVariableA("HALO_FABER_JOIN_SESSION", join_invite + 11);
+	else if (join_invite && fs_blam_live_is_valid_session_id(join_invite))
+		SetEnvironmentVariableA("HALO_FABER_JOIN_SESSION", join_invite);
+	else
+		SetEnvironmentVariableA("HALO_FABER_JOIN_SESSION", NULL);
 	{
 		const char *mp = args_opt ? strstr(args_opt, "+map ") : NULL;
 		if (mp)

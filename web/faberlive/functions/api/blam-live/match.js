@@ -13,6 +13,12 @@ import {
   normalizeGameId
 } from "../../_lib/security.js";
 
+import {
+  ensureBlamLiveXuidSchema,
+  resolveXuidsToPlayerIds,
+  normalizeXuidDec
+} from "../../_lib/blam_live.js";
+
 const TITLE_KEY_RE = /^[a-z0-9_-]{1,32}$/;
 const _schemaReady = new WeakSet();
 const MEM_BLAM_MATCHES = [];
@@ -88,6 +94,7 @@ export async function onRequestGet({ request, env }) {
   if (db) {
     await ensureSecuritySchema(db);
     await ensureBlamLiveSchema(db);
+    await ensureBlamLiveXuidSchema(db);
   }
 
   const url = new URL(request.url);
@@ -145,6 +152,7 @@ export async function onRequestPost({ request, env }) {
   if (db) {
     await ensureSecuritySchema(db);
     await ensureBlamLiveSchema(db);
+    await ensureBlamLiveXuidSchema(db);
   }
 
   const rl = await checkRateLimit(db, `blam_live:${getClientIp(request)}`, 120, 60);
@@ -167,6 +175,9 @@ export async function onRequestPost({ request, env }) {
   }
 
   const rawBody = await request.text();
+  if (rawBody.length > 262144) {
+    return jsonResponse({ ok: false, error: "Payload too large." }, 413);
+  }
   let body;
   try {
     body = JSON.parse(rawBody || "");
@@ -192,11 +203,13 @@ export async function onRequestPost({ request, env }) {
 
   const updatedStats = clampInt(body.updatedStats, 0, 100000, 0);
   const updatedRatings = clampInt(body.updatedRatings, 0, 100000, 0);
+  const usesMatchmaking = body.usesMatchmaking === true;
   const ratings = sanitizeRatings(body.ratings);
   const ratingsJson = JSON.stringify(ratings);
   const createdAt = new Date().toISOString();
 
   let inserted = false;
+  let profilesUpdated = 0;
   if (db) {
     const ins = await db
       .prepare(
@@ -207,6 +220,49 @@ export async function onRequestPost({ request, env }) {
       .bind(titleKey, gameId, sessionId, updatedStats, updatedRatings, ratingsJson, createdAt)
       .run();
     inserted = Boolean(ins && ins.meta && ins.meta.changes > 0);
+
+    /* Only Matchmaking sessions may mutate TrueSkill ratings */
+    if (inserted && usesMatchmaking && ratings.length >= 2) {
+      const xuidMap = await resolveXuidsToPlayerIds(db, ratings.map((r) => r.xuid));
+      for (const r of ratings) {
+        const linked = xuidMap.get(normalizeXuidDec(r.xuid));
+        if (!linked || !linked.player_id) continue;
+        const pid = linked.player_id;
+        const existingGp = await db
+          .prepare("SELECT stats_json, gamerscore, unlocked_json FROM game_profiles WHERE player_id = ?1 AND game_id = ?2")
+          .bind(pid, gameId)
+          .first();
+        const stats = safeJsonParse(existingGp && existingGp.stats_json, {});
+        const hopperSkills = (stats.hopper_skills && typeof stats.hopper_skills === "object") ? { ...stats.hopper_skills } : {};
+        const skillVal = r.skill !== undefined
+          ? clampInt(r.skill, 1, 50, 1)
+          : (r.trueskill !== undefined ? clampInt(Math.round(r.trueskill), 1, 50, 1) : 1);
+        const lbKey = String(r.leaderboardId !== undefined ? r.leaderboardId : 0);
+        hopperSkills[lbKey] = skillVal;
+        stats.hopper_skills = hopperSkills;
+        stats.trueskill_highest = Math.max(clampInt(stats.trueskill_highest, 0, 50, 0), skillVal);
+        if (r.mu !== undefined && Number.isFinite(Number(r.mu))) stats.trueskill_mu = Number(r.mu);
+        if (r.sigma !== undefined && Number.isFinite(Number(r.sigma))) stats.trueskill_sigma = Number(r.sigma);
+
+        await db
+          .prepare(
+            `INSERT INTO game_profiles (player_id, game_id, stats_json, gamerscore, unlocked_json, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, datetime('now'))
+             ON CONFLICT(player_id, game_id) DO UPDATE SET
+               stats_json = excluded.stats_json,
+               updated_at = datetime('now')`
+          )
+          .bind(
+            pid,
+            gameId,
+            JSON.stringify(stats),
+            Number((existingGp && existingGp.gamerscore) || 0),
+            (existingGp && existingGp.unlocked_json) || "{}"
+          )
+          .run();
+        profilesUpdated++;
+      }
+    }
   } else {
     const dup = MEM_BLAM_MATCHES.some((r) => r.title_key === titleKey && r.session_id === sessionId);
     if (!dup) {
@@ -228,6 +284,8 @@ export async function onRequestPost({ request, env }) {
     title_key: titleKey,
     game_id: gameId,
     session_id: sessionId,
+    uses_matchmaking: usesMatchmaking,
+    profiles_updated: profilesUpdated,
     inserted,
     duplicate: !inserted
   });

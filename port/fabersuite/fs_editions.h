@@ -127,6 +127,9 @@ int fs_zip_extract_checked(
 int fs_edition_uninstall_external(int edition_idx, const char *suite_root);
 int fs_edition_link_existing(int edition_idx, const char *exe_path, struct fs_config *cfg);
 int fs_edition_unlink(int edition_idx, struct fs_config *cfg);
+void fs_derive_xuid_from_player_id(const char *player_id, char out_hex[17]);
+int fs_blam_live_is_valid_session_id(const char *s);
+int fs_blam_live_is_safe_url(const char *url);
 
 struct fs_game_session
 {

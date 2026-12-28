@@ -44,7 +44,7 @@ void fs_config_set_defaults(struct fs_config *cfg)
 	cfg->mcc_root_override[0] = '\0';
 	cfg->workshop_dir_override[0] = '\0';
 	cfg->faber_relay_addr[0] = '\0';
-	cfg->blam_live_url[0] = '\0';
+	snprintf(cfg->blam_live_url, sizeof(cfg->blam_live_url), "https://live.halostats.cc");
 	cfg->auto_check_updates = 1;
 	snprintf(cfg->update_channel, sizeof(cfg->update_channel), "stable");
 	cfg->show_presence = 1;
@@ -266,6 +266,15 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 	read_str_key(res.toptab, "nextgen.workshop_dir", cfg->workshop_dir_override, sizeof(cfg->workshop_dir_override));
 	read_str_key(res.toptab, "network.relay_addr", cfg->faber_relay_addr, sizeof(cfg->faber_relay_addr));
 	read_str_key(res.toptab, "network.blam_live_url", cfg->blam_live_url, sizeof(cfg->blam_live_url));
+	if (cfg->blam_live_url[0] && _stricmp(cfg->blam_live_url, "offline") != 0)
+	{
+		int is_https = (_strnicmp(cfg->blam_live_url, "https://", 8) == 0);
+		int is_loop = (_strnicmp(cfg->blam_live_url, "http://127.0.0.1", 16) == 0 ||
+			_strnicmp(cfg->blam_live_url, "http://localhost", 16) == 0 ||
+			_strnicmp(cfg->blam_live_url, "http://[::1]", 12) == 0);
+		if (!is_https && !is_loop)
+			cfg->blam_live_url[0] = '\0';
+	}
 
 	read_bool_key(res.toptab, "updates.auto_check", &cfg->auto_check_updates);
 	read_str_key(res.toptab, "updates.channel", cfg->update_channel, sizeof(cfg->update_channel));

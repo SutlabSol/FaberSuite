@@ -328,6 +328,10 @@ struct fs_faberlive_state
 	struct fs_seasons_state seasons;
 	struct fs_suite_hubs_state hubs;
 
+	/* Signed BlamLive ticket cache (never logged) */
+	char blam_live_ticket[512];
+	long blam_live_ticket_exp;
+
 	int guide_open;
 	int chat_dirty;
 	int suppress_auto_heartbeat;
@@ -536,6 +540,10 @@ int fs_faberlive_is_self_id(
 	const char *friend_code,
 	const char *gamertag);
 int fs_faberlive_other_online_count(const struct fs_faberlive_state *st);
+int fs_faberlive_mint_blam_live_ticket(
+	struct fs_faberlive_state *st,
+	char *out_ticket,
+	size_t out_cap);
 void fs_faberlive_tick(struct fs_faberlive_state *st);
 
 /* Embedded WebView2 [F1] Guide Blade */
