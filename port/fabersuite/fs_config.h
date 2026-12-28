@@ -29,6 +29,8 @@ struct fs_config
 	int show_faberh3;         /* default 1 */
 	int show_faberodst;       /* default 1 */
 	int show_faberhr;         /* default 1 */
+	int show_fabertheater;    /* default 1 */
+	int theater_auto_record;  /* default 1 */
 	char h2_content_source[16];   /* "auto", "mcc", or "xbox" */
 	char h3_content_source[16];   /* "auto", "mcc", or "xbox" */
 	char odst_content_source[16]; /* "auto", "mcc", or "xbox" */
@@ -74,7 +76,7 @@ struct fs_config
 	char maps_dir[512];
 	char shared_forge_dir[512];
 	char api_base_url[256];
-	char linked_exe_path[10][512]; /* Linked standalone .exe paths by fs_edition_id */
+	char linked_exe_path[11][512]; /* Linked standalone .exe paths by fs_edition_id */
 };
 
 void fs_config_set_defaults(struct fs_config *cfg);

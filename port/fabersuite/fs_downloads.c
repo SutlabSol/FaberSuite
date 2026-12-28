@@ -511,6 +511,13 @@ static DWORD WINAPI dl_check_proc(LPVOID param)
 		}
 		else if (ed->github_repo && ed->github_repo[0])
 		{
+			/* Skip legacy GitHub release comparisons for MIT DECOMP / CLEAN BETA local variants. */
+			if (strstr(tmp_rt.installed_version, "(MIT DECOMP)") || strstr(tmp_rt.installed_version, "(CLEAN BETA)"))
+			{
+				snprintf(latest[i], sizeof(latest[i]), "%s", tmp_rt.installed_version);
+				upd[i] = 0;
+				continue;
+			}
 			checked_n++;
 			if (fs_updater_check_and_install_edition_ex(i, ca->suite_root, 0, &tmp_rt, NULL, NULL, NULL, msg, sizeof(msg)))
 			{

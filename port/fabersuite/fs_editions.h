@@ -22,7 +22,8 @@ enum fs_edition_id
 	FS_ED_FABERH3 = 7,
 	FS_ED_FABERODST = 8,
 	FS_ED_FABERHR = 9,
-	FS_EDITION_COUNT = 10
+	FS_ED_FABERTHEATER = 10,
+	FS_EDITION_COUNT = 11
 };
 
 enum fs_bridge_mode

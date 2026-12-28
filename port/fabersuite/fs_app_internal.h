@@ -220,6 +220,7 @@ struct fs_app
 	HWND ov_dim_hwnd;
 	int ov_mon_x, ov_mon_y, ov_mon_w, ov_mon_h;
 	int ov_last_sub_open;
+	int ov_resync_frames;
 #endif
 
 	char toast[192];

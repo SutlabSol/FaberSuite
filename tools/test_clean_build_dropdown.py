@@ -83,7 +83,7 @@ def test_split_play_dropdown_contracts() -> None:
     art_c = (SRC_DIR / "fs_art.c").read_text(encoding="utf-8")
     main_c = (SRC_DIR / "fs_main.c").read_text(encoding="utf-8")
 
-    assert "FS_EDITION_COUNT = 10" in ed_h
+    assert "FS_EDITION_COUNT = 11" in ed_h
     for removed in ("FS_ED_OPENCE", "FS_ED_OPENH2", "FS_ED_CONTENT_EVOLVED", "FS_ED_CHUPATHINGY"):
         assert removed not in ed_h, f"{removed} must be removed"
         assert removed not in main_c, f"{removed} must be removed"

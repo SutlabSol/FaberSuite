@@ -691,7 +691,8 @@ int fs_art_init(struct fs_art_ctx *art, SDL_Renderer *renderer, const char *suit
 		"card_faberh2.jpg",
 		"card_faberh3.jpg",
 		"card_faberodst.jpg",
-		"card_faberhr.jpg"
+		"card_faberhr.jpg",
+		"card_fabertheater.jpg"
 	};
 	static const char *const k_preset_files[6] = {
 		"presets\\preset_forerunner.jpg",
@@ -3138,6 +3139,7 @@ void fs_art_edition_accent(int edition_idx, unsigned char *r, unsigned char *g, 
 	case FS_ED_FABERH3:         *r = 235; *g = 178; *b = 52;  break; /* Chief Gold */
 	case FS_ED_FABERODST:       *r = 245; *g = 196; *b = 48;  break; /* VISR Amber */
 	case FS_ED_FABERHR:         *r = 120; *g = 198; *b = 224; break; /* Noble Slate Teal */
+	case FS_ED_FABERTHEATER:    *r = 14;  *g = 165; *b = 233; break; /* Theater Sky Cyan */
 	default:                    *r = 56;  *g = 189; *b = 248; break;
 	}
 }

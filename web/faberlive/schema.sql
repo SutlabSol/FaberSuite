@@ -573,3 +573,74 @@ CREATE TABLE IF NOT EXISTS blam_live_pgcrs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_blam_live_pgcrs_title ON blam_live_pgcrs(title_key, created_at DESC);
+
+-- v5.23.0 FaberTheater Hardened Data-Only Online Clip & Replay Sharing
+-- Strictly stores metadata, telemetry (.ftheater), path-scrubbed edits (.ftproj),
+-- thumbnails, and optional R2-backed .mp4 clips (NO native binary films or retail maps).
+CREATE TABLE IF NOT EXISTS shared_clips (
+  clip_id TEXT PRIMARY KEY,
+  author_id TEXT NOT NULL,
+  author_name TEXT NOT NULL,
+  game_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT DEFAULT '',
+  map_file TEXT NOT NULL,
+  map_sha256 TEXT DEFAULT '',
+  gametype TEXT DEFAULT '',
+  clip_kind TEXT DEFAULT 'clip',
+  duration_ms INTEGER DEFAULT 0,
+  visibility TEXT DEFAULT 'public',
+  hidden INTEGER DEFAULT 0,
+  has_mp4 INTEGER DEFAULT 0,
+  has_telemetry INTEGER DEFAULT 0,
+  has_thumb INTEGER DEFAULT 0,
+  mp4_r2_key TEXT DEFAULT '',
+  mp4_bytes INTEGER DEFAULT 0,
+  telemetry_r2_key TEXT DEFAULT '',
+  telemetry_bytes INTEGER DEFAULT 0,
+  thumb_r2_key TEXT DEFAULT '',
+  thumb_mime TEXT DEFAULT '',
+  project_json TEXT DEFAULT '',
+  like_count INTEGER DEFAULT 0,
+  view_count INTEGER DEFAULT 0,
+  report_count INTEGER DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_shared_clips_game ON shared_clips(hidden, visibility, game_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_shared_clips_likes ON shared_clips(hidden, visibility, like_count DESC);
+CREATE INDEX IF NOT EXISTS idx_shared_clips_author ON shared_clips(author_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS shared_clip_likes (
+  clip_id TEXT NOT NULL,
+  voter_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (clip_id, voter_id)
+);
+
+CREATE TABLE IF NOT EXISTS shared_clip_views (
+  clip_id TEXT NOT NULL,
+  viewer_key TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (clip_id, viewer_key)
+);
+
+CREATE TABLE IF NOT EXISTS shared_clip_blobs (
+  clip_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  data_b64 TEXT NOT NULL,
+  byte_length INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (clip_id, kind)
+);
+
+-- Per-game live world population map (coarse 1.5 deg grid, zero IP storage, 180s TTL)
+CREATE TABLE IF NOT EXISTS population_pings (
+  session_key TEXT NOT NULL,
+  game_id TEXT NOT NULL,
+  lat_bucket REAL NOT NULL,
+  lon_bucket REAL NOT NULL,
+  last_seen_ts INTEGER NOT NULL,
+  PRIMARY KEY (session_key, game_id)
+);
+CREATE INDEX IF NOT EXISTS idx_pop_game_seen ON population_pings(game_id, last_seen_ts);

@@ -1,5 +1,32 @@
 # Changelog
 
+## [5.23.4] - FaberOnline v5.23.4
+- **Fix Pure Xbox / Xbox 360 Launch Gate PID:** Always pass `HALO_SUITE_LAUNCH_PID` (keeping `HALO_FABERLIVE_OVERLAY` and `HALO_FABERLIVE_OVERLAY_PID` cleared in pure Xbox mode) so launching Xbox Halo 2 no longer fails the Suite gate and spawns a second `FaberOnline.exe` instance.
+
+## [5.23.3] - FaberOnline v5.23.3
+- **Prominent MCC Folder Link Controls:** Added a direct `LINK MCC DIR` button on Halo 2 / H3 / ODST / Reach Play panels in `fs_main.c` and a `SET MCC DIR` button on the `HALO MAPS` Health card in `fs_setup.c` (plus status line `MCC H2: READY / NOT SET`), and routed `SETTINGS` on next-gen editions straight to the `IMPORTERS` view.
+
+## [5.23.2] - FaberOnline v5.23.2
+- **Fix Settings & Importers Wheel Scroll-Through:** Consume mouse-wheel events when the Settings & Importers drawer (`active_drawer == 2`) is open so scrolling never moves the game list behind the modal.
+- **Rework Settings & Importers Toggle Bar UI:** Replaced rainbow pastel pill buttons with a unified, legible dark-slate panel featuring clear `GENERAL` and `COSMETICS` section labels and consistent emerald/theme-accent active states.
+- **Add MCC Halo 2 Directory Selector:** Added `SET MCC DIR` (with `AUTO` reset) in Importers Section 1, allowed direct `h2_maps_win64_dx11` overrides in `fs_detect_mcc_game_dir`, and passed `HALO_MCC_H2_MAPS` / `HALO_MCC_ROOT` to `FaberH2`.
+
+## [5.23.1] - FaberOnline v5.23.1
+- **Fix MIT Decomp / Clean Beta False-Update Loop:** Skip legacy GitHub release comparisons in `fs_updater.c` and `fs_downloads.c` for local `(MIT DECOMP)` and `(CLEAN BETA)` editions so Halo 3 and ODST stop perpetually showing `v0.6.0 -> v0.10.8`.
+- **Sync `FaberTheater` Auto-Record Setting:** Mirror Hub `theater_auto_record` toggles in `fs_main.c` directly into `Suite\SharedTheater\theater_config.toml` so FaberOnline, FaberTheater, and all Faber games share one setting.
+- **Add `halostats.cc` Live World Population API (`/api/population`):** Privacy-safe coarse 1.5° geo-bucketing from Cloudflare `request.cf` (zero IP storage) scoped per game (`halo1`..`reach`).
+
+## [5.23.0] - FaberOnline v5.23.0
+- **FaberTheater Hub Integration:** Registered `FS_ED_FABERTHEATER` (`FABER THEATER`) side-by-side with `MANTLE CS` in the 2-column Tools row (`fs_editions.{h,c}`, `fs_config.{h,c}`, `fs_art.c`, `fs_main.c`, `card_fabertheater.jpg`), added `theater.auto_record` toggle, scoped `HALO_THEATER_SHARED_ROOT` & `HALO_THEATER_AUTO_RECORD` strictly to the 5 eligible Faber game builds plus `FaberTheater` (explicitly `NULL` for non-Faber and pure-Xbox builds), and updated `FABERONLINE_CONTRACT.md`. `FaberOnlineLite.dll` ABI v1 (`1U`) remains frozen.
+- **`halostats.cc` Share Clips & Replays API (`/api/clips`):** Added hardened data-only cloud sharing backend (D1 `shared_clips` / `shared_clip_likes` / `shared_clip_views` / `shared_clip_blobs` fallback + R2 `CLIPS_BUCKET`-ready config, magic-byte validation, BYOD anti-piracy rejection, server-derived auth, rate limits, quotas, PII scrubber, `safety.js` moderation, HTTP `206` Range streaming) and frontend Clips browser.
+
+## [5.22.3] - FaberOnline v5.22.3
+- Fix FaberLive overlay first-launch fullscreen/sizing bug (`fs_overlay_host.c`, `fs_app_internal.h`): apply curved blade/full-monitor geometry and `SDL_SyncWindow` after `SDL_ShowWindow`, add `SWP_FRAMECHANGED` on extended style updates, and guard the first 5 frames with `ov_resync_frames` placement verification.
+
+## [5.22.2] - FaberOnline v5.22.2
+- Pure stock Xbox isolation across FaberOnline launcher (`fs_editions.c`): native Xbox / Xbox 360 variants clear all FaberLive overlays, cosmetics, MCC/Workshop paths, and online env vars and pass `--stock-xbox` when launching Decomp builds.
+- Default FaberBlamDecomp launches to `--fullscreen` (borderless fullscreen).
+
 ## [5.22.1] - FaberOnline v5.22.1
 - **OpenCE 1.1.1c Tier 1 Engine Sync (10 PRs):** Backported `#941` (MCC model strips trailing vertices), `#943` (preserve scenery permutations across BSP switches), `#960` (desktop OpenGL streaming buffer ring for Radeon stalls), `#964` (*The Maw* completion crash & lingering co-op looping sound stops), `#967` (smooth boosting vehicles for non-host drivers, `_damage_event_vehicle_push_bit = 4`), `#968` (dropped weapons firing after swap), `#976` (destroyed vehicle wrecks on clients/dedicated servers), `#978` (replay missed grenade throws on clients), `#979` (scripted HUD nav points 4 → 64 per player), and `#981` (correct per-player nav points on host resend). Deferred `#951` (surface bloom) and `#955` (dithering grain) to a dedicated Tier 2 renderer pass. `FaberOnlineLite.dll` ABI v1 (`1U`) remains frozen.
 

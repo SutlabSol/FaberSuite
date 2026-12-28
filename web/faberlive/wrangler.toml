@@ -6,3 +6,9 @@ pages_build_output_dir = "."
 binding = "DB"
 database_name = "halostats-db"
 database_id = "07d26715-f025-4da9-a4bf-3bdf760564fc"
+
+# Enable R2 in the Cloudflare Dashboard, create bucket "halostats-clips",
+# then uncomment these 3 lines to unlock <= 50 MB .mp4 cloud uploads:
+# [[r2_buckets]]
+# binding = "CLIPS_BUCKET"
+# bucket_name = "halostats-clips"

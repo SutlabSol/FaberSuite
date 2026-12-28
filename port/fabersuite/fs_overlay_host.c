@@ -436,8 +436,8 @@ void overlay_apply_window_style(struct fs_app *app, int enable_overlay)
 			LONG_PTR ex = GetWindowLongPtrA(hwnd, GWL_EXSTYLE);
 			SetWindowLongPtrA(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED | WS_EX_TOPMOST);
 			SetLayeredWindowAttributes(hwnd, 0, 244, LWA_ALPHA);
+			SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 		}
-		overlay_update_curved_rgn(app);
 		app->ov_style_applied = 1;
 	}
 	else
@@ -474,6 +474,8 @@ void overlay_show(struct fs_app *app, int open_guide)
 {
 #ifdef _WIN32
 	DWORD now = GetTickCount();
+	HWND hwnd;
+	int pw = 0, ph = 0;
 	if (now - app->last_overlay_toggle_ms < 260UL)
 		return;
 	app->last_overlay_toggle_ms = now;
@@ -487,9 +489,30 @@ void overlay_show(struct fs_app *app, int open_guide)
 	overlay_apply_window_style(app, 1);
 #endif
 	SDL_ShowWindow(app->window);
+	SDL_SyncWindow(app->window);
+#ifdef _WIN32
+	if (open_guide || fs_faberlive_guide_is_open())
+		overlay_expand_for_webview(app);
+	else
+		overlay_update_curved_rgn(app);
+	SDL_SyncWindow(app->window);
+	if (SDL_GetWindowSizeInPixels(app->window, &pw, &ph) && pw > 0 && ph > 0)
+	{
+		app->win_w = pw;
+		app->win_h = ph;
+	}
+	hwnd = fs_get_app_hwnd(app->window);
+	if (app->ov_dim_hwnd && hwnd)
+	{
+		int dm_w = app->ov_mon_w > 0 ? app->ov_mon_w : app->win_w;
+		int dm_h = app->ov_mon_h > 0 ? app->ov_mon_h : app->win_h;
+		SetWindowPos(app->ov_dim_hwnd, hwnd, app->ov_mon_x, app->ov_mon_y, dm_w, dm_h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+	}
+	app->ov_resync_frames = 5;
+#endif
 	SDL_RaiseWindow(app->window);
 #ifdef _WIN32
-	fs_force_foreground_hwnd(fs_get_app_hwnd(app->window));
+	fs_force_foreground_hwnd(hwnd);
 #endif
 	SDL_StartTextInput(app->window);
 	fs_audio_play(&app->audio, FS_SFX_GUIDE_OPEN);
@@ -507,6 +530,7 @@ static void overlay_hide(struct fs_app *app)
 	if (app->overlay_visible && (now - app->last_overlay_toggle_ms) < 260UL)
 		return;
 	app->last_overlay_toggle_ms = now;
+	app->ov_resync_frames = 0;
 #endif
 	if (fs_faberlive_guide_is_open())
 		fs_faberlive_guide_close(&app->live);
@@ -540,6 +564,9 @@ void overlay_exit_to_hub(struct fs_app *app, int exited_ok, const char *err)
 	app->overlay_mode = 0;
 	app->overlay_visible = 0;
 	app->overlay_ed_idx = -1;
+#ifdef _WIN32
+	app->ov_resync_frames = 0;
+#endif
 	app->live.suppress_auto_heartbeat = 0;
 	app->live_ui.overlay_active = 0;
 	app->live_ui.overlay_ed_idx = -1;
@@ -683,6 +710,40 @@ void overlay_poll_hotkeys_and_events(struct fs_app *app)
 
 	if (!app->overlay_mode)
 		return;
+
+#ifdef _WIN32
+	if (app->overlay_visible && app->ov_resync_frames > 0)
+	{
+		HWND rh = fs_get_app_hwnd(app->window);
+		RECT rc;
+		int exp_h = app->ov_mon_h > 0 ? app->ov_mon_h : app->win_h;
+		int exp_w = app->ov_mon_w > 0 ? app->ov_mon_w : app->win_w;
+		int guide_up = fs_faberlive_guide_is_open();
+		app->ov_resync_frames--;
+		if (rh && GetWindowRect(rh, &rc))
+		{
+			int rw = (int)(rc.right - rc.left);
+			int rh_px = (int)(rc.bottom - rc.top);
+			int mismatch = (rc.left != app->ov_mon_x || rc.top != app->ov_mon_y || rh_px != exp_h || app->win_h != exp_h);
+			if (guide_up && (rw != exp_w || app->win_w != exp_w))
+				mismatch = 1;
+			if (mismatch)
+			{
+				int pw = 0, ph = 0;
+				if (guide_up)
+					overlay_expand_for_webview(app);
+				else
+					overlay_update_curved_rgn(app);
+				SDL_SyncWindow(app->window);
+				if (SDL_GetWindowSizeInPixels(app->window, &pw, &ph) && pw > 0 && ph > 0)
+				{
+					app->win_w = pw;
+					app->win_h = ph;
+				}
+			}
+		}
+	}
+#endif
 
 	ok_poll = fs_session_poll(&app->session, app->suite_root, &app->cfg, &switched, &exited, err, sizeof(err));
 	if (switched)

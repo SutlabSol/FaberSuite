@@ -997,6 +997,7 @@ static const char *edition_mode_badge(int ed_idx)
 	case FS_ED_SPV3:            return "SPV3 NET v14";
 	case FS_ED_STUBBS:          return "STUBBS NET v12";
 	case FS_ED_MANTLECS:        return "MODDING TOOL";
+	case FS_ED_FABERTHEATER:    return "THEATER TOOL";
 	case FS_ED_FABERH2:         return "SUITE H2";
 	case FS_ED_FABERH3:         return "SUITE H3";
 	case FS_ED_FABERODST:       return "SUITE ODST";
@@ -1184,11 +1185,17 @@ static int build_play_rows(const struct fs_app *app, struct fs_play_row *out_row
 		}
 	}
 
-	/* 3. Mantle CS at base of primary list */
+	/* 3. Tools row: Mantle CS | Faber Theater side-by-side */
 	if (n < max_rows && fs_edition_is_visible(FS_ED_MANTLECS, &app->cfg))
 	{
 		out_rows[n].kind = 0;
 		out_rows[n].idx = FS_ED_MANTLECS;
+		n++;
+	}
+	if (n < max_rows && fs_edition_is_visible(FS_ED_FABERTHEATER, &app->cfg))
+	{
+		out_rows[n].kind = 0;
+		out_rows[n].idx = FS_ED_FABERTHEATER;
 		n++;
 	}
 
@@ -1217,7 +1224,7 @@ static void compute_play_row_rects(
 	float halo_h, other_h, tool_h, cust_h;
 	int i;
 	int n_halo = 0, n_other = 0, n_tool = 0, n_cust = 0;
-	int other_rows, cust_rows;
+	int other_rows, tool_rows, cust_rows;
 	float need_h, avail_h, scale_y;
 
 	compute_play_grid_layout(M, tot, G);
@@ -1234,7 +1241,7 @@ static void compute_play_row_rects(
 		{
 			if (is_halo_unified_row(rows[i].idx)) n_halo++;
 			else if (rows[i].idx == FS_ED_SPV3 || rows[i].idx == FS_ED_STUBBS) n_other++;
-			else if (rows[i].idx == FS_ED_MANTLECS) n_tool++;
+			else if (rows[i].idx == FS_ED_MANTLECS || rows[i].idx == FS_ED_FABERTHEATER) n_tool++;
 		}
 		else if (rows[i].kind == 1)
 		{
@@ -1243,6 +1250,7 @@ static void compute_play_row_rects(
 	}
 
 	other_rows = (n_other + 1) / 2;
+	tool_rows = (n_tool + 1) / 2;
 	cust_rows = (n_cust + 1) / 2;
 
 	halo_h = floorf(54.0f * s);
@@ -1251,10 +1259,10 @@ static void compute_play_row_rects(
 	cust_h = floorf(42.0f * s);
 
 	avail_h = G->list_h - pad * 2.0f;
-	need_h = (float)n_halo * halo_h + (float)other_rows * other_h + (float)n_tool * tool_h
+	need_h = (float)n_halo * halo_h + (float)other_rows * other_h + (float)tool_rows * tool_h
 		+ (float)cust_rows * cust_h;
 	{
-		int total_rows = n_halo + other_rows + n_tool + cust_rows;
+		int total_rows = n_halo + other_rows + tool_rows + cust_rows;
 		float gaps_h = (total_rows > 1) ? (float)(total_rows - 1) * row_gap : 0.0f;
 		if (need_h + gaps_h > avail_h && need_h > 1.0f)
 		{
@@ -1297,14 +1305,21 @@ static void compute_play_row_rects(
 			}
 			if (col > 0) cur_y += other_h + row_gap;
 		}
-		else if (rows[i].kind == 0 && rows[i].idx == FS_ED_MANTLECS)
+		else if (rows[i].kind == 0 && (rows[i].idx == FS_ED_MANTLECS || rows[i].idx == FS_ED_FABERTHEATER))
 		{
-			out_rects[i].x = cx + pad;
-			out_rects[i].y = cur_y;
-			out_rects[i].w = inner_w;
-			out_rects[i].h = tool_h;
-			cur_y += tool_h + row_gap;
-			i++;
+			int col = 0;
+			while (i < tot && rows[i].kind == 0 && (rows[i].idx == FS_ED_MANTLECS || rows[i].idx == FS_ED_FABERTHEATER))
+			{
+				int two = (col == 1 || (i + 1 < tot && rows[i + 1].kind == 0 && (rows[i + 1].idx == FS_ED_MANTLECS || rows[i + 1].idx == FS_ED_FABERTHEATER)));
+				out_rects[i].x = cx + pad + (float)col * (half_w + col_gap);
+				out_rects[i].y = cur_y;
+				out_rects[i].w = two ? half_w : inner_w;
+				out_rects[i].h = tool_h;
+				col++;
+				i++;
+				if (col == 2) { col = 0; cur_y += tool_h + row_gap; }
+			}
+			if (col > 0) cur_y += tool_h + row_gap;
 		}
 		else if (rows[i].kind == 1)
 		{
@@ -1442,7 +1457,7 @@ static int resolve_map_launch_edition(const struct fs_app *app)
 	if (app->selected_list_idx >= 0 && app->selected_list_idx < tot && rows[app->selected_list_idx].kind == 0)
 	{
 		int ed_idx = rows[app->selected_list_idx].idx;
-		if (ed_idx != FS_ED_MANTLECS && app->rt[ed_idx].exe_present && app->rt[ed_idx].data_ready)
+		if (ed_idx != FS_ED_MANTLECS && ed_idx != FS_ED_FABERTHEATER && app->rt[ed_idx].exe_present && app->rt[ed_idx].data_ready)
 			return ed_idx;
 	}
 	for (i = 0; i < 3; i++)
@@ -2252,6 +2267,11 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 				if (!r->exe_present)
 					right_badge = "WIP";
 			}
+			else if (row_ed == FS_ED_FABERTHEATER)
+			{
+				title = ed->title;
+				sub = r->exe_present ? "THEATER READY" : "CROSS-HALO  |  REPLAYS";
+			}
 			else
 			{
 				title = ed->title;
@@ -2386,7 +2406,7 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 			title_base_y = stage_y + floorf(156.0f * s);
 		else if (is_h3_odst_card)
 			title_base_y = btn_y - floorf(54.0f * s);
-		else if (ed_idx == FS_ED_MANTLECS)
+		else if (ed_idx == FS_ED_MANTLECS || ed_idx == FS_ED_FABERTHEATER)
 			title_base_y = btn_y - floorf(42.0f * s);
 		else
 			title_base_y = btn_y - floorf(14.0f * s);
@@ -2440,9 +2460,10 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 		snprintf(meta, sizeof(meta), "Version: %s   |   %s",
 			r->installed_version[0] ? r->installed_version : FABERSUITE_VERSION_STRING,
 			(ed_idx == FS_ED_MANTLECS) ? "Portable .exe Tool (Zero Stat Scoring)"
+				: (ed_idx == FS_ED_FABERTHEATER ? "Cross-Halo Theater Vault (Faber-Only Builds)"
 				: (ed->bridge_mode == FS_BRIDGE_FABERONLINE ? "FaberOnline Bridge + Cloud Sync"
 				: (ed->bridge_mode == FS_BRIDGE_EXCLUSIVE ? (ed_idx == FS_ED_XBOX ? "Exclusive Engine (Display Presence)" : "FaberOnline Exclusive Engine")
-				: "External Client (Zero Stat Scoring)")));
+				: "External Client (Zero Stat Scoring)"))));
 		fs_art_draw_text(&app->art, FS_FONT_REGULAR, meta,
 			det_x + 20.0f * s, title_base_y - 24.0f * s, fs_sc_px(11.5f, s), T->sec_r, T->sec_g, T->sec_b, 255, det_w - 40.0f * s);
 
@@ -2460,6 +2481,20 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 				fs_pt_in(app->mx, app->my, det_x + 20.0f * s, btn_y, 210.0f * s, 38.0f * s), 1, ar, ag, ab, fs_sc_px(12.0f, s));
 			fs_art_pill_button(&app->art, det_x + 240.0f * s, btn_y, 164.0f * s, 38.0f * s,
 				r->update_available ? "UPDATE IN DL" : (r->is_linked ? "UNLINK .EXE" : "LINK .EXE..."),
+				fs_pt_in(app->mx, app->my, det_x + 240.0f * s, btn_y, 164.0f * s, 38.0f * s), 0, T->pri_r, T->pri_g, T->pri_b, fs_sc_px(11.0f, s));
+		}
+		else if (ed_idx == FS_ED_FABERTHEATER)
+		{
+			float bar_y = btn_y - floorf(38.0f * s);
+			int auto_rec = app->cfg.theater_auto_record ? 1 : 0;
+			fs_art_pill_button(&app->art, det_x + 20.0f * s, bar_y, 174.0f * s, 28.0f * s,
+				auto_rec ? "AUTO-RECORD: ON" : "AUTO-RECORD: OFF",
+				fs_pt_in(app->mx, app->my, det_x + 20.0f * s, bar_y, 174.0f * s, 28.0f * s), auto_rec, 14, 165, 233, fs_sc_px(10.0f, s));
+			fs_art_button(&app->art, det_x + 20.0f * s, btn_y, 210.0f * s, 38.0f * s,
+				r->installed ? "LAUNCH FABER THEATER" : "INSTALL THEATER",
+				fs_pt_in(app->mx, app->my, det_x + 20.0f * s, btn_y, 210.0f * s, 38.0f * s), 1, ar, ag, ab, fs_sc_px(12.0f, s));
+			fs_art_pill_button(&app->art, det_x + 240.0f * s, btn_y, 164.0f * s, 38.0f * s,
+				r->is_linked ? "UNLINK .EXE" : "LINK .EXE...",
 				fs_pt_in(app->mx, app->my, det_x + 240.0f * s, btn_y, 164.0f * s, 38.0f * s), 0, T->pri_r, T->pri_g, T->pri_b, fs_sc_px(11.0f, s));
 		}
 		else if (is_unified_halo)
@@ -2533,12 +2568,21 @@ static void render_hub_play_panel(struct fs_app *app, const struct fs_chrome_met
 
 			if (row_ed_idx >= FS_ED_FABERH2 && row_ed_idx <= FS_ED_FABERHR)
 			{
-				fs_art_pill_button(&app->art, det_x + 224.0f * s, btn_y - 2.0f * s, 148.0f * s, 42.0f * s,
+				float avail_w = det_w - 224.0f * s - 14.0f * s;
+				float gap = 6.0f * s;
+				float bw = (avail_w - gap * 2.0f) / 3.0f;
+				float bx0 = det_x + 224.0f * s;
+				float bx1 = bx0 + bw + gap;
+				float bx2 = bx1 + bw + gap;
+				fs_art_pill_button(&app->art, bx0, btn_y - 2.0f * s, bw, 42.0f * s,
 					"IMPORT .ISO...",
-					fs_pt_in(app->mx, app->my, det_x + 224.0f * s, btn_y - 2.0f * s, 148.0f * s, 42.0f * s), 0, 245, 166, 35, fs_sc_px(11.0f, s));
-				fs_art_pill_button(&app->art, det_x + 382.0f * s, btn_y - 2.0f * s, 148.0f * s, 42.0f * s,
-					"SETTINGS & MAPS",
-					fs_pt_in(app->mx, app->my, det_x + 382.0f * s, btn_y - 2.0f * s, 148.0f * s, 42.0f * s), 0, T->sec_r, T->sec_g, T->sec_b, fs_sc_px(10.5f, s));
+					fs_pt_in(app->mx, app->my, bx0, btn_y - 2.0f * s, bw, 42.0f * s), 0, 245, 166, 35, fs_sc_px(9.8f, s));
+				fs_art_pill_button(&app->art, bx1, btn_y - 2.0f * s, bw, 42.0f * s,
+					"LINK MCC DIR",
+					fs_pt_in(app->mx, app->my, bx1, btn_y - 2.0f * s, bw, 42.0f * s), 0, 56, 189, 248, fs_sc_px(9.8f, s));
+				fs_art_pill_button(&app->art, bx2, btn_y - 2.0f * s, bw, 42.0f * s,
+					"SETTINGS",
+					fs_pt_in(app->mx, app->my, bx2, btn_y - 2.0f * s, bw, 42.0f * s), 0, T->sec_r, T->sec_g, T->sec_b, fs_sc_px(9.8f, s));
 			}
 			else
 			{
@@ -2720,58 +2764,81 @@ static void render_drawers_and_onboarding(struct fs_app *app, const struct fs_ch
 		}
 		else
 		{
-			float py = dy + 52.0f * s;
+			float py = dy + 54.0f * s;
 			float py2 = py + 34.0f * s;
-			float pw = floorf((dw - 44.0f * s) / 4.0f);
-			float pw6 = floorf((dw - 54.0f * s) / 6.0f);
+			float lbl_w = 78.0f * s;
+			float row_x = dx + 14.0f * s + lbl_w;
+			float row_w = dw - 28.0f * s - lbl_w;
+			float pw6 = floorf((row_w - 30.0f * s) / 6.0f);
+			float pw4 = floorf((row_w - 18.0f * s) / 4.0f);
 			char sfx_lbl[32], bp_lbl[32], mot_lbl[32], rpc_lbl[32], intro_lbl[32], vis_lbl[32], fx_lbl[32], ws_lbl[32], as_lbl[32];
-			snprintf(sfx_lbl, sizeof(sfx_lbl), "AUDIO: %s", (!app->cfg.ui_sound_enabled || app->cfg.ui_sound_muted) ? "OFF" : "ON");
+			int audio_on = (app->cfg.ui_sound_enabled && !app->cfg.ui_sound_muted);
+			int intro_on = !app->cfg.skip_startup_intro;
+			snprintf(sfx_lbl, sizeof(sfx_lbl), "AUDIO: %s", audio_on ? "ON" : "OFF");
 			snprintf(bp_lbl, sizeof(bp_lbl), "BIG PIC: %s", app->big_picture_mode ? "ON" : "OFF");
 			snprintf(mot_lbl, sizeof(mot_lbl), "MOTION: %s", app->cfg.smooth_motion ? "SMOOTH" : "FAST");
 			snprintf(rpc_lbl, sizeof(rpc_lbl), "DISCORD: %s", app->cfg.discord_rpc ? "ON" : "OFF");
-			snprintf(intro_lbl, sizeof(intro_lbl), "INTRO: %s", app->cfg.skip_startup_intro ? "SKIP" : "ON");
+			snprintf(intro_lbl, sizeof(intro_lbl), "INTRO: %s", intro_on ? "ON" : "SKIP");
 			snprintf(vis_lbl, sizeof(vis_lbl), "VISORS: %s", app->cfg.show_custom_visors ? "ON" : "OFF");
 			snprintf(fx_lbl, sizeof(fx_lbl), "ARMOR FX: %s", app->cfg.show_armor_fx ? "ON" : "OFF");
 			snprintf(ws_lbl, sizeof(ws_lbl), "WPN SKINS: %s", app->cfg.show_weapon_skins ? "ON" : "OFF");
 			snprintf(as_lbl, sizeof(as_lbl), "ARMOR SKINS: %s", app->cfg.show_armor_skins ? "ON" : "OFF");
 
-			fs_art_pill_button(&app->art, dx + 12.0f * s, py, pw6, 28.0f * s, sfx_lbl,
-				fs_pt_in(app->mx, app->my, dx + 12.0f * s, py, pw6, 28.0f * s),
-				(app->cfg.ui_sound_enabled && !app->cfg.ui_sound_muted), 52, 211, 153, fs_sc_px(9.5f, s));
-			fs_art_pill_button(&app->art, dx + 12.0f * s + (pw6 + 6.0f * s), py, pw6, 28.0f * s, bp_lbl,
-				fs_pt_in(app->mx, app->my, dx + 12.0f * s + (pw6 + 6.0f * s), py, pw6, 28.0f * s),
-				app->big_picture_mode, 56, 189, 248, fs_sc_px(9.5f, s));
-			fs_art_pill_button(&app->art, dx + 12.0f * s + 2.0f * (pw6 + 6.0f * s), py, pw6, 28.0f * s, mot_lbl,
-				fs_pt_in(app->mx, app->my, dx + 12.0f * s + 2.0f * (pw6 + 6.0f * s), py, pw6, 28.0f * s),
-				app->cfg.smooth_motion, T->pri_r, T->pri_g, T->pri_b, fs_sc_px(9.5f, s));
-			fs_art_pill_button(&app->art, dx + 12.0f * s + 3.0f * (pw6 + 6.0f * s), py, pw6, 28.0f * s, rpc_lbl,
-				fs_pt_in(app->mx, app->my, dx + 12.0f * s + 3.0f * (pw6 + 6.0f * s), py, pw6, 28.0f * s),
-				app->cfg.discord_rpc, 88, 101, 242, fs_sc_px(9.5f, s));
-			fs_art_pill_button(&app->art, dx + 12.0f * s + 4.0f * (pw6 + 6.0f * s), py, pw6, 28.0f * s, intro_lbl,
-				fs_pt_in(app->mx, app->my, dx + 12.0f * s + 4.0f * (pw6 + 6.0f * s), py, pw6, 28.0f * s),
-				!app->cfg.skip_startup_intro, 56, 217, 255, fs_sc_px(9.5f, s));
-			fs_art_pill_button(&app->art, dx + 12.0f * s + 5.0f * (pw6 + 6.0f * s), py, pw6, 28.0f * s, "SETUP",
-				fs_pt_in(app->mx, app->my, dx + 12.0f * s + 5.0f * (pw6 + 6.0f * s), py, pw6, 28.0f * s),
-				0, 245, 166, 35, fs_sc_px(9.5f, s));
+			/* Clean dark-slate toggle bar with consistent emerald/slate contrast (no rainbow washout). */
+			fs_art_draw_glass_panel(&app->art, dx + 10.0f * s, dy + 48.0f * s, dw - 20.0f * s, 74.0f * s, 9.0f * s,
+				12, 18, 28, 232, T->border_r, T->border_g, T->border_b, 155, 0);
+			fs_art_draw_text(&app->art, FS_FONT_BOLD, "GENERAL",
+				dx + 18.0f * s, py + 7.0f * s, fs_sc_px(9.5f, s), T->mut_r, T->mut_g, T->mut_b, 255, lbl_w - 10.0f * s);
+			fs_art_draw_text(&app->art, FS_FONT_BOLD, "COSMETICS",
+				dx + 18.0f * s, py2 + 6.0f * s, fs_sc_px(9.5f, s), T->mut_r, T->mut_g, T->mut_b, 255, lbl_w - 10.0f * s);
 
-			fs_art_pill_button(&app->art, dx + 12.0f * s, py2, pw, 26.0f * s, vis_lbl,
-				fs_pt_in(app->mx, app->my, dx + 12.0f * s, py2, pw, 26.0f * s),
-				app->cfg.show_custom_visors, 56, 189, 248, fs_sc_px(9.5f, s));
-			fs_art_pill_button(&app->art, dx + 12.0f * s + (pw + 6.0f * s), py2, pw, 26.0f * s, fx_lbl,
-				fs_pt_in(app->mx, app->my, dx + 12.0f * s + (pw + 6.0f * s), py2, pw, 26.0f * s),
-				app->cfg.show_armor_fx, 52, 211, 153, fs_sc_px(9.5f, s));
-			fs_art_pill_button(&app->art, dx + 12.0f * s + 2.0f * (pw + 6.0f * s), py2, pw, 26.0f * s, ws_lbl,
-				fs_pt_in(app->mx, app->my, dx + 12.0f * s + 2.0f * (pw + 6.0f * s), py2, pw, 26.0f * s),
-				app->cfg.show_weapon_skins, 244, 114, 182, fs_sc_px(9.5f, s));
-			fs_art_pill_button(&app->art, dx + 12.0f * s + 3.0f * (pw + 6.0f * s), py2, pw, 26.0f * s, as_lbl,
-				fs_pt_in(app->mx, app->my, dx + 12.0f * s + 3.0f * (pw + 6.0f * s), py2, pw, 26.0f * s),
-				app->cfg.show_armor_skins, 245, 166, 35, fs_sc_px(9.5f, s));
+			fs_art_draw_pill(&app->art, row_x, py, pw6, 26.0f * s, sfx_lbl,
+				audio_on ? 20 : 22, audio_on ? 52 : 30, audio_on ? 44 : 44, 240,
+				audio_on ? 52 : 74, audio_on ? 211 : 94, audio_on ? 153 : 122, fs_pt_in(app->mx, app->my, row_x, py, pw6, 26.0f * s) ? 255 : 210,
+				audio_on ? 167 : 200, audio_on ? 243 : 214, audio_on ? 208 : 230, 1, fs_sc_px(9.5f, s));
+			fs_art_draw_pill(&app->art, row_x + (pw6 + 6.0f * s), py, pw6, 26.0f * s, bp_lbl,
+				app->big_picture_mode ? 20 : 22, app->big_picture_mode ? 52 : 30, app->big_picture_mode ? 44 : 44, 240,
+				app->big_picture_mode ? 52 : 74, app->big_picture_mode ? 211 : 94, app->big_picture_mode ? 153 : 122, fs_pt_in(app->mx, app->my, row_x + (pw6 + 6.0f * s), py, pw6, 26.0f * s) ? 255 : 210,
+				app->big_picture_mode ? 167 : 200, app->big_picture_mode ? 243 : 214, app->big_picture_mode ? 208 : 230, 1, fs_sc_px(9.5f, s));
+			fs_art_draw_pill(&app->art, row_x + 2.0f * (pw6 + 6.0f * s), py, pw6, 26.0f * s, mot_lbl,
+				app->cfg.smooth_motion ? 20 : 22, app->cfg.smooth_motion ? 52 : 30, app->cfg.smooth_motion ? 44 : 44, 240,
+				app->cfg.smooth_motion ? 52 : 74, app->cfg.smooth_motion ? 211 : 94, app->cfg.smooth_motion ? 153 : 122, fs_pt_in(app->mx, app->my, row_x + 2.0f * (pw6 + 6.0f * s), py, pw6, 26.0f * s) ? 255 : 210,
+				app->cfg.smooth_motion ? 167 : 200, app->cfg.smooth_motion ? 243 : 214, app->cfg.smooth_motion ? 208 : 230, 1, fs_sc_px(9.5f, s));
+			fs_art_draw_pill(&app->art, row_x + 3.0f * (pw6 + 6.0f * s), py, pw6, 26.0f * s, rpc_lbl,
+				app->cfg.discord_rpc ? 20 : 22, app->cfg.discord_rpc ? 52 : 30, app->cfg.discord_rpc ? 44 : 44, 240,
+				app->cfg.discord_rpc ? 52 : 74, app->cfg.discord_rpc ? 211 : 94, app->cfg.discord_rpc ? 153 : 122, fs_pt_in(app->mx, app->my, row_x + 3.0f * (pw6 + 6.0f * s), py, pw6, 26.0f * s) ? 255 : 210,
+				app->cfg.discord_rpc ? 167 : 200, app->cfg.discord_rpc ? 243 : 214, app->cfg.discord_rpc ? 208 : 230, 1, fs_sc_px(9.5f, s));
+			fs_art_draw_pill(&app->art, row_x + 4.0f * (pw6 + 6.0f * s), py, pw6, 26.0f * s, intro_lbl,
+				intro_on ? 20 : 22, intro_on ? 52 : 30, intro_on ? 44 : 44, 240,
+				intro_on ? 52 : 74, intro_on ? 211 : 94, intro_on ? 153 : 122, fs_pt_in(app->mx, app->my, row_x + 4.0f * (pw6 + 6.0f * s), py, pw6, 26.0f * s) ? 255 : 210,
+				intro_on ? 167 : 200, intro_on ? 243 : 214, intro_on ? 208 : 230, 1, fs_sc_px(9.5f, s));
+			fs_art_draw_pill(&app->art, row_x + 5.0f * (pw6 + 6.0f * s), py, pw6, 26.0f * s, "SETUP",
+				38, 30, 14, 240,
+				245, 184, 61, fs_pt_in(app->mx, app->my, row_x + 5.0f * (pw6 + 6.0f * s), py, pw6, 26.0f * s) ? 255 : 205,
+				253, 224, 134, 1, fs_sc_px(9.5f, s));
+
+			fs_art_draw_pill(&app->art, row_x, py2, pw4, 24.0f * s, vis_lbl,
+				app->cfg.show_custom_visors ? 18 : 22, app->cfg.show_custom_visors ? 42 : 30, app->cfg.show_custom_visors ? 62 : 44, 240,
+				app->cfg.show_custom_visors ? T->pri_r : 74, app->cfg.show_custom_visors ? T->pri_g : 94, app->cfg.show_custom_visors ? T->pri_b : 122, fs_pt_in(app->mx, app->my, row_x, py2, pw4, 24.0f * s) ? 255 : 205,
+				app->cfg.show_custom_visors ? 236 : 196, app->cfg.show_custom_visors ? 246 : 210, app->cfg.show_custom_visors ? 255 : 226, 1, fs_sc_px(9.5f, s));
+			fs_art_draw_pill(&app->art, row_x + (pw4 + 6.0f * s), py2, pw4, 24.0f * s, fx_lbl,
+				app->cfg.show_armor_fx ? 18 : 22, app->cfg.show_armor_fx ? 42 : 30, app->cfg.show_armor_fx ? 62 : 44, 240,
+				app->cfg.show_armor_fx ? T->pri_r : 74, app->cfg.show_armor_fx ? T->pri_g : 94, app->cfg.show_armor_fx ? T->pri_b : 122, fs_pt_in(app->mx, app->my, row_x + (pw4 + 6.0f * s), py2, pw4, 24.0f * s) ? 255 : 205,
+				app->cfg.show_armor_fx ? 236 : 196, app->cfg.show_armor_fx ? 246 : 210, app->cfg.show_armor_fx ? 255 : 226, 1, fs_sc_px(9.5f, s));
+			fs_art_draw_pill(&app->art, row_x + 2.0f * (pw4 + 6.0f * s), py2, pw4, 24.0f * s, ws_lbl,
+				app->cfg.show_weapon_skins ? 18 : 22, app->cfg.show_weapon_skins ? 42 : 30, app->cfg.show_weapon_skins ? 62 : 44, 240,
+				app->cfg.show_weapon_skins ? T->pri_r : 74, app->cfg.show_weapon_skins ? T->pri_g : 94, app->cfg.show_weapon_skins ? T->pri_b : 122, fs_pt_in(app->mx, app->my, row_x + 2.0f * (pw4 + 6.0f * s), py2, pw4, 24.0f * s) ? 255 : 205,
+				app->cfg.show_weapon_skins ? 236 : 196, app->cfg.show_weapon_skins ? 246 : 210, app->cfg.show_weapon_skins ? 255 : 226, 1, fs_sc_px(9.5f, s));
+			fs_art_draw_pill(&app->art, row_x + 3.0f * (pw4 + 6.0f * s), py2, pw4, 24.0f * s, as_lbl,
+				app->cfg.show_armor_skins ? 18 : 22, app->cfg.show_armor_skins ? 42 : 30, app->cfg.show_armor_skins ? 62 : 44, 240,
+				app->cfg.show_armor_skins ? T->pri_r : 74, app->cfg.show_armor_skins ? T->pri_g : 94, app->cfg.show_armor_skins ? T->pri_b : 122, fs_pt_in(app->mx, app->my, row_x + 3.0f * (pw4 + 6.0f * s), py2, pw4, 24.0f * s) ? 255 : 205,
+				app->cfg.show_armor_skins ? 236 : 196, app->cfg.show_armor_skins ? 246 : 210, app->cfg.show_armor_skins ? 255 : 226, 1, fs_sc_px(9.5f, s));
 
 			fs_art_draw_text(&app->art, FS_FONT_REGULAR,
 				"AGPL-3.0-or-later (No Warranty)  |  FaberHR: MIT (+ ReXGlue/Xenia BSD-3)  |  Zero retail game maps shipped",
-				dx + 14.0f * s, dh + dy - 20.0f * s, fs_sc_px(9.5f, s), 245, 200, 96, 220, dw - 28.0f * s);
+				dx + 14.0f * s, dh + dy - 20.0f * s, fs_sc_px(9.5f, s), 205, 198, 178, 210, dw - 28.0f * s);
 			fs_setup_render(&app->art, &app->setup,
-				dx + 10.0f * s, py2 + 34.0f * s, dw - 20.0f * s, dh - (py2 + 34.0f * s - dy) - 24.0f * s,
+				dx + 10.0f * s, dy + 128.0f * s, dw - 20.0f * s, dh - 152.0f * s,
 				app->mx, app->my, app->suite_root, &app->cfg, app->rt);
 		}
 	}
@@ -4132,10 +4199,13 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 		}
 		else
 		{
-			float py = dy + 52.0f * s;
+			float py = dy + 54.0f * s;
 			float py2 = py + 34.0f * s;
-			float pw = floorf((dw - 44.0f * s) / 4.0f);
-			float pw6 = floorf((dw - 54.0f * s) / 6.0f);
+			float lbl_w = 78.0f * s;
+			float row_x = dx + 14.0f * s + lbl_w;
+			float row_w = dw - 28.0f * s - lbl_w;
+			float pw6 = floorf((row_w - 30.0f * s) / 6.0f);
+			float pw4 = floorf((row_w - 18.0f * s) / 4.0f);
 			int res;
 			if (fs_pt_in(mx, my, dx + dw - 422.0f * s, dy + 11.0f * s, 148.0f * s, 26.0f * s))
 			{
@@ -4156,7 +4226,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 				app->screen = FS_SCREEN_CREDITS;
 				return;
 			}
-			if (fs_pt_in(mx, my, dx + 12.0f * s, py, pw6, 28.0f * s))
+			if (fs_pt_in(mx, my, row_x, py, pw6, 26.0f * s))
 			{
 				app->cfg.ui_sound_muted ^= 1;
 				fs_audio_apply_config(&app->audio, app->cfg.ui_sound_enabled, app->cfg.ui_sound_muted, app->cfg.ui_sound_volume);
@@ -4164,14 +4234,14 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 				if (!app->cfg.ui_sound_muted) fs_audio_play(&app->audio, FS_SFX_CLICK);
 				return;
 			}
-			if (fs_pt_in(mx, my, dx + 12.0f * s + (pw6 + 6.0f * s), py, pw6, 28.0f * s))
+			if (fs_pt_in(mx, my, row_x + (pw6 + 6.0f * s), py, pw6, 26.0f * s))
 			{
 				fs_set_big_picture_mode(app, !app->big_picture_mode, 1);
 				fs_audio_play(&app->audio, FS_SFX_BLADE);
 				fs_show_toast(app, app->big_picture_mode ? "Big Picture Mode ON ([F11] to exit)." : "Desktop Mode restored.");
 				return;
 			}
-			if (fs_pt_in(mx, my, dx + 12.0f * s + 2.0f * (pw6 + 6.0f * s), py, pw6, 28.0f * s))
+			if (fs_pt_in(mx, my, row_x + 2.0f * (pw6 + 6.0f * s), py, pw6, 26.0f * s))
 			{
 				app->cfg.smooth_motion ^= 1;
 				fs_config_save(&app->cfg, app->toml_path);
@@ -4179,7 +4249,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 				fs_show_toast(app, app->cfg.smooth_motion ? "Smooth 150ms motion enabled." : "Instant blade motion enabled.");
 				return;
 			}
-			if (fs_pt_in(mx, my, dx + 12.0f * s + 3.0f * (pw6 + 6.0f * s), py, pw6, 28.0f * s))
+			if (fs_pt_in(mx, my, row_x + 3.0f * (pw6 + 6.0f * s), py, pw6, 26.0f * s))
 			{
 				app->cfg.discord_rpc ^= 1;
 				fs_discord_set_enabled(&app->discord, app->cfg.discord_rpc);
@@ -4188,7 +4258,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 				fs_show_toast(app, app->cfg.discord_rpc ? "Discord Rich Presence enabled." : "Discord Rich Presence disabled.");
 				return;
 			}
-			if (fs_pt_in(mx, my, dx + 12.0f * s + 4.0f * (pw6 + 6.0f * s), py, pw6, 28.0f * s))
+			if (fs_pt_in(mx, my, row_x + 4.0f * (pw6 + 6.0f * s), py, pw6, 26.0f * s))
 			{
 				app->cfg.skip_startup_intro ^= 1;
 				fs_config_save(&app->cfg, app->toml_path);
@@ -4196,7 +4266,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 				fs_show_toast(app, app->cfg.skip_startup_intro ? "Startup intro will be skipped." : "Startup intro enabled.");
 				return;
 			}
-			if (fs_pt_in(mx, my, dx + 12.0f * s + 5.0f * (pw6 + 6.0f * s), py, pw6, 28.0f * s))
+			if (fs_pt_in(mx, my, row_x + 5.0f * (pw6 + 6.0f * s), py, pw6, 26.0f * s))
 			{
 				app->active_drawer = 0;
 				app->onboarding.open = 1;
@@ -4204,7 +4274,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 				fs_audio_play(&app->audio, FS_SFX_BLADE);
 				return;
 			}
-			if (fs_pt_in(mx, my, dx + 12.0f * s, py2, pw, 26.0f * s))
+			if (fs_pt_in(mx, my, row_x, py2, pw4, 24.0f * s))
 			{
 				app->cfg.show_custom_visors ^= 1;
 				app->live.cosmetics.visor_enabled = app->cfg.show_custom_visors;
@@ -4214,7 +4284,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 				fs_show_toast(app, app->cfg.show_custom_visors ? "Custom Visor styles enabled." : "Custom Visor styles hidden.");
 				return;
 			}
-			if (fs_pt_in(mx, my, dx + 12.0f * s + (pw + 6.0f * s), py2, pw, 26.0f * s))
+			if (fs_pt_in(mx, my, row_x + (pw4 + 6.0f * s), py2, pw4, 24.0f * s))
 			{
 				app->cfg.show_armor_fx ^= 1;
 				app->live.cosmetics.armor_fx_enabled = app->cfg.show_armor_fx;
@@ -4224,7 +4294,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 				fs_show_toast(app, app->cfg.show_armor_fx ? "Mythic Armor Effects enabled." : "Mythic Armor Effects hidden.");
 				return;
 			}
-			if (fs_pt_in(mx, my, dx + 12.0f * s + 2.0f * (pw + 6.0f * s), py2, pw, 26.0f * s))
+			if (fs_pt_in(mx, my, row_x + 2.0f * (pw4 + 6.0f * s), py2, pw4, 24.0f * s))
 			{
 				app->cfg.show_weapon_skins ^= 1;
 				app->live.cosmetics.weapon_skins_enabled = app->cfg.show_weapon_skins;
@@ -4234,7 +4304,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 				fs_show_toast(app, app->cfg.show_weapon_skins ? "Weapon Skins enabled." : "Weapon Skins hidden.");
 				return;
 			}
-			if (fs_pt_in(mx, my, dx + 12.0f * s + 3.0f * (pw + 6.0f * s), py2, pw, 26.0f * s))
+			if (fs_pt_in(mx, my, row_x + 3.0f * (pw4 + 6.0f * s), py2, pw4, 24.0f * s))
 			{
 				app->cfg.show_armor_skins ^= 1;
 				app->live.cosmetics.armor_skins_enabled = app->cfg.show_armor_skins;
@@ -4245,7 +4315,7 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 				return;
 			}
 			res = fs_setup_handle_click(&app->setup, mx, my,
-				dx + 10.0f * s, py2 + 34.0f * s, dw - 20.0f * s, dh - (py2 + 34.0f * s - dy) - 8.0f * s,
+				dx + 10.0f * s, dy + 128.0f * s, dw - 20.0f * s, dh - 152.0f * s,
 				app->suite_root, app->toml_path, &app->cfg, app->rt);
 			if (res == 2)
 			{
@@ -4349,6 +4419,94 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 			float btn_y = stage_y + stage_h - floorf(54.0f * s);
 			float bar_y = btn_y - floorf(38.0f * s);
 
+			if (ed_idx == FS_ED_FABERTHEATER)
+			{
+				if (fs_pt_in(mx, my, det_x + 20.0f * s, bar_y, 174.0f * s, 28.0f * s))
+				{
+					char tcfg[640], tline[512];
+					char tlines[64][512];
+					int tcnt = 0, tupd = 0, ti = 0, thdr = 0;
+					FILE *tf;
+					app->cfg.theater_auto_record = app->cfg.theater_auto_record ? 0 : 1;
+					fs_config_save(&app->cfg, app->toml_path);
+					snprintf(tcfg, sizeof(tcfg), "%s\\Suite\\SharedTheater\\theater_config.toml", app->suite_root);
+					tf = fopen(tcfg, "rb");
+					if (tf)
+					{
+						while (tcnt < 64 && fgets(tlines[tcnt], (int)sizeof(tlines[0]), tf))
+						{
+							char *tp = tlines[tcnt];
+							while (*tp == ' ' || *tp == '\t') tp++;
+							if (strncmp(tp, "auto_record", 11) == 0 && (tp[11] == ' ' || tp[11] == '\t' || tp[11] == '='))
+							{
+								snprintf(tlines[tcnt], sizeof(tlines[0]), "auto_record = %s\n", app->cfg.theater_auto_record ? "true" : "false");
+								tupd = 1;
+							}
+							tcnt++;
+						}
+						fclose(tf);
+					}
+					tf = fopen(tcfg, "wb");
+					if (tf)
+					{
+						if (tcnt == 0)
+						{
+							fprintf(tf, "# FaberTheater configuration\n[theater]\nauto_record = %s\n", app->cfg.theater_auto_record ? "true" : "false");
+						}
+						else
+						{
+							for (ti = 0; ti < tcnt; ti++)
+							{
+								if (strstr(tlines[ti], "[theater]")) thdr = 1;
+								fputs(tlines[ti], tf);
+							}
+							if (!tupd)
+							{
+								if (!thdr) fprintf(tf, "\n[theater]\n");
+								fprintf(tf, "auto_record = %s\n", app->cfg.theater_auto_record ? "true" : "false");
+							}
+						}
+						fclose(tf);
+					}
+					(void)tline;
+					fs_audio_play(&app->audio, FS_SFX_CLICK);
+					fs_show_toast(app, app->cfg.theater_auto_record ? "FaberTheater auto-record enabled." : "FaberTheater auto-record paused.");
+					return;
+				}
+				if (fs_pt_in(mx, my, det_x + 20.0f * s, btn_y, 210.0f * s, 38.0f * s))
+				{
+					fs_audio_play(&app->audio, FS_SFX_LAUNCH);
+					launch_edition_by_id(app, FS_ED_FABERTHEATER);
+					return;
+				}
+				if (fs_pt_in(mx, my, det_x + 240.0f * s, btn_y, 164.0f * s, 38.0f * s))
+				{
+					fs_audio_play(&app->audio, FS_SFX_CLICK);
+					if (r->is_linked)
+					{
+						fs_edition_unlink(FS_ED_FABERTHEATER, &app->cfg);
+						fs_config_save(&app->cfg, app->toml_path);
+						fs_editions_refresh_status(app->suite_root, &app->cfg, app->rt);
+						fs_show_toast(app, "Unlinked custom FaberTheater path.");
+					}
+					else
+					{
+						char picked[600];
+						if (fs_pick_file_dialog("Executable (*.exe)\0*.exe\0All Files (*.*)\0*.*\0",
+							"Link Existing FaberTheater.exe", picked, sizeof(picked)))
+						{
+							if (fs_edition_link_existing(FS_ED_FABERTHEATER, picked, &app->cfg))
+							{
+								fs_config_save(&app->cfg, app->toml_path);
+								fs_editions_refresh_status(app->suite_root, &app->cfg, app->rt);
+								fs_rebuild_visible_list(app);
+								fs_show_toast(app, "Linked existing FaberTheater executable.");
+							}
+						}
+					}
+					return;
+				}
+			}
 			if (ed_idx == FS_ED_MANTLECS)
 			{
 				if (fs_pt_in(mx, my, det_x + 20.0f * s, bar_y, 132.0f * s, 28.0f * s))
@@ -4524,7 +4682,13 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 
 				if (row_ed_idx >= FS_ED_FABERH2 && row_ed_idx <= FS_ED_FABERHR)
 				{
-					if (fs_pt_in(mx, my, det_x + 224.0f * s, btn_y - 2.0f * s, 148.0f * s, 42.0f * s))
+					float avail_w = det_w - 224.0f * s - 14.0f * s;
+					float gap = 6.0f * s;
+					float bw = (avail_w - gap * 2.0f) / 3.0f;
+					float bx0 = det_x + 224.0f * s;
+					float bx1 = bx0 + bw + gap;
+					float bx2 = bx1 + bw + gap;
+					if (fs_pt_in(mx, my, bx0, btn_y - 2.0f * s, bw, 42.0f * s))
 					{
 						int jk = ng_import_job_kind(row_ed_idx);
 						fs_audio_play(&app->audio, FS_SFX_CLICK);
@@ -4536,9 +4700,27 @@ static void handle_mouse_click(struct fs_app *app, float mx, float my)
 						}
 						return;
 					}
-					if (fs_pt_in(mx, my, det_x + 382.0f * s, btn_y - 2.0f * s, 148.0f * s, 42.0f * s))
+					if (fs_pt_in(mx, my, bx1, btn_y - 2.0f * s, bw, 42.0f * s))
+					{
+						char picked[600];
+						fs_audio_play(&app->audio, FS_SFX_CLICK);
+						if (fs_pick_folder_dialog("Select Halo: MCC Install Root or halo2\\h2_maps_win64_dx11 Folder", picked, sizeof(picked)))
+						{
+							char toast[320];
+							snprintf(app->cfg.mcc_root_override, sizeof(app->cfg.mcc_root_override), "%s", picked);
+							fs_config_save(&app->cfg, app->toml_path);
+							fs_setup_refresh_counts(&app->setup, app->suite_root, &app->cfg);
+							fs_editions_refresh_status(app->suite_root, &app->cfg, app->rt);
+							snprintf(toast, sizeof(toast), "MCC path linked: %s (H2: %s)",
+								picked, app->setup.h2_mcc_ready ? "READY" : "NOT FOUND");
+							fs_show_toast(app, toast);
+						}
+						return;
+					}
+					if (fs_pt_in(mx, my, bx2, btn_y - 2.0f * s, bw, 42.0f * s))
 					{
 						fs_audio_play(&app->audio, FS_SFX_CLICK);
+						app->setup.view_mode = 1;
 						fs_toggle_drawer(app, 2);
 						fs_setup_refresh_counts(&app->setup, app->suite_root, &app->cfg);
 						return;
@@ -5790,6 +5972,10 @@ int main(int argc, char **argv)
 				else if (app->active_drawer == 1)
 				{
 					fs_downloads_handle_wheel(&app->downloads, (int)ev.wheel.y);
+				}
+				else if (app->active_drawer == 2)
+				{
+					/* Consume mouse wheel inside Settings & Importers modal so game list behind doesn't scroll. */
 				}
 				else if (app->hub_panel == FS_PANEL_PLAY && !app->cg_modal_open && !app->onboarding.open)
 				{

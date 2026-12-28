@@ -22,6 +22,8 @@ Any external repo fixing game-specific bugs leaves `FaberOnlineLite.dll` and `ha
 | `HALO_SAVE_ROOT` | `<abs path>` | App-specific save/profile root. |
 | `HALO_LOG_ROOT` / `HALO_CACHE_ROOT` | `<abs path>` | App-specific logs and caches. |
 | `HALO_FORGE_SHARED_ROOT` | `<abs path>` | Shared vault (`Suite\SharedForge\`) for `.ofpack` packs, `xbox_cache\`, `stock_index_v1.bin`, and `custom_tags\`. When unset or absent standalone, `FaberCE` uses `Faber_data\` and `OpenForge` uses `OpenForge\`. |
+| `HALO_THEATER_SHARED_ROOT` | `<abs path>` | Shared Theater vault (`Suite\SharedTheater\`) for dual-layer `films\<game_id>\<match_id>\` (`native.*` + `match.ftheater` + `project.ftproj` + `meta.json`), BYOD `cache\maps\`, and `exports\`. **Passed strictly to:** `FaberCE`, `FaberH2`, `FaberH3`, `FaberODST`, `FaberHR`, and `FaberTheater` (explicitly `NULL` for `Original Xbox`, `SPV3.4`, `Stubbs`, `OpenForge`, `Mantle CS`, and pure Xbox/Xbox 360 variants). |
+| `HALO_THEATER_AUTO_RECORD` | `"1"` \| `"0"` | Paired with `HALO_THEATER_SHARED_ROOT` to toggle automatic background `.ftheater` + native replay recording on the 5 eligible Faber builds. |
 | `HALO_FABER_IDENTITY_FILE` | `<abs path>` | Shared `device_identity.txt` (`<PLAYER_ID>:<STATS_KEY>`). |
 | `HALO_FABER_GAMERTAG` / `_PROFILE_NAME` / `_PROFILE_FILE` | strings / path | Synchronized profile name & pointer. |
 | `HALO_FABER_COSMETICS_FILE` / `_DIR` | paths | Synchronized equipped cosmetics & `%LOCALAPPDATA%\FaberOnline\cosmetics_cache\`. |

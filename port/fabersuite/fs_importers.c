@@ -2011,7 +2011,20 @@ int fs_detect_mcc_game_dir(int edition_idx, const struct fs_config *cfg, char *o
 	out_dir[0] = '\0';
 
 	if (cfg && cfg->mcc_root_override[0])
+	{
 		snprintf(mcc_root, sizeof(mcc_root), "%s", cfg->mcc_root_override);
+		imp_trim_trailing_seps(mcc_root);
+		if (ng_dir_exists(mcc_root) && (ng_has_any_map(mcc_root)))
+		{
+			/* Allow user to pick halo2\h2_maps_win64_dx11 directly as override. */
+			snprintf(probe, sizeof(probe), "%s\\shared.map", mcc_root);
+			if (ng_file_exists(probe))
+			{
+				snprintf(out_dir, cap, "%s", mcc_root);
+				return 1;
+			}
+		}
+	}
 	else if (!fs_detect_steam_mcc_root(mcc_root, sizeof(mcc_root)))
 		return 0;
 

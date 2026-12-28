@@ -484,8 +484,8 @@ static void compute_setup_layout(float x, float y, float w, float h, struct fs_s
 	L->theme_y = y + 48.0f * s;
 	L->theme_h = 34.0f * s;
 	L->sec1_y = L->theme_y + L->theme_h + 8.0f * s;
-	L->sec1_h = h * 0.42f;
-	if (L->sec1_h < 248.0f * s) L->sec1_h = 248.0f * s;
+	L->sec1_h = h * 0.45f;
+	if (L->sec1_h < 274.0f * s) L->sec1_h = 274.0f * s;
 	L->sec2_y = L->sec1_y + L->sec1_h + 8.0f * s;
 	L->sec2_h = h - (L->sec2_y - y) - 42.0f * s;
 
@@ -494,7 +494,7 @@ static void compute_setup_layout(float x, float y, float w, float h, struct fs_s
 	L->bw = (L->bw_full - 10.0f * s) * 0.5f;
 	L->bh1 = 26.0f * s;
 	L->bh3 = 26.0f * s;
-	L->by1 = L->sec1_y + 118.0f * s;
+	L->by1 = L->sec1_y + 142.0f * s;
 	L->by2 = L->by1 + 30.0f * s;
 	L->by3 = L->by2 + 30.0f * s;
 	L->by4 = L->by3 + 30.0f * s;
@@ -798,6 +798,25 @@ int fs_setup_activate_health_card(
 	switch (card_idx)
 	{
 	case 0:
+		if (secondary_btn == 2)
+		{
+			char picked[600];
+			if (fs_pick_folder_dialog("Select Halo: MCC Install Root or halo2\\h2_maps_win64_dx11 Folder", picked, sizeof(picked)))
+			{
+				snprintf(cfg->mcc_root_override, sizeof(cfg->mcc_root_override), "%s", picked);
+				fs_config_save(cfg, toml_path);
+				fs_setup_refresh_counts(st, suite_root, cfg);
+				fs_editions_refresh_status(suite_root, cfg, rt);
+				snprintf(st->status_msg, sizeof(st->status_msg), "MCC path set: %s (H2:%s | H3:%s | ODST:%s | Reach:%s).",
+					picked,
+					st->h2_mcc_ready ? "OK" : "--",
+					st->h3_mcc_ready ? "OK" : "--",
+					st->odst_mcc_ready ? "OK" : "--",
+					st->hr_mcc_ready ? "OK" : "--");
+				st->status_ok = 1;
+			}
+			return 1;
+		}
 		fs_setup_start_import_job(st, secondary_btn ? FS_JOB_XBOX_ISO : FS_JOB_XBOX_FOLDER, suite_root, cfg);
 		return 1;
 	case 1:
@@ -1055,7 +1074,17 @@ int fs_setup_handle_click(
 			float by = cy + ch - 36.0f * L.s;
 			if (pt_in(mx, my, cx, cy, cw, ch))
 				st->health_focus = i;
-			if (i == 0 || i == 1 || i == 4)
+			if (i == 0)
+			{
+				float bw3 = (cw - 32.0f * L.s) / 3.0f;
+				if (pt_in(mx, my, cx + 10.0f * L.s, by, bw3, 27.0f * L.s))
+					return fs_setup_activate_health_card(st, i, 0, suite_root, toml_path, cfg, rt);
+				if (pt_in(mx, my, cx + 16.0f * L.s + bw3, by, bw3, 27.0f * L.s))
+					return fs_setup_activate_health_card(st, i, 1, suite_root, toml_path, cfg, rt);
+				if (pt_in(mx, my, cx + 22.0f * L.s + bw3 * 2.0f, by, bw3, 27.0f * L.s))
+					return fs_setup_activate_health_card(st, i, 2, suite_root, toml_path, cfg, rt);
+			}
+			else if (i == 1 || i == 4)
 			{
 				if (pt_in(mx, my, cx + 10.0f * L.s, by, bw_half, 27.0f * L.s))
 					return fs_setup_activate_health_card(st, i, 0, suite_root, toml_path, cfg, rt);
@@ -1123,6 +1152,41 @@ int fs_setup_handle_click(
 				st->workshop_h3_mods, st->workshop_odst_mods);
 			st->status_ok = 1;
 			return 1;
+		}
+		{
+			int mcc_manual = (cfg && cfg->mcc_root_override[0] != '\0');
+			float mcc_y = ws_y + 25.0f * L.s;
+			float mcc_auto_w = mcc_manual ? 54.0f * L.s : 0.0f;
+			float mcc_auto_x = set_x - mcc_auto_w - (mcc_manual ? 6.0f * L.s : 0.0f);
+			if (pt_in(mx, my, set_x, mcc_y, set_w, ws_h))
+			{
+				if (fs_pick_folder_dialog("Select Halo: MCC Install Root or halo2\\h2_maps_win64_dx11 Folder", picked, sizeof(picked)))
+				{
+					snprintf(cfg->mcc_root_override, sizeof(cfg->mcc_root_override), "%s", picked);
+					fs_config_save(cfg, toml_path);
+					fs_setup_refresh_counts(st, suite_root, cfg);
+					fs_editions_refresh_status(suite_root, cfg, rt);
+					snprintf(st->status_msg, sizeof(st->status_msg), "MCC path set: %s (H2:%s | H3:%s | ODST:%s | Reach:%s).",
+						picked,
+						st->h2_mcc_ready ? "OK" : "--",
+						st->h3_mcc_ready ? "OK" : "--",
+						st->odst_mcc_ready ? "OK" : "--",
+						st->hr_mcc_ready ? "OK" : "--");
+					st->status_ok = 1;
+				}
+				return 1;
+			}
+			if (mcc_manual && pt_in(mx, my, mcc_auto_x, mcc_y, mcc_auto_w, ws_h))
+			{
+				cfg->mcc_root_override[0] = '\0';
+				fs_config_save(cfg, toml_path);
+				fs_setup_refresh_counts(st, suite_root, cfg);
+				fs_editions_refresh_status(suite_root, cfg, rt);
+				snprintf(st->status_msg, sizeof(st->status_msg), "MCC path reset to Steam Auto-Detect (H2:%s).",
+					st->h2_mcc_ready ? "READY" : "NOT FOUND");
+				st->status_ok = 1;
+				return 1;
+			}
 		}
 
 		if (pt_in(mx, my, L.bx, L.by1, L.bw, L.bh1))
@@ -1467,7 +1531,7 @@ void fs_setup_render(
 				health = tot_maps > 0 ? 1 : -1;
 				stat = tot_maps > 0 ? "HEALTHY" : "NEEDS MAPS";
 				snprintf(l1, sizeof(l1), "%d maps (%d base | %d custom | %d MCC)", tot_maps, st->xbox_maps_count, st->custom_maps_count, st->mcc_maps_count);
-				snprintf(l2, sizeof(l2), "Shared GAME MAPS\\ across editions.");
+				snprintf(l2, sizeof(l2), "MCC H2: %s  |  Shared GAME MAPS\\", st->h2_mcc_ready ? "READY" : "NOT SET");
 			}
 			else if (i == 1)
 			{
@@ -1532,8 +1596,13 @@ void fs_setup_render(
 
 			if (i == 0)
 			{
-				fs_art_button(art, cx + 10.0f * L.s, by, bw_half, 27.0f * L.s, "IMPORT MAPS", pt_in(mx, my, cx + 10.0f * L.s, by, bw_half, 27.0f * L.s), 0, T->pri_r, T->pri_g, T->pri_b, su_px(9.5f, L.s));
-				fs_art_button(art, cx + 18.0f * L.s + bw_half, by, bw_half, 27.0f * L.s, "XBOX .ISO", pt_in(mx, my, cx + 18.0f * L.s + bw_half, by, bw_half, 27.0f * L.s), 0, 34, 197, 94, su_px(9.5f, L.s));
+				float bw3 = (cw - 32.0f * L.s) / 3.0f;
+				float b0x = cx + 10.0f * L.s;
+				float b1x = cx + 16.0f * L.s + bw3;
+				float b2x = cx + 22.0f * L.s + bw3 * 2.0f;
+				fs_art_button(art, b0x, by, bw3, 27.0f * L.s, "IMPORT MAPS", pt_in(mx, my, b0x, by, bw3, 27.0f * L.s), 0, T->pri_r, T->pri_g, T->pri_b, su_px(8.8f, L.s));
+				fs_art_button(art, b1x, by, bw3, 27.0f * L.s, "XBOX .ISO", pt_in(mx, my, b1x, by, bw3, 27.0f * L.s), 0, 34, 197, 94, su_px(8.8f, L.s));
+				fs_art_button(art, b2x, by, bw3, 27.0f * L.s, "SET MCC DIR", pt_in(mx, my, b2x, by, bw3, 27.0f * L.s), 0, 56, 189, 248, su_px(8.8f, L.s));
 			}
 			else if (i == 1)
 			{
@@ -1637,6 +1706,26 @@ void fs_setup_render(
 				pt_in(mx, my, auto_x, ws_y, auto_w, ws_h), 0, T->sec_r, T->sec_g, T->sec_b, su_px(9.0f, L.s));
 		fs_art_pill_button(art, set_x, ws_y, set_w, ws_h, "SET WORKSHOP DIR",
 			pt_in(mx, my, set_x, ws_y, set_w, ws_h), 0, 245, 166, 35, su_px(9.0f, L.s));
+		{
+			int mcc_manual = (cfg && cfg->mcc_root_override[0] != '\0');
+			float mcc_y = ws_y + 25.0f * L.s;
+			float mcc_auto_w = mcc_manual ? 54.0f * L.s : 0.0f;
+			float mcc_auto_x = set_x - mcc_auto_w - (mcc_manual ? 6.0f * L.s : 0.0f);
+			float mcc_text_max = (mcc_manual ? mcc_auto_x : set_x) - (L.left_x + 22.0f * L.s);
+			char mcc_line[220];
+			snprintf(mcc_line, sizeof(mcc_line), "MCC (%s): %s [H2:%s]",
+				mcc_manual ? "Manual" : "Auto",
+				mcc_manual ? cfg->mcc_root_override : (st->mcc_root_path[0] ? st->mcc_root_path : "Not Detected"),
+				st->h2_mcc_ready ? "READY" : "NOT SET");
+			fs_art_draw_text(art, FS_FONT_REGULAR, mcc_line,
+				L.left_x + 14.0f * L.s, mcc_y + 3.0f * L.s, su_px(10.5f, L.s),
+				st->h2_mcc_ready ? 52 : 245, st->h2_mcc_ready ? 211 : 184, st->h2_mcc_ready ? 153 : 61, 255, mcc_text_max);
+			if (mcc_manual)
+				fs_art_pill_button(art, mcc_auto_x, mcc_y, mcc_auto_w, ws_h, "AUTO",
+					pt_in(mx, my, mcc_auto_x, mcc_y, mcc_auto_w, ws_h), 0, T->sec_r, T->sec_g, T->sec_b, su_px(9.0f, L.s));
+			fs_art_pill_button(art, set_x, mcc_y, set_w, ws_h, "SET MCC DIR",
+				pt_in(mx, my, set_x, mcc_y, set_w, ws_h), 0, 56, 189, 248, su_px(9.0f, L.s));
+		}
 	}
 
 	fs_art_button(art, L.bx, L.by1, L.bw, L.bh1, "IMPORT MAPS FOLDER",

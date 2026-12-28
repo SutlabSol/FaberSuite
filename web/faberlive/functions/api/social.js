@@ -46,6 +46,7 @@ import {
   maskPlayerForViewer,
   checkSanctionBlock
 } from "../_lib/safety.js";
+import { recordPopulationPing } from "./population.js";
 
 const MEM_SOCIAL = {
   presence: MEM_STORE.presence, // shared with stats.js
@@ -1046,6 +1047,9 @@ export async function onRequestPost(context) {
         } catch (lbyErr) {
           console.error("syncHostedLobbyFromHeartbeat failed:", lbyErr);
         }
+        try {
+          await recordPopulationPing(db, request, activeGame, playerId);
+        } catch (_) {}
       }
       const hbResp = {
         ok: true,
