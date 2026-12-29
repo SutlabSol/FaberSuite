@@ -16,8 +16,11 @@ import {
 import {
   ensureBlamLiveXuidSchema,
   resolveXuidsToPlayerIds,
-  normalizeXuidDec
+  normalizeXuidDec,
+  deriveXuidFromPlayerId
 } from "../../_lib/blam_live.js";
+
+const PLAYER_ID_RE = /^[0-9A-Za-z._-]{1,64}$/;
 
 const TITLE_KEY_RE = /^[a-z0-9_-]{1,32}$/;
 const _schemaReady = new WeakSet();
@@ -73,6 +76,9 @@ function sanitizeRatings(raw) {
     if (!item || typeof item !== "object") continue;
     const entry = {};
     if (item.xuid !== undefined) entry.xuid = String(item.xuid).slice(0, 32);
+    if (typeof item.player_id === "string" && PLAYER_ID_RE.test(item.player_id.trim())) {
+      entry.player_id = item.player_id.trim().toUpperCase();
+    }
     if (item.mu !== undefined && Number.isFinite(Number(item.mu))) entry.mu = Number(item.mu);
     if (item.sigma !== undefined && Number.isFinite(Number(item.sigma))) entry.sigma = Number(item.sigma);
     if (item.trueskill !== undefined && Number.isFinite(Number(item.trueskill))) entry.trueskill = Number(item.trueskill);
@@ -225,7 +231,12 @@ export async function onRequestPost({ request, env }) {
     if (inserted && usesMatchmaking && ratings.length >= 2) {
       const xuidMap = await resolveXuidsToPlayerIds(db, ratings.map((r) => r.xuid));
       for (const r of ratings) {
-        const linked = xuidMap.get(normalizeXuidDec(r.xuid));
+        const xuidDec = normalizeXuidDec(r.xuid);
+        let linked = xuidMap.get(xuidDec);
+        if ((!linked || !linked.player_id) && r.player_id && xuidDec &&
+            deriveXuidFromPlayerId(r.player_id).toString() === xuidDec) {
+          linked = { player_id: r.player_id };
+        }
         if (!linked || !linked.player_id) continue;
         const pid = linked.player_id;
         const existingGp = await db

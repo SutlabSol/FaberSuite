@@ -6,6 +6,7 @@
 
 import {
   CORS_HEADERS,
+  MEM_STORE,
   jsonResponse,
   checkRateLimit,
   getClientIp,
@@ -96,6 +97,12 @@ export async function onRequestGet({ request, env }) {
       .bind(now)
       .all();
     rows = res.results || [];
+  } else {
+    rows = (MEM_STORE.moderationActions || [])
+      .filter((r) => r && r.action_type === "ban" && Number(r.active) !== 0 &&
+        (Number(r.expires_at || 0) === 0 || Number(r.expires_at) > now))
+      .sort((a, b) => String(a.action_id || "").localeCompare(String(b.action_id || "")))
+      .slice(0, 2048);
   }
 
   const bans = [];
