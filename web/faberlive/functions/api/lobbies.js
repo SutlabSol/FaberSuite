@@ -21,8 +21,13 @@ import {
 const MEM_LOBBIES = new Map();
 const MEM_LFG = new Map();
 
+const LOBBY_CORS_HEADERS = {
+  ...CORS_HEADERS,
+  "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS"
+};
+
 export async function onRequestOptions() {
-  return new Response(null, { status: 204, headers: CORS_HEADERS });
+  return new Response(null, { status: 204, headers: LOBBY_CORS_HEADERS });
 }
 
 async function ensureLobbiesTables(db) {
@@ -283,12 +288,16 @@ export async function onRequestPost(context) {
       const reqPacks = Array.isArray(body.required_packs)
         ? body.required_packs.slice(0, 8).map((x) => String(x).slice(0, 48))
         : [];
-      const connectToken = String(body.connect_token || "").trim().slice(0, 240);
+      const rawConnectToken = String(body.connect_token || "").trim().slice(0, 240);
+      const isPrivateIpv4 = (s) => /^(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|127\.\d{1,3}\.\d{1,3}\.\d{1,3})(?::\d{1,5})?$/.test(s);
+      const connectToken = (edition === "faberce" && isPrivateIpv4(rawConnectToken)) ? "" : rawConnectToken;
       const rawNat = String(body.nat_mode || "punch").trim().toLowerCase();
       const natMode = (rawNat === "direct" || rawNat === "relay") ? rawNat : "punch";
-      const relayHint = String(body.relay_hint || "").trim().slice(0, 128);
+      const rawRelayHint = String(body.relay_hint || "").trim().slice(0, 128);
+      const relayHint = (edition === "faberce" && isPrivateIpv4(rawRelayHint)) ? "" : rawRelayHint;
       const mythicDlc = body.mythic_dlc ? 1 : 0;
-      const lobbyCode = String(body.lobby_code || connectToken || "").trim().slice(0, 120);
+      const rawLobbyCode = String(body.lobby_code || connectToken || "").trim().slice(0, 120);
+      const lobbyCode = (edition === "faberce" && isPrivateIpv4(rawLobbyCode)) ? "" : rawLobbyCode;
       const difficulty = String(body.difficulty || "").trim().slice(0, 24);
       const skulls = String(body.skulls || "").trim().slice(0, 96);
       const isPriv = body.is_private ? 1 : 0;
@@ -411,5 +420,68 @@ export async function onRequestPost(context) {
   } catch (err) {
     console.error("POST /api/lobbies failed:", err);
     return jsonResponse({ ok: false, error: "Invalid lobby request." }, 400);
+  }
+}
+
+export async function onRequestDelete(context) {
+  const { request, env } = context;
+  try {
+    const db = (env && env.DB) || null;
+    if (db) await ensureLobbiesTables(db);
+
+    const url = new URL(request.url);
+    const rawBody = await request.text();
+    let body = {};
+    try { body = rawBody ? JSON.parse(rawBody) : {}; } catch (_) { body = {}; }
+
+    const auth = request.headers.get("Authorization") || "";
+    const bearer = auth.replace(/^Bearer\s+/i, "").trim();
+    const acc = bearer ? await resolveAccountByToken(env, bearer) : null;
+    const pid = String(url.searchParams.get("player_id") || body.player_id || request.headers.get("X-Faber-Player") || "").trim().toUpperCase();
+
+    if (!acc) {
+      const verify = await verifyGameClientRequest(request, env, "/api/lobbies", rawBody, pid);
+      if (!verify.ok || verify.mode === "legacy") {
+        return jsonResponse({ ok: false, error: verify.error || "Signed identity or Bearer account required." }, verify.status || 401, LOBBY_CORS_HEADERS);
+      }
+    } else if (pid) {
+      const owns = pid === String(acc.user_id || "").toUpperCase() ||
+        (acc.linked_devices || []).some((d) => String(d.device_id || "").toUpperCase() === pid);
+      if (!owns) {
+        return jsonResponse({ ok: false, error: "Session token does not own target player_id." }, 403, LOBBY_CORS_HEADERS);
+      }
+    }
+
+    const actorId = (acc && acc.user_id) ? acc.user_id : pid;
+    if (!actorId) return jsonResponse({ ok: false, error: "Missing player identity." }, 400, LOBBY_CORS_HEADERS);
+
+    const allowedOwners = new Set([String(actorId).toUpperCase()]);
+    if (pid) allowedOwners.add(pid);
+    if (acc && Array.isArray(acc.linked_devices)) {
+      for (const d of acc.linked_devices) {
+        if (d && d.device_id) allowedOwners.add(String(d.device_id).toUpperCase());
+      }
+    }
+
+    const lobbyId = String(url.searchParams.get("lobby_id") || body.lobby_id || `lby_${actorId}`).trim().slice(0, 64);
+    if (!lobbyId) return jsonResponse({ ok: false, error: "Missing lobby_id." }, 400, LOBBY_CORS_HEADERS);
+
+    if (db) {
+      const existingLobby = await db.prepare("SELECT host_player_id FROM live_lobbies WHERE lobby_id = ?1").bind(lobbyId).first();
+      if (existingLobby && !allowedOwners.has(String(existingLobby.host_player_id || "").toUpperCase())) {
+        return jsonResponse({ ok: false, error: "Cannot close another host's lobby." }, 403, LOBBY_CORS_HEADERS);
+      }
+      await db.prepare("DELETE FROM live_lobbies WHERE lobby_id = ?1").bind(lobbyId).run();
+    } else {
+      const existingLobby = MEM_LOBBIES.get(lobbyId);
+      if (existingLobby && !allowedOwners.has(String(existingLobby.host_player_id || "").toUpperCase())) {
+        return jsonResponse({ ok: false, error: "Cannot close another host's lobby." }, 403, LOBBY_CORS_HEADERS);
+      }
+      MEM_LOBBIES.delete(lobbyId);
+    }
+    return jsonResponse({ ok: true, closed: lobbyId }, 200, LOBBY_CORS_HEADERS);
+  } catch (err) {
+    console.error("DELETE /api/lobbies failed:", err);
+    return jsonResponse({ ok: false, error: "Invalid lobby delete request." }, 400, LOBBY_CORS_HEADERS);
   }
 }

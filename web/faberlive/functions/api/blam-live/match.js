@@ -240,6 +240,7 @@ export async function onRequestPost({ request, env }) {
         const lbKey = String(r.leaderboardId !== undefined ? r.leaderboardId : 0);
         hopperSkills[lbKey] = skillVal;
         stats.hopper_skills = hopperSkills;
+        stats.trueskill_rank = skillVal;
         stats.trueskill_highest = Math.max(clampInt(stats.trueskill_highest, 0, 50, 0), skillVal);
         if (r.mu !== undefined && Number.isFinite(Number(r.mu))) stats.trueskill_mu = Number(r.mu);
         if (r.sigma !== undefined && Number.isFinite(Number(r.sigma))) stats.trueskill_sigma = Number(r.sigma);
