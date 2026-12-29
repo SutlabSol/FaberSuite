@@ -1,0 +1,160 @@
+<rml>
+<head>
+    <title>FaberOnline Overlay</title>
+    <link type="text/rcss" href="base.rcss"/>
+    <link id="theme-css" type="text/rcss" href="themes/halo_ce/theme.rcss"/>
+</head>
+<body style="width:100%; height:100%; margin:0; padding:0;">
+    <div class="app-root" data-model="faber">
+    <div class="drawer-shell">
+        <div>
+            <!-- Universal In-Game Nameplate: ONLY Total Service Rank + Current Game Applicable Rank -->
+            <div class="nameplate-banner panel-alt" style="padding:12dp; border-radius:8dp; justify-content:space-between;" data-style-decorator="nameplate_decorator">
+                <div class="nameplate-scrim"></div>
+                <div style="display:flex; flex-direction:row; align-items:center; position:relative;">
+                    <img class="np-avatar" style="width:48dp; height:48dp;" data-attr-src="avatar_path"/>
+                    <div>
+                        <span style="font-size:19dp; font-weight:bold; color:#FFFFFF;">{{gamertag}}</span><br/>
+                        <div class="ov-rank-strip">
+                            <div class="ov-rank-chip">
+                                <img class="ov-rank-icon" data-attr-src="sr_crest_path"/>
+                                <span class="accent-text">{{sr_label}}</span>
+                            </div>
+                            <div data-if="ov_game_has_rank == 1">
+                                <div class="ov-rank-chip">
+                                    <img class="ov-rank-icon" data-attr-src="ov_game_rank_emblem"/>
+                                    <span style="color:#FFFFFF;">{{ov_game_rank_title}}</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <span class="pill btn-primary" style="margin-left:0; font-size:13dp; position:relative;">{{sr_label}}</span>
+            </div>
+
+            <div class="muted" style="font-size:12.5dp; margin-top:8dp; font-weight:bold;">{{ov_game_title}}</div>
+
+            <div class="drawer-tabs">
+                <span class="drawer-tab" data-class-active="overlay_tab == 0" data-class-accent-text="overlay_tab == 0" data-event-click="overlay_tab(0)">FRIENDS</span>
+                <span class="drawer-tab" data-class-active="overlay_tab == 1" data-class-accent-text="overlay_tab == 1" data-event-click="overlay_tab(1)">PARTY</span>
+                <span class="drawer-tab" data-class-active="overlay_tab == 2" data-class-accent-text="overlay_tab == 2" data-event-click="overlay_tab(2)">LOBBIES</span>
+                <span class="drawer-tab" data-class-active="overlay_tab == 3" data-class-accent-text="overlay_tab == 3" data-event-click="overlay_tab(3)">CHAT</span>
+                <span class="drawer-tab" data-class-active="overlay_tab == 4" data-class-accent-text="overlay_tab == 4" data-event-click="overlay_tab(4)">RECORD</span>
+                <span class="drawer-tab" data-class-active="overlay_tab == 5" data-class-accent-text="overlay_tab == 5" data-event-click="overlay_tab(5)">ARMOR</span>
+            </div>
+
+            <!-- FRIENDS -->
+            <div data-if="overlay_tab == 0">
+                <div class="card-title muted">ONLINE FRIENDS ({{friends_online_label}})</div>
+                <div class="panel-alt" style="padding:9dp 11dp; border-radius:6dp; margin-bottom:8dp; display:flex; flex-direction:row; align-items:center; justify-content:space-between;" data-for="fr : friends">
+                    <div>
+                        <span style="font-size:14.5dp; font-weight:bold;">{{fr.gamertag}}</span><br/>
+                        <span class="muted" style="font-size:12dp;">{{fr.activity}}</span>
+                    </div>
+                    <span class="pill btn-primary" data-if="fr.joinable == 1" data-event-click="join_friend(fr.player_id)">JOIN</span>
+                    <span class="pill btn-secondary" data-if="fr.joinable == 0" data-event-click="invite_friend(fr.player_id)">INVITE</span>
+                </div>
+            </div>
+
+            <!-- PARTY -->
+            <div data-if="overlay_tab == 1">
+                <div class="card-title muted">FIRETEAM PARTY</div>
+                <div class="panel-alt" style="padding:9dp 11dp; border-radius:6dp; margin-bottom:8dp; display:flex; flex-direction:row; align-items:center; justify-content:space-between;" data-for="pm : party">
+                    <div style="display:flex; flex-direction:row; align-items:center;">
+                        <img class="np-avatar" style="width:32dp; height:32dp;" data-attr-src="pm.avatar_path"/>
+                        <div>
+                            <span style="font-size:14dp; font-weight:bold;">{{pm.gamertag}}</span><br/>
+                            <span class="muted" style="font-size:11.5dp;">{{pm.status}}</span>
+                        </div>
+                    </div>
+                    <span class="muted" style="font-size:11dp;" data-if="pm.muted == 1">Muted</span>
+                </div>
+            </div>
+
+            <!-- LOBBIES -->
+            <div data-if="overlay_tab == 2">
+                <div class="card-title muted">LIVE LOBBIES</div>
+                <div class="panel-alt" style="padding:9dp 11dp; border-radius:6dp; margin-bottom:8dp; display:flex; flex-direction:row; align-items:center; justify-content:space-between;" data-for="lb : lobbies">
+                    <div>
+                        <span style="font-size:14.5dp; font-weight:bold;">{{lb.map_name}}</span><br/>
+                        <span class="muted" style="font-size:12dp;">{{lb.mode_name}} · {{lb.players_label}}</span>
+                    </div>
+                    <span class="pill btn-primary" data-event-click="join_lobby(lb.join_token)">JOIN</span>
+                </div>
+            </div>
+
+            <!-- CHAT -->
+            <div data-if="overlay_tab == 3">
+                <div class="card-title muted">PARTY &amp; ROOM CHAT</div>
+                <div class="panel-alt" style="padding:9dp 11dp; border-radius:6dp; margin-bottom:8dp;" data-for="ch : chats">
+                    <div class="accent-text" style="display:block; font-size:12dp; font-weight:bold;">{{ch.sender}}</div>
+                    <div style="display:block; font-size:13dp; margin-top:2dp;">{{ch.body}}</div>
+                </div>
+            </div>
+
+            <!-- RECORD -->
+            <div data-if="overlay_tab == 4">
+                <div class="card-title muted">SERVICE RECORD</div>
+                <div class="panel-alt" style="padding:12dp; border-radius:8dp;">
+                    <div style="display:block; font-size:17dp; font-weight:bold;" class="accent-text">{{sr_label}} · {{sr_title}}</div>
+                    <div class="muted" style="display:block; font-size:12.5dp; margin-top:4dp;">{{ov_game_rank_title}} · {{ov_game_rank_primary}}</div>
+                    <div class="progress-track"><div class="progress-fill" data-style-width="sr_xp_width"></div></div>
+                    <div class="muted" style="display:block; font-size:12dp;">{{sr_xp_label}}</div>
+                </div>
+            </div>
+
+            <!-- ARMOR HALL (Per-game armor options gated on linked files) -->
+            <div data-if="overlay_tab == 5">
+                <div class="card-title muted">{{armor_game_title}} ARMOR HALL</div>
+                <div data-if="armor_game_files_linked == 0">
+                    <div class="panel-alt" style="padding:12dp; border-radius:8dp; margin-bottom:8dp;">
+                        <div style="font-size:13dp; font-weight:bold; margin-bottom:4dp;">Game files not linked</div>
+                        <div class="muted" style="font-size:11.5dp;">Link {{armor_game_title}} game files in FaberOnline Hub to unlock armor &amp; 3D model.</div>
+                    </div>
+                </div>
+                <div data-if="armor_game_files_linked == 1">
+                    <div class="panel-alt" style="padding:8dp; border-radius:8dp; display:flex; flex-direction:row; align-items:center; margin-bottom:8dp;">
+                        <span data-if="armor_model_state == 2"><img style="width:66dp; height:88dp; border-radius:5dp; margin-right:10dp; flex-shrink:0;" data-attr-src="armor_preview_path"/></span>
+                        <div style="flex:1;">
+                            <div style="display:block; font-size:13.5dp; font-weight:bold;">{{armor_game_title}}</div>
+                            <div class="muted" style="display:block; font-size:11dp;">{{armor_model_status}}</div>
+                        </div>
+                    </div>
+                    <div style="max-height:240dp; overflow-y:auto;">
+                        <div class="list-row" data-for="sl : armor_slots">
+                            <span>{{sl.label}}: <span class="muted">{{sl.value}}</span></span>
+                            <div style="display:flex; flex-direction:row; flex-shrink:0;"><span class="pill btn-secondary" style="margin-left:0;" data-event-click="step_game_armor(sl.key, -1)">&lt;</span><span class="pill btn-secondary" data-event-click="step_game_armor(sl.key, 1)">&gt;</span></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="muted" style="font-size:11dp; margin-top:8dp;">Shared Identity: {{nameplate_label}} (edit in Hub -&gt; Emblem &amp; Nameplate)</div>
+            </div>
+        </div>
+
+        <div>
+            <div style="display:flex; flex-direction:row; justify-content:space-between; margin-bottom:10dp;">
+                <span class="pill btn-secondary" style="margin-left:0; flex:1; text-align:center;" data-event-click="cycle_theme()">Switch Theme</span>
+                <span class="pill btn-secondary" style="flex:1; text-align:center;" data-event-click="overlay_return_hub()">Return to Hub</span>
+            </div>
+
+            <div class="panel-alt" style="padding:10dp 12dp; border-radius:6dp; display:flex; flex-direction:row; align-items:center; justify-content:space-between; margin-bottom:8dp;">
+                <div>
+                    <span style="font-size:12.5dp; font-weight:bold;">PARTY VOICE</span><br/>
+                    <span class="muted" style="font-size:11.5dp;">{{voice_status}}</span>
+                </div>
+                <div>
+                    <span class="pill btn-secondary" data-event-click="toggle_mute()">Mute</span>
+                    <span class="pill btn-secondary" data-event-click="toggle_deafen()">Deafen</span>
+                </div>
+            </div>
+
+            <div class="muted" style="font-size:11.5dp; display:flex; flex-direction:row; justify-content:space-between;">
+                <span>[Alt+F1] Resume</span>
+                <span>[LB/RB] Tabs</span>
+            </div>
+        </div>
+    </div>
+    <div class="toast-bar panel-alt" data-if="toast != ''">{{toast}}</div>
+    </div>
+</body>
+</rml>

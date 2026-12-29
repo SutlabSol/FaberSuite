@@ -316,6 +316,7 @@ async function ensureSocialTables(db) {
     "ALTER TABLE social_presence ADD COLUMN game_detail TEXT DEFAULT ''",
     "ALTER TABLE social_presence ADD COLUMN cosmetics_rev INTEGER DEFAULT 0",
     "ALTER TABLE social_presence ADD COLUMN motto TEXT DEFAULT ''",
+    "ALTER TABLE social_presence ADD COLUMN installed_games TEXT DEFAULT ''",
     "ALTER TABLE social_messages ADD COLUMN clan_tag TEXT DEFAULT ''",
     "ALTER TABLE social_messages ADD COLUMN room TEXT DEFAULT 'global'",
     "ALTER TABLE social_invites ADD COLUMN game_id TEXT DEFAULT 'faberce'"
@@ -689,6 +690,7 @@ export async function onRequestGet(context) {
         country_idx: pr ? Number(pr.country_idx || 0) : 0,
         players_cur: pCur,
         players_max: pMax,
+        installed_games: pr ? String(pr.installed_games || "") : "",
         emblem: sanitizeEmblem(pr ? safeJsonParse(pr.emblem_json, {}) : {}),
         armor_loadout: sanitizeArmor(pr ? safeJsonParse(pr.armor_json, {}) : {})
       };
@@ -950,6 +952,16 @@ export async function onRequestPost(context) {
       const clanTag = String(body.clan_tag || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 6);
       const activeGame = (presStatus === "offline") ? "" : normalizePresenceGame(body.active_game || "faberce");
       const gameDetail = (presStatus === "offline") ? "" : String(body.game_detail || "").trim().slice(0, 96);
+      const rawInstalled = Array.isArray(body.installed_games)
+        ? body.installed_games.join(",")
+        : String(body.installed_games || "");
+      const installedGames = rawInstalled
+        .split(",")
+        .map((s) => s.trim().toLowerCase().replace(/[^a-z0-9_]/g, ""))
+        .filter((s) => s.length > 0 && s.length <= 24)
+        .filter((s, idx, arr) => arr.indexOf(s) === idx)
+        .slice(0, 12)
+        .join(",");
       const reqRev = Math.max(0, Math.floor(Number(body.cosmetics_rev || 0)));
       const hasMotto = body.motto !== undefined;
       const reqMotto = hasMotto ? String(body.motto || "").trim().slice(0, 64) : "";
@@ -981,8 +993,8 @@ export async function onRequestPost(context) {
 
       if (db) {
         await db.prepare(
-          `INSERT INTO social_presence (player_id, gamertag, friend_code, activity, presence_status, join_address, players_cur, players_max, country_idx, clan_tag, motto, active_game, game_detail, emblem_json, armor_json, cosmetics_rev, last_seen_ts)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+          `INSERT INTO social_presence (player_id, gamertag, friend_code, activity, presence_status, join_address, players_cur, players_max, country_idx, clan_tag, motto, active_game, game_detail, installed_games, emblem_json, armor_json, cosmetics_rev, last_seen_ts)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
            ON CONFLICT(player_id) DO UPDATE SET
              gamertag = excluded.gamertag,
              friend_code = excluded.friend_code,
@@ -996,12 +1008,13 @@ export async function onRequestPost(context) {
              motto = excluded.motto,
              active_game = excluded.active_game,
              game_detail = excluded.game_detail,
+             installed_games = excluded.installed_games,
              emblem_json = excluded.emblem_json,
              armor_json = excluded.armor_json,
              cosmetics_rev = excluded.cosmetics_rev,
              last_seen_ts = excluded.last_seen_ts`
         )
-          .bind(playerId, gamertag, friendCode, activity, presStatus, joinAddr, pCur, pMax, finalCIdx, finalClan, finalMotto, activeGame, gameDetail, emblemJson, armorJson, effectiveRev, t)
+          .bind(playerId, gamertag, friendCode, activity, presStatus, joinAddr, pCur, pMax, finalCIdx, finalClan, finalMotto, activeGame, gameDetail, installedGames, emblemJson, armorJson, effectiveRev, t)
           .run();
 
         if (!serverNewer && ((body.emblem && typeof body.emblem === "object") || (body.armor_loadout && typeof body.armor_loadout === "object") || body.country_idx !== undefined || body.clan_tag !== undefined)) {
@@ -1024,7 +1037,7 @@ export async function onRequestPost(context) {
         MEM_SOCIAL.presence.set(playerId, {
           player_id: playerId, gamertag, friend_code: friendCode, activity, presence_status: presStatus, join_address: joinAddr,
           players_cur: pCur, players_max: pMax, country_idx: finalCIdx, clan_tag: finalClan, motto: finalMotto, active_game: activeGame, game_detail: gameDetail,
-          emblem_json: emblemJson, armor_json: armorJson, cosmetics_rev: effectiveRev, last_seen_ts: t
+          installed_games: installedGames, emblem_json: emblemJson, armor_json: armorJson, cosmetics_rev: effectiveRev, last_seen_ts: t
         });
       }
       if (db) {

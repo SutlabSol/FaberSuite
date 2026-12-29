@@ -1,0 +1,788 @@
+<rml>
+<head>
+    <title>FaberOnline</title>
+    <link type="text/rcss" href="base.rcss"/>
+    <link id="theme-css" type="text/rcss" href="themes/classic_blades_dark/theme.rcss"/>
+</head>
+<body style="width:100%; height:100%; margin:0; padding:0;">
+    <div class="app-root" data-model="faber" data-class-live-bg="live_menu_active == 1">
+    <div class="bg-layer" data-style-decorator="active_bg_decorator"></div>
+    <div class="root-col">
+        <!-- Top Bar (Zero version numbers, zero renderer specs) -->
+        <div class="topbar">
+            <div style="display:flex; flex-direction:row; align-items:center;">
+                <span class="brand">FABER<span class="accent-text">ONLINE</span></span>
+                <div class="nav-row">
+                    <span class="nav-tab nav-tab-0" data-class-active="active_tab == 0" data-event-click="nav_tab(0)">PLAY</span>
+                    <span class="nav-tab nav-tab-1" data-class-active="active_tab == 1" data-event-click="nav_tab(1)">LOBBIES</span>
+                    <span class="nav-tab nav-tab-2" data-class-active="active_tab == 2" data-event-click="nav_tab(2)">LEADERBOARD</span>
+                    <span class="nav-tab nav-tab-3" data-class-active="active_tab == 3" data-event-click="nav_tab(3)">SPARTAN</span>
+                    <span class="nav-tab nav-tab-4" data-class-active="active_tab == 4" data-event-click="nav_tab(4)">COMMUNITY</span>
+                    <span class="nav-tab nav-tab-5" data-class-active="active_tab == 5" data-event-click="nav_tab(5)">FIRETEAM</span>
+                </div>
+            </div>
+            <div class="top-right">
+                <div class="topbar-icon-btn panel-alt" data-event-click="cycle_theme()">
+                    <img class="topbar-icon-img" data-attr-src="active_theme_icon"/>
+                </div>
+                <div class="topbar-icon-btn panel-alt" data-class-live-on="live_menu_active == 1" data-class-live-disabled="live_menu_available == 0" data-event-click="toggle_live_menu()">
+                    <img class="topbar-icon-img" data-attr-src="live_menu_icon"/>
+                </div>
+                <div class="nameplate panel-alt" data-style-decorator="nameplate_decorator" data-event-click="nav_tab(3)">
+                    <div class="nameplate-scrim"></div>
+                    <img class="np-avatar" style="position:relative;" data-attr-src="avatar_path"/>
+                    <div class="np-meta" style="position:relative;">
+                        <span class="np-name" style="color:#FFFFFF;">{{gamertag}}</span>
+                        <div class="np-sub">
+                            <span class="np-sr accent-text">{{sr_label}}</span>
+                            <div class="ribbon-mini">
+                                <span class="ribbon-item" data-for="r : ribbon"><img class="ribbon-mini-icon" data-attr-src="r.emblem_path"/></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <span class="pill btn-secondary" data-event-click="set_big_picture(1)">BIG PICTURE</span>
+                <span class="pill btn-secondary" data-event-click="open_settings(0)">Settings</span>
+            </div>
+        </div>
+
+        <!-- TAB 0: Steam-Inspired Per-Game Page -->
+        <div class="desktop-body" data-if="active_tab == 0">
+            <div class="lib-rail panel">
+                <div class="lib-row" data-for="g : games" data-class-active="it_index == selected_game_idx" data-event-click="select_game(it_index)">
+                    <div class="lib-dot" data-class-uninstalled="g.installed == 0"></div>
+                    <span>{{g.short_title}}</span>
+                </div>
+                <div style="flex:1;"></div>
+                <div class="btn-secondary pill" style="text-align:center; margin-left:0;" data-event-click="open_add_game()">+ Add Game</div>
+            </div>
+
+            <div class="main-stage">
+                <div class="hero-wrap panel" data-style-decorator="sel_hero_decorator">
+                    <div class="hero-scrim"></div>
+                    <span class="hero-logo">{{sel_title}}</span>
+                </div>
+
+                <div class="action-bar panel">
+                    <div class="action-left">
+                        <span class="btn-play btn-primary" data-if="sel_installed == 1" data-event-click="launch_game(selected_game_idx)">PLAY</span>
+                        <span class="btn-play btn-primary" data-if="sel_installed == 0" data-event-click="open_install_setup()">INSTALL / SETUP</span>
+                        <div class="seg-group panel-alt" data-if="sel_installed == 1 &amp;&amp; sel_has_variant == 1">
+                            <span class="seg-pill" data-class-active="sel_variant_idx == 0" data-event-click="set_variant(0)">{{sel_variant_a}}</span>
+                            <span class="seg-pill" data-class-active="sel_variant_idx == 1" data-event-click="set_variant(1)">{{sel_variant_b}}</span>
+                            <span class="seg-pill" data-if="sel_has_variant_c == 1" data-class-active="sel_variant_idx == 2" data-event-click="set_variant(2)">{{sel_variant_c}}</span>
+                        </div>
+                        <div class="stat-chip">
+                            <span class="stat-k muted">STATUS</span>
+                            <span class="stat-v">{{sel_install_status}}</span>
+                        </div>
+                        <div class="stat-chip" data-if="sel_installed == 1">
+                            <span class="stat-k muted">LAST PLAYED</span>
+                            <span class="stat-v">{{sel_last_played}}</span>
+                        </div>
+                        <div class="stat-chip" data-if="sel_installed == 1">
+                            <span class="stat-k muted">PLAY TIME</span>
+                            <span class="stat-v">{{sel_playtime}}</span>
+                        </div>
+                        <div class="stat-chip" data-if="sel_installed == 1 &amp;&amp; sel_has_rank == 1">
+                            <span class="stat-k muted">GAME RANK</span>
+                            <span class="stat-v accent-text">{{sel_rank_title}}</span>
+                        </div>
+                        <div class="stat-chip" data-if="sel_installed == 1">
+                            <span class="stat-k muted">ACHIEVEMENTS</span>
+                            <span class="stat-v">{{sel_ach_summary}}</span>
+                        </div>
+                    </div>
+                    <div style="display:flex; flex-direction:row; align-items:center;" data-if="sel_installed == 1">
+                        <span class="pill btn-secondary" data-event-click="open_service_record(-1)">Service Record</span>
+                        <span class="pill btn-secondary" data-event-click="open_settings(0)">Options</span>
+                    </div>
+                </div>
+
+                <div class="subnav-row muted">
+                    <span class="subnav-link" data-event-click="nav_tab(1)">Lobbies ({{sel_lobbies_count}})</span>
+                    <span class="subnav-link" data-event-click="nav_tab(2)">Leaderboard</span>
+                    <span class="subnav-link" data-event-click="open_community_workshop()">Workshop &amp; Maps</span>
+                    <span class="subnav-link" data-if="sel_installed == 1" data-event-click="open_service_record(-1)">Service Record</span>
+                    <span class="subnav-link" data-event-click="open_theater_panel()">Theater</span>
+                </div>
+
+                <div class="card panel" data-if="sel_installed == 0" style="padding:20dp 22dp; margin-bottom:10dp;">
+                    <div class="card-title muted">GAME NOT INSTALLED</div>
+                    <div style="display:block; font-size:15.5dp; font-weight:bold; margin-bottom:6dp;">Install {{sel_title}} to unlock options, armor, achievements, and real game assets.</div>
+                    <div class="muted" style="display:block; font-size:12.5dp; margin-bottom:12dp;">Once installed, FaberOnline automatically extracts rank and achievement icons read-only into your local cache and enables live friends who play.</div>
+                    <span class="pill btn-primary" style="margin-left:0;" data-event-click="open_install_setup()">Open Install / Setup</span>
+                </div>
+
+                <div class="two-col">
+                    <div class="col-left">
+                        <div class="card panel" data-if="sel_installed == 1 &amp;&amp; sel_has_rank == 1">
+                            <div class="card-title muted">GAME SERVICE RANK</div>
+                            <div class="rank-row">
+                                <div style="display:flex; flex-direction:row; align-items:center; flex:1; margin-right:16dp;">
+                                    <img class="rank-emblem" data-attr-src="sel_rank_emblem"/>
+                                    <div style="flex:1;">
+                                        <span style="font-size:19dp; font-weight:bold;">{{sel_rank_title}}</span><br/>
+                                        <span class="muted" style="font-size:12.5dp;">{{sel_rank_primary}}</span>
+                                        <div class="progress-track">
+                                            <div class="progress-fill" data-style-width="sel_rank_pct"></div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <span class="pill btn-secondary" data-event-click="open_service_record(-1)">View Service Record</span>
+                            </div>
+                        </div>
+
+                        <div class="card panel">
+                            <div class="card-title muted">LIVE LOBBIES</div>
+                            <div class="list-row" data-for="lb : lobbies">
+                                <span>{{lb.map_name}} · <span class="muted">{{lb.mode_name}} · {{lb.players_label}}</span></span>
+                                <span class="pill btn-primary" data-event-click="join_lobby(lb.join_token)">JOIN</span>
+                            </div>
+                            <div class="muted" style="font-size:12dp; padding:6dp 0;" data-if="lobbies.size == 0">No active lobbies right now.</div>
+                        </div>
+
+                        <div class="card panel" style="flex:1;">
+                            <div class="card-title muted">ACTIVITY · {{sel_title}}</div>
+                            <div class="list-row" data-for="act : activity">
+                                <div style="display:flex; flex-direction:row; align-items:center;">
+                                    <img class="ach-tile" data-attr-src="act.icon_path"/>
+                                    <span>{{act.summary}}</span>
+                                </div>
+                                <span class="muted" style="font-size:11dp;">{{act.when_label}}</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-right">
+                        <div class="card panel">
+                            <div class="card-title muted">FRIENDS WHO PLAY</div>
+                            <div class="muted" style="display:block; font-size:12dp; margin-bottom:5dp;">{{friends_playing_label}}</div>
+                            <div class="list-row" data-for="fr : game_friends">
+                                <div style="display:flex; flex-direction:row; align-items:center;">
+                                    <img class="np-avatar" style="width:26dp; height:26dp;" data-attr-src="fr.avatar_path"/>
+                                    <span>{{fr.gamertag}} <span class="muted">· {{fr.activity}}</span></span>
+                                </div>
+                                <span class="pill btn-secondary" data-if="fr.joinable == 1" data-event-click="join_friend(fr.player_id)">JOIN</span>
+                            </div>
+                            <div class="muted" style="font-size:12dp; padding:6dp 0;" data-if="game_friends.size == 0">{{game_friends_empty_label}}</div>
+                        </div>
+
+                        <div class="card panel" style="flex:1;" data-if="sel_installed == 1">
+                            <div style="display:flex; flex-direction:row; justify-content:space-between; align-items:center; margin-bottom:4dp;">
+                                <span class="card-title muted" style="margin-bottom:0;">ACHIEVEMENTS · {{sel_title}}</span>
+                                <span class="pill btn-secondary" style="margin-left:0; padding:4dp 9dp; font-size:11dp;" data-event-click="open_achievements()">View Achievements</span>
+                            </div>
+                            <div style="display:block; font-size:12.5dp;">Unlocked {{sel_ach_summary}} ({{sel_ach_pct_label}}) · {{sel_ach_gs_label}}</div>
+                            <div class="progress-track">
+                                <div class="progress-fill" data-style-width="sel_ach_pct_width"></div>
+                            </div>
+                            <div class="panel-alt" style="display:block; padding:7dp 10dp; border-radius:6dp; margin-top:4dp; margin-bottom:6dp;">
+                                <div style="display:block; font-size:12.5dp; font-weight:bold;">{{sel_latest_ach_title}}</div>
+                                <div class="muted" style="display:block; font-size:11dp;">{{sel_latest_ach_desc}}</div>
+                            </div>
+                            <div class="ach-grid">
+                                <span class="ach-tile-wrap" data-for="ti : sel_unl_icons"><img class="ach-tile" style="margin-right:0;" data-attr-src="ti.icon_path"/></span>
+                                <span class="ach-more panel-alt">{{sel_unl_overflow}}</span>
+                            </div>
+                            <div class="ach-grid">
+                                <span class="ach-tile-wrap" data-for="ti : sel_lck_icons"><img class="ach-tile" style="margin-right:0;" data-attr-src="ti.icon_path"/></span>
+                                <span class="ach-more panel-alt">{{sel_lck_overflow}}</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 1: Dedicated Server / Lobby Browser -->
+        <div class="main-stage" data-if="active_tab == 1">
+            <div class="subtab-bar">
+                <div class="subtab-group">
+                    <span class="subtab-pill panel-alt" data-class-active="lobby_game_filter == 0" data-event-click="set_lobby_filter(0)">All Games</span>
+                    <span class="subtab-pill panel-alt" data-class-active="lobby_game_filter == 1" data-event-click="set_lobby_filter(1)">Halo CE</span>
+                    <span class="subtab-pill panel-alt" data-class-active="lobby_game_filter == 2" data-event-click="set_lobby_filter(2)">Halo 2</span>
+                    <span class="subtab-pill panel-alt" data-class-active="lobby_game_filter == 3" data-event-click="set_lobby_filter(3)">Halo 3</span>
+                    <span class="subtab-pill panel-alt" data-class-active="lobby_game_filter == 4" data-event-click="set_lobby_filter(4)">ODST</span>
+                    <span class="subtab-pill panel-alt" data-class-active="lobby_game_filter == 5" data-event-click="set_lobby_filter(5)">Reach</span>
+                </div>
+                <span class="pill btn-secondary" data-event-click="refresh_lobbies()">Refresh</span>
+            </div>
+            <div class="card panel" style="flex:1; overflow-y:auto;">
+                <div class="card-title muted">LIVE SERVERS &amp; LOBBIES</div>
+                <div class="panel-alt" style="padding:10dp 14dp; border-radius:7dp; margin-bottom:8dp; display:flex; flex-direction:row; justify-content:space-between; align-items:center;" data-for="lb : lobbies">
+                    <div>
+                        <div style="display:block; font-size:15dp; font-weight:bold;">{{lb.map_name}} <span class="accent-text" style="font-size:12dp; margin-left:8dp;">{{lb.game_label}}</span></div>
+                        <div class="muted" style="display:block; font-size:12.5dp; margin-top:2dp;">{{lb.mode_name}} · Host: {{lb.host_name}} · {{lb.players_label}} · {{lb.ping_label}}</div>
+                    </div>
+                    <span class="pill btn-primary" data-event-click="join_lobby(lb.join_token)">JOIN</span>
+                </div>
+                <div data-if="lobbies.size == 0">
+                    <div class="muted" style="padding:20dp 8dp; font-size:13.5dp;">No live lobbies match this game filter right now. Try All Games or hit Refresh.</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 2: Dedicated LEADERBOARD Tab (separated from Community) -->
+        <div class="main-stage" data-if="active_tab == 2">
+            <div class="subtab-bar">
+                <div class="subtab-group">
+                    <span class="subtab-pill panel-alt" data-class-active="leaderboard_scope == 0" data-event-click="set_leaderboard_scope(0)">Overall SR</span>
+                    <span class="subtab-pill panel-alt" data-class-active="leaderboard_scope == 1" data-event-click="set_leaderboard_scope(1)">Halo CE</span>
+                    <span class="subtab-pill panel-alt" data-class-active="leaderboard_scope == 2" data-event-click="set_leaderboard_scope(2)">Halo 2</span>
+                    <span class="subtab-pill panel-alt" data-class-active="leaderboard_scope == 3" data-event-click="set_leaderboard_scope(3)">Halo 3</span>
+                    <span class="subtab-pill panel-alt" data-class-active="leaderboard_scope == 4" data-event-click="set_leaderboard_scope(4)">ODST</span>
+                    <span class="subtab-pill panel-alt" data-class-active="leaderboard_scope == 5" data-event-click="set_leaderboard_scope(5)">Reach</span>
+                </div>
+                <span class="pill panel-alt muted">{{sr_label}} · {{gamerscore_label}}</span>
+            </div>
+            <div class="card panel" style="flex:1; display:flex; flex-direction:column;">
+                <div class="card-title muted">FABERLIVE LEADERBOARD</div>
+                <div class="lb-scroll">
+                        <div class="lb-row panel-alt" data-for="lr : leaderboard" data-class-self="lr.is_self == 1">
+                            <div style="display:flex; flex-direction:row; align-items:center;">
+                                <span class="lb-pos accent-text">{{lr.pos_label}}</span>
+                                <img class="lb-emblem" data-attr-src="lr.emblem_path"/>
+                                <div>
+                                    <div style="display:block; font-size:15dp; font-weight:bold;">{{lr.gamertag}} <span class="muted" style="font-size:12dp;">{{lr.service_tag}}</span></div>
+                                    <div class="muted" style="display:block; font-size:12dp;">{{lr.rank_title}}</div>
+                                </div>
+                            </div>
+                            <div style="text-align:right;">
+                                <div style="display:block; font-size:14.5dp; font-weight:bold;">{{lr.metric_primary}}</div>
+                                <div class="muted" style="display:block; font-size:11.5dp;">{{lr.metric_secondary}}</div>
+                            </div>
+                        </div>
+                        <div data-if="leaderboard.size == 0" class="muted" style="padding:20dp 8dp; font-size:13.5dp;">Sign in to FaberLive or record matches to appear on the leaderboard.</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 3: SPARTAN Profile & Dedicated Season/Armory Unlocks -->
+        <div class="main-stage" data-if="active_tab == 3">
+            <div class="subtab-bar">
+                <div class="subtab-group">
+                    <span class="subtab-pill panel-alt" data-class-active="spartan_subtab == 0" data-event-click="set_spartan_subtab(0)">Profile &amp; Service Records</span>
+                    <span class="subtab-pill panel-alt" data-class-active="spartan_subtab == 1" data-event-click="set_spartan_subtab(1)">Season &amp; Armory Unlocks</span>
+                    <span class="subtab-pill panel-alt" data-class-active="spartan_subtab == 2" data-event-click="set_spartan_subtab(2)">Emblem &amp; Nameplate</span>
+                    <span class="subtab-pill panel-alt" data-class-active="spartan_subtab == 3" data-event-click="set_spartan_subtab(3)">Armor Hall</span>
+                </div>
+                <div style="display:flex; flex-direction:row; align-items:center;">
+                    <span class="pill btn-secondary" data-event-click="open_theater_panel()">Theater Clips</span>
+                    <span class="pill btn-primary">{{credits_label}}</span>
+                </div>
+            </div>
+
+            <!-- Sub-tab 0: Enriched User Profile & Service Records -->
+            <div data-if="spartan_subtab == 0">
+                <div class="spartan-hero panel">
+                    <div style="display:flex; flex-direction:row; align-items:center;">
+                        <img class="spartan-avatar" data-attr-src="avatar_path"/>
+                        <div>
+                            <div style="display:block; font-size:22dp; font-weight:bold;">{{gamertag}} <span class="muted" style="font-size:14dp;">{{service_tag}}</span></div>
+                            <div class="accent-text" style="display:block; font-size:12.5dp; font-weight:bold; margin-top:3dp;">{{presence_text}}</div>
+                            <div class="muted" style="display:block; font-size:12dp; margin-top:4dp;">{{gamerscore_label}} · {{vidmasters_label}}</div>
+                        </div>
+                    </div>
+
+                    <div style="flex:1; margin:0 24dp;">
+                        <span class="card-title muted">UNIFIED FABER SERVICE RANK</span>
+                        <div style="display:block; font-size:26dp; font-weight:bold;">{{sr_label}} · <span class="accent-text">{{sr_title}}</span></div>
+                        <div class="muted" style="display:block; font-size:12.5dp; margin-top:3dp;">{{sr_xp_label}}</div>
+                        <div class="progress-track" style="height:8dp;">
+                            <div class="progress-fill" data-style-width="sr_xp_width"></div>
+                        </div>
+                        <div style="margin-top:8dp; display:flex; flex-direction:row; align-items:center;">
+                            <span class="pill btn-primary" style="margin-left:0;">{{credits_label}}</span>
+                            <span class="pill btn-secondary" data-event-click="set_spartan_subtab(1)">Season &amp; Armory Unlocks</span>
+                        </div>
+                    </div>
+
+                    <div>
+                        <span class="card-title muted">IN-LOBBY NAMEPLATE PREVIEW</span>
+                        <div class="nameplate-banner panel-alt" style="margin-bottom:10dp;" data-style-decorator="nameplate_decorator">
+                            <div class="nameplate-scrim"></div>
+                            <img class="np-avatar" style="width:28dp; height:28dp; position:relative;" data-attr-src="avatar_path"/>
+                            <span style="font-size:13dp; font-weight:bold; margin-right:8dp; color:#FFFFFF; position:relative;">{{gamertag}}</span>
+                            <span class="np-sr accent-text" style="margin-right:8dp; position:relative;">| {{sr_label}} |</span>
+                            <div class="ribbon-mini" style="position:relative;">
+                                <span class="ribbon-item" data-for="r : ribbon"><img class="ribbon-mini-icon" data-attr-src="r.emblem_path"/></span>
+                            </div>
+                        </div>
+                        <span class="card-title muted">LEGACY GAME RANKS</span>
+                        <div class="ribbon-showcase">
+                            <div class="ribbon-slot panel-alt" data-for="r : ribbon">
+                                <span style="font-size:10.5dp; font-weight:bold;" class="muted">{{r.short_label}}</span>
+                                <img class="ribbon-slot-img" data-attr-src="r.emblem_path"/>
+                                <span style="font-size:10.5dp; font-weight:bold;">{{r.rank_label}}</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card-title muted">PER-GAME SERVICE RECORDS</div>
+                <div class="rank-cards-row">
+                    <div class="rank-game-card panel" data-for="rg : rank_games">
+                        <span style="font-size:15dp; font-weight:bold;">{{rg.title}}</span>
+                        <img class="rank-game-emblem" data-attr-src="rg.rank_emblem"/>
+                        <div style="text-align:center;">
+                            <div style="display:block; font-size:16dp; font-weight:bold;" class="accent-text">{{rg.rank_title}}</div>
+                            <div class="muted" style="display:block; font-size:12dp; margin-top:2dp;">{{rg.rank_primary}}</div>
+                            <div class="muted" style="display:block; font-size:11.5dp; margin-top:2dp;">{{rg.kd_str}}</div>
+                        </div>
+                        <span class="pill btn-secondary" style="margin-left:0; width:84%; text-align:center;" data-event-click="open_service_record(it_index)">Service Record</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Sub-tab 1: Dedicated Season & Armory Unlocks -->
+            <div data-if="spartan_subtab == 1">
+                <div class="card panel" style="height:550dp; display:flex; flex-direction:column;">
+                    <div class="subtab-bar">
+                        <div class="subtab-group">
+                            <span class="pill" style="margin-left:0;" data-class-btn-primary="season_cat == 0" data-class-btn-secondary="season_cat != 0" data-event-click="set_season_cat(0)">All</span>
+                            <span class="pill" data-class-btn-primary="season_cat == 1" data-class-btn-secondary="season_cat != 1" data-event-click="set_season_cat(1)">Nameplates</span>
+                            <span class="pill" data-class-btn-primary="season_cat == 2" data-class-btn-secondary="season_cat != 2" data-event-click="set_season_cat(2)">Emblems</span>
+                            <span class="pill" data-class-btn-primary="season_cat == 3" data-class-btn-secondary="season_cat != 3" data-event-click="set_season_cat(3)">Visors</span>
+                            <span class="pill" data-class-btn-primary="season_cat == 4" data-class-btn-secondary="season_cat != 4" data-event-click="set_season_cat(4)">Armor FX</span>
+                        </div>
+                        <span class="muted" style="font-size:12.5dp; font-weight:bold;">{{season_summary_label}}</span>
+                    </div>
+                    <div class="armory-grid">
+                        <div class="armory-card panel-alt" data-for="si : season_items">
+                            <div>
+                                <div class="accent-text" style="display:block; font-size:10.5dp; font-weight:bold;">{{si.category}}</div>
+                                <div style="display:block; font-size:15dp; font-weight:bold; margin-top:4dp;">{{si.name}}</div>
+                                <div class="muted" style="display:block; font-size:11.5dp; margin-top:4dp;">{{si.requirement}}</div>
+                            </div>
+                            <div style="display:flex; flex-direction:row; justify-content:space-between; align-items:center; margin-top:12dp;">
+                                <span class="muted" style="font-size:12dp; font-weight:bold;">{{si.cost_label}}</span>
+                                <span class="pill" data-if="si.unlocked == 1" data-class-btn-primary="si.equipped == 1" data-class-btn-secondary="si.equipped == 0">{{si.status_label}}</span>
+                                <span class="pill btn-primary" data-if="si.unlocked == 0" data-event-click="unlock_season_item(si.item_id, si.kind)">Unlock</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Sub-tab 2: Single Shared Emblem & Nameplate Screen (applies across ALL games) -->
+            <div data-if="spartan_subtab == 2">
+                <div class="card panel" style="height:550dp; display:flex; flex-direction:column;">
+                    <div style="display:flex; flex-direction:row; align-items:center; margin-bottom:18dp;">
+                        <img class="spartan-avatar" style="width:96dp; height:96dp; margin-right:20dp;" data-attr-src="avatar_path"/>
+                        <div style="flex:1;">
+                            <div class="card-title muted" style="margin-bottom:6dp;">SHARED IDENTITY · APPLIES TO ALL GAMES</div>
+                            <div class="nameplate-banner panel-alt" style="display:inline-flex; padding:10dp 16dp; margin-bottom:8dp;" data-style-decorator="nameplate_decorator">
+                                <div class="nameplate-scrim"></div>
+                                <img class="np-avatar" style="width:36dp; height:36dp; position:relative;" data-attr-src="avatar_path"/>
+                                <span style="position:relative; font-size:16dp; font-weight:bold; color:#FFFFFF; margin-right:10dp;">{{gamertag}}</span>
+                                <span class="np-sr accent-text" style="position:relative; margin-right:10dp;">| {{sr_label}} |</span>
+                                <span style="position:relative; font-size:12dp; color:#E2E8F0;">{{nameplate_label}}</span>
+                            </div>
+                            <div class="muted" style="display:block; font-size:12dp;">Configured once here and automatically shared across Halo CE, Halo 2, Halo 3, ODST, Reach, and the In-Game Overlay.</div>
+                        </div>
+                    </div>
+
+                    <div class="card-title muted">EMBLEM &amp; NAMEPLATE CONTROLS</div>
+                    <div class="armor-grid">
+                        <div class="armor-cell panel-alt">
+                            <div class="armor-kv"><span class="armor-k muted">NAMEPLATE</span><span class="armor-v">{{nameplate_label}}</span></div>
+                            <div style="display:flex; flex-direction:row; flex-shrink:0;"><span class="pill btn-secondary" style="margin-left:0;" data-event-click="set_cosmetic_opt('nameplate', -1)">&lt;</span><span class="pill btn-secondary" data-event-click="set_cosmetic_opt('nameplate', 1)">&gt;</span></div>
+                        </div>
+                        <div class="armor-cell panel-alt">
+                            <div class="armor-kv"><span class="armor-k muted">EMBLEM FOREGROUND</span><span class="armor-v">{{cos_fg_label}}</span></div>
+                            <div style="display:flex; flex-direction:row; flex-shrink:0;"><span class="pill btn-secondary" style="margin-left:0;" data-event-click="set_cosmetic_opt('fg', -1)">&lt;</span><span class="pill btn-secondary" data-event-click="set_cosmetic_opt('fg', 1)">&gt;</span></div>
+                        </div>
+                        <div class="armor-cell panel-alt">
+                            <div class="armor-kv"><span class="armor-k muted">EMBLEM BACKGROUND</span><span class="armor-v">{{cos_bg_label}}</span></div>
+                            <div style="display:flex; flex-direction:row; flex-shrink:0;"><span class="pill btn-secondary" style="margin-left:0;" data-event-click="set_cosmetic_opt('bg', -1)">&lt;</span><span class="pill btn-secondary" data-event-click="set_cosmetic_opt('bg', 1)">&gt;</span></div>
+                        </div>
+                        <div class="armor-cell panel-alt">
+                            <div class="armor-kv"><span class="armor-k muted">SECONDARY LAYER</span><span class="armor-v">{{cos_sec_label}}</span></div>
+                            <div style="display:flex; flex-direction:row; flex-shrink:0;"><span class="pill btn-primary" style="margin-left:0;" data-event-click="set_cosmetic_opt('sec', 1)">Toggle</span></div>
+                        </div>
+                        <div class="armor-cell panel-alt">
+                            <div class="armor-kv"><span class="armor-k muted">PRIMARY COLOR</span><span class="armor-v">{{cos_c1_label}}</span></div>
+                            <div style="display:flex; flex-direction:row; flex-shrink:0;"><span class="pill btn-secondary" style="margin-left:0;" data-event-click="set_cosmetic_opt('c1', -1)">&lt;</span><span class="pill btn-secondary" data-event-click="set_cosmetic_opt('c1', 1)">&gt;</span></div>
+                        </div>
+                        <div class="armor-cell panel-alt">
+                            <div class="armor-kv"><span class="armor-k muted">SECONDARY COLOR</span><span class="armor-v">{{cos_c2_label}}</span></div>
+                            <div style="display:flex; flex-direction:row; flex-shrink:0;"><span class="pill btn-secondary" style="margin-left:0;" data-event-click="set_cosmetic_opt('c2', -1)">&lt;</span><span class="pill btn-secondary" data-event-click="set_cosmetic_opt('c2', 1)">&gt;</span></div>
+                        </div>
+                        <div class="armor-cell panel-alt">
+                            <div class="armor-kv"><span class="armor-k muted">BACKDROP COLOR</span><span class="armor-v">{{cos_c3_label}}</span></div>
+                            <div style="display:flex; flex-direction:row; flex-shrink:0;"><span class="pill btn-secondary" style="margin-left:0;" data-event-click="set_cosmetic_opt('c3', -1)">&lt;</span><span class="pill btn-secondary" data-event-click="set_cosmetic_opt('c3', 1)">&gt;</span></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Sub-tab 3: Spacious Per-Game Armor Hall with Real 3D Model Showcase (strictly gated on linked game files) -->
+            <div data-if="spartan_subtab == 3">
+                <div class="card panel" style="height:550dp; display:flex; flex-direction:column;">
+                    <div class="subtab-bar">
+                        <div class="subtab-group">
+                            <span class="pill" style="margin-left:0;" data-class-btn-primary="armor_game == 0" data-class-btn-secondary="armor_game != 0" data-event-click="set_armor_game(0)">Halo CE</span>
+                            <span class="pill" data-class-btn-primary="armor_game == 1" data-class-btn-secondary="armor_game != 1" data-event-click="set_armor_game(1)">Halo 2</span>
+                            <span class="pill" data-class-btn-primary="armor_game == 2" data-class-btn-secondary="armor_game != 2" data-event-click="set_armor_game(2)">Halo 3</span>
+                            <span class="pill" data-class-btn-primary="armor_game == 3" data-class-btn-secondary="armor_game != 3" data-event-click="set_armor_game(3)">ODST</span>
+                            <span class="pill" data-class-btn-primary="armor_game == 4" data-class-btn-secondary="armor_game != 4" data-event-click="set_armor_game(4)">Reach</span>
+                        </div>
+                        <span class="muted" style="font-size:12dp; font-weight:bold;">{{armor_model_status}}</span>
+                    </div>
+
+                    <div data-if="armor_game_files_linked == 0">
+                        <div class="panel-alt" style="height:460dp; padding:32dp; border-radius:8dp; display:flex; flex-direction:column; align-items:center; justify-content:center; box-sizing:border-box;">
+                            <div class="card-title muted">GAME FILES NOT LINKED</div>
+                            <div style="font-size:19dp; font-weight:bold; margin-bottom:8dp;">Link {{armor_game_title}} Files to Unlock Armor &amp; 3D Model</div>
+                            <div class="muted" style="font-size:13dp; margin-bottom:16dp; text-align:center;">FaberOnline builds your 3D Spartan/Elite model and armor asset cache strictly from your own linked game files (BYOD read-only).</div>
+                            <div style="display:flex; flex-direction:row;">
+                                <span class="pill btn-primary" style="margin-left:0;" data-event-click="link_game_files(armor_game)">Link {{armor_game_title}} Files</span>
+                                <span class="pill btn-secondary" data-event-click="rescan_game_assets()">Rescan &amp; Build Asset Cache</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div data-if="armor_game_files_linked == 1">
+                        <div class="armor-hall-split" style="height:460dp;">
+                            <div class="armor-stage-col panel-alt">
+                                <div data-if="armor_model_state == 2">
+                                    <img class="armor-model-img" data-attr-src="armor_preview_path"/>
+                                </div>
+                                <div data-if="armor_model_state != 2">
+                                    <div style="width:276dp; height:368dp; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:16dp; box-sizing:border-box;">
+                                        <div class="accent-text" style="font-size:12.5dp; font-weight:bold; margin-bottom:6dp;">3D ASSET CACHE</div>
+                                        <div class="muted" style="font-size:12dp; margin-bottom:12dp;">{{armor_model_status}}</div>
+                                        <span class="pill btn-secondary" style="margin-left:0;" data-event-click="rescan_game_assets()">Rebuild Cache</span>
+                                    </div>
+                                </div>
+                                <div style="display:flex; flex-direction:row; align-items:center; margin-top:8dp;">
+                                    <span class="pill btn-secondary" style="margin-left:0;" data-event-click="rotate_armor_model(-35)">&lt; Rotate</span>
+                                    <span class="pill btn-secondary" data-event-click="rotate_armor_model(0)">Reset</span>
+                                    <span class="pill btn-secondary" data-event-click="rotate_armor_model(35)">Rotate &gt;</span>
+                                </div>
+                            </div>
+
+                            <div class="armor-opts-col">
+                                <div class="card-title muted">{{armor_game_title}} ARMOR OPTIONS</div>
+                                <div class="armor-grid">
+                                    <div class="armor-slot-cell panel-alt" data-for="sl : armor_slots">
+                                        <div class="armor-kv"><span class="armor-k muted">{{sl.label}}</span><span class="armor-v">{{sl.value}}</span></div>
+                                        <div style="display:flex; flex-direction:row; flex-shrink:0;"><span class="pill btn-secondary" style="margin-left:0;" data-event-click="step_game_armor(sl.key, -1)">&lt;</span><span class="pill btn-secondary" data-event-click="step_game_armor(sl.key, 1)">&gt;</span></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 4: COMMUNITY (Shared Images/Posts/Clips + Workshop Sub-tab) -->
+        <div class="main-stage" data-if="active_tab == 4">
+            <div class="subtab-bar">
+                <div class="subtab-group">
+                    <span class="subtab-pill panel-alt" data-class-active="community_subtab == 0" data-event-click="set_community_subtab(0)">Feed &amp; Media</span>
+                    <span class="subtab-pill panel-alt" data-class-active="community_subtab == 1" data-event-click="set_community_subtab(1)">Workshop</span>
+                </div>
+                <span class="pill btn-secondary" data-event-click="nav_tab(2)">View Leaderboard</span>
+            </div>
+
+            <!-- Sub-tab 0: Community Feed & Media -->
+            <div data-if="community_subtab == 0">
+                <div class="feed-grid">
+                    <div class="feed-card panel" data-for="cp : community_posts">
+                        <div class="feed-media" data-style-decorator="cp.media_decorator"></div>
+                        <div class="feed-body">
+                            <div>
+                                <div style="display:flex; flex-direction:row; justify-content:space-between; align-items:center;">
+                                    <span class="accent-text" style="font-size:11dp; font-weight:bold;">{{cp.game_label}}</span>
+                                    <span class="muted" style="font-size:11dp;">{{cp.when_label}}</span>
+                                </div>
+                                <div style="display:block; font-size:15.5dp; font-weight:bold; margin-top:3dp;">{{cp.title}}</div>
+                                <div class="muted" style="display:block; font-size:12dp; margin-top:3dp;">{{cp.caption}}</div>
+                            </div>
+                            <div style="display:flex; flex-direction:row; justify-content:space-between; align-items:center; margin-top:8dp;">
+                                <span class="muted" style="font-size:11.5dp;">by {{cp.author}}</span>
+                                <span class="pill" data-class-btn-primary="cp.liked == 1" data-class-btn-secondary="cp.liked == 0" data-event-click="like_post(cp.post_id)">{{cp.likes_label}}</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div data-if="community_posts.size == 0" class="muted" style="padding:20dp 8dp; font-size:13.5dp;">No community feed posts loaded yet. Connect to FaberLive or browse the Workshop tab.</div>
+                </div>
+            </div>
+
+            <!-- Sub-tab 1: Workshop (under Community) -->
+            <div data-if="community_subtab == 1">
+                <div class="card panel" style="flex:1; overflow-y:auto;">
+                    <div class="card-title muted">COMMUNITY WORKSHOP · FORGE PACKS, MAPS &amp; THEMES</div>
+                    <div class="ws-card panel-alt" data-for="wi : workshop_items">
+                        <div>
+                            <div style="display:flex; flex-direction:row; align-items:center;">
+                                <span style="font-size:15.5dp; font-weight:bold; margin-right:10dp;">{{wi.title}}</span>
+                                <span class="accent-text" style="font-size:11.5dp; font-weight:bold;">{{wi.game_label}} · {{wi.category}}</span>
+                            </div>
+                            <div class="muted" style="display:block; font-size:12.5dp; margin-top:3dp;">{{wi.summary}} · by {{wi.author}}</div>
+                        </div>
+                        <span class="pill" data-class-btn-secondary="wi.installed == 1" data-class-btn-primary="wi.installed == 0" data-event-click="open_workshop_item(wi.item_id)">{{wi.status_label}}</span>
+                    </div>
+                    <div data-if="workshop_items.size == 0" class="muted" style="padding:20dp 8dp; font-size:13.5dp;">No Workshop packs loaded yet. Sync online or open OpenForge Studio to browse local maps.</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB 5: Dedicated FIRETEAM & Party Voice Tab -->
+        <div class="main-stage" data-if="active_tab == 5">
+            <div class="two-col">
+                <div class="col-left">
+                    <div class="card panel" style="flex:1; display:flex; flex-direction:column; justify-content:space-between;">
+                        <div>
+                            <div class="card-title muted">ACTIVE PARTY ROSTER</div>
+                            <div class="panel-alt" style="padding:10dp 14dp; border-radius:7dp; margin-bottom:8dp; display:flex; flex-direction:row; align-items:center; justify-content:space-between;" data-for="pm : party">
+                                <div style="display:flex; flex-direction:row; align-items:center;">
+                                    <img class="np-avatar" data-attr-src="pm.avatar_path"/>
+                                    <div>
+                                        <div style="display:block; font-size:15dp; font-weight:bold;">{{pm.gamertag}}</div>
+                                        <div class="muted" style="display:block; font-size:12dp;">{{pm.status}}</div>
+                                    </div>
+                                </div>
+                                <span class="muted" style="font-size:11.5dp;" data-if="pm.muted == 1">Muted</span>
+                            </div>
+                        </div>
+                        <div class="panel-alt" style="padding:12dp 14dp; border-radius:7dp; display:flex; flex-direction:row; align-items:center; justify-content:space-between;">
+                            <div>
+                                <div style="display:block; font-size:13dp; font-weight:bold;">PARTY VOICE</div>
+                                <div class="muted" style="display:block; font-size:12dp;">{{voice_status}}</div>
+                            </div>
+                            <div style="display:flex; flex-direction:row;">
+                                <span class="pill" style="margin-left:0;" data-class-btn-primary="voice_muted == 0" data-class-btn-secondary="voice_muted == 1" data-event-click="toggle_mute()">Mute Mic</span>
+                                <span class="pill" data-class-btn-primary="voice_deafened == 0" data-class-btn-secondary="voice_deafened == 1" data-event-click="toggle_deafen()">Deafen</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-right">
+                    <div class="card panel" style="flex:1; overflow-y:auto;">
+                        <div class="card-title muted">ONLINE FRIENDS ({{friends_online_label}})</div>
+                        <div class="panel-alt" style="padding:9dp 12dp; border-radius:6dp; margin-bottom:7dp; display:flex; flex-direction:row; align-items:center; justify-content:space-between;" data-for="fr : friends">
+                            <div style="display:flex; flex-direction:row; align-items:center;">
+                                <img class="np-avatar" style="width:30dp; height:30dp;" data-attr-src="fr.avatar_path"/>
+                                <div>
+                                    <div style="display:block; font-size:14dp; font-weight:bold;">{{fr.gamertag}}</div>
+                                    <div class="muted" style="display:block; font-size:11.5dp;">{{fr.activity}}</div>
+                                </div>
+                            </div>
+                            <span class="pill btn-primary" data-if="fr.joinable == 1" data-event-click="join_friend(fr.player_id)">JOIN</span>
+                            <span class="pill btn-secondary" data-if="fr.joinable == 0" data-event-click="invite_friend(fr.player_id)">INVITE</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Theme-Matched Steam-Style Achievements Popup Modal -->
+    <div class="modal-backdrop" data-if="ach_modal_open == 1">
+        <div class="ach-modal-card panel">
+            <div class="ach-modal-header">
+                <div style="display:flex; flex-direction:row; align-items:center; flex:1;">
+                    <div class="ach-modal-poster" data-style-decorator="sel_poster_decorator"></div>
+                    <div style="flex:1; margin-right:16dp;">
+                        <div style="display:block; font-size:23dp; font-weight:bold;">{{sel_title}} · Achievements</div>
+                        <div class="muted" style="display:block; font-size:13dp; margin-top:2dp;">{{sel_ach_summary}} unlocked ({{sel_ach_pct_label}}) · {{sel_ach_gs_label}} earned</div>
+                        <div class="progress-track" style="height:8dp;"><div class="progress-fill" data-style-width="sel_ach_pct_width"></div></div>
+                        <div class="panel-alt" style="display:block; padding:6dp 10dp; border-radius:6dp;">
+                            <span class="accent-text" style="font-size:11dp; font-weight:bold;">LATEST: </span>
+                            <span style="font-size:12.5dp; font-weight:bold;">{{sel_latest_ach_title}}</span>
+                            <span class="muted" style="font-size:11.5dp;"> — {{sel_latest_ach_desc}}</span>
+                        </div>
+                    </div>
+                </div>
+                <span class="pill btn-secondary" data-event-click="close_achievements()">Close</span>
+            </div>
+
+            <div style="display:flex; flex-direction:row; align-items:center; margin-bottom:10dp;">
+                <span class="pill" style="margin-left:0;" data-class-btn-primary="ach_filter == 0" data-class-btn-secondary="ach_filter != 0" data-event-click="set_ach_filter(0)">All</span>
+                <span class="pill" data-class-btn-primary="ach_filter == 1" data-class-btn-secondary="ach_filter != 1" data-event-click="set_ach_filter(1)">Unlocked ({{sel_ach_unlocked_count}})</span>
+                <span class="pill" data-class-btn-primary="ach_filter == 2" data-class-btn-secondary="ach_filter != 2" data-event-click="set_ach_filter(2)">Locked ({{sel_ach_locked_count}})</span>
+            </div>
+
+            <div class="ach-list-scroll">
+                <div class="ach-row panel-alt" data-for="a : ach_list" data-class-locked="a.unlocked == 0">
+                    <div style="display:flex; flex-direction:row; align-items:center;">
+                        <img class="ach-row-icon" data-attr-src="a.icon_path"/>
+                        <div>
+                            <div style="display:block; font-size:14.5dp; font-weight:bold;">{{a.title}}</div>
+                            <div class="muted" style="display:block; font-size:12dp; margin-top:2dp;">{{a.desc}}</div>
+                        </div>
+                    </div>
+                    <div style="display:flex; flex-direction:row; align-items:center; flex-shrink:0; white-space:nowrap;">
+                        <span class="muted" style="font-size:12.5dp; font-weight:bold; margin-right:10dp;">{{a.gs_label}}</span>
+                        <span class="pill" style="margin-left:0;" data-class-btn-primary="a.unlocked == 1" data-class-btn-secondary="a.unlocked == 0">{{a.unlocked_label}}</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Per-Game Service Record Detail Modal -->
+    <div class="modal-backdrop" data-if="sr_modal_open == 1">
+        <div class="modal-card panel">
+            <div style="display:flex; flex-direction:row; justify-content:space-between; align-items:center; margin-bottom:14dp;">
+                <span style="font-size:22dp; font-weight:bold;">{{sr_modal_title}} · Service Record</span>
+                <span class="pill btn-secondary" data-event-click="close_service_record()">Close</span>
+            </div>
+            <div style="display:flex; flex-direction:row; align-items:center; margin-bottom:16dp;">
+                <img class="rank-game-emblem" style="width:96dp; height:96dp; margin-right:18dp;" data-attr-src="sr_modal_emblem"/>
+                <div style="flex:1;">
+                    <div style="display:block; font-size:22dp; font-weight:bold;" class="accent-text">{{sr_modal_rank}}</div>
+                    <div class="muted" style="display:block; font-size:14dp; margin-top:2dp;">{{sr_modal_primary}} · {{sr_modal_next}}</div>
+                    <div class="progress-track" style="height:8dp;"><div class="progress-fill" data-style-width="sr_modal_pct"></div></div>
+                </div>
+            </div>
+            <div class="panel-alt" style="padding:12dp 16dp; border-radius:8dp; margin-bottom:12dp;">
+                <div class="list-row"><span class="muted">Career Summary</span><span style="font-weight:bold;">{{sr_modal_kd}}</span></div>
+                <div class="list-row"><span class="muted">Achievements</span><span style="font-weight:bold;">{{sr_modal_ach}}</span></div>
+                <div class="list-row"><span class="muted">Latest Unlock</span><span style="font-weight:bold;">{{sr_modal_latest}}</span></div>
+            </div>
+            <div style="display:flex; flex-direction:row; justify-content:flex-end;">
+                <span class="pill btn-primary" data-event-click="launch_game(sr_modal_game_idx)">Play {{sr_modal_title}}</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Settings & About Modal (ONLY place version / renderer / ABI info is shown) -->
+    <div class="modal-backdrop" data-if="settings_open == 1">
+        <div class="modal-card panel">
+            <div style="display:flex; flex-direction:row; justify-content:space-between; align-items:center; margin-bottom:12dp;">
+                <span style="font-size:20dp; font-weight:bold;">Settings</span>
+                <span class="pill btn-secondary" data-event-click="close_settings()">Close</span>
+            </div>
+            <div style="display:flex; flex-direction:row; margin-bottom:14dp;">
+                <span class="pill" data-class-btn-primary="settings_tab == 0" data-class-btn-secondary="settings_tab != 0" style="margin-left:0;" data-event-click="open_settings(0)">Appearance</span>
+                <span class="pill" data-class-btn-primary="settings_tab == 1" data-class-btn-secondary="settings_tab != 1" data-event-click="open_settings(1)">Audio &amp; Voice</span>
+                <span class="pill" data-class-btn-primary="settings_tab == 2" data-class-btn-secondary="settings_tab != 2" data-event-click="open_settings(2)">Account</span>
+                <span class="pill" data-class-btn-primary="settings_tab == 3" data-class-btn-secondary="settings_tab != 3" data-event-click="open_settings(3)">Install &amp; Setup</span>
+                <span class="pill" data-class-btn-primary="settings_tab == 4" data-class-btn-secondary="settings_tab != 4" data-event-click="open_settings(4)">About</span>
+            </div>
+
+            <div data-if="settings_tab == 0">
+                <div class="card-title muted">UI THEME (APPLIES TO DESKTOP, BIG PICTURE &amp; OVERLAY)</div>
+                <div class="theme-grid">
+                    <span class="theme-chip" data-for="th : themes" data-class-btn-primary="th.slug == active_theme" data-class-btn-secondary="th.slug != active_theme" data-event-click="set_theme(th.slug)">{{th.label}}</span>
+                </div>
+                <div style="margin-top:12dp; display:flex; flex-direction:row; align-items:center;">
+                    <span class="pill" data-class-btn-primary="auto_match_game_theme == 1" data-class-btn-secondary="auto_match_game_theme == 0" style="margin-left:0;" data-event-click="toggle_auto_match()">{{auto_match_label}}</span>
+                    <span class="pill" data-class-btn-primary="bg_mode == 'builtin'" data-class-btn-secondary="bg_mode != 'builtin'" data-event-click="set_bg_mode('builtin')">Use Built-in Backdrop</span>
+                </div>
+                <div style="margin-top:12dp;" data-if="detected_bgs.size > 0">
+                    <div class="card-title muted">INSTALLED GAME &amp; CUSTOM BACKGROUNDS</div>
+                    <div class="list-row" data-for="bg : detected_bgs">
+                        <span>{{bg.label}}</span>
+                        <span class="pill btn-secondary" data-event-click="set_bg_path(bg.path)">Apply</span>
+                    </div>
+                </div>
+            </div>
+
+            <div data-if="settings_tab == 1">
+                <div class="card-title muted">AUDIO &amp; PARTY VOICE</div>
+                <div class="list-row">
+                    <span>Interface Sound Effects</span>
+                    <span class="pill" data-class-btn-primary="ui_sound_enabled == 1" data-class-btn-secondary="ui_sound_enabled == 0" data-event-click="toggle_ui_sound()">{{ui_sound_label}}</span>
+                </div>
+                <div class="list-row">
+                    <span>Microphone</span>
+                    <span class="pill" data-class-btn-primary="voice_muted == 0" data-class-btn-secondary="voice_muted == 1" data-event-click="toggle_mute()">Mute / Unmute</span>
+                </div>
+                <div class="list-row">
+                    <span>Party Voice Audio</span>
+                    <span class="pill" data-class-btn-primary="voice_deafened == 0" data-class-btn-secondary="voice_deafened == 1" data-event-click="toggle_deafen()">Deafen / Undeafen</span>
+                </div>
+            </div>
+
+            <div data-if="settings_tab == 2">
+                <div class="card-title muted">PROFILE &amp; PRESENCE</div>
+                <div class="list-row"><span class="muted">Gamertag</span><span style="font-weight:bold;">{{gamertag}} {{service_tag}}</span></div>
+                <div class="list-row"><span class="muted">Service Rank</span><span style="font-weight:bold;" class="accent-text">{{sr_label}} · {{sr_title}}</span></div>
+                <div class="list-row">
+                    <span>Share Approximate Region on Live Population Map</span>
+                    <span class="pill" data-class-btn-primary="live_population_share == 1" data-class-btn-secondary="live_population_share == 0" data-event-click="toggle_population_share()">{{live_pop_label}}</span>
+                </div>
+                <div style="margin-top:12dp; display:flex; flex-direction:row;">
+                    <span class="pill" style="margin-left:0;" data-class-btn-primary="presence_mode == 0" data-class-btn-secondary="presence_mode != 0" data-event-click="set_presence(0)">Online</span>
+                    <span class="pill" data-class-btn-primary="presence_mode == 1" data-class-btn-secondary="presence_mode != 1" data-event-click="set_presence(1)">Away</span>
+                    <span class="pill" data-class-btn-primary="presence_mode == 2" data-class-btn-secondary="presence_mode != 2" data-event-click="set_presence(2)">Appear Offline</span>
+                </div>
+            </div>
+
+            <div data-if="settings_tab == 3">
+                <div style="display:flex; flex-direction:row; justify-content:space-between; align-items:center; margin-bottom:8dp;">
+                    <span class="card-title muted" style="margin-bottom:0;">INSTALL &amp; SETUP</span>
+                    <div style="display:flex; flex-direction:row;">
+                        <span class="pill btn-primary" style="margin-left:0;" data-event-click="link_game_files(100)">Set GAME MAPS</span>
+                        <span class="pill btn-primary" data-event-click="link_game_files(101)">Set MCC Folder</span>
+                        <span class="pill btn-secondary" data-event-click="rescan_game_assets()">Rescan</span>
+                    </div>
+                </div>
+                <div class="panel-alt" style="padding:7dp 10dp; border-radius:6dp; margin-bottom:8dp; font-size:11.5dp;">
+                    <div style="display:block; margin-bottom:2dp;"><span class="muted">GAME MAPS: </span><span>{{maps_dir_display}}</span></div>
+                    <div style="display:block;"><span class="muted">MCC Root: </span><span>{{mcc_root_display}}</span></div>
+                </div>
+                <div style="max-height:260dp; overflow-y:auto;">
+                    <div class="list-row" data-for="g : games">
+                        <div>
+                            <span style="font-weight:bold;">{{g.title}}</span>
+                            <span class="muted" style="margin-left:8dp; font-size:12dp;">{{g.install_status}}</span>
+                        </div>
+                        <span class="pill btn-primary" data-if="g.installed == 0" data-event-click="install_game(it_index)">Install</span>
+                        <span class="muted" style="font-size:12dp;" data-if="g.installed == 1">Ready</span>
+                    </div>
+                </div>
+            </div>
+
+            <div data-if="settings_tab == 4">
+                <div class="card-title muted">ABOUT FABERONLINE</div>
+                <div class="list-row"><span class="muted">Version</span><span style="font-weight:bold;">{{about_version}}</span></div>
+                <div class="list-row"><span class="muted">Build</span><span>{{about_build}}</span></div>
+                <div class="list-row"><span class="muted">Renderer</span><span>{{about_renderer}}</span></div>
+                <div class="list-row"><span class="muted">Runtime Bridge</span><span>{{about_lite_status}}</span></div>
+                <div class="list-row"><span class="muted">UI Engine</span><span>{{about_ui_engine}}</span></div>
+                <div style="display:block; margin-top:10dp; font-size:12dp;" class="muted">Privacy: Live Population Map uses anonymous ~2 deg (~220 km) regional dots with 3-minute expiry and zero IP logging. Opt out anytime in Settings &#8594; Account.</div>
+                <div style="display:block; margin-top:10dp; font-size:12dp;" class="muted">{{about_credits}}</div>
+                <div style="display:block; margin-top:16dp;">
+                    <span class="pill btn-primary" style="margin-left:0; display:inline-block;" data-event-click="copy_diagnostics()">Copy Diagnostics</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Inline Theater Clips & Replays Modal -->
+    <div class="modal-backdrop" data-if="theater_modal_open == 1">
+        <div class="ach-modal-card panel">
+            <div style="display:flex; flex-direction:row; justify-content:space-between; align-items:center; margin-bottom:12dp;">
+                <div>
+                    <div style="display:block; font-size:22dp; font-weight:bold;">Theater Clips &amp; Replays</div>
+                    <div class="muted" style="display:block; font-size:12.5dp;">Preview recorded matches and clips locally without leaving FaberOnline.</div>
+                </div>
+                <div style="display:flex; flex-direction:row; align-items:center;">
+                    <span class="pill btn-secondary" data-event-click="launch_theater_app()">Open FaberTheater App</span>
+                    <span class="pill btn-secondary" data-event-click="close_theater_panel()">Close</span>
+                </div>
+            </div>
+            <div class="ach-list-scroll">
+                <div class="clip-card panel-alt" data-for="cl : clips">
+                    <div>
+                        <div style="display:block; font-size:14.5dp; font-weight:bold;">{{cl.title}}</div>
+                        <div class="muted" style="display:block; font-size:12dp; margin-top:2dp;">{{cl.game_slug}} · {{cl.map_name}} · {{cl.duration_label}}</div>
+                    </div>
+                    <span class="pill btn-primary" data-event-click="preview_clip(cl.file_path, it_index)">Preview / Play</span>
+                </div>
+                <div data-if="clips.size == 0" class="muted" style="padding:20dp 8dp; font-size:13.5dp;">No recorded replays or clips found in your local Suite folders yet. Play a match with recording enabled or click Open FaberTheater App.</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="toast-bar panel-alt" data-if="toast != ''">{{toast}}</div>
+    </div>
+</body>
+</rml>

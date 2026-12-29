@@ -1325,6 +1325,23 @@ static void parse_friend_array(const char *js, const jsmntok_t *t, int arr_idx, 
 				else if (jsmn_eq(js, &t[f], "status")) jsmn_copy_str(js, &t[val], fe->status, sizeof(fe->status));
 				else if (jsmn_eq(js, &t[f], "motto")) jsmn_copy_str(js, &t[val], fe->motto, sizeof(fe->motto));
 				else if (jsmn_eq(js, &t[f], "join_address")) jsmn_copy_str(js, &t[val], fe->join_address, sizeof(fe->join_address));
+				else if (jsmn_eq(js, &t[f], "installed_games")) jsmn_copy_str(js, &t[val], fe->installed_games, sizeof(fe->installed_games));
+				else if (jsmn_eq(js, &t[f], "emblem") && t[val].type == JSMN_OBJECT)
+				{
+					int ef = val + 1, ep;
+					fe->has_emblem = 1;
+					for (ep = 0; ep < t[val].size; ep++)
+					{
+						int ev = ef + 1;
+						if (jsmn_eq(js, &t[ef], "fg")) fe->emblem_fg = (int)jsmn_tolong(js, &t[ev]);
+						else if (jsmn_eq(js, &t[ef], "bg")) fe->emblem_bg = (int)jsmn_tolong(js, &t[ev]);
+						else if (jsmn_eq(js, &t[ef], "toggle")) fe->emblem_toggle = (int)jsmn_tolong(js, &t[ev]);
+						else if (jsmn_eq(js, &t[ef], "c1")) fe->emblem_c1 = (int)jsmn_tolong(js, &t[ev]);
+						else if (jsmn_eq(js, &t[ef], "c2")) fe->emblem_c2 = (int)jsmn_tolong(js, &t[ev]);
+						else if (jsmn_eq(js, &t[ef], "c3")) fe->emblem_c3 = (int)jsmn_tolong(js, &t[ev]);
+						ef = jsmn_skip(t, ev);
+					}
+				}
 				else if (jsmn_eq(js, &t[f], "joinable")) fe->joinable = (int)jsmn_tolong(js, &t[val]);
 				else if (jsmn_eq(js, &t[f], "online")) fe->online = (int)jsmn_tolong(js, &t[val]);
 				f = jsmn_skip(t, val);
@@ -3521,13 +3538,14 @@ static DWORD WINAPI worker_proc(LPVOID param)
 
 		if (InterlockedExchange(&st->req_heartbeat, 0))
 		{
-			char ag[32], gd[64], gt[64], ct[16], pid[24], act[128], body[1280], hdrs[1024];
+			char ag[32], gd[64], gt[64], ct[16], ig[144], pid[24], act[128], body[1536], hdrs[1024];
 			int is_ext, pmode;
 			const char *pstr;
 			struct fs_faberce_cosmetics cos_snap;
 			EnterCriticalSection((CRITICAL_SECTION *)st->worker_lock);
 			json_escape(st->active_game[0] ? st->active_game : "faberonline", ag, sizeof(ag));
 			json_escape(st->game_detail[0] ? st->game_detail : "In FaberOnline Hub", gd, sizeof(gd));
+			json_escape(st->installed_games_csv, ig, sizeof(ig));
 			json_escape(st->gamertag, gt, sizeof(gt));
 			snprintf(pid, sizeof(pid), "%s",
 				(st->account_signed_in && st->this_pc_linked && st->account_primary_device_id[0])
@@ -3547,13 +3565,13 @@ static DWORD WINAPI worker_proc(LPVOID param)
 			snprintf(body, sizeof(body),
 				"{\"action\":\"heartbeat\",\"player_id\":\"%s\",\"gamertag\":\"%s\","
 				"\"friend_code\":\"%s\",\"activity\":\"%s\",\"active_game\":\"%s\","
-				"\"game_detail\":\"%s\",\"status\":\"%s\",\"country_idx\":%d,\"clan_tag\":\"%s\",\"cosmetics_rev\":%lld,"
+				"\"game_detail\":\"%s\",\"installed_games\":\"%s\",\"status\":\"%s\",\"country_idx\":%d,\"clan_tag\":\"%s\",\"cosmetics_rev\":%lld,"
 				"\"emblem\":{\"fg\":%d,\"bg\":%d,\"toggle\":%d,\"c1\":%d,\"c2\":%d,\"c3\":%d,\"nameplate\":%d},"
 				"\"armor_loadout\":{\"species\":%d,\"elite_preset\":%d,\"spartan_preset\":%d,"
 				"\"primary_color\":%d,\"secondary_color\":%d,\"visor_color\":%d,\"visor_style\":%d,"
 				"\"armor_fx\":%d,\"weapon_skin\":%d,\"armor_skin\":%d,"
 				"\"regions\":[%d,%d,%d,%d,%d,%d,%d,%d]}}",
-				pid, gt, st->friend_code, act, ag, gd, pstr, cos_snap.country_idx, ct, cos_snap.cosmetics_rev,
+				pid, gt, st->friend_code, act, ag, gd, ig, pstr, cos_snap.country_idx, ct, cos_snap.cosmetics_rev,
 				cos_snap.fg, cos_snap.bg, cos_snap.secondary_layer,
 				cos_snap.primary_color, cos_snap.secondary_color, cos_snap.background_color, cos_snap.nameplate,
 				cos_snap.armor_species, cos_snap.elite_preset, cos_snap.spartan_preset,

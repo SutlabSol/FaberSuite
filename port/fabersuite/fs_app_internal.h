@@ -35,6 +35,10 @@
 #include "fs_intro.h"
 #include "fs_hub_chrome.h"
 #include "fs_voice.h"
+#include "fs_platform.h"
+#include "fs_game_asset_cache.h"
+#include "fs_backend_api.h"
+#include "rmlui_bridge/fs_rml_bridge.h"
 #include "shared_forge_packs.h"
 
 #include <SDL3/SDL.h>
@@ -143,6 +147,22 @@ struct fs_app
 	int preview_recent;
 	int preview_bloop;
 	int big_picture_mode;
+	int use_legacy_ui;
+	int v6_sr_modal_game;
+	int v6_ach_modal_open;
+	int v6_ach_filter;
+	int v6_spartan_subtab;
+	int v6_season_cat;
+	int v6_community_subtab;
+	int v6_leaderboard_scope;
+	int v6_lobby_game_filter;
+	int v6_liked_post_mask;
+	int v6_theater_modal_open;
+	int v6_theater_preview_idx;
+	int v6_game_assets_scanned;
+	int v6_armor_game;
+	int v6_armor_yaw_deg;
+	int v6_live_menu_ambience;
 	int cursor_hidden_gp;
 	int gamepad_active;
 	unsigned long last_gp_axis_ms;
@@ -256,6 +276,7 @@ void fs_toggle_drawer(struct fs_app *app, int drawer_id);
 void fs_guide_open_or_sync(struct fs_app *app, int do_open);
 void fs_guide_close(struct fs_app *app);
 void fs_launch_join_target(struct fs_app *app, const char *game_slug, const char *join_addr);
+void launch_edition_by_id_with_join(struct fs_app *app, int ed_id, const char *join_addr);
 void fs_set_big_picture_mode(struct fs_app *app, int enabled, int save_cfg);
 void fs_compute_chrome_metrics_ex(const struct fs_app *app, float w, float h, int hub_panel, struct fs_chrome_metrics *M);
 

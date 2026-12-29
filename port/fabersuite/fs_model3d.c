@@ -1,5 +1,7 @@
 #include "fs_model3d.h"
 #include "fs_cosmetics.h"
+#include "fs_game_asset_cache.h"
+#include "fs_platform.h"
 #include "zlib_prefixed.h"
 
 #include <ctype.h>
@@ -1675,6 +1677,398 @@ static void m3d_ensure_lock(void)
 	}
 }
 
+static void m3d_norm_slashes(char *p)
+{
+	if (!p) return;
+	for (; *p; p++)
+	{
+		if (*p == '\\')
+			*p = '/';
+	}
+}
+
+static void m3d_put_be32(unsigned char *p, unsigned long v)
+{
+	p[0] = (unsigned char)((v >> 24) & 0xFFu);
+	p[1] = (unsigned char)((v >> 16) & 0xFFu);
+	p[2] = (unsigned char)((v >> 8) & 0xFFu);
+	p[3] = (unsigned char)(v & 0xFFu);
+}
+
+static int m3d_png_chunk(FILE *f, const char tag[4], const unsigned char *data, unsigned long len)
+{
+	unsigned char hdr[8];
+	unsigned char crcb[4];
+	uLong crc;
+	m3d_put_be32(hdr, len);
+	memcpy(hdr + 4, tag, 4);
+	if (fwrite(hdr, 1, 8, f) != 8)
+		return 0;
+	crc = crc32(0L, Z_NULL, 0);
+	crc = crc32(crc, (const Bytef *)tag, 4u);
+	if (len > 0 && data)
+	{
+		if (fwrite(data, 1, (size_t)len, f) != (size_t)len)
+			return 0;
+		crc = crc32(crc, (const Bytef *)data, (uInt)len);
+	}
+	m3d_put_be32(crcb, (unsigned long)crc);
+	return fwrite(crcb, 1, 4, f) == 4;
+}
+
+static int m3d_write_rgba_png(const char *path, const unsigned char *rgba, int w, int h)
+{
+	static const unsigned char k_sig[8] = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+	unsigned char ihdr[13];
+	size_t stride, raw_len, zcap;
+	unsigned char *raw, *zbuf;
+	char tmp[640];
+	z_stream zs;
+	FILE *f;
+	int y, zok = 0, ok = 0;
+
+	if (!path || !rgba || w <= 0 || h <= 0)
+		return 0;
+	stride = (size_t)w * 4u;
+	raw_len = (stride + 1u) * (size_t)h;
+	raw = (unsigned char *)malloc(raw_len);
+	if (!raw)
+		return 0;
+	for (y = 0; y < h; y++)
+	{
+		raw[(size_t)y * (stride + 1u)] = 0u;
+		memcpy(raw + (size_t)y * (stride + 1u) + 1u, rgba + (size_t)y * stride, stride);
+	}
+	zcap = raw_len + (raw_len >> 12) + (raw_len >> 14) + 64u;
+	zbuf = (unsigned char *)malloc(zcap);
+	if (!zbuf)
+	{
+		free(raw);
+		return 0;
+	}
+	memset(&zs, 0, sizeof(zs));
+	if (deflateInit(&zs, 6) == Z_OK)
+	{
+		zs.next_in = raw;
+		zs.avail_in = (uInt)raw_len;
+		zs.next_out = zbuf;
+		zs.avail_out = (uInt)zcap;
+		if (deflate(&zs, Z_FINISH) == Z_STREAM_END)
+		{
+			zcap = (size_t)zs.total_out;
+			zok = 1;
+		}
+		deflateEnd(&zs);
+	}
+	if (zok)
+	{
+		snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+		f = fopen(tmp, "wb");
+		if (f)
+		{
+			m3d_put_be32(ihdr, (unsigned long)w);
+			m3d_put_be32(ihdr + 4, (unsigned long)h);
+			ihdr[8] = 8; ihdr[9] = 6; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
+			ok = (fwrite(k_sig, 1, 8, f) == 8) &&
+				m3d_png_chunk(f, "IHDR", ihdr, 13u) &&
+				m3d_png_chunk(f, "IDAT", zbuf, (unsigned long)zcap) &&
+				m3d_png_chunk(f, "IEND", NULL, 0u);
+			fclose(f);
+			if (ok)
+			{
+#ifdef _WIN32
+				if (!MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+					{ remove(tmp); ok = 0; }
+#else
+				if (rename(tmp, path) != 0)
+					{ remove(tmp); ok = 0; }
+#endif
+			}
+			else
+			{
+				remove(tmp);
+			}
+		}
+	}
+	free(zbuf);
+	free(raw);
+	return ok;
+}
+
+static int m3d_cache_slot_path(int slot, char *out_path, size_t cap)
+{
+	char root[512];
+	char dir[600];
+	if (slot < 0 || slot >= M3D_SLOT_COUNT || !out_path || cap == 0)
+		return 0;
+	if (!fs_game_assets_get_root(root, sizeof(root)))
+		return 0;
+	snprintf(dir, sizeof(dir), "%s\\halo_ce\\models", root);
+	fs_plat_ensure_dir_recursive(dir);
+	snprintf(out_path, cap, "%s\\slot_%d.f3d", dir, slot);
+	return 1;
+}
+
+static int m3d_write_zbuf(FILE *f, const struct m3d_bitmap_img *img)
+{
+	unsigned int hdr[3];
+	size_t raw_len, zcap;
+	unsigned char *zbuf;
+	z_stream zs;
+	int zok = 0;
+
+	if (!img || !img->rgba || img->w <= 0 || img->h <= 0 ||
+		(size_t)img->w * (size_t)img->h > M3D_MAX_BITMAP_PX)
+	{
+		hdr[0] = 0; hdr[1] = 0; hdr[2] = 0;
+		return fwrite(hdr, sizeof(hdr), 1, f) == 1;
+	}
+	raw_len = (size_t)img->w * (size_t)img->h * 4u;
+	zcap = raw_len + (raw_len >> 12) + (raw_len >> 14) + 64u;
+	zbuf = (unsigned char *)malloc(zcap);
+	if (!zbuf)
+		return 0;
+	memset(&zs, 0, sizeof(zs));
+	if (deflateInit(&zs, 3) == Z_OK)
+	{
+		zs.next_in = img->rgba;
+		zs.avail_in = (uInt)raw_len;
+		zs.next_out = zbuf;
+		zs.avail_out = (uInt)zcap;
+		if (deflate(&zs, Z_FINISH) == Z_STREAM_END)
+		{
+			zcap = (size_t)zs.total_out;
+			zok = 1;
+		}
+		deflateEnd(&zs);
+	}
+	if (!zok)
+	{
+		free(zbuf);
+		return 0;
+	}
+	hdr[0] = (unsigned int)img->w;
+	hdr[1] = (unsigned int)img->h;
+	hdr[2] = (unsigned int)zcap;
+	if (fwrite(hdr, sizeof(hdr), 1, f) != 1 || fwrite(zbuf, 1, zcap, f) != zcap)
+	{
+		free(zbuf);
+		return 0;
+	}
+	free(zbuf);
+	return 1;
+}
+
+static int m3d_read_zbuf(FILE *f, struct m3d_bitmap_img *out)
+{
+	unsigned int hdr[3];
+	size_t raw_len, zlen;
+	unsigned char *zbuf, *raw;
+	z_stream zs;
+	int rc;
+
+	memset(out, 0, sizeof(*out));
+	if (fread(hdr, sizeof(hdr), 1, f) != 1)
+		return 0;
+	if (hdr[0] == 0 && hdr[1] == 0 && hdr[2] == 0)
+		return 1;
+	if (hdr[0] == 0 || hdr[1] == 0 || hdr[0] > 2048u || hdr[1] > 2048u)
+		return 0;
+	if ((size_t)hdr[0] * (size_t)hdr[1] > M3D_MAX_BITMAP_PX)
+		return 0;
+	raw_len = (size_t)hdr[0] * (size_t)hdr[1] * 4u;
+	zlen = (size_t)hdr[2];
+	if (zlen == 0 || zlen > raw_len + 65536u)
+		return 0;
+	zbuf = (unsigned char *)malloc(zlen);
+	raw = (unsigned char *)malloc(raw_len);
+	if (!zbuf || !raw)
+	{
+		free(zbuf);
+		free(raw);
+		return 0;
+	}
+	if (fread(zbuf, 1, zlen, f) != zlen)
+	{
+		free(zbuf);
+		free(raw);
+		return 0;
+	}
+	memset(&zs, 0, sizeof(zs));
+	zs.next_in = zbuf;
+	zs.avail_in = (uInt)zlen;
+	zs.next_out = raw;
+	zs.avail_out = (uInt)raw_len;
+	if (inflateInit(&zs) != Z_OK)
+	{
+		free(zbuf);
+		free(raw);
+		return 0;
+	}
+	rc = inflate(&zs, Z_FINISH);
+	inflateEnd(&zs);
+	free(zbuf);
+	if (rc != Z_STREAM_END && !(rc == Z_OK && zs.total_out == raw_len))
+	{
+		free(raw);
+		return 0;
+	}
+	out->rgba = raw;
+	out->w = (int)hdr[0];
+	out->h = (int)hdr[1];
+	return 1;
+}
+
+struct m3d_cache_hdr
+{
+	char magic[4]; /* "F3D1" */
+	unsigned int version;
+	int vert_count;
+	int tri_count;
+	int shader_count;
+	int is_xbox_multi;
+	float cx, cy, cz;
+	float min_z, max_z;
+	float radius;
+};
+
+static int m3d_save_mesh_cache(int slot, const struct m3d_mesh *m)
+{
+	char path[640], tmp[660];
+	struct m3d_cache_hdr hdr;
+	FILE *f;
+	int i, ok = 1;
+
+	if (!m || !m->verts || m->vert_count <= 0 || m->vert_count > M3D_MAX_VERTS ||
+		!m->tris || m->tri_count <= 0 || m->tri_count > M3D_MAX_TRIS ||
+		m->shader_count < 0 || m->shader_count > M3D_MAX_SHADERS)
+		return 0;
+	if (!m3d_cache_slot_path(slot, path, sizeof(path)))
+		return 0;
+	snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+	f = fopen(tmp, "wb");
+	if (!f)
+		return 0;
+	memset(&hdr, 0, sizeof(hdr));
+	memcpy(hdr.magic, "F3D1", 4);
+	hdr.version = 1u;
+	hdr.vert_count = m->vert_count;
+	hdr.tri_count = m->tri_count;
+	hdr.shader_count = m->shader_count;
+	hdr.is_xbox_multi = m->is_xbox_multi;
+	hdr.cx = m->cx; hdr.cy = m->cy; hdr.cz = m->cz;
+	hdr.min_z = m->min_z; hdr.max_z = m->max_z;
+	hdr.radius = m->radius;
+
+	ok = (fwrite(&hdr, sizeof(hdr), 1, f) == 1) &&
+		(fwrite(m->verts, sizeof(*m->verts), (size_t)m->vert_count, f) == (size_t)m->vert_count) &&
+		(fwrite(m->tris, sizeof(*m->tris), (size_t)m->tri_count, f) == (size_t)m->tri_count);
+	for (i = 0; ok && i < m->shader_count; i++)
+	{
+		unsigned char mat = m->shaders[i].mat;
+		if (fwrite(&mat, 1, 1, f) != 1 ||
+			!m3d_write_zbuf(f, &m->shaders[i].base) ||
+			!m3d_write_zbuf(f, &m->shaders[i].multi))
+			ok = 0;
+	}
+	fclose(f);
+	if (!ok)
+	{
+		remove(tmp);
+		return 0;
+	}
+#ifdef _WIN32
+	if (!MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+	{
+		remove(tmp);
+		return 0;
+	}
+	return 1;
+#else
+	if (rename(tmp, path) != 0)
+	{
+		remove(tmp);
+		return 0;
+	}
+	return 1;
+#endif
+}
+
+static int m3d_load_mesh_cache(int slot, struct m3d_mesh *out)
+{
+	char path[640];
+	struct m3d_cache_hdr hdr;
+	FILE *f;
+	int i;
+
+	if (!out)
+		return 0;
+	memset(out, 0, sizeof(*out));
+	if (!m3d_cache_slot_path(slot, path, sizeof(path)))
+		return 0;
+	f = fopen(path, "rb");
+	if (!f)
+		return 0;
+	if (fread(&hdr, sizeof(hdr), 1, f) != 1 ||
+		memcmp(hdr.magic, "F3D1", 4) != 0 ||
+		hdr.version != 1u ||
+		hdr.vert_count <= 0 || hdr.vert_count > M3D_MAX_VERTS ||
+		hdr.tri_count <= 0 || hdr.tri_count > M3D_MAX_TRIS ||
+		hdr.shader_count < 0 || hdr.shader_count > M3D_MAX_SHADERS)
+	{
+		fclose(f);
+		return 0;
+	}
+	out->verts = (struct m3d_vert *)malloc((size_t)hdr.vert_count * sizeof(*out->verts));
+	out->tris = (struct m3d_tri *)malloc((size_t)hdr.tri_count * sizeof(*out->tris));
+	if (!out->verts || !out->tris)
+	{
+		fclose(f);
+		free_mesh(out);
+		return 0;
+	}
+	if (fread(out->verts, sizeof(*out->verts), (size_t)hdr.vert_count, f) != (size_t)hdr.vert_count ||
+		fread(out->tris, sizeof(*out->tris), (size_t)hdr.tri_count, f) != (size_t)hdr.tri_count)
+	{
+		fclose(f);
+		free_mesh(out);
+		return 0;
+	}
+	for (i = 0; i < hdr.tri_count; i++)
+	{
+		if ((int)out->tris[i].v0 >= hdr.vert_count ||
+			(int)out->tris[i].v1 >= hdr.vert_count ||
+			(int)out->tris[i].v2 >= hdr.vert_count)
+		{
+			fclose(f);
+			free_mesh(out);
+			return 0;
+		}
+	}
+	for (i = 0; i < hdr.shader_count; i++)
+	{
+		unsigned char mat = 0;
+		if (fread(&mat, 1, 1, f) != 1 ||
+			!m3d_read_zbuf(f, &out->shaders[i].base) ||
+			!m3d_read_zbuf(f, &out->shaders[i].multi))
+		{
+			fclose(f);
+			free_mesh(out);
+			return 0;
+		}
+		out->shaders[i].mat = mat;
+	}
+	fclose(f);
+	out->vert_count = hdr.vert_count;
+	out->tri_count = hdr.tri_count;
+	out->shader_count = hdr.shader_count;
+	out->is_xbox_multi = hdr.is_xbox_multi;
+	out->cx = hdr.cx; out->cy = hdr.cy; out->cz = hdr.cz;
+	out->min_z = hdr.min_z; out->max_z = hdr.max_z;
+	out->radius = hdr.radius;
+	return 1;
+}
+
 static DWORD WINAPI loader_thread_proc(LPVOID param)
 {
 	char roots[M3D_MAX_ROOTS][512];
@@ -1698,7 +2092,16 @@ static DWORD WINAPI loader_thread_proc(LPVOID param)
 		struct m3d_mesh m;
 		int got = 0;
 		memset(&m, 0, sizeof(m));
-		try_load_slot_roots(roots, root_cnt, M3D_SLOT_SPARTAN, 1, 0, &m, NULL, &got, NULL);
+		if (root_cnt > 0 && m3d_load_mesh_cache(M3D_SLOT_SPARTAN, &m))
+		{
+			got = 1;
+		}
+		else
+		{
+			try_load_slot_roots(roots, root_cnt, M3D_SLOT_SPARTAN, 1, 0, &m, NULL, &got, NULL);
+			if (got && !s_stopping)
+				m3d_save_mesh_cache(M3D_SLOT_SPARTAN, &m);
+		}
 		if (!s_stopping)
 		{
 			EnterCriticalSection(&s_lock);
@@ -1724,9 +2127,34 @@ static DWORD WINAPI loader_thread_proc(LPVOID param)
 	{
 		struct m3d_mesh mb, ma;
 		int gb = 0, ga = 0;
+		int need_eb_map = need_eb, need_ea_map = need_ea;
 		memset(&mb, 0, sizeof(mb));
 		memset(&ma, 0, sizeof(ma));
-		try_load_slot_roots(roots, root_cnt, M3D_SLOT_ELITE_BASE, need_eb, need_ea, &mb, &ma, &gb, &ga);
+		if (root_cnt > 0 && need_eb && m3d_load_mesh_cache(M3D_SLOT_ELITE_BASE, &mb))
+		{
+			gb = 1;
+			need_eb_map = 0;
+		}
+		if (root_cnt > 0 && need_ea && m3d_load_mesh_cache(M3D_SLOT_ELITE_ARMORED, &ma))
+		{
+			ga = 1;
+			need_ea_map = 0;
+		}
+		if (need_eb_map || need_ea_map)
+		{
+			int map_gb = 0, map_ga = 0;
+			try_load_slot_roots(roots, root_cnt, M3D_SLOT_ELITE_BASE, need_eb_map, need_ea_map, &mb, &ma, &map_gb, &map_ga);
+			if (map_gb)
+			{
+				gb = 1;
+				if (!s_stopping) m3d_save_mesh_cache(M3D_SLOT_ELITE_BASE, &mb);
+			}
+			if (map_ga)
+			{
+				ga = 1;
+				if (!s_stopping) m3d_save_mesh_cache(M3D_SLOT_ELITE_ARMORED, &ma);
+			}
+		}
 		if (!s_stopping)
 		{
 			EnterCriticalSection(&s_lock);
@@ -2665,4 +3093,397 @@ int fs_model3d_render(
 			rx + 10.0f * s, ry + rh - 20.0f * s, bpx, T->mut_r, T->mut_g, T->mut_b, 210, rw - 20.0f * s);
 	}
 	return 1;
+}
+
+int fs_model3d_get_state(int is_elite, int preset)
+{
+	int slot = is_elite ? ((preset >= 2) ? M3D_SLOT_ELITE_ARMORED : M3D_SLOT_ELITE_BASE) : M3D_SLOT_SPARTAN;
+	int st = M3D_STATE_UNAVAILABLE;
+	ensure_loader_started();
+#ifdef _WIN32
+	if (!s_lock_init)
+		return M3D_STATE_UNAVAILABLE;
+	EnterCriticalSection(&s_lock);
+	st = s_states[slot];
+	if (st != M3D_STATE_READY && is_elite && slot == M3D_SLOT_ELITE_ARMORED && s_states[M3D_SLOT_ELITE_BASE] == M3D_STATE_READY)
+		st = M3D_STATE_READY;
+	LeaveCriticalSection(&s_lock);
+#else
+	(void)slot;
+#endif
+	return st;
+}
+
+static void m3d_cleanup_old_previews(const char *armor_dir, const char *keep_name)
+{
+#ifdef _WIN32
+	char pat[640], full[660];
+	WIN32_FIND_DATAA fd;
+	HANDLE hf;
+	snprintf(pat, sizeof(pat), "%s\\m3d_*.png", armor_dir);
+	hf = FindFirstFileA(pat, &fd);
+	if (hf == INVALID_HANDLE_VALUE)
+		return;
+	do
+	{
+		if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+			continue;
+		if (keep_name && _stricmp(fd.cFileName, keep_name) == 0)
+			continue;
+		snprintf(full, sizeof(full), "%s\\%s", armor_dir, fd.cFileName);
+		remove(full);
+	} while (FindNextFileA(hf, &fd));
+	FindClose(hf);
+#else
+	(void)armor_dir; (void)keep_name;
+#endif
+}
+
+int fs_model3d_render_preview_png(
+	const char *game_slug,
+	int is_elite, int preset,
+	unsigned char pr, unsigned char pg, unsigned char pb,
+	unsigned char sr, unsigned char sg, unsigned char sb,
+	unsigned char vr, unsigned char vg, unsigned char vb,
+	int visor_style, int armor_skin,
+	float yaw_deg,
+	char *out_path, size_t out_cap)
+{
+	int slot = is_elite ? ((preset >= 2) ? M3D_SLOT_ELITE_ARMORED : M3D_SLOT_ELITE_BASE) : M3D_SLOT_SPARTAN;
+	struct m3d_mesh local_copy;
+	int st = M3D_STATE_UNAVAILABLE;
+	char root[512], armor_dir[600], fname[128], full[680];
+	const int W = 300, H = 400;
+	int yaw_i;
+	unsigned int key_p, key_s, key_v;
+	unsigned char *rgba = NULL;
+	float *depth = NULL;
+	struct m3d_proj_vert *pv = NULL;
+	float pri_rgb[3], sec_rgb[3], vis_rgb[3];
+	const struct fs_visor_style_desc *vsd;
+	unsigned char *baked[M3D_MAX_SHADERS];
+	int bw[M3D_MAX_SHADERS], bh[M3D_MAX_SHADERS];
+	int i, y, x, si, ok = 0;
+
+	if (!game_slug || !game_slug[0] || !out_path || out_cap == 0)
+		return 0;
+	ensure_loader_started();
+	memset(&local_copy, 0, sizeof(local_copy));
+	memset(baked, 0, sizeof(baked));
+	memset(bw, 0, sizeof(bw));
+	memset(bh, 0, sizeof(bh));
+
+#ifdef _WIN32
+	if (!s_lock_init)
+		return 0;
+	EnterCriticalSection(&s_lock);
+	st = s_states[slot];
+	if (st != M3D_STATE_READY && is_elite && slot == M3D_SLOT_ELITE_ARMORED && s_states[M3D_SLOT_ELITE_BASE] == M3D_STATE_READY)
+	{
+		slot = M3D_SLOT_ELITE_BASE;
+		st = M3D_STATE_READY;
+	}
+	if (st == M3D_STATE_READY)
+		local_copy = s_meshes[slot];
+	LeaveCriticalSection(&s_lock);
+#endif
+	if (st != M3D_STATE_READY || !local_copy.verts || local_copy.tri_count <= 0)
+		return 0;
+
+	yaw_i = ((int)floorf(yaw_deg + 0.5f)) % 360;
+	if (yaw_i < 0) yaw_i += 360;
+	vsd = (visor_style > 0) ? fs_cosmetics_visor_get(visor_style) : NULL;
+	if (vsd) { vr = vsd->hi_r; vg = vsd->hi_g; vb = vsd->hi_b; }
+	key_p = ((unsigned int)pr << 16) | ((unsigned int)pg << 8) | (unsigned int)pb;
+	key_s = ((unsigned int)sr << 16) | ((unsigned int)sg << 8) | (unsigned int)sb;
+	key_v = ((unsigned int)vr << 16) | ((unsigned int)vg << 8) | (unsigned int)vb;
+
+	if (!fs_game_assets_get_root(root, sizeof(root)))
+		return 0;
+	snprintf(armor_dir, sizeof(armor_dir), "%s\\%s\\armor", root, game_slug);
+	fs_plat_ensure_dir_recursive(armor_dir);
+	snprintf(fname, sizeof(fname), "m3d_%d_%06X_%06X_%06X_%d_%d_%d.png",
+		slot, key_p, key_s, key_v, visor_style, armor_skin, yaw_i);
+	snprintf(full, sizeof(full), "%s\\%s", armor_dir, fname);
+	if (fs_plat_file_exists(full))
+	{
+		snprintf(out_path, out_cap, "%s", full);
+		m3d_norm_slashes(out_path);
+		return 1;
+	}
+
+	rgba = (unsigned char *)malloc((size_t)W * (size_t)H * 4u);
+	depth = (float *)calloc((size_t)W * (size_t)H, sizeof(float));
+	pv = (struct m3d_proj_vert *)malloc((size_t)local_copy.vert_count * sizeof(*pv));
+	if (!rgba || !depth || !pv)
+	{
+		free(rgba);
+		free(depth);
+		free(pv);
+		return 0;
+	}
+
+	/* Dark radial studio backdrop + subtle holographic pedestal ellipse */
+	for (y = 0; y < H; y++)
+	{
+		float ny = ((float)y / (float)(H - 1)) - 0.48f;
+		for (x = 0; x < W; x++)
+		{
+			float nx = ((float)x / (float)(W - 1)) - 0.5f;
+			float dist = sqrtf(nx * nx * 2.2f + ny * ny * 1.4f);
+			float g = 1.0f - clamp01(dist);
+			float ped_dx = nx / 0.30f;
+			float ped_dy = (((float)y - (float)(H - 36)) / 18.0f);
+			float ped = ped_dx * ped_dx + ped_dy * ped_dy;
+			float rr = 14.0f + 26.0f * g;
+			float gg = 19.0f + 34.0f * g;
+			float bb = 26.0f + 46.0f * g;
+			size_t oi = ((size_t)y * (size_t)W + (size_t)x) * 4u;
+			if (ped < 1.0f)
+			{
+				float rim = (ped > 0.72f) ? (1.0f - fabsf(ped - 0.86f) / 0.14f) : 0.0f;
+				rr += 12.0f * (1.0f - ped) + 34.0f * clamp01(rim);
+				gg += 24.0f * (1.0f - ped) + 74.0f * clamp01(rim);
+				bb += 38.0f * (1.0f - ped) + 115.0f * clamp01(rim);
+			}
+			rgba[oi + 0] = (unsigned char)(rr > 255.0f ? 255.0f : rr);
+			rgba[oi + 1] = (unsigned char)(gg > 255.0f ? 255.0f : gg);
+			rgba[oi + 2] = (unsigned char)(bb > 255.0f ? 255.0f : bb);
+			rgba[oi + 3] = 255u;
+		}
+	}
+
+	pri_rgb[0] = (float)pr / 255.0f; pri_rgb[1] = (float)pg / 255.0f; pri_rgb[2] = (float)pb / 255.0f;
+	sec_rgb[0] = (float)sr / 255.0f; sec_rgb[1] = (float)sg / 255.0f; sec_rgb[2] = (float)sb / 255.0f;
+	vis_rgb[0] = (float)vr / 255.0f; vis_rgb[1] = (float)vg / 255.0f; vis_rgb[2] = (float)vb / 255.0f;
+
+	for (si = 0; si < local_copy.shader_count && si < M3D_MAX_SHADERS; si++)
+	{
+		const struct m3d_shader_tex *sht = &local_copy.shaders[si];
+		int tw = sht->base.w, th = sht->base.h;
+		const float *tint = (sht->mat == M3D_MAT_SECONDARY) ? sec_rgb : pri_rgb;
+		unsigned char *tb;
+		if (!sht->base.rgba || tw <= 0 || th <= 0)
+			continue;
+		tb = (unsigned char *)malloc((size_t)tw * (size_t)th * 4u);
+		if (!tb)
+			continue;
+		for (y = 0; y < th; y++)
+		{
+			for (x = 0; x < tw; x++)
+			{
+				size_t o = ((size_t)y * (size_t)tw + (size_t)x) * 4u;
+				float dr = (float)sht->base.rgba[o + 0] / 255.0f;
+				float dg = (float)sht->base.rgba[o + 1] / 255.0f;
+				float db = (float)sht->base.rgba[o + 2] / 255.0f;
+				float spec = 0.0f, si_m = 0.0f, cc = 0.0f;
+				float or_, og, ob;
+				if (sht->multi.rgba && sht->multi.w > 0 && sht->multi.h > 0)
+				{
+					int mx = (x * sht->multi.w) / tw;
+					int my = (y * sht->multi.h) / th;
+					size_t mo = ((size_t)my * (size_t)sht->multi.w + (size_t)mx) * 4u;
+					if (local_copy.is_xbox_multi)
+					{
+						spec = (float)sht->multi.rgba[mo + 0] / 255.0f;
+						si_m = (float)sht->multi.rgba[mo + 1] / 255.0f;
+						cc   = (float)sht->multi.rgba[mo + 2] / 255.0f;
+					}
+					else
+					{
+						spec = (float)sht->multi.rgba[mo + 2] / 255.0f;
+						si_m = (float)sht->multi.rgba[mo + 1] / 255.0f;
+						cc   = (float)sht->multi.rgba[mo + 3] / 255.0f;
+					}
+				}
+				if (sht->mat == M3D_MAT_TEETH)
+				{
+					or_ = dr; og = dg; ob = db;
+				}
+				else if (sht->mat == M3D_MAT_VISOR)
+				{
+					float dmix = 0.35f + 0.65f * ((dr + dg + db) * 0.3333f);
+					or_ = dmix * vis_rgb[0] + spec * 0.28f;
+					og = dmix * vis_rgb[1] + spec * 0.26f;
+					ob = dmix * vis_rgb[2] + spec * 0.24f;
+				}
+				else
+				{
+					or_ = dr * (1.0f + cc * (tint[0] * 1.18f - 1.0f)) + spec * 0.14f + si_m * vis_rgb[0] * 0.85f;
+					og  = dg * (1.0f + cc * (tint[1] * 1.18f - 1.0f)) + spec * 0.14f + si_m * vis_rgb[1] * 0.85f;
+					ob  = db * (1.0f + cc * (tint[2] * 1.18f - 1.0f)) + spec * 0.14f + si_m * vis_rgb[2] * 0.85f;
+				}
+				tb[o + 0] = (unsigned char)(clamp01(or_) * 255.0f + 0.5f);
+				tb[o + 1] = (unsigned char)(clamp01(og) * 255.0f + 0.5f);
+				tb[o + 2] = (unsigned char)(clamp01(ob) * 255.0f + 0.5f);
+				tb[o + 3] = 255u;
+			}
+		}
+		baked[si] = tb;
+		bw[si] = tw;
+		bh[si] = th;
+	}
+
+	{
+		float yaw = (float)yaw_i * 0.0174532925f;
+		float pitch = -0.08f;
+		float cy = cosf(yaw), sy = sinf(yaw);
+		float cp = cosf(pitch), sp = sinf(pitch);
+		float model_h = local_copy.max_z - local_copy.min_z;
+		float cam_d = 2.6f;
+		float scale;
+		float z_bot = local_copy.min_z - local_copy.cz;
+		float vy_bot = -z_bot * cp;
+		float vz_bot = -z_bot * sp;
+		float persp_bot = cam_d / ((cam_d - vz_bot > 0.25f) ? (cam_d - vz_bot) : 0.25f);
+		float foot_y = (float)(H - 36);
+		float cx = (float)W * 0.5f;
+		float cy_scr;
+
+		if (model_h < 0.25f) model_h = 0.70f;
+		scale = ((float)(H - 72) * 0.96f) / model_h;
+		if (scale * (local_copy.radius * 1.38f) > (float)(W - 24) * 0.56f)
+			scale = ((float)(W - 24) * 0.56f) / (local_copy.radius * 1.38f);
+		cy_scr = foot_y - (vy_bot * scale * persp_bot);
+
+		for (i = 0; i < local_copy.vert_count; i++)
+		{
+			const struct m3d_vert *v = &local_copy.verts[i];
+			float vx = v->x - local_copy.cx;
+			float vy = v->y - local_copy.cy;
+			float vz = v->z - local_copy.cz;
+			float x1 = vx * cy - vy * sy;
+			float y1 = vx * sy + vy * cy;
+			float vx0 = -y1;
+			float vy0 = -vz;
+			float vz0 = x1;
+			float vyc = vy0 * cp - vz0 * sp;
+			float vzc = vy0 * sp + vz0 * cp;
+			float denom = cam_d - vzc;
+			float iw, persp;
+			float nx1 = v->nx * cy - v->ny * sy;
+			float ny1 = v->nx * sy + v->ny * cy;
+			if (denom < 0.25f) denom = 0.25f;
+			iw = 1.0f / denom;
+			persp = cam_d * iw;
+			pv[i].sx = cx + vx0 * scale * persp;
+			pv[i].sy = cy_scr + vyc * scale * persp;
+			pv[i].vz = vzc;
+			pv[i].iw = iw;
+			pv[i].cnx = -ny1;
+			pv[i].cny = (-v->nz) * cp - nx1 * sp;
+			pv[i].cnz = (-v->nz) * sp + nx1 * cp;
+			pv[i].u = v->u;
+			pv[i].v = v->v;
+		}
+
+		for (i = 0; i < local_copy.tri_count; i++)
+		{
+			const struct m3d_tri *t = &local_copy.tris[i];
+			const struct m3d_proj_vert *p0 = &pv[t->v0];
+			const struct m3d_proj_vert *p1 = &pv[t->v1];
+			const struct m3d_proj_vert *p2 = &pv[t->v2];
+			float x0 = p0->sx, y0 = p0->sy;
+			float x1 = p1->sx, y1 = p1->sy;
+			float x2 = p2->sx, y2 = p2->sy;
+			float area2 = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+			float inv_area, min_xf, max_xf, min_yf, max_yf;
+			int min_x, max_x, min_y, max_y, py, px;
+			int sh = (int)t->shader_idx;
+			const unsigned char *trgb = (sh >= 0 && sh < M3D_MAX_SHADERS) ? baked[sh] : NULL;
+			int tw = (sh >= 0 && sh < M3D_MAX_SHADERS) ? bw[sh] : 0;
+			int th = (sh >= 0 && sh < M3D_MAX_SHADERS) ? bh[sh] : 0;
+			int has_tex = (trgb && tw > 0 && th > 0) ? 1 : 0;
+			int is_vis = (t->mat == M3D_MAT_VISOR) ? 1 : 0;
+			float br = 1.0f, bg = 1.0f, bb = 1.0f;
+			SDL_FColor c0, c1, c2;
+			float iw0 = p0->iw, iw1 = p1->iw, iw2 = p2->iw;
+			float uw0 = p0->u * iw0, uw1 = p1->u * iw1, uw2 = p2->u * iw2;
+			float vw0 = p0->v * iw0, vw1 = p1->v * iw1, vw2 = p2->v * iw2;
+			float e0_dx = y1 - y2, e1_dx = y2 - y0, e2_dx = y0 - y1;
+
+			if (area2 >= -0.001f) continue;
+			inv_area = 1.0f / area2;
+			min_xf = x0 < x1 ? (x0 < x2 ? x0 : x2) : (x1 < x2 ? x1 : x2);
+			max_xf = x0 > x1 ? (x0 > x2 ? x0 : x2) : (x1 > x2 ? x1 : x2);
+			min_yf = y0 < y1 ? (y0 < y2 ? y0 : y2) : (y1 < y2 ? y1 : y2);
+			max_yf = y0 > y1 ? (y0 > y2 ? y0 : y2) : (y1 > y2 ? y1 : y2);
+			min_x = (int)floorf(min_xf); if (min_x < 0) min_x = 0;
+			max_x = (int)ceilf(max_xf);  if (max_x >= W) max_x = W - 1;
+			min_y = (int)floorf(min_yf); if (min_y < 0) min_y = 0;
+			max_y = (int)ceilf(max_yf);  if (max_y >= H) max_y = H - 1;
+			if (min_x > max_x || min_y > max_y) continue;
+			if (!has_tex)
+			{
+				if (t->mat == M3D_MAT_VISOR) { br = vis_rgb[0]; bg = vis_rgb[1]; bb = vis_rgb[2]; }
+				else if (t->mat == M3D_MAT_SECONDARY) { br = sec_rgb[0]; bg = sec_rgb[1]; bb = sec_rgb[2]; }
+				else if (t->mat == M3D_MAT_TEETH) { br = 0.88f; bg = 0.86f; bb = 0.78f; }
+				else { br = pri_rgb[0]; bg = pri_rgb[1]; bb = pri_rgb[2]; }
+			}
+			shade_vertex(p0, br, bg, bb, is_vis, has_tex, &c0);
+			shade_vertex(p1, br, bg, bb, is_vis, has_tex, &c1);
+			shade_vertex(p2, br, bg, bb, is_vis, has_tex, &c2);
+
+			for (py = min_y; py <= max_y; py++)
+			{
+				float sy_p = (float)py + 0.5f;
+				float sx_s = (float)min_x + 0.5f;
+				float e0 = (x2 - x1) * (sy_p - y1) - (y2 - y1) * (sx_s - x1);
+				float e1 = (x0 - x2) * (sy_p - y2) - (y0 - y2) * (sx_s - x2);
+				float e2 = (x1 - x0) * (sy_p - y0) - (y1 - y0) * (sx_s - x0);
+				size_t ro = (size_t)py * (size_t)W;
+				for (px = min_x; px <= max_x; px++)
+				{
+					if (e0 <= 0.0f && e1 <= 0.0f && e2 <= 0.0f)
+					{
+						float w0 = e0 * inv_area;
+						float w1 = e1 * inv_area;
+						float w2 = 1.0f - w0 - w1;
+						float iw = w0 * iw0 + w1 * iw1 + w2 * iw2;
+						size_t idx = ro + (size_t)px;
+						if (iw > depth[idx])
+						{
+							float lr = w0 * c0.r + w1 * c1.r + w2 * c2.r;
+							float lg = w0 * c0.g + w1 * c1.g + w2 * c2.g;
+							float lb = w0 * c0.b + w1 * c1.b + w2 * c2.b;
+							float or_ = lr, og = lg, ob = lb;
+							size_t po = idx * 4u;
+							depth[idx] = iw;
+							if (has_tex)
+							{
+								float inv_iw = 1.0f / iw;
+								float tu = (w0 * uw0 + w1 * uw1 + w2 * uw2) * inv_iw;
+								float tv = (w0 * vw0 + w1 * vw1 + w2 * vw2) * inv_iw;
+								float tr, tg, tb;
+								sample_tex_bilinear(trgb, tw, th, tu, tv, &tr, &tg, &tb);
+								or_ = tr * lr;
+								og = tg * lg;
+								ob = tb * lb;
+							}
+							rgba[po + 0] = (unsigned char)(clamp01(or_) * 255.0f + 0.5f);
+							rgba[po + 1] = (unsigned char)(clamp01(og) * 255.0f + 0.5f);
+							rgba[po + 2] = (unsigned char)(clamp01(ob) * 255.0f + 0.5f);
+							rgba[po + 3] = 255u;
+						}
+					}
+					e0 += e0_dx; e1 += e1_dx; e2 += e2_dx;
+				}
+			}
+		}
+	}
+
+	if (m3d_write_rgba_png(full, rgba, W, H))
+	{
+		m3d_cleanup_old_previews(armor_dir, fname);
+		snprintf(out_path, out_cap, "%s", full);
+		m3d_norm_slashes(out_path);
+		ok = 1;
+	}
+
+	for (si = 0; si < M3D_MAX_SHADERS; si++)
+		free(baked[si]);
+	free(pv);
+	free(depth);
+	free(rgba);
+	return ok;
 }

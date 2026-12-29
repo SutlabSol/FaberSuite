@@ -773,6 +773,442 @@ static SDL_Texture *build_emblem_texture(struct fs_cosmetics_ctx *ctx, int fg, i
 	return tex;
 }
 
+static void fs_png_put_be32(unsigned char *p, unsigned long v)
+{
+	p[0] = (unsigned char)((v >> 24) & 0xFFu);
+	p[1] = (unsigned char)((v >> 16) & 0xFFu);
+	p[2] = (unsigned char)((v >> 8) & 0xFFu);
+	p[3] = (unsigned char)(v & 0xFFu);
+}
+
+static int fs_png_write_chunk(FILE *f, const char tag[4], const unsigned char *data, unsigned long len)
+{
+	unsigned char hdr[8];
+	unsigned char crc_b[4];
+	uLong crc;
+	fs_png_put_be32(hdr, len);
+	memcpy(hdr + 4, tag, 4);
+	if (fwrite(hdr, 1, 8, f) != 8) return 0;
+	if (len > 0 && fwrite(data, 1, (size_t)len, f) != (size_t)len) return 0;
+	crc = crc32(0L, Z_NULL, 0);
+	crc = crc32(crc, (const Bytef *)tag, 4u);
+	if (len > 0) crc = crc32(crc, (const Bytef *)data, (uInt)len);
+	fs_png_put_be32(crc_b, (unsigned long)crc);
+	return fwrite(crc_b, 1, 4, f) == 4;
+}
+
+static int fs_write_rgba_png(const char *path, const unsigned char *rgba, int w, int h)
+{
+	static const unsigned char k_sig[8] = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+	unsigned char ihdr[13];
+	size_t stride, raw_len;
+	unsigned char *raw;
+	uLongf zcap;
+	unsigned char *zbuf;
+	char tmp[640];
+	FILE *f;
+	int y, ok = 0;
+
+	if (!path || !rgba || w <= 0 || h <= 0)
+		return 0;
+	stride = (size_t)w * 4u;
+	raw_len = (stride + 1u) * (size_t)h;
+	raw = (unsigned char *)malloc(raw_len);
+	if (!raw)
+		return 0;
+	for (y = 0; y < h; y++)
+	{
+		raw[(size_t)y * (stride + 1u)] = 0u;
+		memcpy(raw + (size_t)y * (stride + 1u) + 1u, rgba + (size_t)y * stride, stride);
+	}
+	zcap = (uLongf)(raw_len + (raw_len >> 12) + (raw_len >> 14) + (raw_len >> 25) + 64u);
+	zbuf = (unsigned char *)malloc((size_t)zcap);
+	if (!zbuf)
+	{
+		free(raw);
+		return 0;
+	}
+	{
+		z_stream zs;
+		int zok = 0;
+		memset(&zs, 0, sizeof(zs));
+		if (deflateInit(&zs, 6) == Z_OK)
+		{
+			zs.next_in = raw;
+			zs.avail_in = (uInt)raw_len;
+			zs.next_out = zbuf;
+			zs.avail_out = (uInt)zcap;
+			if (deflate(&zs, Z_FINISH) == Z_STREAM_END)
+			{
+				zcap = (uLongf)zs.total_out;
+				zok = 1;
+			}
+			deflateEnd(&zs);
+		}
+		if (zok)
+		{
+			snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+			f = fopen(tmp, "wb");
+			if (f)
+			{
+				fs_png_put_be32(ihdr, (unsigned long)w);
+				fs_png_put_be32(ihdr + 4, (unsigned long)h);
+				ihdr[8] = 8; ihdr[9] = 6; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
+				ok = (fwrite(k_sig, 1, 8, f) == 8) &&
+					fs_png_write_chunk(f, "IHDR", ihdr, 13u) &&
+					fs_png_write_chunk(f, "IDAT", zbuf, (unsigned long)zcap) &&
+					fs_png_write_chunk(f, "IEND", NULL, 0u);
+				fclose(f);
+				if (ok)
+				{
+#ifdef _WIN32
+					if (!MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+						{ remove(tmp); ok = 0; }
+#else
+					if (rename(tmp, path) != 0)
+						{ remove(tmp); ok = 0; }
+#endif
+				}
+				else
+				{
+					remove(tmp);
+				}
+			}
+		}
+	}
+	free(zbuf);
+	free(raw);
+	return ok;
+}
+
+static void fs_norm_slashes(char *p)
+{
+	if (!p) return;
+	for (; *p; p++)
+	{
+		if (*p == '\\')
+			*p = '/';
+	}
+}
+
+int fs_cosmetics_export_emblem_png(
+	struct fs_cosmetics_ctx *ctx,
+	int fg, int bg, int sec,
+	int c1, int c2, int c3,
+	char *out_path, size_t out_cap)
+{
+	const int T = 64;
+	char cache_dir[512];
+	char file_path[640];
+	unsigned char *rgba;
+	int fg_tx, fg_ty, bg_tx, bg_ty, have_fg, have_bg;
+	float pri_r, pri_g, pri_b, sec_r, sec_g, sec_b, bg_r, bg_g, bg_b;
+	int py, px;
+
+	if (!out_path || out_cap == 0)
+		return 0;
+	fg = clamp_c(fg, 0, FS_EMBLEM_FG_COUNT - 1);
+	bg = clamp_c(bg, 0, FS_EMBLEM_BG_COUNT - 1);
+	sec = sec ? 1 : 0;
+	c1 = clamp_c(c1, 0, FS_HALO_COLOR_COUNT - 1);
+	c2 = clamp_c(c2, 0, FS_HALO_COLOR_COUNT - 1);
+	c3 = clamp_c(c3, 0, FS_HALO_COLOR_COUNT - 1);
+
+	if (!fs_cosmetics_resolve_cache_dir(cache_dir, sizeof(cache_dir)))
+		return 0;
+	snprintf(file_path, sizeof(file_path), "%s\\emblems", cache_dir);
+#ifdef _WIN32
+	CreateDirectoryA(cache_dir, NULL);
+	CreateDirectoryA(file_path, NULL);
+#endif
+	snprintf(file_path, sizeof(file_path), "%s\\emblems\\em_%d_%d_%d_%d_%d_%d.png",
+		cache_dir, fg, bg, sec, c1, c2, c3);
+	if (is_valid_png_file(file_path))
+	{
+		snprintf(out_path, out_cap, "%s", file_path);
+		fs_norm_slashes(out_path);
+		return 1;
+	}
+
+	rgba = (unsigned char *)calloc((size_t)(T * T * 4), 1u);
+	if (!rgba)
+		return 0;
+	fg_tx = (fg % 16) * T; fg_ty = (fg / 16) * T;
+	bg_tx = (bg % 4) * T; bg_ty = (bg / 4) * T;
+	have_fg = (ctx && ctx->fg_atlas && ctx->fg_w >= fg_tx + T && ctx->fg_h >= fg_ty + T);
+	have_bg = (ctx && bg > 0 && ctx->bg_atlas && ctx->bg_w >= bg_tx + T && ctx->bg_h >= bg_ty + T);
+	pri_r = (float)k_halo_colors[c1][0]; pri_g = (float)k_halo_colors[c1][1]; pri_b = (float)k_halo_colors[c1][2];
+	sec_r = sec ? (float)k_halo_colors[c2][0] : pri_r;
+	sec_g = sec ? (float)k_halo_colors[c2][1] : pri_g;
+	sec_b = sec ? (float)k_halo_colors[c2][2] : pri_b;
+	bg_r = (float)k_halo_colors[c3][0]; bg_g = (float)k_halo_colors[c3][1]; bg_b = (float)k_halo_colors[c3][2];
+
+	for (py = 0; py < T; py++)
+	{
+		for (px = 0; px < T; px++)
+		{
+			float out_r = 0.0f, out_g = 0.0f, out_b = 0.0f, out_a = 0.0f;
+			if (have_bg)
+			{
+				size_t bi = ((size_t)(bg_ty + py) * (size_t)ctx->bg_w + (size_t)(bg_tx + px)) * 4u;
+				unsigned char ba = ctx->bg_atlas[bi];
+				unsigned char blum = ctx->bg_atlas[bi + 1];
+				if (ba > 0)
+				{
+					float af = (float)ba / 255.0f;
+					float sh = (blum <= 24) ? 0.12f : ((float)blum / 148.0f);
+					out_r = bg_r * sh; out_g = bg_g * sh; out_b = bg_b * sh;
+					if (out_r > 255.0f) out_r = 255.0f;
+					if (out_g > 255.0f) out_g = 255.0f;
+					if (out_b > 255.0f) out_b = 255.0f;
+					out_a = af;
+				}
+			}
+			else
+			{
+				/* Clean color-matched geometric badge when atlases haven't loaded yet */
+				float u = ((float)px + 0.5f) / (float)T * 2.0f - 1.0f;
+				float v = ((float)py + 0.5f) / (float)T * 2.0f - 1.0f;
+				float au = u < 0 ? -u : u;
+				float av = v < 0 ? -v : v;
+				float hex = (au * 0.866f + av * 0.5f > av) ? (au * 0.866f + av * 0.5f) : av;
+				if (hex <= 0.86f)
+				{
+					out_r = bg_r * 0.72f + 16.0f;
+					out_g = bg_g * 0.72f + 18.0f;
+					out_b = bg_b * 0.72f + 22.0f;
+					out_a = 0.96f;
+				}
+				if (hex <= 0.86f && hex >= 0.76f)
+				{
+					out_r = pri_r; out_g = pri_g; out_b = pri_b; out_a = 1.0f;
+				}
+				if (au + av <= 0.44f && au + av >= 0.24f)
+				{
+					out_r = pri_r; out_g = pri_g; out_b = pri_b; out_a = 1.0f;
+				}
+				else if (au + av < 0.24f)
+				{
+					out_r = sec_r; out_g = sec_g; out_b = sec_b; out_a = 1.0f;
+				}
+			}
+
+			if (have_fg)
+			{
+				size_t fi = ((size_t)(fg_ty + py) * (size_t)ctx->fg_w + (size_t)(fg_tx + px)) * 4u;
+				unsigned char b0 = ctx->fg_atlas[fi];
+				unsigned char lum = ctx->fg_atlas[fi + 1];
+				unsigned char cls = (unsigned char)(b0 >> 6);
+				unsigned char a6 = (unsigned char)(b0 & 63);
+				if (cls != 0 && (sec || cls != 2) && a6 > 0)
+				{
+					float fa = (float)a6 / 63.0f;
+					float flum = (float)lum / 255.0f;
+					float fr = (cls == 3) ? 10.0f : ((cls == 2 ? sec_r : pri_r) * (0.28f + 0.72f * flum));
+					float fg_c = (cls == 3) ? 14.0f : ((cls == 2 ? sec_g : pri_g) * (0.28f + 0.72f * flum));
+					float fb = (cls == 3) ? 20.0f : ((cls == 2 ? sec_b : pri_b) * (0.28f + 0.72f * flum));
+					float comb_a = fa + out_a * (1.0f - fa);
+					if (comb_a > 0.001f)
+					{
+						out_r = (fr * fa + out_r * out_a * (1.0f - fa)) / comb_a;
+						out_g = (fg_c * fa + out_g * out_a * (1.0f - fa)) / comb_a;
+						out_b = (fb * fa + out_b * out_a * (1.0f - fa)) / comb_a;
+					}
+					out_a = comb_a;
+				}
+			}
+
+			if (out_a > 0.01f)
+			{
+				size_t oi = ((size_t)py * (size_t)T + (size_t)px) * 4u;
+				rgba[oi + 0] = (unsigned char)clamp_c((int)(out_r + 0.5f), 0, 255);
+				rgba[oi + 1] = (unsigned char)clamp_c((int)(out_g + 0.5f), 0, 255);
+				rgba[oi + 2] = (unsigned char)clamp_c((int)(out_b + 0.5f), 0, 255);
+				rgba[oi + 3] = (unsigned char)clamp_c((int)(out_a * 255.0f + 0.5f), 0, 255);
+			}
+		}
+	}
+
+	if (fs_write_rgba_png(file_path, rgba, T, T))
+	{
+		free(rgba);
+		snprintf(out_path, out_cap, "%s", file_path);
+		fs_norm_slashes(out_path);
+		return 1;
+	}
+	free(rgba);
+	return 0;
+}
+
+static int try_load_fnp(const char *path, unsigned char **out_rgba, int *out_w, int *out_h);
+
+int fs_cosmetics_export_nameplate_png(
+	struct fs_cosmetics_ctx *ctx,
+	int np_id,
+	char *out_path, size_t out_cap)
+{
+	char cache_dir[512];
+	char np_dir[640];
+	char cand[6][640];
+	int i, ncand = 0;
+	unsigned char *rgba = NULL;
+	int w = 0, h = 0;
+	const int W = 256, H = 64;
+	static const unsigned char tier_cols[4][2][3] = {
+		{ {36, 22, 12}, {214, 138, 74} },
+		{ {24, 32, 44}, {184, 200, 216} },
+		{ {42, 32, 8},  {240, 190, 56} },
+		{ {14, 28, 44}, {140, 238, 255} }
+	};
+	int tier;
+
+	if (!out_path || out_cap == 0)
+		return 0;
+	np_id = clamp_c(np_id, 0, FS_NAMEPLATE_MAX_ID);
+	if (!fs_cosmetics_resolve_cache_dir(cache_dir, sizeof(cache_dir)))
+		return 0;
+
+	/* 1. Check per-user cosmetics_cache PNG */
+	snprintf(cand[ncand], sizeof(cand[0]), "%s\\np_%02d.png", cache_dir, np_id);
+	if (is_valid_png_file(cand[ncand]))
+	{
+		snprintf(out_path, out_cap, "%s", cand[ncand]);
+		fs_norm_slashes(out_path);
+		return 1;
+	}
+	/* 2. Check local web PNG assets */
+	ncand = 0;
+	if (ctx && ctx->suite_root[0])
+	{
+		snprintf(cand[ncand++], sizeof(cand[0]), "%s\\web\\faberlive\\nameplates\\np_%02d.png", ctx->suite_root, np_id);
+		snprintf(cand[ncand++], sizeof(cand[0]), "%s\\..\\..\\web\\faberlive\\nameplates\\np_%02d.png", ctx->suite_root, np_id);
+	}
+	snprintf(cand[ncand++], sizeof(cand[0]), "web\\faberlive\\nameplates\\np_%02d.png", np_id);
+	for (i = 0; i < ncand; i++)
+	{
+		if (is_valid_png_file(cand[i]))
+		{
+			snprintf(out_path, out_cap, "%s", cand[i]);
+			fs_norm_slashes(out_path);
+			return 1;
+		}
+	}
+
+	/* Ensure cache/nameplates output dir */
+	snprintf(np_dir, sizeof(np_dir), "%s\\nameplates", cache_dir);
+#ifdef _WIN32
+	CreateDirectoryA(cache_dir, NULL);
+	CreateDirectoryA(np_dir, NULL);
+#endif
+	snprintf(cand[0], sizeof(cand[0]), "%s\\np_%03d.png", np_dir, np_id);
+	if (is_valid_png_file(cand[0]))
+	{
+		snprintf(out_path, out_cap, "%s", cand[0]);
+		fs_norm_slashes(out_path);
+		return 1;
+	}
+
+	/* 3. Decode stock or pack .fnp into PNG cache */
+	ncand = 1;
+	if (np_id >= FS_NAMEPLATE_STOCK_COUNT)
+	{
+		const struct fs_pack_nameplate *pn = fs_cosmetics_find_pack_np(np_id);
+		if (pn && pn->file_path[0])
+			snprintf(cand[ncand++], sizeof(cand[0]), "%s", pn->file_path);
+		if (ctx && ctx->suite_root[0])
+			snprintf(cand[ncand++], sizeof(cand[0]), "%s\\Suite\\FaberCE\\Faber_data\\cosmetics\\packs\\s1_ce_archives\\np_%d.fnp", ctx->suite_root, np_id);
+		snprintf(cand[ncand++], sizeof(cand[0]), "Faber_data\\cosmetics\\packs\\s1_ce_archives\\np_%d.fnp", np_id);
+	}
+	else
+	{
+		if (ctx && ctx->suite_root[0])
+		{
+			snprintf(cand[ncand++], sizeof(cand[0]), "%s\\Suite\\FaberCE\\Faber_data\\cosmetics\\nameplates\\np_%02d.fnp", ctx->suite_root, np_id);
+			snprintf(cand[ncand++], sizeof(cand[0]), "%s\\Faber_data\\cosmetics\\nameplates\\np_%02d.fnp", ctx->suite_root, np_id);
+		}
+		snprintf(cand[ncand++], sizeof(cand[0]), "Suite\\FaberCE\\Faber_data\\cosmetics\\nameplates\\np_%02d.fnp", np_id);
+		snprintf(cand[ncand++], sizeof(cand[0]), "Faber_data\\cosmetics\\nameplates\\np_%02d.fnp", np_id);
+	}
+	for (i = 1; i < ncand; i++)
+	{
+		if (try_load_fnp(cand[i], &rgba, &w, &h))
+		{
+			int ok = fs_write_rgba_png(cand[0], rgba, w, h);
+			free(rgba);
+			if (ok)
+			{
+				snprintf(out_path, out_cap, "%s", cand[0]);
+				fs_norm_slashes(out_path);
+				return 1;
+			}
+		}
+	}
+
+	/* 4. Queue remote download if allowed, and immediately emit metallic banner fallback PNG */
+#ifdef _WIN32
+	if (ctx && ctx->allow_remote_fetch)
+		cosmetics_enqueue_remote_np(ctx, np_id);
+#endif
+	snprintf(cand[0], sizeof(cand[0]), "%s\\np_syn_%03d.png", np_dir, np_id);
+	if (is_valid_png_file(cand[0]))
+	{
+		snprintf(out_path, out_cap, "%s", cand[0]);
+		fs_norm_slashes(out_path);
+		return 1;
+	}
+	rgba = (unsigned char *)malloc((size_t)(W * H * 4));
+	if (!rgba)
+		return 0;
+	tier = (np_id >= 16 && np_id < 56) ? ((np_id - 16) % 4) : (np_id % 4);
+	{
+		int y, x;
+		for (y = 0; y < H; y++)
+		{
+			float fy = (float)y / (float)(H - 1);
+			for (x = 0; x < W; x++)
+			{
+				float fx = (float)x / (float)(W - 1);
+				float sheen = 0.25f + 0.55f * fx + 0.20f * (1.0f - (fy > 0.5f ? (fy - 0.5f) * 2.0f : (0.5f - fy) * 2.0f));
+				float scan = ((y % 3) == 0) ? 0.84f : 1.0f;
+				int border = (x < 2 || x >= W - 2 || y < 2 || y >= H - 2);
+				float rr, gg, bb;
+				size_t oi = ((size_t)y * (size_t)W + (size_t)x) * 4u;
+				if (border)
+				{
+					rr = (float)tier_cols[tier][1][0];
+					gg = (float)tier_cols[tier][1][1];
+					bb = (float)tier_cols[tier][1][2];
+				}
+				else
+				{
+					rr = ((float)tier_cols[tier][0][0] * (1.0f - sheen * 0.45f) + (float)tier_cols[tier][1][0] * (sheen * 0.45f)) * scan;
+					gg = ((float)tier_cols[tier][0][1] * (1.0f - sheen * 0.45f) + (float)tier_cols[tier][1][1] * (sheen * 0.45f)) * scan;
+					bb = ((float)tier_cols[tier][0][2] * (1.0f - sheen * 0.45f) + (float)tier_cols[tier][1][2] * (sheen * 0.45f)) * scan;
+					if ((np_id % 4) == 3 && x > 140 && x < 236 && ((x + y * 2) % 24) < 3)
+					{
+						rr = rr * 0.7f + 76.0f;
+						gg = gg * 0.7f + 76.0f;
+						bb = bb * 0.7f + 76.0f;
+					}
+				}
+				rgba[oi + 0] = (unsigned char)clamp_c((int)rr, 0, 255);
+				rgba[oi + 1] = (unsigned char)clamp_c((int)gg, 0, 255);
+				rgba[oi + 2] = (unsigned char)clamp_c((int)bb, 0, 255);
+				rgba[oi + 3] = 255u;
+			}
+		}
+	}
+	if (fs_write_rgba_png(cand[0], rgba, W, H))
+	{
+		free(rgba);
+		snprintf(out_path, out_cap, "%s", cand[0]);
+		fs_norm_slashes(out_path);
+		return 1;
+	}
+	free(rgba);
+	return 0;
+}
+
 void fs_cosmetics_draw_emblem(
 	struct fs_cosmetics_ctx *ctx,
 	int fg, int bg, int sec,

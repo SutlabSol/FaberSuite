@@ -1,4 +1,5 @@
 #include "fs_app_internal.h"
+#include "fs_menu_scene.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -112,6 +113,8 @@ static void register_model3d_roots(struct fs_app *app, unsigned long attach_pid)
 
 	resolve_suite_rel_path(app->suite_root, app->cfg.maps_dir, "GAME MAPS", mroot, sizeof(mroot));
 	fs_model3d_set_data_root(mroot);
+	fs_menu_scene_set_roots(mroot, app->suite_root,
+		app->cfg.mcc_root_override[0] ? app->cfg.mcc_root_override : app->setup.mcc_root_path);
 
 	snprintf(pbuf, sizeof(pbuf), "%s\\GAME MAPS", app->suite_root);
 	fs_model3d_add_fallback_root(pbuf);
@@ -122,6 +125,16 @@ static void register_model3d_roots(struct fs_app *app, unsigned long attach_pid)
 	fs_model3d_add_fallback_root(pbuf);
 	snprintf(pbuf, sizeof(pbuf), "%s\\Suite\\FaberCore", app->suite_root);
 	fs_model3d_add_fallback_root(pbuf);
+	if (app->cfg.mcc_root_override[0])
+	{
+		snprintf(pbuf, sizeof(pbuf), "%s\\halo1\\maps", app->cfg.mcc_root_override);
+		fs_model3d_add_fallback_root(pbuf);
+	}
+	if (app->setup.mcc_root_path[0])
+	{
+		snprintf(pbuf, sizeof(pbuf), "%s\\halo1\\maps", app->setup.mcc_root_path);
+		fs_model3d_add_fallback_root(pbuf);
+	}
 
 	for (i = 0; i < 9; i++)
 	{
@@ -243,7 +256,10 @@ void fs_switch_hub_panel(struct fs_app *app, int new_panel)
 		app->blade_anim_ms = fs_now_ms();
 		app->blade_anim_t = (app->cfg.smooth_motion && !app->dump_headless) ? 0.0f : 1.0f;
 		app->blade_old_captured = 0;
-		fs_audio_play(&app->audio, (new_panel > old_panel) ? FS_SFX_BLADE_RIGHT : FS_SFX_BLADE_LEFT);
+		if (app->big_picture_mode || app->use_legacy_ui)
+			fs_audio_play(&app->audio, (new_panel > old_panel) ? FS_SFX_BLADE_RIGHT : FS_SFX_BLADE_LEFT);
+		else
+			fs_audio_play(&app->audio, FS_SFX_CLICK);
 	}
 	if (app->onboarding.open || new_panel == FS_PANEL_SPARTAN || new_panel == FS_PANEL_WORKSHOP || new_panel == FS_PANEL_LOBBIES)
 		SDL_StartTextInput(app->window);
@@ -324,6 +340,11 @@ static void launch_edition_full(struct fs_app *app, int ed_idx, const char *args
 	{
 		fs_show_toast(app, "Work in progress - not available yet.");
 		return;
+	}
+	if (app->v6_live_menu_ambience)
+	{
+		app->v6_live_menu_ambience = 0;
+		fs_menu_scene_set_active("", 0, &app->audio);
 	}
 	has_bridge = (ed->bridge_mode != FS_BRIDGE_NONE) ? 1 : 0;
 	is_untracked = (!has_bridge) ? 1 : 0;
@@ -467,7 +488,7 @@ static void launch_edition_full(struct fs_app *app, int ed_idx, const char *args
 	SDL_HideWindow(app->window);
 }
 
-static void launch_edition_by_id_with_join(struct fs_app *app, int ed_idx, const char *join_token)
+void launch_edition_by_id_with_join(struct fs_app *app, int ed_idx, const char *join_token)
 {
 	launch_edition_full(app, ed_idx, "", join_token);
 }
@@ -3108,14 +3129,72 @@ static void render_frame(struct fs_app *app)
 	if (app->overlay_mode)
 	{
 		if (app->overlay_visible)
-			render_overlay_frame(app);
+		{
+			if (fs_rml_is_ready() && !app->use_legacy_ui)
+			{
+				struct fs_ui_snapshot snap;
+				struct fs_ui_command cmd;
+				int pw = 0, ph = 0;
+				float dpi = SDL_GetWindowDisplayScale(app->window);
+				if (!app->dump_headless && app->window && SDL_GetWindowSizeInPixels(app->window, &pw, &ph) && pw > 0 && ph > 0)
+				{
+					app->win_w = pw;
+					app->win_h = ph;
+				}
+				fs_backend_build_snapshot(app, &snap);
+				snap.view_mode = FS_RML_MODE_OVERLAY;
+				fs_rml_sync_state(&snap);
+				fs_rml_update_and_render(app->win_w, app->win_h, dpi > 0.1f ? dpi : 1.0f);
+				while (fs_rml_poll_command(&cmd))
+					fs_backend_execute_command(app, &cmd);
+				SDL_RenderPresent(app->renderer);
+			}
+			else
+			{
+				render_overlay_frame(app);
+			}
+		}
 		return;
 	}
 
 	if (app->intro.active && !app->intro.exiting)
 	{
-		fs_art_begin_frame(&app->art);
-		fs_intro_render(&app->intro, &app->art, w, h);
+		int pw = 0, ph = 0;
+		if (!app->dump_headless && app->window && SDL_GetWindowSizeInPixels(app->window, &pw, &ph) && pw > 0 && ph > 0)
+		{
+			app->win_w = pw;
+			app->win_h = ph;
+			w = (float)pw;
+			h = (float)ph;
+		}
+		fs_intro_render(&app->intro, NULL, w, h);
+		SDL_RenderPresent(app->renderer);
+		return;
+	}
+
+	if (fs_rml_is_ready() && !app->use_legacy_ui)
+	{
+		struct fs_ui_snapshot snap;
+		struct fs_ui_command cmd;
+		int pw = 0, ph = 0;
+		int live_bg_drawn = 0;
+		float dpi = SDL_GetWindowDisplayScale(app->window);
+		if (!app->dump_headless && app->window && SDL_GetWindowSizeInPixels(app->window, &pw, &ph) && pw > 0 && ph > 0)
+		{
+			app->win_w = pw;
+			app->win_h = ph;
+		}
+		fs_backend_build_snapshot(app, &snap);
+		if (app->v6_live_menu_ambience && fs_menu_scene_render(app->renderer, app->win_w, app->win_h, fs_now_ms()))
+			live_bg_drawn = 1;
+		snap.live_menu_active = live_bg_drawn ? 1 : snap.live_menu_active;
+		fs_rml_set_clear_bg(live_bg_drawn ? 0 : 1);
+		fs_rml_sync_state(&snap);
+		fs_rml_update_and_render(app->win_w, app->win_h, dpi > 0.1f ? dpi : 1.0f);
+		while (fs_rml_poll_command(&cmd))
+			fs_backend_execute_command(app, &cmd);
+		if (app->intro.active && app->intro.exiting)
+			fs_intro_render(&app->intro, NULL, (float)app->win_w, (float)app->win_h);
 		SDL_RenderPresent(app->renderer);
 		return;
 	}
@@ -5243,6 +5322,11 @@ int main(int argc, char **argv)
 {
 	struct fs_app *app;
 	const char *dump_path = NULL;
+	const char *cli_dump_view = NULL;
+	const char *cli_dump_theme = NULL;
+	int cli_dump_live_menu = 0;
+	int cli_dump_game = -1;
+	int cli_legacy_ui = 0;
 	const char *preview_overlay_slug = NULL;
 	const char *cli_ov_theme = NULL;
 	const char *cli_select_slug = NULL;
@@ -5342,12 +5426,17 @@ int main(int argc, char **argv)
 	for (i = 1; i < argc; i++)
 	{
 		if (strcmp(argv[i], "--dump-frame") == 0 && i + 1 < argc) dump_path = argv[++i];
+		else if (strcmp(argv[i], "--dump-view") == 0 && i + 1 < argc) cli_dump_view = argv[++i];
+		else if (strcmp(argv[i], "--dump-theme") == 0 && i + 1 < argc) cli_dump_theme = argv[++i];
+		else if (strcmp(argv[i], "--dump-live-menu") == 0) cli_dump_live_menu = 1;
+		else if (strcmp(argv[i], "--dump-game") == 0 && i + 1 < argc) cli_dump_game = atoi(argv[++i]);
+		else if (strcmp(argv[i], "--legacy-ui") == 0) cli_legacy_ui = 1;
 		else if (strcmp(argv[i], "--size") == 0 && i + 1 < argc)
 		{
 			int sw = 0, sh = 0;
 			if (sscanf(argv[++i], "%dx%d", &sw, &sh) == 2)
 			{
-				if (sw < 800) sw = 800; if (sw > 3840) sw = 3840;
+				if (sw < 380) sw = 380; if (sw > 3840) sw = 3840;
 				if (sh < 500) sh = 500; if (sh > 2160) sh = 2160;
 				init_w = sw;
 				init_h = sh;
@@ -5650,7 +5739,7 @@ int main(int argc, char **argv)
 	}
 
 	app->window = SDL_CreateWindow(
-		"FaberOnline " FABERSUITE_VERSION_STRING,
+		"FaberOnline",
 		app->win_w, app->win_h,
 		((dump_path || cli_attach_pid != 0) ? SDL_WINDOW_HIDDEN : (SDL_WINDOW_RESIZABLE | SDL_WINDOW_MAXIMIZED)) | SDL_WINDOW_HIGH_PIXEL_DENSITY);
 	if (!app->window) { free(app); SDL_Quit(); return 1; }
@@ -5667,9 +5756,40 @@ int main(int argc, char **argv)
 		}
 	}
 
-	fs_art_init(&app->art, app->renderer, app->suite_root);
+	app->use_legacy_ui = cli_legacy_ui ? 1 : 0;
+	app->v6_sr_modal_game = -1;
+	app->v6_ach_modal_open = 0;
+	app->v6_ach_filter = 0;
+	app->v6_spartan_subtab = 0;
+	app->v6_season_cat = 0;
+	app->v6_community_subtab = 0;
+	app->v6_leaderboard_scope = 0;
+	app->v6_lobby_game_filter = 0;
+	app->v6_liked_post_mask = 0;
+	if (app->use_legacy_ui)
+		fs_art_init(&app->art, app->renderer, app->suite_root);
+	if (!app->use_legacy_ui)
+	{
+		char ui_dir[640];
+		snprintf(ui_dir, sizeof(ui_dir), "%s\\Suite\\HubAssets\\ui", app->suite_root);
+		if (!fs_plat_dir_exists(ui_dir))
+			snprintf(ui_dir, sizeof(ui_dir), "%s\\port\\fabersuite\\ui", app->suite_root);
+		if (fs_rml_init(app->window, app->renderer, ui_dir))
+		{
+			if (cli_dump_game >= 0 && cli_dump_game < FS_UI_MAX_GAMES)
+				app->selected_list_idx = cli_dump_game;
+			if (cli_dump_view || cli_dump_theme)
+				fs_rml_set_dump_override(cli_dump_view, cli_dump_theme);
+		}
+	}
 	fs_audio_init(&app->audio, dump_path ? 1 : 0);
 	fs_audio_apply_config(&app->audio, app->cfg.ui_sound_enabled, app->cfg.ui_sound_muted, app->cfg.ui_sound_volume);
+	{
+		char mroot_init[600];
+		resolve_suite_rel_path(app->suite_root, app->cfg.maps_dir, "GAME MAPS", mroot_init, sizeof(mroot_init));
+		fs_menu_scene_set_roots(mroot_init, app->suite_root,
+			app->cfg.mcc_root_override[0] ? app->cfg.mcc_root_override : app->setup.mcc_root_path);
+	}
 	fs_voice_init(&app->voice, dump_path ? 1 : 0);
 	fs_voice_apply_config(&app->voice, &app->cfg);
 	app->live_ui.voice_ref = &app->voice;
@@ -5689,34 +5809,20 @@ int main(int argc, char **argv)
 		fs_set_big_picture_mode(app, 1, 0);
 	if (cli_setup_view >= 0 && cli_setup_view <= 2) app->setup.view_mode = cli_setup_view;
 
+	for (i = 0; i < 5; i++)
+		run_hub_init_stage(app, i, dump_path ? 1 : 0, cli_welcome, cli_onboarding, cli_post_update, cli_select_slug);
+	app->init_stage_done = 5;
+
 	if (cli_preview_intro >= 0.0f)
 	{
-		for (i = 0; i < 5; i++)
-			run_hub_init_stage(app, i, dump_path ? 1 : 0, cli_welcome, cli_onboarding, cli_post_update, cli_select_slug);
-		app->init_stage_done = 5;
-		if (fs_intro_init(&app->intro, app->renderer, app->suite_root))
-		{
-			app->intro.preview_mode = 1;
-			app->intro.preview_time_s = cli_preview_intro;
-			app->intro.elapsed_s = cli_preview_intro;
-			fs_intro_set_progress(&app->intro, 5,
-				(cli_preview_intro >= 4.4f) ? "READY  //  PRESS ANY KEY TO CONTINUE" : "INITIALIZING FABERONLINE SUITE...",
-				1);
-		}
+		if (fs_intro_init_ex(&app->intro, app->renderer, app->suite_root, 0, 0.0f, cli_preview_intro))
+			fs_intro_set_progress(&app->intro, 5, "READY", 1);
 	}
-	else if (!dump_path && cli_attach_pid == 0 && !preview_overlay_slug && !cli_welcome && !cli_open_social && !cli_onboarding &&
-		!cli_skip_intro && !app->cfg.skip_startup_intro &&
-		fs_intro_init(&app->intro, app->renderer, app->suite_root))
+	else if (!cli_skip_intro && !dump_path && cli_attach_pid == 0)
 	{
-		app->init_stage_done = 0;
-		fs_intro_set_progress(&app->intro, 0, "INITIALIZING FABERONLINE...", 0);
-		fs_audio_play_monolith_intro(&app->audio);
-	}
-	else
-	{
-		for (i = 0; i < 5; i++)
-			run_hub_init_stage(app, i, dump_path ? 1 : 0, cli_welcome, cli_onboarding, cli_post_update, cli_select_slug);
-		app->init_stage_done = 5;
+		if (fs_intro_init_ex(&app->intro, app->renderer, app->suite_root,
+			(app->audio.enabled && !app->audio.muted) ? 1 : 0, app->audio.volume, -1.0f))
+			fs_intro_set_progress(&app->intro, 5, "READY", 1);
 	}
 	/* Re-attach runtime pointers after run_hub_init_stage (which runs fs_social_v4_init / memset). */
 	app->live_ui.voice_ref = &app->voice;
@@ -5854,6 +5960,15 @@ int main(int argc, char **argv)
 				SDL_Delay(50);
 		}
 		if (cli_mx >= 0 && cli_my >= 0) { app->mx = (float)cli_mx; app->my = (float)cli_my; }
+		if (cli_dump_live_menu)
+		{
+			const char *lt = (cli_dump_theme && cli_dump_theme[0]) ? cli_dump_theme : "halo_ce";
+			snprintf(app->cfg.ui_theme, sizeof(app->cfg.ui_theme), "%s", lt);
+			app->cfg.ui_auto_match_game_theme = 0;
+			app->v6_live_menu_ambience = 1;
+			fs_menu_scene_set_active(lt, 1, &app->audio);
+			fs_menu_scene_wait_idle(8000);
+		}
 		render_frame(app);
 		fs_model3d_wait_idle(5000);
 		render_frame(app);
@@ -5877,9 +5992,11 @@ int main(int argc, char **argv)
 		fs_setup_shutdown(&app->setup);
 		fs_faberlive_shutdown(&app->live);
 		fs_model3d_shutdown();
+		fs_menu_scene_shutdown();
 		fs_intro_shutdown(&app->intro);
+		fs_rml_shutdown();
 		fs_cosmetics_shutdown(&app->cosmetics);
-		fs_art_shutdown(&app->art);
+		if (app->use_legacy_ui) fs_art_shutdown(&app->art);
 		destroy_blade_render_targets(app);
 		SDL_DestroyRenderer(app->renderer);
 		SDL_DestroyWindow(app->window);
@@ -5899,6 +6016,16 @@ int main(int argc, char **argv)
 			{
 				fs_intro_request_skip(&app->intro);
 				fs_audio_stop_intro(&app->audio);
+			}
+			else if (fs_rml_is_ready() && !app->use_legacy_ui &&
+				(ev.type == SDL_EVENT_MOUSE_MOTION || ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+				 ev.type == SDL_EVENT_MOUSE_BUTTON_UP || ev.type == SDL_EVENT_MOUSE_WHEEL ||
+				 ev.type == SDL_EVENT_TEXT_INPUT || ev.type == SDL_EVENT_KEY_DOWN ||
+				 ev.type == SDL_EVENT_KEY_UP || ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ||
+				 ev.type == SDL_EVENT_GAMEPAD_AXIS_MOTION))
+			{
+				if (fs_rml_process_sdl_event(&ev))
+					continue;
 			}
 			else if (ev.type == SDL_EVENT_GAMEPAD_ADDED || ev.type == SDL_EVENT_GAMEPAD_REMOVED)
 			{
@@ -6351,6 +6478,8 @@ int main(int argc, char **argv)
 		}
 
 		overlay_poll_hotkeys_and_events(app);
+		fs_menu_scene_tick(&app->audio);
+		fs_audio_music_tick(&app->audio);
 		{
 			char job_toast[192] = "";
 			int dl_need_refresh = 0;
@@ -6683,9 +6812,11 @@ int main(int argc, char **argv)
 	fs_setup_shutdown(&app->setup);
 	fs_faberlive_shutdown(&app->live);
 	fs_model3d_shutdown();
+	fs_menu_scene_shutdown();
 	fs_intro_shutdown(&app->intro);
+	fs_rml_shutdown();
 	fs_cosmetics_shutdown(&app->cosmetics);
-	fs_art_shutdown(&app->art);
+	if (app->use_legacy_ui) fs_art_shutdown(&app->art);
 	destroy_blade_render_targets(app);
 	SDL_DestroyRenderer(app->renderer);
 	SDL_DestroyWindow(app->window);

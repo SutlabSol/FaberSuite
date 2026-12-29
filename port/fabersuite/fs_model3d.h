@@ -27,6 +27,23 @@ int fs_model3d_render(
 int fs_model3d_handle_wheel(float mx, float my, int wheel_y);
 void fs_model3d_reset_view(void);
 
+/* Returns loader state for the requested slot: 0=idle, 1=loading, 2=ready, 3=unavailable. */
+int fs_model3d_get_state(int is_elite, int preset);
+
+/* Renders the real cached 3D Spartan/Elite model to a 300x400 studio PNG in
+ * %LOCALAPPDATA%\FaberOnline\cache\game_assets\<game_slug>\armor\m3d_*.png
+ * (keeps at most 1 rolling preview PNG per game slug, normalizes '\' -> '/').
+ * Returns 1 on success, 0 if model is unavailable or still loading. */
+int fs_model3d_render_preview_png(
+	const char *game_slug,
+	int is_elite, int preset,
+	unsigned char pr, unsigned char pg, unsigned char pb,
+	unsigned char sr, unsigned char sg, unsigned char sb,
+	unsigned char vr, unsigned char vg, unsigned char vb,
+	int visor_style, int armor_skin,
+	float yaw_deg,
+	char *out_path, size_t out_cap);
+
 #ifdef __cplusplus
 }
 #endif

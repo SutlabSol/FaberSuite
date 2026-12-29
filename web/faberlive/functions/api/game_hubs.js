@@ -31,6 +31,7 @@ import {
   sanitizeGameArmor,
   sanitizeGlobalIdentity
 } from "../_lib/mcc_catalog.js";
+import { computePlayerRankProfile } from "../_lib/ranks.js";
 
 const HUB_GAME_IDS = ["faberce", "faberh2", "faberh3", "faberodst", "faberhr"];
 
@@ -262,6 +263,25 @@ export async function onRequestGet({ request, env }) {
   const playerProfiles = playerId ? await loadPlayerGameProfiles(db, playerId) : {};
   const combinedGamerscore = Object.values(playerProfiles).reduce((s, p) => s + Number(p.gamerscore || 0), 0);
   const vidmasterRecon = computeVidmasterReconStatus(playerProfiles);
+  const rankProfile = computePlayerRankProfile(
+    {
+      career_xp: Number(playerProfiles.faberce?.stats?.career_xp || 0),
+      total_matches: Number(playerProfiles.faberce?.stats?.matches || 0),
+      ranked_wins: Number(playerProfiles.faberh3?.stats?.wins || playerProfiles.faberce?.stats?.wins || 0),
+      h2_skill: playerProfiles.faberh2?.stats?.skill,
+      h2_highest_skill: playerProfiles.faberh2?.stats?.highest_skill,
+      h3_skill: playerProfiles.faberh3?.stats?.highest_skill,
+      h3_exp: playerProfiles.faberh3?.stats?.exp,
+      odst_ff_high_score: playerProfiles.faberodst?.stats?.ff_high_score,
+      reach_cr: playerProfiles.faberhr?.stats?.cr
+    },
+    {
+      vidmasters_done: Number(vidmasterRecon?.completed_count || 0),
+      games: Object.fromEntries(
+        Object.entries(playerProfiles).map(([k, v]) => [k, { ach_unlocked: Number(v.unlocked_count || 0) }])
+      )
+    }
+  );
 
   if (gameId !== "all" && !HUB_GAME_IDS.includes(gameId)) {
     return jsonResponse({ ok: false, error: `Unknown hub game_id: ${rawGame}` }, 400);
@@ -281,7 +301,10 @@ export async function onRequestGet({ request, env }) {
     player_profiles: playerProfiles,
     combined_gamerscore: combinedGamerscore,
     max_suite_gamerscore: HUB_GAME_IDS.length * 1000,
-    vidmaster_recon: vidmasterRecon
+    vidmaster_recon: vidmasterRecon,
+    unified_rank: rankProfile.unified_rank,
+    per_game_ranks: rankProfile.per_game_ranks,
+    legacy_ribbon: rankProfile.legacy_ribbon
   });
 }
 

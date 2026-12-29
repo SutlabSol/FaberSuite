@@ -63,6 +63,11 @@ WEBVIEW2_URL = (
 )
 WEBVIEW2_SHA256 = "1c0dacac84b70109b3fd42f90c53a0ba942abc3a87590d7a4e0ccd86e4a06cf4"
 WEBVIEW2_DIR = THIRD_PARTY / f"WebView2-{WEBVIEW2_VERSION}"
+RMLUI_VERSION = "6.1"
+RMLUI_URL = f"https://github.com/mikke89/RmlUi/archive/refs/tags/{RMLUI_VERSION}.zip"
+RMLUI_SHA256 = "4e3561190cf7e6867388d5c89e15604f4f7bd83e112316ac0832a6a2d061eace"
+RMLUI_DIR = THIRD_PARTY / f"RmlUi-{RMLUI_VERSION}"
+RMLUI_BRIDGE_DIR = FABERSUITE_DIR / "rmlui_bridge"
 
 # Expat adds rand_s entropy on Windows.
 EXPAT_SOURCES = (*LINUX_EXPAT_SOURCES, "random_rand_s.c")
@@ -139,6 +144,7 @@ def windows_configure_inputs() -> List[Path]:
         PORT_DIR / "halo.rc",
         PORT_DIR / "src",
         FABERSUITE_DIR / "fs_version.h",
+        RMLUI_BRIDGE_DIR,
         SHARED_FORGE_DIR,
         LINUX_DIR / "src",
         LINUX_DIR / "game",
@@ -191,6 +197,24 @@ def fetch_webview2() -> None:
             target.parent.mkdir(parents=True, exist_ok=True)
             with z.open(member) as src, open(target, "wb") as dst:
                 shutil.copyfileobj(src, dst)
+    archive.unlink()
+
+
+def fetch_rmlui() -> None:
+    """Downloads RmlUi 6.1 (MIT) HTML/CSS UI middleware source once."""
+    if (RMLUI_DIR / "Include" / "RmlUi" / "Core.h").is_file():
+        return
+    THIRD_PARTY.mkdir(parents=True, exist_ok=True)
+    archive = THIRD_PARTY / f"RmlUi-{RMLUI_VERSION}.zip"
+    print(f"Downloading {RMLUI_URL}")
+    with urllib.request.urlopen(RMLUI_URL) as response, open(archive, "wb") as f:
+        shutil.copyfileobj(response, f)
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    if digest != RMLUI_SHA256:
+        archive.unlink()
+        raise SystemExit(f"{RMLUI_URL}: SHA-256 {digest}, not the pinned {RMLUI_SHA256}")
+    with zipfile.ZipFile(archive) as z:
+        z.extractall(THIRD_PARTY)
     archive.unlink()
 
 
@@ -318,6 +342,7 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
     try:
         fetch_sdl()
         fetch_webview2()
+        fetch_rmlui()
     except OSError as error:
         print(f"Windows build disabled: cannot fetch SDK dependencies ({error})", file=sys.stderr)
         return
@@ -354,6 +379,15 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
         depfile="$out.d",
         deps="gcc",
     )
+    cxx = cc[:-5] + "clang++" if cc.endswith("clang") else "clang++"
+    n.variable("windows_cxx", cxx)
+    n.rule(
+        name="windows_cxx",
+        command=f"{cross_prefix}{compile_launcher(sln)}$windows_cxx -MMD -MF $out.d $cxxflags -c $in -o $out",
+        description="WINDOWS CXX $out",
+        depfile="$out.d",
+        deps="gcc",
+    )
     # ninja quotes the response file's paths for the shell that runs the
     # rule: Windows quoting on Windows, POSIX quoting elsewhere
     rsp_quoting = "windows" if sys.platform == "win32" else "posix"
@@ -361,6 +395,13 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
         name="windows_link",
         command=f"{cross_prefix}$windows_cc $ldflags -o $out --rsp-quoting={rsp_quoting} @$rsp $libs",
         description="WINDOWS LINK $out",
+        rspfile="$rsp",
+        rspfile_content="$in_newline",
+    )
+    n.rule(
+        name="windows_link_cxx",
+        command=f"{cross_prefix}$windows_cxx $ldflags -o $out --rsp-quoting={rsp_quoting} @$rsp $libs",
+        description="WINDOWS LINK CXX $out",
         rspfile="$rsp",
         rspfile_content="$in_newline",
     )
@@ -726,6 +767,7 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
         f"-I{MONOCYPHER_DIR}",
         "-Iport/third_party/jsmn",
         "-Iport/third_party/stb",
+        "-Iport/third_party/stb_vorbis",
         f"-I{quote_path(sdl_include)}",
         f"-I{quote_path(webview2_include)}",
         f"-I{OPUS_DIR / 'include'}",
@@ -815,11 +857,66 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
         o = fs_obj_dir / (src.stem + ".o")
         n.build(outputs=o, rule="windows_cc", inputs=src, variables={"cflags": fs_third_cflags})
         fs_objs.append(o)
+    stb_vorbis_src = Path("port/third_party/stb_vorbis/stb_vorbis.c")
+    if stb_vorbis_src.is_file():
+        o = fs_obj_dir / "stb_vorbis.o"
+        n.build(outputs=o, rule="windows_cc", inputs=stb_vorbis_src, variables={"cflags": fs_third_cflags})
+        fs_objs.append(o)
     fs_opus_cflags = opus_cflags(abi)
     for src in opus_sources():
         o = fs_obj_dir / ("opus_" + src.stem + ".o")
         n.build(outputs=o, rule="windows_cc", inputs=src, variables={"cflags": fs_opus_cflags})
         fs_objs.append(o)
+
+    # RmlUi 6.1 Core (MIT, excluding FontEngineDefault so FreeType is not required) + SDL3/stb bridge
+    rmlui_obj_dir = WORK / "rmlui_obj"
+    rmlui_base_cxxflags = [
+        "--target=i686-pc-windows-msvc",
+        "-std=c++17",
+        "-O2",
+        "-g",
+        "-gcodeview",
+        "-DRMLUI_STATIC_LIB",
+        "-DRMLUI_NO_FONT_INTERFACE_DEFAULT",
+        "-D_CRT_SECURE_NO_WARNINGS",
+        "-D_USE_32BIT_TIME_T",
+        "-DWIN32_LEAN_AND_MEAN",
+        "-DNOMINMAX",
+        "-D_WIN32_WINNT=0x0A00",
+        "-Wno-unused-parameter",
+        "-Wno-deprecated-declarations",
+        f"-I{quote_path(RMLUI_DIR / 'Include')}",
+        f"-I{quote_path(RMLUI_DIR / 'Source')}",
+    ]
+    rmlui_core_cxxflags = " ".join([*rmlui_base_cxxflags, "-w"])
+    rmlui_bridge_cxxflags = " ".join([
+        *rmlui_base_cxxflags,
+        f"-I{FABERSUITE_DIR}",
+        f"-I{RMLUI_BRIDGE_DIR}",
+        "-Iport/third_party/stb",
+        f"-I{quote_path(sdl_include)}",
+        "-Wall",
+        "-Wextra",
+    ])
+    for src in sorted((RMLUI_DIR / "Source" / "Core").rglob("*.cpp")):
+        if "FontEngineDefault" in src.parts:
+            continue
+        rel_stem = "_".join(src.relative_to(RMLUI_DIR / "Source" / "Core").with_suffix("").parts)
+        o = rmlui_obj_dir / (rel_stem + ".o")
+        n.build(outputs=o, rule="windows_cxx", inputs=src, variables={"cxxflags": rmlui_core_cxxflags})
+        fs_objs.append(o)
+    if RMLUI_BRIDGE_DIR.is_dir():
+        bridge_hdrs = sorted(RMLUI_BRIDGE_DIR.glob("*.h")) + [
+            FABERSUITE_DIR / "fs_backend_api.h",
+            FABERSUITE_DIR / "fs_platform.h",
+        ]
+        existing_bridge_hdrs = [h for h in bridge_hdrs if h.is_file()]
+        for src in sorted(RMLUI_BRIDGE_DIR.glob("*.cpp")):
+            o = fs_obj_dir / ("rmlbridge_" + src.stem + ".o")
+            n.build(outputs=o, rule="windows_cxx", inputs=src,
+                    implicit=existing_bridge_hdrs,
+                    variables={"cxxflags": rmlui_bridge_cxxflags})
+            fs_objs.append(o)
 
     fs_exe = BUILD / "FaberOnline.exe"
     fs_ldflags = " ".join([
@@ -827,6 +924,8 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
         "-fuse-ld=lld",
         "-g",
         "-Wl,/DELAYLOAD:SDL3.dll",
+        "-Wl,/DELAYLOAD:mfplat.dll",
+        "-Wl,/DELAYLOAD:mfreadwrite.dll",
         f"-Wl,/PDB:{(WORK / 'FaberOnline.pdb').as_posix()}",
         f"-Wl,/IMPLIB:{(WORK / 'FaberOnline.lib').as_posix()}",
         "-Wl,/LARGEADDRESSAWARE",
@@ -835,9 +934,9 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
     ])
     fs_libs = " ".join([
         quote_path(SDL_DIR / "lib" / "x86" / "SDL3.lib"),
-        "-ldelayimp", "-lwinhttp", "-lcomdlg32", "-lshell32", "-lole32", "-luser32", "-lgdi32", "-ladvapi32", "-lcrypt32", "-lws2_32", "-lbcrypt", "-lwindowscodecs", "-luuid",
+        "-ldelayimp", "-lwinhttp", "-lcomdlg32", "-lshell32", "-lole32", "-luser32", "-lgdi32", "-ladvapi32", "-lcrypt32", "-lws2_32", "-lbcrypt", "-lwindowscodecs", "-luuid", "-lmfplat", "-lmfreadwrite", "-lmfuuid",
     ])
-    n.build(outputs=fs_exe, rule="windows_link", inputs=fs_objs + [fs_res],
+    n.build(outputs=fs_exe, rule="windows_link_cxx", inputs=fs_objs + [fs_res],
             variables={"ldflags": fs_ldflags, "libs": fs_libs, "rsp": str(WORK / "FaberOnline.exe.rsp")})
     n.build(outputs="faberonline", rule="phony", inputs=[fs_exe, lite_dll, lite64_dll, hub_sdl_dll, hub_wv2_dll, webview2_lic, credits_header])
     n.build(outputs="fabersuite", rule="phony", inputs=["faberonline"])
@@ -857,9 +956,11 @@ def generate_windows_build(n: Writer, sln: Any) -> None:
     n.build(outputs=relay_exe, rule="faberrelay_build", inputs=[str(Path("tools/faber_relay/faber_relay.c"))])
     n.build(outputs="faberrelay_windows", rule="phony", inputs=[relay_exe])
 
+    ui_stage_inputs = [str(p) for p in sorted(Path("port/fabersuite/ui").rglob("*")) if p.is_file()]
     n.build(outputs=suite_stage_marker, rule="suite_stage_rule",
             inputs=[fs_exe, lite_dll, lite64_dll, suite_core_exe, core_sdl_dll, core_wv2_dll, core_brokers, core_masters, core_timer,
-                    hub_sdl_dll, hub_wv2_dll, webview2_lic, BUILD / "Suite" / "Stubbs" / "Stubbs.exe", relay_exe])
+                    hub_sdl_dll, hub_wv2_dll, webview2_lic, BUILD / "Suite" / "Stubbs" / "Stubbs.exe", relay_exe],
+            implicit=ui_stage_inputs)
     n.build(outputs="suite_stage", rule="phony", inputs=[suite_stage_marker])
     n.build(outputs="faberonline_all", rule="phony",
             inputs=["fabercore_windows", "stubbs_windows", "faberrelay_windows", "faberonline_lite", "faberonline_lite64", "faberonline", "suite_stage"])
@@ -992,29 +1093,19 @@ def stage_suite_fonts_and_faberce(root: Path = Path(".")) -> None:
         if root_dir_stray.is_dir():
             shutil.rmtree(root_dir_stray, ignore_errors=True)
 
-    # 1. Stage HubAssets (fonts, card art, presets, tiny 126 KB emblem atlases — NEVER bundle 101 online nameplates)
+    # 1. Stage HubAssets (fonts, emblem atlases, and v6 RmlUi UI — NEVER stage retired legacy art/ or OverlayThemes/)
     hub_assets = build / "Suite" / "HubAssets"
     hub_fonts = hub_assets / "fonts"
     hub_art = hub_assets / "art"
     hub_cos = hub_assets / "cosmetics"
     hub_fonts.mkdir(parents=True, exist_ok=True)
-    hub_art.mkdir(parents=True, exist_ok=True)
+    if hub_art.is_dir():
+        shutil.rmtree(hub_art, ignore_errors=True)
     hub_cos.mkdir(parents=True, exist_ok=True)
     for fname in ("Overpass-750.ttf", "Overpass-900.ttf", "OpenCE-Regular.ttf"):
         src_f = root / "port/assets/fonts" / fname
         if src_f.is_file():
             shutil.copy2(src_f, hub_fonts / fname)
-    for asset_pat in ("*.jpg", "*.png"):
-        for img in sorted((root / "port/fabersuite/art").glob(asset_pat)):
-            if img.is_file():
-                shutil.copy2(img, hub_art / img.name)
-    presets_src = root / "port/fabersuite/art/presets"
-    if presets_src.is_dir():
-        presets_dst = hub_art / "presets"
-        presets_dst.mkdir(parents=True, exist_ok=True)
-        for img in sorted(presets_src.glob("*.jpg")):
-            if img.is_file():
-                shutil.copy2(img, presets_dst / img.name)
     for atlas_name in ("emblems_fg_atlas.png", "emblems_bg_atlas.png"):
         src_atlas = root / "web/faberlive" / atlas_name
         if src_atlas.is_file():
@@ -1036,7 +1127,7 @@ def stage_suite_fonts_and_faberce(root: Path = Path(".")) -> None:
         if src_f.is_file():
             shutil.copy2(src_f, core_fonts / fname)
 
-    # 2. Stage Documentation/, External/, GAME MAPS/, Suite/SharedForge/packs/, and OverlayThemes/
+    # 2. Stage Documentation/, External/, GAME MAPS/, Suite/SharedForge/packs/ (remove retired OverlayThemes/)
     stage_windows_docs(build / "Documentation", root)
     (build / "External").mkdir(parents=True, exist_ok=True)
     gm_root = build / "GAME MAPS"
@@ -1044,16 +1135,17 @@ def stage_suite_fonts_and_faberce(root: Path = Path(".")) -> None:
     for sub in map_subs:
         (gm_root / sub).mkdir(parents=True, exist_ok=True)
     (build / "Suite" / "SharedForge" / "packs").mkdir(parents=True, exist_ok=True)
-    themes_src = root / "port/fabersuite/overlay_themes"
     themes_dst = build / "Suite" / "OverlayThemes"
-    themes_dst.mkdir(parents=True, exist_ok=True)
-    if themes_src.is_dir():
-        spec_src = themes_src / "THEME_SPEC.md"
-        if spec_src.is_file():
-            shutil.copy2(spec_src, themes_dst / "THEME_SPEC.md")
-        for sub in sorted(themes_src.iterdir()):
-            if sub.is_dir():
-                shutil.copytree(sub, themes_dst / sub.name, dirs_exist_ok=True)
+    if themes_dst.is_dir():
+        shutil.rmtree(themes_dst, ignore_errors=True)
+
+    # Stage RmlUi v6 assets, themes, and RML/RCSS views into Suite/HubAssets/ui/
+    ui_src = root / "port/fabersuite/ui"
+    ui_dst = hub_assets / "ui"
+    if ui_src.is_dir():
+        if ui_dst.is_dir():
+            shutil.rmtree(ui_dst, ignore_errors=True)
+        shutil.copytree(ui_src, ui_dst)
 
     # Mirror FaberOnlineLite.dll & FaberOnlineLite64.dll to %LOCALAPPDATA%\FaberOnline\runtime
     local_app = os.environ.get("LOCALAPPDATA", "").strip()

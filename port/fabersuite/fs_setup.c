@@ -57,6 +57,35 @@ static void resolve_maps_dir(const char *suite_root, const struct fs_config *cfg
 		snprintf(out, cap, "%s", m);
 	else
 		snprintf(out, cap, "%s\\%s", suite_root, m);
+#ifdef _WIN32
+	{
+		static const char *const k_kids[] = {
+			"maps", "custom_maps", "mcc_maps", "stubbs_maps", "yelo_maps",
+			"spv34_maps", "spv3_maps", "halo2_xbox", "halo3_xbox360",
+			"halo3_odst_xbox360", "halo_reach_xbox360", NULL
+		};
+		char parent[640], *sl, *sl2;
+		size_t n = strlen(out);
+		int i, hit = 0;
+		while (n > 3 && (out[n - 1] == '\\' || out[n - 1] == '/'))
+			out[--n] = '\0';
+		snprintf(parent, sizeof(parent), "%s", out);
+		sl = strrchr(parent, '\\');
+		sl2 = strrchr(parent, '/');
+		if (sl2 && (!sl || sl2 > sl)) sl = sl2;
+		if (sl && sl != parent && !(sl == parent + 2 && parent[1] == ':'))
+		{
+			for (i = 0; k_kids[i]; i++)
+				if (_stricmp(sl + 1, k_kids[i]) == 0) { hit = 1; break; }
+			if (hit)
+			{
+				*sl = '\0';
+				if (GetFileAttributesA(parent) != INVALID_FILE_ATTRIBUTES)
+					snprintf(out, cap, "%s", parent);
+			}
+		}
+	}
+#endif
 }
 
 static void format_bytes_human(unsigned long long bytes, char *out, size_t cap)

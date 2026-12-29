@@ -432,6 +432,7 @@ static char const *const port_function_names[] =
 	"service record init", "service record select tab", "service record check leaderboards",
 	"service record export json", "service record copy id", "service record link account",
 	"service record medals prev", "service record medals next",
+	"spv3 ff launch tower", "spv3 ff launch keyes",
 	/* (Settings' OK: the Xbox's fails when the profile has no changes, the
 	settings' screens having written theirs to config.toml) */
 	"player profile save changes",
@@ -1787,7 +1788,14 @@ static void *widget_build(long widget_index)
 			if (launchpad_is_spv3_theme_active())
 			{
 				if (!strcmp(source->name, "main_menu/multiplayer_type_select/multiplayer_type_select_list") &&
-					!strcmp(child_leaf, "multiplayer_type_gametypes_item"))
+					(!strcmp(child_leaf, "multiplayer_type_gametypes_item") ||
+					 !strcmp(child_leaf, "multiplayer_type_create_local_item")))
+					continue;
+				if (!strcmp(source->name, "main_menu/multiplayer_type_select/multiplayer_type_button_bar") &&
+					!strcmp(child_leaf, "multiplayer_button_service_record"))
+					continue;
+				if (!strcmp(source->name, "main_menu/multiplayer_type_select/gamemode/gamemode_button_bar") &&
+					!strcmp(child_leaf, "multiplayer_button_service_record"))
 					continue;
 				if (!strcmp(source->name, "main_menu/multiplayer_type_select/multiplayer_type_select_screen") &&
 					!strcmp(name, "main_menu/blueline"))
@@ -1824,12 +1832,12 @@ static void *widget_build(long widget_index)
 			{
 				struct ui_widget_child_reference tmp = children[lan_slot];
 				short y_lan = children[lan_slot].vertical_offset;
-				short y_coop = children[coop_slot].vertical_offset;
 
 				children[lan_slot] = children[coop_slot];
 				children[coop_slot] = tmp;
 				children[lan_slot].vertical_offset = y_lan;
-				children[coop_slot].vertical_offset = y_coop;
+				/* Close the vertical gap left by hiding multiplayer_type_create_local_item (y=281). */
+				children[coop_slot].vertical_offset = 281;
 			}
 		}
 	}
@@ -4362,8 +4370,10 @@ static void patch_spv3_map_preview(
 	struct cache_file_tag_instance *instances)
 {
 	long pic_idx = widget_named("main_menu/spv3/mp_map_select/mp_map_right_pic");
+	long std_pic_idx = widget_named("main_menu/multiplayer_type_select/mp_map_select/mp_map_right_pic");
 	long lobby_pic_idx = widget_named("main_menu/spv3/lobby/lobby_map_pic");
 	struct ui_widget_definition *pic_def = NULL;
+	struct ui_widget_definition *std_pic_def = NULL;
 	struct ui_widget_definition *lobby_pic_def = NULL;
 	struct bitmap_group *bmp_group;
 	struct bitmap_group_sequence *seq;
@@ -4376,9 +4386,11 @@ static void patch_spv3_map_preview(
 
 	if (pic_idx != NONE)
 		pic_def = (struct ui_widget_definition *)instances[DATUM_INDEX_TO_ABSOLUTE_INDEX(build.widget_tags[pic_idx])].base_address;
+	if (std_pic_idx != NONE)
+		std_pic_def = (struct ui_widget_definition *)instances[DATUM_INDEX_TO_ABSOLUTE_INDEX(build.widget_tags[std_pic_idx])].base_address;
 	if (lobby_pic_idx != NONE)
 		lobby_pic_def = (struct ui_widget_definition *)instances[DATUM_INDEX_TO_ABSOLUTE_INDEX(build.widget_tags[lobby_pic_idx])].base_address;
-	if (!pic_def && !lobby_pic_def)
+	if (!pic_def && !std_pic_def && !lobby_pic_def)
 		return;
 	bmp_group = allocate(sizeof(struct bitmap_group));
 	seq = allocate(sizeof(struct bitmap_group_sequence));
@@ -4444,8 +4456,170 @@ static void patch_spv3_map_preview(
 	}
 	if (pic_def)
 		reference_set(&pic_def->background_bitmap, BITMAP_GROUP_TAG, bmp_tag);
+	if (std_pic_def)
+		reference_set(&std_pic_def->background_bitmap, BITMAP_GROUP_TAG, bmp_tag);
 	if (lobby_pic_def)
 		reference_set(&lobby_pic_def->background_bitmap, BITMAP_GROUP_TAG, bmp_tag);
+}
+
+static long spv3_make_launchpad_bitmap_group(
+	struct cache_file_tag_instance *instances,
+	char const *tag_name,
+	char const *spec_fmt,
+	long frame_count,
+	short width,
+	short height);
+
+static void patch_spv3_solo_firefight(
+	struct cache_file_tag_instance *instances)
+{
+	long list_tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, "ui\\shell\\main_menu\\spv3_level_select\\ff_location_select_list");
+	long tmpl_tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, "ui\\shell\\main_menu\\new_select1\\location_lobby");
+	long opt_tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, "ui\\shell\\main_menu\\firefight_level_select\\diff\\spv3_location_options2");
+	struct ui_widget_definition *list_def;
+	struct ui_widget_definition *tmpl_def;
+	struct ui_widget_definition *opt_def;
+	struct ui_widget_child_reference *old_children;
+	struct ui_widget_child_reference *new_children;
+	boolean has_tower = (spv3_maps_firefight_arena_variant_count((short)(SPV3_FIREFIGHT_ARENA_DISPLAY_BASE + 6)) > 0);
+	boolean has_keyes = (spv3_maps_firefight_arena_variant_count((short)(SPV3_FIREFIGHT_ARENA_DISPLAY_BASE + 7)) > 0);
+	long add_cnt = (has_tower ? 1 : 0) + (has_keyes ? 1 : 0);
+	long old_cnt, bar_idx, out_idx, i;
+	short next_y = 307;
+
+	if (add_cnt <= 0 || list_tag == NONE || tmpl_tag == NONE)
+		return;
+	list_def = tag_get(UI_WIDGET_DEFINITION_TAG, list_tag);
+	tmpl_def = tag_get(UI_WIDGET_DEFINITION_TAG, tmpl_tag);
+	if (!list_def || !tmpl_def || !list_def->child_widgets.address || list_def->child_widgets.count < 2)
+		return;
+
+	old_children = (struct ui_widget_child_reference *)list_def->child_widgets.address;
+	old_cnt = list_def->child_widgets.count;
+	new_children = allocate((size_t)(old_cnt + add_cnt) * sizeof(*new_children));
+	if (!new_children)
+		return;
+
+	bar_idx = old_cnt - 1;
+	out_idx = 0;
+	for (i = 0; i < bar_idx; i++)
+		new_children[out_idx++] = old_children[i];
+
+	for (i = 0; i < 2; i++)
+	{
+		boolean is_tower = (i == 0);
+		if (is_tower ? !has_tower : !has_keyes)
+			continue;
+		{
+			char const *tag_name = is_tower ? "spv3\\solo_ff\\location_tower" : "spv3\\solo_ff\\location_keyes";
+			char const *bmp_name = is_tower ? "spv3\\solo_ff\\btn_tower" : "spv3\\solo_ff\\btn_keyes";
+			char const *spec_fmt = is_tower ? "launchpad:spv3_ff_btn_tower_%ld" : "launchpad:spv3_ff_btn_keyes_%ld";
+			char const *fn_name = is_tower ? "spv3 ff launch tower" : "spv3 ff launch keyes";
+			char const *child_name = is_tower ? "tower button" : "keyes button";
+			long fn_idx = function_index(fn_name, "spv3_ui", 0);
+			long bmp_tag = spv3_make_launchpad_bitmap_group(instances, bmp_name, spec_fmt, 2, 287, 28);
+			struct ui_widget_definition *btn_def = allocate(sizeof(*btn_def));
+			struct ui_widget_event_handler_reference *handlers = allocate(2 * sizeof(*handlers));
+			long btn_tag;
+
+			if (!btn_def || !handlers || bmp_tag == NONE || fn_idx == NONE)
+				continue;
+			*btn_def = *tmpl_def;
+			reference_set(&btn_def->background_bitmap, BITMAP_GROUP_TAG, bmp_tag);
+			memset(handlers, 0, 2 * sizeof(*handlers));
+			handlers[0].flags = FLAG(_event_handler_run_function_bit);
+			handlers[0].event_type = 0; /* a */
+			handlers[0].function = (short)fn_idx;
+			handlers[1].flags = FLAG(_event_handler_run_function_bit);
+			handlers[1].event_type = 12; /* left_mouse */
+			handlers[1].function = (short)fn_idx;
+			btn_def->event_handlers.count = 2;
+			btn_def->event_handlers.address = handlers;
+			btn_tag = next_tag();
+			instance_set(instances, UI_WIDGET_DEFINITION_TAG, btn_tag, tag_name, "", btn_def);
+
+			memset(&new_children[out_idx], 0, sizeof(new_children[out_idx]));
+			reference_set(&new_children[out_idx].widget_tag, UI_WIDGET_DEFINITION_TAG, btn_tag);
+			strncpy(new_children[out_idx].name, child_name, sizeof(new_children[out_idx].name) - 1);
+			new_children[out_idx].horizontal_offset = 40;
+			new_children[out_idx].vertical_offset = next_y;
+			next_y = (short)(next_y + 28);
+			out_idx++;
+		}
+	}
+	new_children[out_idx++] = old_children[bar_idx];
+	list_def->child_widgets.count = out_idx;
+	list_def->child_widgets.address = new_children;
+
+	/* Extend spv3_location_options2 bitmap group preserving native frames 0..4 verbatim
+	 * and appending Tower Valley (24) & Keyes Lift (25) at full 345x191 panel size. */
+	if (opt_tag != NONE)
+	{
+		opt_def = tag_get(UI_WIDGET_DEFINITION_TAG, opt_tag);
+		if (opt_def && opt_def->background_bitmap.index != NONE)
+		{
+			struct bitmap_group *orig_bg = tag_get(BITMAP_GROUP_TAG, opt_def->background_bitmap.index);
+			if (orig_bg && orig_bg->bitmaps.address && orig_bg->bitmaps.count >= 5)
+			{
+				long orig_cnt = orig_bg->bitmaps.count;
+				long new_cnt = orig_cnt + 2;
+				long extra_slots[2] = { 24, 25 };
+				struct bitmap_group *bg = allocate(sizeof(*bg));
+				struct bitmap_group_sequence *sq = allocate(sizeof(*sq));
+				struct bitmap_data *bms = allocate((size_t)new_cnt * sizeof(*bms));
+				long opt_bmp_tag;
+
+				if (bg && sq && bms)
+				{
+					opt_bmp_tag = next_tag();
+					*bg = *orig_bg;
+					instance_set(instances, BITMAP_GROUP_TAG, opt_bmp_tag, "spv3\\solo_ff\\location_desc", "", bg);
+					sq->first_bitmap_index = 0;
+					sq->bitmap_count = (short)new_cnt;
+					bg->sequences.count = 1;
+					bg->sequences.address = sq;
+					bg->bitmaps.count = new_cnt;
+					bg->bitmaps.address = bms;
+					memcpy(bms, orig_bg->bitmaps.address, (size_t)orig_cnt * sizeof(*bms));
+					for (i = 0; i < 2; i++)
+					{
+						char spec[48];
+						struct bitmap_data *nb = &bms[orig_cnt + i];
+						memset(nb, 0, sizeof(*nb));
+						nb->signature = BITMAP_GROUP_TAG;
+						nb->width = PLACEHOLDER_SIZE;
+						nb->height = PLACEHOLDER_SIZE;
+						nb->depth = 1;
+						nb->type = _bitmap_type_2d;
+						nb->format = _bitmap_format_a8r8g8b8;
+						nb->flags = FLAG(_bitmap_has_power_of_two_dimensions_bit);
+						nb->tag_index = opt_bmp_tag;
+						nb->cache_block_index = NONE;
+						if (!rasterizer_bitmap_new(nb))
+							break;
+						nb->width = 345;
+						nb->height = 191;
+						if (menu_tags.bitmap_count >= 0)
+						{
+							struct bitmap_data **arr = realloc(menu_tags.bitmaps,
+								(menu_tags.bitmap_count + 1) * sizeof(*menu_tags.bitmaps));
+							if (arr)
+							{
+								menu_tags.bitmaps = arr;
+								menu_tags.bitmaps[menu_tags.bitmap_count++] = nb;
+							}
+						}
+						if (nb->hardware_format)
+						{
+							snprintf(spec, sizeof(spec), "launchpad:spv3_mission_%ld", extra_slots[i]);
+							halo_menus_art_register(nb->hardware_format, spec);
+						}
+					}
+					reference_set(&opt_def->background_bitmap, BITMAP_GROUP_TAG, opt_bmp_tag);
+				}
+			}
+		}
+	}
 }
 
 static long spv3_make_launchpad_bitmap_group(
@@ -4690,6 +4864,7 @@ static void spv3_ui_settings_patch(
 	inject_spv3_mp_button(instances);
 	patch_spv3_map_preview(instances);
 	patch_spv3_skulls_preview(instances);
+	patch_spv3_solo_firefight(instances);
 	{
 		static char const *const boot_lines[4] =
 		{
@@ -4860,7 +5035,7 @@ mcc_settings:
 				menus->widgets[index].name);
 	}
 	total = widget_count + own_lists + menus->string_list_count + menus->bitmap_count +
-		(game_map ? PAUSE_PATCH_TAGS : (spv3_ui ? 24 : 0));
+		(game_map ? PAUSE_PATCH_TAGS : (spv3_ui ? 40 : 0));
 	instances = build.failed ? NULL : instances_grow(total, &build.first_index, &build.first_salt);
 	if (!instances)
 		goto failed;

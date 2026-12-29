@@ -55,7 +55,7 @@ struct fs_config
 	int ui_sound_muted;       /* default 0 */
 	int ui_sound_volume;      /* 0..100, default 65 */
 	int smooth_motion;        /* default 1 */
-	int skip_startup_intro;   /* default 0 */
+	int skip_startup_intro;   /* default 1: open animation disabled until redesigned */
 	int discord_rpc;          /* default 1 */
 	int fireteam_rail_open;   /* default 1 */
 	int first_run_done;       /* default 0 */
@@ -71,8 +71,13 @@ struct fs_config
 	int voice_volume;         /* 0..100, default 85 */
 	int voice_channel_mode;   /* 0=Party Chat, 1=Game Chat */
 	int voice_hud_pill;       /* default 1 */
+	int live_population_share; /* default 1: share anonymous ~2 deg region dot on Live Population Map */
 	int x360_bloop_toasts;    /* default 1 */
 	int big_picture_mode;     /* default 0 */
+	char ui_theme[32];        /* v6 RmlUi theme slug: classic_blades_dark, classic_blades_light, halo_ce, halo_2, halo_3, odst, reach */
+	int ui_auto_match_game_theme; /* default 0 */
+	char ui_bg_mode[16];      /* "builtin", "game", "custom" */
+	char ui_bg_custom_path[512];
 	char maps_dir[512];
 	char shared_forge_dir[512];
 	char api_base_url[256];

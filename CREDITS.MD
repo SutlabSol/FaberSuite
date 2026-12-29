@@ -1,4 +1,4 @@
-# Source Code, Transitive Git Lineage & Asset Credits (`CREDITS.MD` — FaberSuite v5.23.4)
+# Source Code, Transitive Git Lineage & Asset Credits (`CREDITS.MD` — FaberSuite v6.4.3)
 
 This document is generated automatically from `port/fabersuite/credits_manifest.json`.
 It traces direct dependencies, full transitive upstream Git ancestry, licenses, and GitHub sharing rules across every first-party engine, sister repo, and optional external client supported by **FaberSuite**.
@@ -19,12 +19,12 @@ It traces direct dependencies, full transitive upstream Git ancestry, licenses, 
 
 | Component | Origin & Transitive Chain | Author(s) | License | Upstream Link |
 | --- | --- | --- | --- | --- |
-| FaberOnline Hub & FaberOnlineLite.dll | FaberOnline / FaberSuite (v5.23.4) over SDL3 + Clean-Room Assets | Mota-Lev / SutlabSol & FaberSuite Contributors | AGPL-3.0-or-later | <https://github.com/SutlabSol/FaberSuite> |
+| FaberOnline Hub & FaberOnlineLite.dll | FaberOnline / FaberSuite (v6.4.3) over SDL3 + Clean-Room Assets | Mota-Lev / SutlabSol & FaberSuite Contributors | AGPL-3.0-or-later | <https://github.com/SutlabSol/FaberSuite> |
 | FaberCE (Suite/FaberCE/FaberCE.exe) | SutlabSol/OpenCE-Faber <- thelinkin3000 <- OpenCE | Mota-Lev / FaberCE Contributors | AGPL-3.0-or-later | <https://github.com/SutlabSol/OpenCE-Faber> |
 | OpenForge Map Studio (OpenForge.exe) | SutlabSol/OpenForge <- OpenCE (7cacd085) + GulchCE | Mota-Lev / OpenForge Contributors | AGPL-3.0-or-later | <https://github.com/SutlabSol/OpenForge> |
 | Stubbs the Zombie Mode (Stubbs.exe) | FaberSuite <- OpenCE Confluence <- Aspyr / Wideload Halo Engine | Mota-Lev (Confluence), Wideload Games / Aspyr | AGPL-3.0-or-later | <https://github.com/SutlabSol/FaberSuite> |
 | FaberHR (Halo: Reach Native Vulkan) | SutlabSol/FaberHR <- RecompiledHaloReach (MIT) <- ReXGlue (BSD-3) <- Xenia (BSD-3) | Mota-Lev / Dyotson / Tom Clay / Ben Vanik | MIT / BSD-3-Clause | <https://github.com/Dyotson/RecompiledHaloReach> |
-| FaberH2 / FaberH3 / FaberODST | SutlabSol Sister Launcher Stubs (Planned OpenH2 / OpenH3 / OpenODST) | Mota-Lev / FaberSuite Contributors | AGPL-3.0 / MIT | <https://github.com/SutlabSol/FaberSuite> |
+| FaberH2 / FaberH3 / FaberODST | SutlabSol Sister Launchers (FaberH2 / FaberH3 / FaberODST / FaberHR) | Mota-Lev / FaberSuite Contributors | AGPL-3.0 / MIT | <https://github.com/SutlabSol/FaberSuite> |
 | HaloStats.cc (web/faberlive/) | SutlabSol/FaberSuite (Cloudflare Pages + D1) | Mota-Lev / FaberLive Contributors | AGPL-3.0-or-later | <https://halostats.cc> |
 
 ## 3. 3Rd-Party Libs
@@ -60,7 +60,7 @@ It traces direct dependencies, full transitive upstream Git ancestry, licenses, 
 | Component | Origin & Transitive Chain | Author(s) | License | Upstream Link |
 | --- | --- | --- | --- | --- |
 | OpenCE (Upstream Engine) | Xbox 2342 -> punpckhdq/halo -> bnunu/halo-1 -> OpenCommunityEdition/OpenCE | OpenCE Contributors | AGPL-3.0-or-later | <https://github.com/OpenCommunityEdition/OpenCE> |
-| OpenH2 (Upstream Engine) | Xbox Halo 2 -> OpenCommunityEdition/OpenH2 -> FaberH2 | OpenH2 Contributors | AGPL-3.0-or-later | <https://github.com/OpenCommunityEdition/OpenH2> |
+| OpenCommunityEdition/halo2 (Upstream Halo 2 Decompilation) | Xbox Halo 2 -> OpenCommunityEdition/halo2 -> FaberH2 | @killzone64, @cybersecurity, @bnunu & Halo 2 Decomp Contributors | AGPL-3.0-or-later | <https://github.com/OpenCommunityEdition/halo2> |
 | Halo SPV3 Mode | CMT SPV3 Distribution -> OpenCE Launchpad -> FaberSuite | Custom Mapping Team (Masterz1337 & SPV3 Contributors) | Community Mod (BYO) | <https://github.com/HaloSPV3/SPV3> |
 | Mantle CS (Portable 3D World & Tag Studio) | Sutlab Solutions -> Mantle CS Portable | Sutlab Solutions / Mantle CS Contributors | Freeware (Zero DRM) | <https://mantlecs.com/#downloads> |
 

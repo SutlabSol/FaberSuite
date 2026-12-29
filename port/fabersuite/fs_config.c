@@ -12,6 +12,111 @@
 #include <windows.h>
 #endif
 
+#ifdef _WIN32
+static void fs_cfg_trim_seps(char *p)
+{
+	size_t n;
+	if (!p) return;
+	n = strlen(p);
+	while (n > 3 && (p[n - 1] == '\\' || p[n - 1] == '/'))
+		p[--n] = '\0';
+}
+
+static int fs_cfg_is_maps_child(const char *leaf)
+{
+	static const char *const k_kids[] = {
+		"maps", "custom_maps", "mcc_maps", "stubbs_maps", "yelo_maps",
+		"spv34_maps", "spv3_maps", "halo2_xbox", "halo3_xbox360",
+		"halo3_odst_xbox360", "halo_reach_xbox360", NULL
+	};
+	int i;
+	if (!leaf || !leaf[0]) return 0;
+	for (i = 0; k_kids[i]; i++)
+	{
+		if (_stricmp(leaf, k_kids[i]) == 0)
+			return 1;
+	}
+	return 0;
+}
+
+static void fs_cfg_normalize_maps_root(char *path)
+{
+	char parent[600], *sl, *sl2;
+	if (!path || !path[0]) return;
+	fs_cfg_trim_seps(path);
+	snprintf(parent, sizeof(parent), "%s", path);
+	sl = strrchr(parent, '\\');
+	sl2 = strrchr(parent, '/');
+	if (sl2 && (!sl || sl2 > sl)) sl = sl2;
+	if (!sl || sl == parent || (sl == parent + 2 && parent[1] == ':'))
+		return;
+	if (!fs_cfg_is_maps_child(sl + 1))
+		return;
+	*sl = '\0';
+	if (GetFileAttributesA(parent) != INVALID_FILE_ATTRIBUTES)
+		snprintf(path, 512, "%s", parent);
+}
+
+static int fs_cfg_has_sibling_mcc_dir(const char *dir)
+{
+	static const char *const k_mcc[] = { "halo1", "halo2", "halo3", "halo3odst", "haloreach", NULL };
+	int i, hits = 0;
+	for (i = 0; k_mcc[i]; i++)
+	{
+		char probe[640];
+		DWORD attr;
+		snprintf(probe, sizeof(probe), "%s\\%s", dir, k_mcc[i]);
+		attr = GetFileAttributesA(probe);
+		if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY))
+			hits++;
+	}
+	return hits >= 1;
+}
+
+static int fs_cfg_is_mcc_child(const char *leaf)
+{
+	static const char *const k_kids[] = {
+		"halo1", "halo2", "halo3", "halo3odst", "haloreach",
+		"maps", "h2_maps_win64_dx11", NULL
+	};
+	int i;
+	if (!leaf || !leaf[0]) return 0;
+	for (i = 0; k_kids[i]; i++)
+	{
+		if (_stricmp(leaf, k_kids[i]) == 0)
+			return 1;
+	}
+	return 0;
+}
+
+static void fs_cfg_normalize_mcc_root(char *path)
+{
+	int step;
+	if (!path || !path[0]) return;
+	fs_cfg_trim_seps(path);
+	for (step = 0; step < 2; step++)
+	{
+		char parent[600], *sl, *sl2;
+		snprintf(parent, sizeof(parent), "%s", path);
+		sl = strrchr(parent, '\\');
+		sl2 = strrchr(parent, '/');
+		if (sl2 && (!sl || sl2 > sl)) sl = sl2;
+		if (!sl || sl == parent || (sl == parent + 2 && parent[1] == ':'))
+			break;
+		if (!fs_cfg_is_mcc_child(sl + 1))
+			break;
+		*sl = '\0';
+		if (fs_cfg_has_sibling_mcc_dir(parent))
+			snprintf(path, 512, "%s", parent);
+		else
+			break;
+	}
+}
+#else
+static void fs_cfg_normalize_maps_root(char *path) { (void)path; }
+static void fs_cfg_normalize_mcc_root(char *path) { (void)path; }
+#endif
+
 void fs_config_set_defaults(struct fs_config *cfg)
 {
 	if (!cfg)
@@ -50,11 +155,12 @@ void fs_config_set_defaults(struct fs_config *cfg)
 	cfg->auto_check_updates = 1;
 	snprintf(cfg->update_channel, sizeof(cfg->update_channel), "stable");
 	cfg->show_presence = 1;
+	cfg->live_population_share = 1;
 	cfg->ui_sound_enabled = 1;
 	cfg->ui_sound_muted = 0;
 	cfg->ui_sound_volume = 65;
 	cfg->smooth_motion = 1;
-	cfg->skip_startup_intro = 0;
+	cfg->skip_startup_intro = 1;
 	cfg->discord_rpc = 1;
 	cfg->fireteam_rail_open = 0;
 	cfg->first_run_done = 0;
@@ -71,6 +177,10 @@ void fs_config_set_defaults(struct fs_config *cfg)
 	cfg->voice_channel_mode = 0;
 	cfg->voice_hud_pill = 1;
 	cfg->x360_bloop_toasts = 1;
+	snprintf(cfg->ui_theme, sizeof(cfg->ui_theme), "classic_blades_dark");
+	cfg->ui_auto_match_game_theme = 0;
+	snprintf(cfg->ui_bg_mode, sizeof(cfg->ui_bg_mode), "builtin");
+	cfg->ui_bg_custom_path[0] = '\0';
 	snprintf(cfg->maps_dir, sizeof(cfg->maps_dir), "GAME MAPS");
 	snprintf(cfg->shared_forge_dir, sizeof(cfg->shared_forge_dir), "Suite\\SharedForge");
 	snprintf(cfg->api_base_url, sizeof(cfg->api_base_url), "https://halostats.cc");
@@ -264,9 +374,10 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 		snprintf(cfg->odst_play_variant, sizeof(cfg->odst_play_variant), "faberodst");
 	if (_stricmp(cfg->odst_x360_res, "hd") != 0)
 		snprintf(cfg->odst_x360_res, sizeof(cfg->odst_x360_res), "640p");
-	if (_stricmp(cfg->hr_play_variant, "decomp") != 0)
+	if (_stricmp(cfg->hr_play_variant, "decomp") != 0 && _stricmp(cfg->hr_play_variant, "faberhr") != 0)
 		snprintf(cfg->hr_play_variant, sizeof(cfg->hr_play_variant), "xbox360");
 	read_str_key(res.toptab, "nextgen.mcc_root", cfg->mcc_root_override, sizeof(cfg->mcc_root_override));
+	fs_cfg_normalize_mcc_root(cfg->mcc_root_override);
 	read_str_key(res.toptab, "nextgen.workshop_dir", cfg->workshop_dir_override, sizeof(cfg->workshop_dir_override));
 	read_str_key(res.toptab, "network.relay_addr", cfg->faber_relay_addr, sizeof(cfg->faber_relay_addr));
 	read_str_key(res.toptab, "network.blam_live_url", cfg->blam_live_url, sizeof(cfg->blam_live_url));
@@ -287,6 +398,7 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 	else
 		snprintf(cfg->update_channel, sizeof(cfg->update_channel), "stable");
 	read_bool_key(res.toptab, "social.show_presence", &cfg->show_presence);
+	read_bool_key(res.toptab, "social.live_population_share", &cfg->live_population_share);
 	read_bool_key(res.toptab, "social.discord_rpc", &cfg->discord_rpc);
 	read_bool_key(res.toptab, "social.fireteam_rail_open", &cfg->fireteam_rail_open);
 	read_bool_key(res.toptab, "ui.sound_enabled", &cfg->ui_sound_enabled);
@@ -316,8 +428,13 @@ int fs_config_load(struct fs_config *cfg, const char *toml_path)
 	read_bool_key(res.toptab, "voice.hud_pill", &cfg->voice_hud_pill);
 	read_bool_key(res.toptab, "ui.x360_bloop_toasts", &cfg->x360_bloop_toasts);
 	read_bool_key(res.toptab, "ui.big_picture_mode", &cfg->big_picture_mode);
+	read_str_key(res.toptab, "ui.v6_theme", cfg->ui_theme, sizeof(cfg->ui_theme));
+	read_bool_key(res.toptab, "ui.auto_match_game_theme", &cfg->ui_auto_match_game_theme);
+	read_str_key(res.toptab, "ui.bg_mode", cfg->ui_bg_mode, sizeof(cfg->ui_bg_mode));
+	read_str_key(res.toptab, "ui.bg_custom_path", cfg->ui_bg_custom_path, sizeof(cfg->ui_bg_custom_path));
 
 	read_str_key(res.toptab, "paths.maps_dir", cfg->maps_dir, sizeof(cfg->maps_dir));
+	fs_cfg_normalize_maps_root(cfg->maps_dir);
 	read_str_key(res.toptab, "paths.shared_forge_dir", cfg->shared_forge_dir, sizeof(cfg->shared_forge_dir));
 	read_str_key(res.toptab, "social.api_base_url", cfg->api_base_url, sizeof(cfg->api_base_url));
 	{
@@ -407,7 +524,7 @@ int fs_config_save(const struct fs_config *cfg, const char *toml_path)
 	write_toml_escaped(f, cfg->hub_theme[0] ? cfg->hub_theme : "Xbox_360_Classic");
 	fprintf(f, "\noverlay_theme = ");
 	write_toml_escaped(f, cfg->overlay_theme[0] ? cfg->overlay_theme : "Halo_CE_Classic");
-	fprintf(f, "\nsound_enabled = %s\nsound_muted = %s\nsound_volume = %d\nsmooth_motion = %s\nskip_startup_intro = %s\nx360_bloop_toasts = %s\nbig_picture_mode = %s\nfirst_run_done = %s\n\n",
+	fprintf(f, "\nsound_enabled = %s\nsound_muted = %s\nsound_volume = %d\nsmooth_motion = %s\nskip_startup_intro = %s\nx360_bloop_toasts = %s\nbig_picture_mode = %s\nfirst_run_done = %s\nv6_theme = ",
 		cfg->ui_sound_enabled ? "true" : "false",
 		cfg->ui_sound_muted ? "true" : "false",
 		cfg->ui_sound_volume,
@@ -416,6 +533,13 @@ int fs_config_save(const struct fs_config *cfg, const char *toml_path)
 		cfg->x360_bloop_toasts ? "true" : "false",
 		cfg->big_picture_mode ? "true" : "false",
 		cfg->first_run_done ? "true" : "false");
+	write_toml_escaped(f, cfg->ui_theme[0] ? cfg->ui_theme : "classic_blades_dark");
+	fprintf(f, "\nauto_match_game_theme = %s\nbg_mode = ",
+		cfg->ui_auto_match_game_theme ? "true" : "false");
+	write_toml_escaped(f, cfg->ui_bg_mode[0] ? cfg->ui_bg_mode : "builtin");
+	fprintf(f, "\nbg_custom_path = ");
+	write_toml_escaped(f, cfg->ui_bg_custom_path);
+	fprintf(f, "\n\n");
 	fprintf(f, "[visibility]\n");
 	fprintf(f, "# Original Xbox and FaberCE are always visible.\n");
 	fprintf(f, "openforge = %s\n", cfg->show_openforge ? "true" : "false");
@@ -433,7 +557,12 @@ int fs_config_save(const struct fs_config *cfg, const char *toml_path)
 		cfg->h3_content_source[0] ? cfg->h3_content_source : "xbox",
 		cfg->odst_content_source[0] ? cfg->odst_content_source : "xbox",
 		cfg->hr_content_source[0] ? cfg->hr_content_source : "xbox");
-	write_toml_escaped(f, cfg->mcc_root_override);
+	{
+		char norm_mcc[512];
+		snprintf(norm_mcc, sizeof(norm_mcc), "%s", cfg->mcc_root_override);
+		fs_cfg_normalize_mcc_root(norm_mcc);
+		write_toml_escaped(f, norm_mcc);
+	}
 	fprintf(f, "\nworkshop_dir = ");
 	write_toml_escaped(f, cfg->workshop_dir_override);
 	fprintf(f, "\n\n[play]\nce_variant = \"%s\"\nh2_variant = \"%s\"\nh3_variant = \"%s\"\nh3_x360_res = \"%s\"\nh3_clean_beta = %s\nodst_variant = \"%s\"\nodst_x360_res = \"%s\"\nodst_clean_beta = %s\nhr_variant = \"%s\"\n\n[network]\nrelay_addr = ",
@@ -445,7 +574,7 @@ int fs_config_save(const struct fs_config *cfg, const char *toml_path)
 		(_stricmp(cfg->odst_play_variant, "decomp") == 0) ? "decomp" : ((_stricmp(cfg->odst_play_variant, "xbox360") == 0) ? "xbox360" : "faberodst"),
 		(_stricmp(cfg->odst_x360_res, "hd") == 0) ? "hd" : "640p",
 		cfg->odst_clean_beta ? "true" : "false",
-		(_stricmp(cfg->hr_play_variant, "decomp") == 0) ? "decomp" : "xbox360");
+		(_stricmp(cfg->hr_play_variant, "decomp") == 0) ? "decomp" : ((_stricmp(cfg->hr_play_variant, "faberhr") == 0) ? "faberhr" : "xbox360"));
 	write_toml_escaped(f, cfg->faber_relay_addr);
 	fprintf(f, "\nblam_live_url = ");
 	write_toml_escaped(f, cfg->blam_live_url);
@@ -453,14 +582,20 @@ int fs_config_save(const struct fs_config *cfg, const char *toml_path)
 	fprintf(f, "[tools]\nmantlecs_channel = \"%s\"\n\n",
 		(_stricmp(cfg->mantlecs_channel, "beta") == 0) ? "beta" : "stable");
 	fprintf(f, "[paths]\nmaps_dir = ");
-	write_toml_escaped(f, cfg->maps_dir);
+	{
+		char norm_maps[512];
+		snprintf(norm_maps, sizeof(norm_maps), "%s", cfg->maps_dir);
+		fs_cfg_normalize_maps_root(norm_maps);
+		write_toml_escaped(f, norm_maps);
+	}
 	fprintf(f, "\nshared_forge_dir = ");
 	write_toml_escaped(f, cfg->shared_forge_dir);
 	fprintf(f, "\n\n[updates]\nauto_check = %s\nchannel = \"%s\"\n\n",
 		cfg->auto_check_updates ? "true" : "false",
 		(_stricmp(cfg->update_channel, "testing") == 0) ? "testing" : "stable");
-	fprintf(f, "[social]\nshow_presence = %s\ndiscord_rpc = %s\nfireteam_rail_open = %s\napi_base_url = ",
+	fprintf(f, "[social]\nshow_presence = %s\nlive_population_share = %s\ndiscord_rpc = %s\nfireteam_rail_open = %s\napi_base_url = ",
 		cfg->show_presence ? "true" : "false",
+		cfg->live_population_share ? "true" : "false",
 		cfg->discord_rpc ? "true" : "false",
 		cfg->fireteam_rail_open ? "true" : "false");
 	write_toml_escaped(f, cfg->api_base_url);

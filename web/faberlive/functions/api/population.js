@@ -1,14 +1,14 @@
 /**
  * Cloudflare Pages Function — /api/population (halostats.cc)
  * Privacy-safe per-game live world population map API.
- * Uses Cloudflare edge `request.cf.latitude`/`longitude` snapped to a coarse 1.5° grid.
+ * Uses Cloudflare edge `request.cf.latitude`/`longitude` snapped to a coarse 2.0° grid (~220 km).
  * ZERO IP addresses are stored; session keys are SHA-256 hashed with a 180s TTL.
  */
 
 import { CORS_HEADERS, jsonResponse, nowSec } from "../_lib/security.js";
 
 const POP_TTL_SEC = 180;
-const GRID_DEG = 1.5;
+const GRID_DEG = 2.0;
 const MEM_POP = new Map(); // fallback when DB binding is absent (local tests)
 
 export function normalizePopGameId(raw) {

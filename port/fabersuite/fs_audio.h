@@ -35,6 +35,16 @@ struct fs_audio_ctx
 	float volume;
 	void *stream; /* SDL_AudioStream* */
 	void *intro_stream; /* SDL_AudioStream* for boot intro */
+	void *music_stream; /* SDL_AudioStream* for stereo 44.1kHz S16 background menu music */
+	short *music_intro_pcm;
+	int music_intro_frames;
+	short *music_loop_pcm;
+	int music_loop_frames;
+	int music_playing;
+	int music_phase; /* 0 = intro, 1 = loop */
+	int music_cursor;
+	float music_gain;
+	char music_loaded_key[64];
 	unsigned long last_hover_ms;
 	struct fs_sfx_clip clips[FS_SFX_COUNT];
 };
@@ -45,6 +55,11 @@ void fs_audio_apply_config(struct fs_audio_ctx *audio, int enabled, int muted, i
 void fs_audio_play(struct fs_audio_ctx *audio, int sfx_id);
 void fs_audio_play_monolith_intro(struct fs_audio_ctx *audio);
 void fs_audio_stop_intro(struct fs_audio_ctx *audio);
+
+int fs_audio_music_start_wavs(struct fs_audio_ctx *audio, const char *key, const char *intro_wav_path, const char *loop_wav_path);
+void fs_audio_music_tick(struct fs_audio_ctx *audio);
+void fs_audio_music_stop(struct fs_audio_ctx *audio);
+int fs_audio_music_is_playing(const struct fs_audio_ctx *audio);
 
 #ifdef __cplusplus
 }

@@ -15887,8 +15887,11 @@ static void mp_type_screen_update(struct widget_instance *list)
 	struct widget_instance *gametypes_item = list ? named(list, "multiplayer_type_gametypes_item", 0) : NULL;
 	struct widget_instance *desc = list ? list->parameters.list.extended_description : NULL;
 	boolean is_standard = multiplayer.gamemode == _gamemode_standard;
+	boolean is_spv3 = spv3_mode_active();
 	boolean can_edit_gametypes = multiplayer.gamemode == _gamemode_standard ||
 		multiplayer.gamemode == _gamemode_firefight;
+	struct widget_instance *local_item = list ? named(list, "multiplayer_type_create_local_item", 0) : NULL;
+	struct widget_instance *sr_btn = screen ? named(screen, "multiplayer_button_service_record", 0) : NULL;
 
 	if (screen)
 	{
@@ -15907,6 +15910,16 @@ static void mp_type_screen_update(struct widget_instance *list)
 	{
 		gametypes_item->visible = can_edit_gametypes;
 		gametypes_item->disabled = !can_edit_gametypes;
+	}
+	if (local_item && is_spv3)
+	{
+		local_item->visible = FALSE;
+		local_item->disabled = TRUE;
+	}
+	if (sr_btn && is_spv3)
+	{
+		sr_btn->visible = FALSE;
+		sr_btn->disabled = TRUE;
 	}
 	if (list && list->focused_child && (!list->focused_child->visible || list->focused_child->disabled))
 	{
@@ -18647,6 +18660,16 @@ boolean pc_menu_event_function_invoke(
 		{
 			return service_record_export_json(widget);
 		}
+		else if (!strcmp(name, "spv3 ff launch tower"))
+		{
+			campaign_start("spv3_tower_spartan", 1, controller, FALSE);
+			return TRUE;
+		}
+		else if (!strcmp(name, "spv3 ff launch keyes"))
+		{
+			campaign_start("spv3_keyes_spartan", 1, controller, FALSE);
+			return TRUE;
+		}
 		else if (!strcmp(name, "service record copy id"))
 		{
 			return service_record_copy_id(widget);
@@ -19161,9 +19184,6 @@ void menu_functions_post_render(void *active_widget, boolean at_main_menu)
 		short card_y0 = 6, card_y1 = 40;
 		short default_card_y1 = 40;
 		struct ui_theme_overlay_override const *ov_np = ui_theme_overlay_get("menu_nameplate");
-		struct ui_theme_overlay_override const *ov_logo = ui_theme_overlay_get("faber_logo");
-		long faber_tag;
-		struct bitmap_data *faber_bmp;
 
 		if (np_corner == _np_corner_top_left)
 		{
@@ -19226,54 +19246,7 @@ void menu_functions_post_render(void *active_widget, boolean at_main_menu)
 		(void)default_card_y1;
 		(void)ov_np;
 
-		/* Top-Right FABER logo (hidden in Original Xbox mode so 2001 UI stays pure) */
-		if (launchpad_active_title() != _launchpad_title_xbox)
-		{
-			faber_tag = tag_loaded(BITMAP_GROUP_TAG, "pc\\main_menu\\faber_logo");
-			faber_bmp = (faber_tag != NONE) ? bitmap_group_try_and_get_bitmap(faber_tag, 0) : NULL;
-		}
-		else
-		{
-			faber_bmp = NULL;
-		}
-		if (faber_bmp)
-		{
-			short logo_w = (ov_logo && ov_logo->has_w && ov_logo->w >= 24) ? ov_logo->w : (short)104;
-			short logo_h = (ov_logo && ov_logo->has_h && ov_logo->h >= 8) ? ov_logo->h : (short)18;
-			rectangle2d logo_rect;
-			rectangle2d shadow_rect;
-			pixel32 logo_tint = (ov_logo && ov_logo->has_text) ? (pixel32)ov_logo->text_argb : 0xEBFFFFFFUL;
-
-			logo_rect.x1 = (short)(screen_right - 8);
-			logo_rect.x0 = (short)(logo_rect.x1 - logo_w);
-			logo_rect.y0 = 8;
-			logo_rect.y1 = (short)(logo_rect.y0 + logo_h);
-			if (ov_logo)
-			{
-				if (ov_logo->has_x)
-				{
-					logo_rect.x0 = (short)(logo_rect.x0 + ov_logo->x);
-					logo_rect.x1 = (short)(logo_rect.x1 + ov_logo->x);
-				}
-				if (ov_logo->has_y)
-				{
-					logo_rect.y0 = (short)(logo_rect.y0 + ov_logo->y);
-					logo_rect.y1 = (short)(logo_rect.y1 + ov_logo->y);
-				}
-			}
-
-			hud_theme_record_rect("faber_logo", 1, logo_rect.x0, logo_rect.y0, logo_rect.x1, logo_rect.y1);
-
-			if (!(ov_logo && ov_logo->hidden))
-			{
-				shadow_rect.x0 = (short)(logo_rect.x0 + 1);
-				shadow_rect.y0 = (short)(logo_rect.y0 + 1);
-				shadow_rect.x1 = (short)(logo_rect.x1 + 1);
-				shadow_rect.y1 = (short)(logo_rect.y1 + 1);
-				draw_bitmap_in_rect(faber_bmp, &shadow_rect, NULL, NULL, 0x80000000UL, NULL, TRUE);
-				draw_bitmap_in_rect(faber_bmp, &logo_rect, NULL, NULL, logo_tint, NULL, TRUE);
-			}
-		}
+		/* port: Top-Right FABER logo watermark removed from FaberCore / SPV3 main menu UI. */
 		}
 	}
 

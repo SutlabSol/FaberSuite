@@ -2949,6 +2949,7 @@ static unsigned char *lp_render_spv3_mission_preview_rgba(int slot, const char *
 	unsigned char *canvas;
 	float u0, u1, v0, v1, card_aspect, src_aspect;
 	float crop_u0, crop_u1, crop_v0, crop_v1, sub_w, sub_h;
+	int used_campaign_sheet = (slot < 18);
 	int x, y;
 
 	if (slot >= 0 && slot <= 6)
@@ -2980,6 +2981,19 @@ static unsigned char *lp_render_spv3_mission_preview_rgba(int slot, const char *
 			src = lp_extract_cache_bitmap(map_path,
 				"ui\\shell\\spv3_ui\\campaign\\location_desc_image_5", slot - 18, &sw, &sh);
 		}
+		else if ((!src || sw <= 4 || sh <= 4) && slot >= 23 && slot <= 25)
+		{
+			/* Real ui.yelo campaign art fallbacks when location_desc_image_8 is absent:
+			 * 23 Beach -> Silent Cartographer (missions[4])
+			 * 24 Tower Valley -> Halo Forerunner Valley (missions[2])
+			 * 25 Keyes Lift -> Keyes (missions2[3]) */
+			const char *fb_tag = (slot == 25) ? "ui\\shell\\spv3_ui\\missions2" : "ui\\shell\\spv3_ui\\missions";
+			long fb_frame = (slot == 23) ? 4 : (slot == 24 ? 2 : 3);
+			free(src);
+			src = lp_extract_cache_bitmap(map_path, fb_tag, fb_frame, &sw, &sh);
+			if (src && sw > 4 && sh > 4)
+				used_campaign_sheet = 1;
+		}
 	}
 	if (!src || sw <= 4 || sh <= 4)
 	{
@@ -2994,8 +3008,8 @@ static unsigned char *lp_render_spv3_mission_preview_rgba(int slot, const char *
 	}
 	crop_u0 = 0.123f;
 	crop_u1 = 0.878f;
-	crop_v0 = slot >= 18 ? 0.215f : 0.165f;
-	crop_v1 = slot >= 18 ? 0.625f : 0.520f;
+	crop_v0 = used_campaign_sheet ? 0.165f : 0.215f;
+	crop_v1 = used_campaign_sheet ? 0.520f : 0.625f;
 	sub_w = (crop_u1 - crop_u0) * (float)sw;
 	sub_h = (crop_v1 - crop_v0) * (float)sh;
 	card_aspect = (float)card_w / (float)card_h;
@@ -4842,6 +4856,47 @@ unsigned char *launchpad_art_render_rgba(const char *spec, const char *data_root
 		return lp_render_spv3_menu_button_rgba(0, data_root, out_w, out_h);
 	if (!strcmp(spec, "spv3_btn_mp_1"))
 		return lp_render_spv3_menu_button_rgba(1, data_root, out_w, out_h);
+	if (!strncmp(spec, "spv3_ff_btn_tower_", 18) || !strncmp(spec, "spv3_ff_btn_keyes_", 18))
+	{
+		int is_tower = !strncmp(spec, "spv3_ff_btn_tower_", 18);
+		int focused = (spec[18] == '1');
+		const char *lbl = is_tower ? "TOWER VALLEY" : "KEYES LIFT";
+		const int bw = 574, bh = 56;
+		unsigned char *canvas = calloc((size_t)(bw * bh * 4), 1);
+		const stbtt_fontinfo *qtype = lp_ensure_spv3_qtype_ttf(data_root);
+		int x, y;
+
+		if (!canvas)
+			return NULL;
+		if (focused)
+		{
+			for (y = 4; y < bh - 4; y++)
+			{
+				for (x = 4; x < bw - 4; x++)
+				{
+					unsigned char *p = &canvas[(y * bw + x) * 4];
+					p[0] = 175; p[1] = 212; p[2] = 232; p[3] = 88;
+				}
+			}
+			for (x = 4; x < bw - 4; x++)
+			{
+				unsigned char *pt = &canvas[(4 * bw + x) * 4];
+				unsigned char *pb = &canvas[((bh - 5) * bw + x) * 4];
+				pt[0] = pb[0] = 225; pt[1] = pb[1] = 242; pt[2] = pb[2] = 252; pt[3] = pb[3] = 190;
+			}
+		}
+		if (qtype)
+		{
+			float px_h = 30.0f;
+			lp_draw_qtype_glow_text(canvas, bw, bh, qtype, px_h, 1.0f,
+				22.0f, 13.0f, 1.6f,
+				focused ? 255 : 210, focused ? 255 : 226, focused ? 255 : 238, focused ? 255 : 210,
+				140, 212, 240, focused ? 160 : 30, focused ? 4 : 2, lbl);
+		}
+		*out_w = (unsigned long)bw;
+		*out_h = (unsigned long)bh;
+		return canvas;
+	}
 	if (!strncmp(spec, "spv3_mm_bar_", 12) && spec[12] >= '0' && spec[12] <= '6' && spec[13] == '\0')
 		return lp_render_spv3_mm_bar_rgba((int)(spec[12] - '0'), 7, out_w, out_h);
 	if (!strncmp(spec, "spv3_mm_bar8_", 13) && spec[13] >= '0' && spec[13] <= '7' && spec[14] == '\0')

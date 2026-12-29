@@ -122,6 +122,14 @@ struct fs_friend_entry
 	char status[16];
 	char motto[68];
 	char join_address[240];
+	char installed_games[128];
+	int has_emblem;
+	int emblem_fg;
+	int emblem_bg;
+	int emblem_toggle;
+	int emblem_c1;
+	int emblem_c2;
+	int emblem_c3;
 	int joinable;
 	int online;
 };
@@ -335,6 +343,7 @@ struct fs_faberlive_state
 	int guide_open;
 	int chat_dirty;
 	int suppress_auto_heartbeat;
+	char installed_games_csv[128];
 
 	void *worker_lock;     /* CRITICAL_SECTION* */
 	void *worker_event;    /* HANDLE */

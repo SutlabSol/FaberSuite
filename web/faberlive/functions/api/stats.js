@@ -46,6 +46,7 @@ import {
   resolveOwnerKey,
   syncEarnedCreditsFromProfile
 } from "../_lib/seasons_ledger.js";
+import { computePlayerRankProfile } from "../_lib/ranks.js";
 
 const MEMORY_CACHE = new Map(); // device_id -> raw telemetry payload
 const LINK_CODES = new Map();   // 6-digit code -> { device_id, gamertag, expires_at }
@@ -198,6 +199,23 @@ function attachMultiGameMetadata(profileOut, gameMap) {
   profileOut.game_profiles = gp;
   profileOut.combined_gamerscore = combinedGs;
   profileOut.cross_game_pinned = crossPinned.slice(0, 8);
+  const rankProfile = computePlayerRankProfile(
+    {
+      career_xp: Number(profileOut.career_xp || gp.faberce?.stats?.career_xp || 0),
+      total_matches: Number((profileOut.career && profileOut.career.total_matches) || gp.faberce?.stats?.matches || 0),
+      ranked_wins: Number((profileOut.ranked && profileOut.ranked.wins) || gp.faberh3?.stats?.wins || 0),
+      h2_skill: gp.faberh2?.stats?.skill,
+      h2_highest_skill: gp.faberh2?.stats?.highest_skill,
+      h3_skill: gp.faberh3?.stats?.highest_skill,
+      h3_exp: gp.faberh3?.stats?.exp,
+      odst_ff_high_score: gp.faberodst?.stats?.ff_high_score,
+      reach_cr: gp.faberhr?.stats?.cr
+    },
+    { games: gp }
+  );
+  profileOut.unified_rank = rankProfile.unified_rank;
+  profileOut.per_game_ranks = rankProfile.per_game_ranks;
+  profileOut.legacy_ribbon = rankProfile.legacy_ribbon;
   return profileOut;
 }
 

@@ -177,6 +177,24 @@ void fs_cosmetics_draw_emblem(
 	float x, float y, float size,
 	unsigned char alpha);
 
+/* Exports the user's real configured emblem as a cached 64x64 RGBA PNG in
+ * %LOCALAPPDATA%\FaberOnline\cache\emblems\ for RmlUi <img> display.
+ * Renders using fg_atlas/bg_atlas when available, or crisp color-matched
+ * geometric emblem layers (never a generated Spartan). Returns 1 on success. */
+int fs_cosmetics_export_emblem_png(
+	struct fs_cosmetics_ctx *ctx,
+	int fg, int bg, int sec,
+	int c1, int c2, int c3,
+	char *out_path, size_t out_cap);
+
+/* Exports the user's real nameplate banner as a cached PNG path (forward slashes)
+ * for RmlUi display. Checks cosmetics_cache PNG -> web PNG -> .fnp decode ->
+ * metallic banner fallback (and queues remote fetch if allowed). Returns 1 on success. */
+int fs_cosmetics_export_nameplate_png(
+	struct fs_cosmetics_ctx *ctx,
+	int np_id,
+	char *out_path, size_t out_cap);
+
 void fs_cosmetics_draw_nameplate(
 	struct fs_cosmetics_ctx *ctx,
 	int np_id,

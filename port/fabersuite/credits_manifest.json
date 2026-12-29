@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "product": "FaberSuite",
-  "version": "5.23.4",
+  "version": "6.4.3",
   "tabs": [
     {
       "id": "lineage",
@@ -71,7 +71,7 @@
       "entries": [
         {
           "component": "FaberOnline Hub & FaberOnlineLite.dll",
-          "chain": "FaberOnline / FaberSuite (v5.23.4) over SDL3 + Clean-Room Assets",
+          "chain": "FaberOnline / FaberSuite (v6.4.3) over SDL3 + Clean-Room Assets",
           "author": "Mota-Lev / SutlabSol & FaberSuite Contributors",
           "license": "AGPL-3.0-or-later",
           "url": "https://github.com/SutlabSol/FaberSuite",
@@ -111,7 +111,7 @@
         },
         {
           "component": "FaberH2 / FaberH3 / FaberODST",
-          "chain": "SutlabSol Sister Launcher Stubs (Planned OpenH2 / OpenH3 / OpenODST)",
+          "chain": "SutlabSol Sister Launchers (FaberH2 / FaberH3 / FaberODST / FaberHR)",
           "author": "Mota-Lev / FaberSuite Contributors",
           "license": "AGPL-3.0 / MIT",
           "url": "https://github.com/SutlabSol/FaberSuite",
@@ -296,12 +296,12 @@
           "notes": "Upstream engine foundation for FaberCore, FaberCE, and OpenForge."
         },
         {
-          "component": "OpenH2 (Upstream Engine)",
-          "chain": "Xbox Halo 2 -> OpenCommunityEdition/OpenH2 -> FaberH2",
-          "author": "OpenH2 Contributors",
+          "component": "OpenCommunityEdition/halo2 (Upstream Halo 2 Decompilation)",
+          "chain": "Xbox Halo 2 -> OpenCommunityEdition/halo2 -> FaberH2",
+          "author": "@killzone64, @cybersecurity, @bnunu & Halo 2 Decomp Contributors",
           "license": "AGPL-3.0-or-later",
-          "url": "https://github.com/OpenCommunityEdition/OpenH2",
-          "notes": "Upstream native Halo 2 engine foundation for FaberH2."
+          "url": "https://github.com/OpenCommunityEdition/halo2",
+          "notes": "Upstream Halo 2 decompilation foundation for FaberH2."
         },
         {
           "component": "Halo SPV3 Mode",

@@ -148,7 +148,7 @@ def main() -> int:
             if src.is_file():
                 shutil.copy2(src, suite_st / fname)
 
-        for sub_name in ("HubAssets", "OverlayThemes"):
+        for sub_name in ("HubAssets",):
             src_d = ROOT / "build/windows/Suite" / sub_name
             if src_d.is_dir():
                 shutil.copytree(src_d, dist / "Suite" / sub_name, dirs_exist_ok=True)

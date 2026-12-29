@@ -20,6 +20,83 @@
 #include <shlobj.h>
 #endif
 
+static void imp_normalize_maps_root(char *path, size_t cap)
+{
+#ifdef _WIN32
+	static const char *const k_kids[] = {
+		"maps", "custom_maps", "mcc_maps", "stubbs_maps", "yelo_maps",
+		"spv34_maps", "spv3_maps", "halo2_xbox", "halo3_xbox360",
+		"halo3_odst_xbox360", "halo_reach_xbox360", NULL
+	};
+	char parent[640], *sl, *sl2;
+	size_t n;
+	int i, hit = 0;
+	if (!path || !path[0]) return;
+	n = strlen(path);
+	while (n > 3 && (path[n - 1] == '\\' || path[n - 1] == '/'))
+		path[--n] = '\0';
+	snprintf(parent, sizeof(parent), "%s", path);
+	sl = strrchr(parent, '\\');
+	sl2 = strrchr(parent, '/');
+	if (sl2 && (!sl || sl2 > sl)) sl = sl2;
+	if (!sl || sl == parent || (sl == parent + 2 && parent[1] == ':')) return;
+	for (i = 0; k_kids[i]; i++)
+	{
+		if (_stricmp(sl + 1, k_kids[i]) == 0) { hit = 1; break; }
+	}
+	if (!hit) return;
+	*sl = '\0';
+	if (GetFileAttributesA(parent) != INVALID_FILE_ATTRIBUTES)
+		snprintf(path, cap, "%s", parent);
+#else
+	(void)path; (void)cap;
+#endif
+}
+
+static void imp_normalize_mcc_root(char *path, size_t cap)
+{
+#ifdef _WIN32
+	static const char *const k_kids[] = {
+		"halo1", "halo2", "halo3", "halo3odst", "haloreach",
+		"maps", "h2_maps_win64_dx11", NULL
+	};
+	static const char *const k_sibs[] = { "halo1", "halo2", "halo3", "halo3odst", "haloreach", NULL };
+	int step, i;
+	size_t n;
+	if (!path || !path[0]) return;
+	n = strlen(path);
+	while (n > 3 && (path[n - 1] == '\\' || path[n - 1] == '/'))
+		path[--n] = '\0';
+	for (step = 0; step < 2; step++)
+	{
+		char parent[640], *sl, *sl2;
+		int hit = 0, sib = 0;
+		snprintf(parent, sizeof(parent), "%s", path);
+		sl = strrchr(parent, '\\');
+		sl2 = strrchr(parent, '/');
+		if (sl2 && (!sl || sl2 > sl)) sl = sl2;
+		if (!sl || sl == parent || (sl == parent + 2 && parent[1] == ':')) break;
+		for (i = 0; k_kids[i]; i++)
+			if (_stricmp(sl + 1, k_kids[i]) == 0) { hit = 1; break; }
+		if (!hit) break;
+		*sl = '\0';
+		for (i = 0; k_sibs[i]; i++)
+		{
+			char probe[680];
+			DWORD attr;
+			snprintf(probe, sizeof(probe), "%s\\%s", parent, k_sibs[i]);
+			attr = GetFileAttributesA(probe);
+			if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY))
+			{ sib = 1; break; }
+		}
+		if (!sib) break;
+		snprintf(path, cap, "%s", parent);
+	}
+#else
+	(void)path; (void)cap;
+#endif
+}
+
 static void imp_maps_root(const char *suite_root, const struct fs_config *cfg, char *out, size_t cap)
 {
 	const char *m = (cfg && cfg->maps_dir[0]) ? cfg->maps_dir : "GAME MAPS";
@@ -27,6 +104,7 @@ static void imp_maps_root(const char *suite_root, const struct fs_config *cfg, c
 		snprintf(out, cap, "%s", m);
 	else
 		snprintf(out, cap, "%s\\%s", suite_root, m);
+	imp_normalize_maps_root(out, cap);
 }
 
 static void imp_emit_progress(
@@ -2014,7 +2092,7 @@ int fs_detect_mcc_game_dir(int edition_idx, const struct fs_config *cfg, char *o
 	{
 		snprintf(mcc_root, sizeof(mcc_root), "%s", cfg->mcc_root_override);
 		imp_trim_trailing_seps(mcc_root);
-		if (ng_dir_exists(mcc_root) && (ng_has_any_map(mcc_root)))
+		if (ng_dir_exists(mcc_root) && ng_has_any_map(mcc_root))
 		{
 			/* Allow user to pick halo2\h2_maps_win64_dx11 directly as override. */
 			snprintf(probe, sizeof(probe), "%s\\shared.map", mcc_root);
@@ -2024,8 +2102,21 @@ int fs_detect_mcc_game_dir(int edition_idx, const struct fs_config *cfg, char *o
 				return 1;
 			}
 		}
+		imp_normalize_mcc_root(mcc_root, sizeof(mcc_root));
+		imp_trim_trailing_seps(mcc_root);
+		snprintf(cand, sizeof(cand), "%s\\%s", mcc_root, rel);
+		if (ng_dir_exists(cand))
+		{
+			snprintf(probe, sizeof(probe), "%s\\shared.map", cand);
+			if (ng_file_exists(probe) || ng_has_any_map(cand))
+			{
+				snprintf(out_dir, cap, "%s", cand);
+				return 1;
+			}
+		}
 	}
-	else if (!fs_detect_steam_mcc_root(mcc_root, sizeof(mcc_root)))
+	/* Always fall back to Steam MCC auto-detection if override is empty or lacks this game. */
+	if (!fs_detect_steam_mcc_root(mcc_root, sizeof(mcc_root)))
 		return 0;
 
 	imp_trim_trailing_seps(mcc_root);

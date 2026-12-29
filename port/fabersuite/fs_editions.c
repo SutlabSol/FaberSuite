@@ -286,6 +286,62 @@ int fs_edition_write_json(const char *install_dir, const struct fs_edition_desc 
 	return 1;
 }
 
+static void ed_normalize_maps_root(char *path, size_t cap)
+{
+#ifdef _WIN32
+	static const char *const k_kids[] = {
+		"maps", "custom_maps", "mcc_maps", "stubbs_maps", "yelo_maps",
+		"spv34_maps", "spv3_maps", "halo2_xbox", "halo3_xbox360",
+		"halo3_odst_xbox360", "halo_reach_xbox360", NULL
+	};
+	char parent[640], *sl, *sl2;
+	size_t n;
+	int i, hit = 0;
+	if (!path || !path[0]) return;
+	n = strlen(path);
+	while (n > 3 && (path[n - 1] == '\\' || path[n - 1] == '/'))
+		path[--n] = '\0';
+	snprintf(parent, sizeof(parent), "%s", path);
+	sl = strrchr(parent, '\\');
+	sl2 = strrchr(parent, '/');
+	if (sl2 && (!sl || sl2 > sl)) sl = sl2;
+	if (!sl || sl == parent || (sl == parent + 2 && parent[1] == ':')) return;
+	for (i = 0; k_kids[i]; i++)
+	{
+		if (_stricmp(sl + 1, k_kids[i]) == 0) { hit = 1; break; }
+	}
+	if (!hit) return;
+	*sl = '\0';
+	if (GetFileAttributesA(parent) != INVALID_FILE_ATTRIBUTES)
+		snprintf(path, cap, "%s", parent);
+#else
+	(void)path; (void)cap;
+#endif
+}
+
+static int maps_root_has_any_game_data(const char *root)
+{
+	char probe[640];
+	if (!root || !root[0]) return 0;
+	snprintf(probe, sizeof(probe), "%s\\maps\\ui.map", root);
+	if (file_exists_a(probe)) return 1;
+	snprintf(probe, sizeof(probe), "%s\\custom_maps", root);
+	if (has_any_file_pattern(probe, "*.map")) return 1;
+	snprintf(probe, sizeof(probe), "%s\\spv34_maps", root);
+	if (has_any_file_pattern(probe, "*.yelo")) return 1;
+	snprintf(probe, sizeof(probe), "%s\\spv3_maps", root);
+	if (has_any_file_pattern(probe, "*.yelo")) return 1;
+	snprintf(probe, sizeof(probe), "%s\\halo2_xbox\\default.xex", root);
+	if (file_exists_a(probe)) return 1;
+	snprintf(probe, sizeof(probe), "%s\\halo3_xbox360\\default.xex", root);
+	if (file_exists_a(probe)) return 1;
+	snprintf(probe, sizeof(probe), "%s\\halo3_odst_xbox360\\default.xex", root);
+	if (file_exists_a(probe)) return 1;
+	snprintf(probe, sizeof(probe), "%s\\halo_reach_xbox360\\default.xex", root);
+	if (file_exists_a(probe)) return 1;
+	return 0;
+}
+
 static void resolve_effective_maps_root(const char *suite_root, const struct fs_config *cfg, char *out, size_t cap)
 {
 	char cands[5][600];
@@ -293,6 +349,12 @@ static void resolve_effective_maps_root(const char *suite_root, const struct fs_
 	int i;
 
 	join_suite_path(suite_root, (cfg && cfg->maps_dir[0]) ? cfg->maps_dir : "GAME MAPS", def_root, sizeof(def_root));
+	ed_normalize_maps_root(def_root, sizeof(def_root));
+	if (maps_root_has_any_game_data(def_root))
+	{
+		snprintf(out, cap, "%s", def_root);
+		return;
+	}
 	snprintf(cands[0], sizeof(cands[0]), "%s", def_root);
 	snprintf(cands[1], sizeof(cands[1]), "%s\\GAME MAPS", suite_root);
 	snprintf(cands[2], sizeof(cands[2]), "%s\\..\\..\\GAME MAPS", suite_root);
@@ -300,9 +362,7 @@ static void resolve_effective_maps_root(const char *suite_root, const struct fs_
 	snprintf(cands[4], sizeof(cands[4]), "%s", suite_root);
 	for (i = 0; i < 5; i++)
 	{
-		char ui[600];
-		snprintf(ui, sizeof(ui), "%s\\maps\\ui.map", cands[i]);
-		if (file_exists_a(ui))
+		if (maps_root_has_any_game_data(cands[i]))
 		{
 			snprintf(out, cap, "%s", cands[i]);
 			return;
@@ -1598,6 +1658,7 @@ static int session_spawn_edition(
 			SetEnvironmentVariableA("HALO_COSMETICS_VISORS", (cfg && !cfg->show_custom_visors) ? "0" : "1");
 			SetEnvironmentVariableA("HALO_COSMETICS_ARMOR_FX", (cfg && !cfg->show_armor_fx) ? "0" : "1");
 			SetEnvironmentVariableA("HALO_COSMETICS_WSKINS", (cfg && !cfg->show_weapon_skins) ? "0" : "1");
+			SetEnvironmentVariableA("HALO_POPULATION_OPT_OUT", (cfg && !cfg->live_population_share) ? "1" : NULL);
 			SetEnvironmentVariableA("HALO_COSMETICS_ASKINS", (cfg && !cfg->show_armor_skins) ? "0" : "1");
 		}
 		else
@@ -1762,11 +1823,15 @@ static int session_spawn_edition(
 	if (use_decomp)
 	{
 		const char *xsub = fs_nextgen_xbox_subdir(ed_idx);
-		int x360_pure_decomp =
-			(ed_idx == FS_ED_FABERH3 && cfg && _stricmp(cfg->h3_play_variant, "xbox360") == 0) ||
-			(ed_idx == FS_ED_FABERODST && cfg && _stricmp(cfg->odst_play_variant, "xbox360") == 0);
-		char dxex[680], dsaves[640];
-		snprintf(dxex, sizeof(dxex), "%s\\%s\\default.xex", maps_abs, xsub ? xsub : "");
+		char dgame[640], dxex[680], dsaves[640];
+		int has_extra_args = (args_opt && args_opt[0]) ? 1 : 0;
+		snprintf(dgame, sizeof(dgame), "%s\\%s", maps_abs, xsub ? xsub : "");
+		snprintf(dxex, sizeof(dxex), "%s\\default.xex", dgame);
+		if (!file_exists_a(dxex))
+		{
+			snprintf(dgame, sizeof(dgame), "%s\\GAME MAPS\\%s", suite_root, xsub ? xsub : "");
+			snprintf(dxex, sizeof(dxex), "%s\\default.xex", dgame);
+		}
 		snprintf(dsaves, sizeof(dsaves), "%s\\saves", dir);
 		ensure_dirs_recursive(dsaves, 0);
 		if (!file_exists_a(dxex))
@@ -1776,12 +1841,13 @@ static int session_spawn_edition(
 				snprintf(err_buf, err_sz, "Xbox 360 default.xex not found in GAME MAPS\\%s. Use IMPORT .ISO... first.", xsub ? xsub : "");
 			return 0;
 		}
-		if (use_args && use_args[0])
-			snprintf(cmd, sizeof(cmd), "\"%s\" --xex \"%s\" --game-dir \"%s\\%s\" --save-dir \"%s\" %s--fullscreen %s",
-				exe, dxex, maps_abs, xsub ? xsub : "", dsaves, x360_pure_decomp ? "--stock-xbox " : "", use_args);
+		SetEnvironmentVariableA("HALO_FABER_XBOX_DIR", dgame);
+		if (has_extra_args)
+			snprintf(cmd, sizeof(cmd), "\"%s\" --xex \"%s\" --game-dir \"%s\" --save-dir \"%s\" --fullscreen %s",
+				exe, dxex, dgame, dsaves, args_opt);
 		else
-			snprintf(cmd, sizeof(cmd), "\"%s\" --xex \"%s\" --game-dir \"%s\\%s\" --save-dir \"%s\" %s--fullscreen",
-				exe, dxex, maps_abs, xsub ? xsub : "", dsaves, x360_pure_decomp ? "--stock-xbox " : "");
+			snprintf(cmd, sizeof(cmd), "\"%s\" --xex \"%s\" --game-dir \"%s\" --save-dir \"%s\" --fullscreen",
+				exe, dxex, dgame, dsaves);
 	}
 	else if (ed_idx == FS_ED_FABERH2 && cfg && _stricmp(cfg->h2_play_variant, "xbox") == 0)
 	{

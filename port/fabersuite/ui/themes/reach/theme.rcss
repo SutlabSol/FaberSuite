@@ -1,0 +1,90 @@
+/* FaberOnline v6 Theme: reach */
+body {
+    color: #F0F2F5;
+}
+.panel {
+    background-color: rgba(28,33,40,228);
+    border: 1dp rgba(232,154,60,92);
+}
+.panel-alt {
+    background-color: rgba(38,44,53,234);
+    border: 1dp rgba(232,154,60,92);
+}
+.drawer-shell {
+    background-color: rgba(22,26,32,242);
+    border-right: 2dp #E89A3C;
+}
+.topbar {
+    background-color: rgba(28,33,40,228);
+    border-bottom: 1dp rgba(232,154,60,92);
+}
+.muted {
+    color: #A0AAB5;
+}
+.accent-text {
+    color: #E89A3C;
+}
+.btn-primary {
+    background-color: #E89A3C;
+    color: #191105;
+    border: 1dp #E89A3C;
+}
+.btn-secondary {
+    background-color: rgba(38,44,53,234);
+    color: #F0F2F5;
+    border: 1dp rgba(232,154,60,92);
+}
+.nav-tab.active {
+    border-bottom: 3dp #E89A3C;
+    color: #F0F2F5;
+}
+.lib-row.active {
+    border-left: 3dp #E89A3C;
+    background-color: rgba(38,44,53,234);
+}
+.poster-card.active {
+    border: 2dp #E89A3C;
+}
+.progress-fill {
+    background-color: #E89A3C;
+}
+.seg-pill.active {
+    background-color: #E89A3C;
+    color: #191105;
+}
+.modal-card, .ach-modal-card {
+    background-color: rgba(28,33,40,252);
+    border: 1dp rgba(232,154,60,130);
+    color: #F0F2F5;
+}
+.modal-backdrop {
+    background-color: rgba(10,12,16,216);
+}
+.subtab-pill.active {
+    background-color: #E89A3C;
+    color: #191105;
+}
+.lb-row.self {
+    background-color: rgba(68,48,26,235);
+    border: 1dp #E89A3C;
+}
+.blade-spine {
+    background-color: rgba(28,33,40,218);
+    border: 1dp rgba(232,154,60,88);
+    border-radius: 6dp;
+    margin: 0 3dp;
+}
+.blade-spine:hover {
+    background-color: rgba(46,48,54,234);
+    border: 1dp #E89A3C;
+}
+.blade-spine.active {
+    background-color: rgba(74,52,28,240);
+    border: 2dp #E89A3C;
+}
+.blade-label {
+    color: #E9DEC9;
+}
+.blade-spine.active .blade-label {
+    color: #FFFFFF;
+}

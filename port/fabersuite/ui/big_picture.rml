@@ -1,0 +1,208 @@
+<rml>
+<head>
+    <title>FaberOnline Big Picture</title>
+    <link type="text/rcss" href="base.rcss"/>
+    <link id="theme-css" type="text/rcss" href="themes/classic_blades_dark/theme.rcss"/>
+</head>
+<body style="width:100%; height:100%; margin:0; padding:0;">
+    <div class="app-root" data-model="faber" data-class-live-bg="live_menu_active == 1">
+    <div class="bg-layer" data-style-decorator="active_bg_decorator"></div>
+    <div class="root-col">
+        <!-- Top Bar -->
+        <div class="topbar">
+            <span class="brand">FABER<span class="accent-text">ONLINE</span></span>
+            <div class="top-right">
+                <div class="topbar-icon-btn panel-alt" data-event-click="cycle_theme()">
+                    <img class="topbar-icon-img" data-attr-src="active_theme_icon"/>
+                </div>
+                <div class="topbar-icon-btn panel-alt" data-class-live-on="live_menu_active == 1" data-class-live-disabled="live_menu_available == 0" data-event-click="toggle_live_menu()">
+                    <img class="topbar-icon-img" data-attr-src="live_menu_icon"/>
+                </div>
+                <div class="nameplate panel-alt" data-style-decorator="nameplate_decorator" data-event-click="nav_tab(3)">
+                    <div class="nameplate-scrim"></div>
+                    <img class="np-avatar" style="position:relative;" data-attr-src="avatar_path"/>
+                    <div class="np-meta" style="position:relative;">
+                        <span class="np-name" style="color:#FFFFFF;">{{gamertag}}</span>
+                        <div class="np-sub">
+                            <span class="np-sr accent-text">{{sr_label}}</span>
+                            <div class="ribbon-mini">
+                                <span class="ribbon-item" data-for="r : ribbon"><img class="ribbon-mini-icon" data-attr-src="r.emblem_path"/></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <span class="pill muted">{{clock_str}}</span>
+                <span class="pill btn-secondary" data-event-click="set_big_picture(0)">Desktop</span>
+            </div>
+        </div>
+
+        <!-- 6-Blade Sliding Accordion Track: CSS-curved colored spines for Classic Blades, HUD rails for Halo themes -->
+        <div class="bp-stage">
+            <!-- BLADE 0: PLAY -->
+            <div class="blade-spine blade-c0" data-class-active="active_tab == 0" data-class-blade-left="0 <= active_tab" data-class-blade-right="0 > active_tab" data-event-click="nav_tab(0)">
+                <span class="blade-label">PLAY</span>
+            </div>
+            <div class="blade-pane panel" data-if="blade_vis_0 == 1" data-style-width="blade_w_0">
+                <div class="blade-pane-inner" data-style-width="bp_inner_w">
+                    <div>
+                        <div style="display:flex; flex-direction:row; align-items:center;">
+                            <span style="font-size:36dp; font-weight:bold; margin-right:16dp;">{{sel_title}}</span>
+                            <div class="seg-group panel-alt" data-if="sel_installed == 1 &amp;&amp; sel_has_variant == 1">
+                                <span class="seg-pill" data-class-active="sel_variant_idx == 0" data-event-click="set_variant(0)">{{sel_variant_a}}</span>
+                                <span class="seg-pill" data-class-active="sel_variant_idx == 1" data-event-click="set_variant(1)">{{sel_variant_b}}</span>
+                                <span class="seg-pill" data-if="sel_has_variant_c == 1" data-class-active="sel_variant_idx == 2" data-event-click="set_variant(2)">{{sel_variant_c}}</span>
+                            </div>
+                        </div>
+                        <span class="muted" style="font-size:13.5dp;">{{sel_lobbies_online}}</span>
+                    </div>
+
+                    <div class="poster-row">
+                        <div class="poster-card panel-alt" data-for="g : bp_games" data-class-active="it_index == selected_game_idx" data-event-click="select_game(it_index)">
+                            <div class="poster-img" data-style-decorator="g.poster_decorator"></div>
+                            <span class="poster-label">{{g.short_title}}</span>
+                        </div>
+                    </div>
+
+                    <div style="display:flex; flex-direction:row; align-items:center;">
+                        <span class="pill btn-primary" style="margin-left:0; padding:10dp 22dp; font-size:14dp;" data-if="sel_installed == 1" data-event-click="launch_game(selected_game_idx)">(A) PLAY</span>
+                        <span class="pill btn-primary" style="margin-left:0; padding:10dp 22dp; font-size:14dp;" data-if="sel_installed == 0" data-event-click="open_install_setup()">(A) INSTALL / SETUP</span>
+                        <span class="pill btn-secondary" style="padding:10dp 20dp; font-size:14dp;" data-event-click="nav_tab(1)">(X) LOBBIES</span>
+                        <span class="pill btn-secondary" style="padding:10dp 20dp; font-size:14dp;" data-if="sel_installed == 1" data-event-click="set_variant((sel_variant_idx + 1) % (sel_has_variant_c == 1 ? 3 : 2))">(Y) SWITCH MODE</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- BLADE 1: LOBBIES -->
+            <div class="blade-spine blade-c1" data-class-active="active_tab == 1" data-class-blade-left="1 <= active_tab" data-class-blade-right="1 > active_tab" data-event-click="nav_tab(1)">
+                <span class="blade-label">LOBBIES</span>
+            </div>
+            <div class="blade-pane panel" data-if="blade_vis_1 == 1" data-style-width="blade_w_1">
+                <div class="blade-pane-inner" data-style-width="bp_inner_w" style="justify-content:flex-start;">
+                    <span style="font-size:32dp; font-weight:bold; margin-bottom:12dp;">LIVE LOBBIES</span>
+                    <div class="panel-alt" style="padding:10dp 14dp; border-radius:7dp; margin-bottom:8dp; display:flex; flex-direction:row; justify-content:space-between; align-items:center;" data-for="lb : lobbies">
+                        <div>
+                            <div style="display:block; font-size:16dp; font-weight:bold;">{{lb.map_name}} <span class="accent-text" style="font-size:12dp; margin-left:6dp;">{{lb.game_label}}</span></div>
+                            <div class="muted" style="display:block; font-size:13dp;">{{lb.mode_name}} · {{lb.players_label}} · {{lb.ping_label}}</div>
+                        </div>
+                        <span class="pill btn-primary" data-event-click="join_lobby(lb.join_token)">JOIN</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- BLADE 2: LEADERBOARD -->
+            <div class="blade-spine blade-c2" data-class-active="active_tab == 2" data-class-blade-left="2 <= active_tab" data-class-blade-right="2 > active_tab" data-event-click="nav_tab(2)">
+                <span class="blade-label">LEADERBOARD</span>
+            </div>
+            <div class="blade-pane panel" data-if="blade_vis_2 == 1" data-style-width="blade_w_2">
+                <div class="blade-pane-inner" data-style-width="bp_inner_w" style="justify-content:flex-start;">
+                    <span style="font-size:32dp; font-weight:bold; margin-bottom:12dp;">LEADERBOARD</span>
+                    <div class="lb-row panel-alt" data-for="lr : leaderboard" data-class-self="lr.is_self == 1">
+                        <div style="display:flex; flex-direction:row; align-items:center;">
+                            <span class="lb-pos accent-text">{{lr.pos_label}}</span>
+                            <img class="lb-emblem" data-attr-src="lr.emblem_path"/>
+                            <span style="font-size:15dp; font-weight:bold;">{{lr.gamertag}} <span class="muted" style="font-size:12dp;">{{lr.rank_title}}</span></span>
+                        </div>
+                        <span style="font-size:14dp; font-weight:bold;">{{lr.metric_primary}}</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- BLADE 3: SPARTAN -->
+            <div class="blade-spine blade-c3" data-class-active="active_tab == 3" data-class-blade-left="3 <= active_tab" data-class-blade-right="3 > active_tab" data-event-click="nav_tab(3)">
+                <span class="blade-label">SPARTAN</span>
+            </div>
+            <div class="blade-pane panel" data-if="blade_vis_3 == 1" data-style-width="blade_w_3">
+                <div class="blade-pane-inner" data-style-width="bp_inner_w">
+                    <div style="display:flex; flex-direction:row; align-items:center; justify-content:space-between;">
+                        <div style="display:flex; flex-direction:row; align-items:center;">
+                            <img class="spartan-avatar" style="width:72dp; height:72dp;" data-attr-src="avatar_path"/>
+                            <div>
+                                <div style="display:block; font-size:24dp; font-weight:bold;">{{gamertag}} <span class="accent-text">{{sr_label}} · {{sr_title}}</span></div>
+                                <div class="muted" style="display:block; font-size:13dp;">{{sr_xp_label}} · {{credits_label}}</div>
+                            </div>
+                        </div>
+                        <div class="ribbon-mini">
+                            <span class="ribbon-item" style="width:28dp; height:28dp;" data-for="r : ribbon"><img class="ribbon-mini-icon" style="width:28dp; height:28dp;" data-attr-src="r.emblem_path"/></span>
+                        </div>
+                    </div>
+                    <div class="rank-cards-row" style="margin-top:14dp;">
+                        <div class="rank-game-card panel-alt" data-for="rg : rank_games">
+                            <span style="font-size:13.5dp; font-weight:bold;">{{rg.title}}</span>
+                            <img class="rank-game-emblem" style="width:72dp; height:72dp;" data-attr-src="rg.rank_emblem"/>
+                            <span style="font-size:14dp; font-weight:bold;" class="accent-text">{{rg.rank_title}}</span>
+                            <span class="muted" style="font-size:11.5dp;">{{rg.rank_primary}}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- BLADE 4: COMMUNITY -->
+            <div class="blade-spine blade-c4" data-class-active="active_tab == 4" data-class-blade-left="4 <= active_tab" data-class-blade-right="4 > active_tab" data-event-click="nav_tab(4)">
+                <span class="blade-label">COMMUNITY</span>
+            </div>
+            <div class="blade-pane panel" data-if="blade_vis_4 == 1" data-style-width="blade_w_4">
+                <div class="blade-pane-inner" data-style-width="bp_inner_w" style="justify-content:flex-start;">
+                    <div style="display:flex; flex-direction:row; justify-content:space-between; align-items:center; margin-bottom:10dp;">
+                        <span style="font-size:30dp; font-weight:bold;">COMMUNITY</span>
+                        <div style="display:flex; flex-direction:row;">
+                            <span class="pill" data-class-btn-primary="community_subtab == 0" data-class-btn-secondary="community_subtab != 0" data-event-click="set_community_subtab(0)">Feed</span>
+                            <span class="pill" data-class-btn-primary="community_subtab == 1" data-class-btn-secondary="community_subtab != 1" data-event-click="set_community_subtab(1)">Workshop</span>
+                        </div>
+                    </div>
+                    <div data-if="community_subtab == 0">
+                        <div class="panel-alt" style="padding:10dp 14dp; border-radius:7dp; margin-bottom:8dp; display:flex; flex-direction:row; justify-content:space-between; align-items:center;" data-for="cp : community_posts">
+                            <div>
+                                <div style="display:block; font-size:15dp; font-weight:bold;">{{cp.title}} <span class="accent-text" style="font-size:11.5dp; margin-left:6dp;">{{cp.game_label}}</span></div>
+                                <div class="muted" style="display:block; font-size:12dp;">{{cp.caption}} · by {{cp.author}}</div>
+                            </div>
+                            <span class="pill" data-class-btn-primary="cp.liked == 1" data-class-btn-secondary="cp.liked == 0" data-event-click="like_post(cp.post_id)">{{cp.likes_label}}</span>
+                        </div>
+                    </div>
+                    <div data-if="community_subtab == 1">
+                        <div class="panel-alt" style="padding:10dp 14dp; border-radius:7dp; margin-bottom:8dp; display:flex; flex-direction:row; justify-content:space-between; align-items:center;" data-for="wi : workshop_items">
+                            <div>
+                                <div style="display:block; font-size:15dp; font-weight:bold;">{{wi.title}} <span class="accent-text" style="font-size:11.5dp; margin-left:6dp;">{{wi.game_label}}</span></div>
+                                <div class="muted" style="display:block; font-size:12dp;">{{wi.summary}}</div>
+                            </div>
+                            <span class="pill" data-class-btn-secondary="wi.installed == 1" data-class-btn-primary="wi.installed == 0" data-event-click="open_workshop_item(wi.item_id)">{{wi.status_label}}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- BLADE 5: FIRETEAM -->
+            <div class="blade-spine blade-c5" data-class-active="active_tab == 5" data-class-blade-left="5 <= active_tab" data-class-blade-right="5 > active_tab" data-event-click="nav_tab(5)">
+                <span class="blade-label">FIRETEAM</span>
+            </div>
+            <div class="blade-pane panel" data-if="blade_vis_5 == 1" data-style-width="blade_w_5">
+                <div class="blade-pane-inner" data-style-width="bp_inner_w">
+                    <div>
+                        <span style="font-size:32dp; font-weight:bold; margin-bottom:12dp; display:block;">FIRETEAM &amp; VOICE</span>
+                        <div class="panel-alt" style="padding:10dp 14dp; border-radius:7dp; margin-bottom:8dp; display:flex; flex-direction:row; align-items:center; justify-content:space-between;" data-for="pm : party">
+                            <div style="display:flex; flex-direction:row; align-items:center;">
+                                <img class="np-avatar" data-attr-src="pm.avatar_path"/>
+                                <span style="font-size:15dp; font-weight:bold;">{{pm.gamertag}}</span>
+                            </div>
+                            <span class="muted" style="font-size:12.5dp;">{{pm.status}}</span>
+                        </div>
+                    </div>
+                    <div style="display:flex; flex-direction:row;">
+                        <span class="pill btn-secondary" style="margin-left:0;" data-event-click="toggle_mute()">Mute / Unmute Mic</span>
+                        <span class="pill btn-secondary" data-event-click="toggle_deafen()">Deafen / Undeafen</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="bp-footer muted">
+            <span style="margin-right:20dp;">(A) Play</span>
+            <span style="margin-right:20dp;">(X) Lobbies</span>
+            <span style="margin-right:20dp;">(Y) Switch Mode</span>
+            <span style="margin-right:20dp;">(LB)(RB) Switch Blade</span>
+            <span>(B) Desktop</span>
+        </div>
+    </div>
+    <div class="toast-bar panel-alt" data-if="toast != ''">{{toast}}</div>
+    </div>
+</body>
+</rml>

@@ -493,6 +493,22 @@ void overlay_show(struct fs_app *app, int open_guide)
 #ifdef _WIN32
 	if (open_guide || fs_faberlive_guide_is_open())
 		overlay_expand_for_webview(app);
+	else if (fs_rml_is_ready() && !app->use_legacy_ui)
+	{
+		/* v6 RmlUi side-opening left drawer: query live game client rect on every open so first launch is always sized accurately. */
+		int dx = 0, dy = 0, dw = 460, dh = 720;
+		HWND ghwnd = (HWND)fs_session_get_game_hwnd(&app->session);
+		HWND ohwnd = fs_get_app_hwnd(app->window);
+		if (fs_plat_get_drawer_rect_for_game(ghwnd, &dx, &dy, &dw, &dh))
+		{
+			SetWindowRgn(ohwnd, NULL, TRUE);
+			SDL_SetWindowPosition(app->window, dx, dy);
+			SDL_SetWindowSize(app->window, dw, dh);
+			fs_plat_position_overlay_drawer(ohwnd, dx, dy, dw, dh, 1);
+			app->win_w = dw;
+			app->win_h = dh;
+		}
+	}
 	else
 		overlay_update_curved_rgn(app);
 	SDL_SyncWindow(app->window);
@@ -880,8 +896,9 @@ void overlay_poll_hotkeys_and_events(struct fs_app *app)
 		app->live_ui.guide_sel_row = 3;
 		app->live_ui.guide_sub_open = 1;
 		app->live_ui.guide_focus_zone = 1;
-		app->live_ui.active_tab = FS_LIVE_TAB_CUSTOMIZE;
+		app->live_ui.active_tab = app->use_legacy_ui ? FS_LIVE_TAB_CUSTOMIZE : 5;
 		app->live_ui.custom_subtab = 0;
+		app->v6_spartan_subtab = 3;
 		app->live_ui.guide_sub_anim_ms = fs_now_ms();
 		app->live_ui.guide_sub_anim_t = 0.0f;
 		if (!app->overlay_visible)

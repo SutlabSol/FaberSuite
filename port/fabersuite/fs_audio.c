@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -219,6 +220,7 @@ int fs_audio_init(struct fs_audio_ctx *audio, int headless)
 	audio->enabled = 1;
 	audio->muted = 0;
 	audio->volume = 0.65f;
+	audio->music_gain = 0.42f;
 
 	if (headless)
 		return 0;
@@ -263,6 +265,19 @@ void fs_audio_shutdown(struct fs_audio_ctx *audio)
 {
 	int i;
 	if (!audio) return;
+	if (audio->music_stream)
+	{
+		SDL_DestroyAudioStream((SDL_AudioStream *)audio->music_stream);
+		audio->music_stream = NULL;
+	}
+	free(audio->music_intro_pcm);
+	audio->music_intro_pcm = NULL;
+	audio->music_intro_frames = 0;
+	free(audio->music_loop_pcm);
+	audio->music_loop_pcm = NULL;
+	audio->music_loop_frames = 0;
+	audio->music_playing = 0;
+	audio->music_loaded_key[0] = '\0';
 	if (audio->intro_stream)
 	{
 		SDL_DestroyAudioStream((SDL_AudioStream *)audio->intro_stream);
@@ -490,4 +505,238 @@ void fs_audio_play_monolith_intro(struct fs_audio_ctx *audio)
 	SDL_ClearAudioStream((SDL_AudioStream *)audio->intro_stream);
 	SDL_PutAudioStreamData((SDL_AudioStream *)audio->intro_stream, buf, total_n * (int)sizeof(float));
 	free(buf);
+}
+
+static unsigned short wav_rd_u16(const unsigned char *p)
+{
+	return (unsigned short)p[0] | ((unsigned short)p[1] << 8);
+}
+
+static unsigned int wav_rd_u32(const unsigned char *p)
+{
+	return (unsigned int)p[0] | ((unsigned int)p[1] << 8) |
+		((unsigned int)p[2] << 16) | ((unsigned int)p[3] << 24);
+}
+
+static int load_stereo_s16_wav(const char *path, short **out_pcm, int *out_frames)
+{
+	FILE *fp;
+	long flen;
+	unsigned char hdr[12];
+	unsigned char ch_hdr[8];
+	int fmt_ok = 0;
+	unsigned short audio_fmt = 0, channels = 0, bits = 0;
+	unsigned int sample_rate = 0;
+	short *pcm = NULL;
+	int frames = 0;
+
+	if (out_pcm) *out_pcm = NULL;
+	if (out_frames) *out_frames = 0;
+	if (!path || !path[0] || !out_pcm || !out_frames) return 0;
+
+	fp = fopen(path, "rb");
+	if (!fp) return 0;
+	if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return 0; }
+	flen = ftell(fp);
+	if (flen < 44 || flen > 64L * 1024L * 1024L) { fclose(fp); return 0; }
+	fseek(fp, 0, SEEK_SET);
+	if (fread(hdr, 1, 12, fp) != 12 ||
+		memcmp(hdr, "RIFF", 4) != 0 || memcmp(hdr + 8, "WAVE", 4) != 0)
+	{
+		fclose(fp);
+		return 0;
+	}
+
+	while (fread(ch_hdr, 1, 8, fp) == 8)
+	{
+		unsigned int csz = wav_rd_u32(ch_hdr + 4);
+		long next_pos = ftell(fp) + (long)csz + (long)(csz & 1u);
+		if (next_pos > flen + 1) break;
+		if (memcmp(ch_hdr, "fmt ", 4) == 0 && csz >= 16)
+		{
+			unsigned char fb[16];
+			if (fread(fb, 1, 16, fp) == 16)
+			{
+				audio_fmt = wav_rd_u16(fb + 0);
+				channels = wav_rd_u16(fb + 2);
+				sample_rate = wav_rd_u32(fb + 4);
+				bits = wav_rd_u16(fb + 14);
+				fmt_ok = (audio_fmt == 1 && (channels == 1 || channels == 2) && bits == 16 && sample_rate == FS_AUDIO_RATE);
+			}
+		}
+		else if (memcmp(ch_hdr, "data", 4) == 0 && fmt_ok && csz >= 4)
+		{
+			int bps = (int)channels * 2;
+			int nframes = (int)(csz / (unsigned int)bps);
+			if (nframes > 0 && nframes <= FS_AUDIO_RATE * 60 * 10)
+			{
+				if (channels == 2)
+				{
+					pcm = (short *)malloc((size_t)nframes * 2u * sizeof(short));
+					if (pcm && fread(pcm, (size_t)bps, (size_t)nframes, fp) == (size_t)nframes)
+						frames = nframes;
+					else
+					{
+						free(pcm);
+						pcm = NULL;
+					}
+				}
+				else
+				{
+					short *mono = (short *)malloc((size_t)nframes * sizeof(short));
+					pcm = (short *)malloc((size_t)nframes * 2u * sizeof(short));
+					if (mono && pcm && fread(mono, 2, (size_t)nframes, fp) == (size_t)nframes)
+					{
+						int i;
+						for (i = 0; i < nframes; i++)
+						{
+							pcm[i * 2 + 0] = mono[i];
+							pcm[i * 2 + 1] = mono[i];
+						}
+						frames = nframes;
+					}
+					else
+					{
+						free(pcm);
+						pcm = NULL;
+					}
+					free(mono);
+				}
+			}
+			break;
+		}
+		if (fseek(fp, next_pos, SEEK_SET) != 0) break;
+	}
+	fclose(fp);
+	if (pcm && frames > 0)
+	{
+		*out_pcm = pcm;
+		*out_frames = frames;
+		return 1;
+	}
+	free(pcm);
+	return 0;
+}
+
+int fs_audio_music_start_wavs(struct fs_audio_ctx *audio, const char *key, const char *intro_wav_path, const char *loop_wav_path)
+{
+	if (!audio || !audio->initialized || !loop_wav_path || !loop_wav_path[0])
+		return 0;
+	if (!key) key = "";
+
+	if (!audio->music_stream)
+	{
+		SDL_AudioSpec spec;
+		SDL_zero(spec);
+		spec.format = SDL_AUDIO_S16;
+		spec.channels = 2;
+		spec.freq = FS_AUDIO_RATE;
+		audio->music_stream = (void *)SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
+		if (!audio->music_stream)
+			return 0;
+		SDL_ResumeAudioStreamDevice((SDL_AudioStream *)audio->music_stream);
+	}
+
+	if (audio->music_loaded_key[0] == '\0' || strcmp(audio->music_loaded_key, key) != 0 || audio->music_loop_frames <= 0)
+	{
+		short *new_intro = NULL, *new_loop = NULL;
+		int new_intro_n = 0, new_loop_n = 0;
+		if (!load_stereo_s16_wav(loop_wav_path, &new_loop, &new_loop_n))
+			return 0;
+		if (intro_wav_path && intro_wav_path[0])
+			load_stereo_s16_wav(intro_wav_path, &new_intro, &new_intro_n);
+		free(audio->music_intro_pcm);
+		free(audio->music_loop_pcm);
+		audio->music_intro_pcm = new_intro;
+		audio->music_intro_frames = new_intro_n;
+		audio->music_loop_pcm = new_loop;
+		audio->music_loop_frames = new_loop_n;
+		snprintf(audio->music_loaded_key, sizeof(audio->music_loaded_key), "%s", key);
+	}
+
+	SDL_ClearAudioStream((SDL_AudioStream *)audio->music_stream);
+	audio->music_playing = 1;
+	audio->music_phase = (audio->music_intro_pcm && audio->music_intro_frames > 0) ? 0 : 1;
+	audio->music_cursor = 0;
+	fs_audio_music_tick(audio);
+	return 1;
+}
+
+void fs_audio_music_tick(struct fs_audio_ctx *audio)
+{
+	const int target_bytes = FS_AUDIO_RATE * 4; /* ~1 sec stereo S16 */
+	short chunk[4096 * 2];
+	float gain;
+	int safety;
+
+	if (!audio || !audio->initialized || !audio->music_stream || !audio->music_playing)
+		return;
+	if (!audio->enabled || audio->muted || audio->volume <= 0.005f)
+	{
+		if (SDL_GetAudioStreamQueued((SDL_AudioStream *)audio->music_stream) > 0)
+			SDL_ClearAudioStream((SDL_AudioStream *)audio->music_stream);
+		return;
+	}
+	if (!audio->music_loop_pcm || audio->music_loop_frames <= 0)
+		return;
+
+	gain = audio->volume * (audio->music_gain > 0.0f ? audio->music_gain : 0.42f);
+	if (gain > 1.0f) gain = 1.0f;
+
+	safety = 0;
+	while (SDL_GetAudioStreamQueued((SDL_AudioStream *)audio->music_stream) < target_bytes && safety < 16)
+	{
+		const short *src = (audio->music_phase == 0 && audio->music_intro_pcm && audio->music_intro_frames > 0)
+			? audio->music_intro_pcm : audio->music_loop_pcm;
+		int total = (audio->music_phase == 0 && audio->music_intro_pcm && audio->music_intro_frames > 0)
+			? audio->music_intro_frames : audio->music_loop_frames;
+		int rem = total - audio->music_cursor;
+		int cnt = (rem > 4096) ? 4096 : rem;
+		int i;
+
+		if (cnt <= 0)
+		{
+			if (audio->music_phase == 0)
+			{
+				audio->music_phase = 1;
+				audio->music_cursor = 0;
+			}
+			else
+			{
+				audio->music_cursor = 0;
+			}
+			safety++;
+			continue;
+		}
+		for (i = 0; i < cnt * 2; i++)
+		{
+			int v = (int)((float)src[audio->music_cursor * 2 + i] * gain);
+			if (v > 32767) v = 32767;
+			if (v < -32768) v = -32768;
+			chunk[i] = (short)v;
+		}
+		SDL_PutAudioStreamData((SDL_AudioStream *)audio->music_stream, chunk, cnt * 4);
+		audio->music_cursor += cnt;
+		if (audio->music_cursor >= total)
+		{
+			audio->music_cursor = 0;
+			if (audio->music_phase == 0)
+				audio->music_phase = 1;
+		}
+		safety++;
+	}
+}
+
+void fs_audio_music_stop(struct fs_audio_ctx *audio)
+{
+	if (!audio) return;
+	audio->music_playing = 0;
+	audio->music_cursor = 0;
+	if (audio->music_stream)
+		SDL_ClearAudioStream((SDL_AudioStream *)audio->music_stream);
+}
+
+int fs_audio_music_is_playing(const struct fs_audio_ctx *audio)
+{
+	return (audio && audio->music_playing) ? 1 : 0;
 }
